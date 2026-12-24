@@ -23,15 +23,15 @@ export function toTile(cam: Camera, w: number, h: number, sx: number, sy: number
   return [Math.round(x), Math.round(y)]
 }
 
-/** Colori dei due giocatori. */
-export const OWNER_COLOR = ['#3f9be8', '#f0a030', '#d9483b']
+/** Un colore per regno. */
+export const OWNER_COLOR = ['#3f9be8', '#f0a030', '#d9483b', '#5fb04a', '#a565c9', '#e6dfc8']
 export const colorOf = (owner: number) => OWNER_COLOR[owner] ?? '#ff4a3a'
 
 // --- sprite ---
 export const HEIGHT: Record<BKind, number> = {
   campo: 6, taverna: 64, cappella: 92, giardino: 16, gogna: 40, pece: 4,
   fattoria: 40, mulino: 100, forno: 56, miniera: 48, arcaio: 56, lanciaio: 56, fabbro: 60, mercato: 46,
-  rocca: 112, casa: 64, boscaiolo: 48, cava: 46, orto: 16, caserma: 82, officina: 64, muro: 43, porta: 54, torre: 96, fossato: 2, ponte: 6,
+  rocca: 112, casa: 64, boscaiolo: 48, cava: 46, orto: 16, caserma: 82, officina: 64, muro: 43, porta: 54, torre: 96, fossato: 2, ponte: 6, prigione: 56,
 }
 const UNIT_SCALE = 1.35
 /** I minatori nemici hanno l'aspetto dei genieri. */
@@ -252,23 +252,23 @@ function unit(c: C, g: Game, u: Unit, t: number, selected: boolean) {
   }
   // girato verso il bersaglio quando colpisce
   const swing = d.cooldown - u.cd
-  const attacking = u.cd > 0 && swing < .4
   let dir = p?.dir ?? 1
+  let engaged = u.goal !== null && !!g.occ.get(u.goal) && g.hostile(u.owner, g.occ.get(u.goal)!.owner)
   if (u.cd > 0 && !(p && p.walk > 0)) {
     let best = d.range + 2
     for (const o of g.s.units) {
       const dist = Math.hypot(o.x - u.x, o.y - u.y)
-      if (g.hostile(u.owner, o.owner) && dist < best) { best = dist; dir = direction(o.x - u.x, o.y - u.y) }
+      if (g.hostile(u.owner, o.owner) && dist < best) { best = dist; engaged = true; dir = direction(o.x - u.x, o.y - u.y) }
     }
     if (p) p.dir = dir
   }
   const walking = !!p && p.walk > 0
   let frame: string
-  if (d.machine) frame = attacking && u.kind !== 'torreassedio' ? 'a1' : 'w' + (walking ? Math.floor(p.walk) % 3 : 0)
-  else if (attacking) frame = swing < .18 ? 'a0' : 'a1'
-  else frame = walking ? 'w' + Math.floor(p.walk * .6) % 4 : 'i'
-  // chi tira prima tende, poi scocca
-  if (d.range > 2 && !d.machine && attacking) frame = swing < .2 ? 'a1' : 'a0'
+  if (d.machine) frame = u.cd > 0 && swing < .7 && u.kind !== 'torreassedio' && d.dmg ? (swing < .12 ? 'a0' : 'a1') : 'w' + (walking ? Math.floor(p.walk) % 3 : 0)
+  // il colpo arriva in a2; prima si carica (a0, a1), poi si recupera (a3)
+  else if (u.cd > 0 && swing < .42) frame = swing < .2 ? 'a2' : 'a3'
+  else if (u.cd > 0 && u.cd < .36 && engaged && !walking) frame = u.cd > .17 ? 'a0' : 'a1'
+  else frame = walking ? 'w' + Math.floor(p.walk * 1.2) % 8 : 'i'
   sprite(c, `${look(u.kind)}_${dir}_${frame}`, x, y, UNIT_SCALE)
   if (u.hp < d.hp) bar(c, x, y - barHeight(u.kind, d), u.hp / d.hp)
   const rank = rankOf(u)
@@ -319,6 +319,8 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     }
   // terra bruciata e sassi dei crolli
   for (const r of ruins) {
+    // le mura lasciano la breccia, che sta nella simulazione
+    if (r.name === 'muro0' || r.name === 'porta0' || r.name === 'torre') continue
     if (!visible(r.x, r.y)) continue
     const [mx, my] = toWorld(r.x + (r.n - 1) / 2, r.y + (r.n - 1) / 2)
     ellipse(c, mx, my, 26 * r.n, 13 * r.n, '#1a120a66')
@@ -439,11 +441,20 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     const depth = (on?.kind === 'torre' ? on.x + on.y + 1 : lift ? Math.round(u.x) + Math.round(u.y) : u.x + u.y) + .1
     items.push([depth, () => unit(c, g, u, t, selected.has(u.id))])
   }
+  for (const r of g.s.rubble ?? []) {
+    const x = r.i % MAP, y = (r.i / MAP) | 0
+    if (visible(x, y)) items.push([x + y - .3, () => {
+      c.globalAlpha = Math.max(0, Math.min(1, (r.t - g.s.time) / 6))
+      sprite(c, 'macerie' + Math.floor(hash(x, y, 31) * 3), ...toWorld(x, y))
+      c.globalAlpha = 1
+    }])
+  }
   for (const k of corpses)
     items.push([k.x + k.y - .2, () => {
       const [x, y] = toWorld(k.x, k.y)
       c.globalAlpha = Math.min(1, (4 - k.age) / 1.5)
-      sprite(c, `${look(k.kind)}_dead`, x, y, UNIT_SCALE)
+      const folk = k.kind.startsWith('popolo')
+      sprite(c, `${look(k.kind)}_${folk || k.age > .3 ? 'dead' : k.age < .14 ? 'f0' : 'f1'}`, x, y, UNIT_SCALE)
       c.globalAlpha = 1
     }])
   items.sort((a, b) => a[0] - b[0]).forEach(([, f]) => f())

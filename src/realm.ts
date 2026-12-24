@@ -1,29 +1,46 @@
-import { BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, Cost, Res } from './data'
+import { BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, EASE, TREASURE, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, Cost, Res } from './data'
 import { idx, inside } from './path'
 import { decode } from './maps'
-import { Terrain, Building, Mode, Player, RAIDERS, State, KEEPS, onGrid, corner, enlarge, makeTerrain } from './state'
+import { Terrain, Building, Bot, KEEPS, Mode, Player, RAIDERS, State, layout, keepsOf, onGrid, corner, enlarge, makeTerrain } from './state'
+
+export interface Options {
+  lord?: LordId; lords?: LordId[]
+  /** Giocatori umani (di norma due in cooperativa e sfida). */
+  humans?: number
+  desert?: boolean; mission?: number; map?: string; training?: boolean
+  /** Obiettivi secondari già raggiunti nella campagna. */
+  treasure?: number
+}
 
 /** Il regno: edifici, risorse, animo e difese. Le truppe stanno in Game. */
 export class Realm {
   readonly terrain: Terrain[]
   occ = new Map<number, Building>()
   protected enemyField: Float64Array | null = null
+  /** Caselle ingombre di macerie: ci si passa piano. */
+  debris = new Set<number>()
   s: State
 
-  constructor(state?: State, difficulty: Difficulty = 'normale', mode: Mode = 'solo', opts: { lord?: LordId; desert?: boolean; mission?: number; map?: string } = {}) {
+  constructor(state?: State, difficulty: Difficulty = 'normale', mode: Mode = 'solo', opts: Options = {}) {
     const vsBot = mode === 'conquista' || mode === 'coop'
-    const lord = vsBot ? opts.lord ?? (Object.keys(LORDS) as LordId[]).find(k => LORDS[k].level === difficulty)! : undefined
-    if (lord) difficulty = LORDS[lord].level
-    const d = DIFFICULTY[difficulty]
+    const lords = !vsBot ? [] : opts.lords?.length ? opts.lords
+      : [opts.lord ?? (Object.keys(LORDS) as LordId[]).find(k => LORDS[k].level === difficulty) ?? 'fango']
+    const easy = difficulty === 'facilissimo'
+    if (lords.length && !easy) difficulty = LORDS[lords[0]].level
+    const d = DIFFICULTY[difficulty], rich = d.res * (1 + (opts.treasure ?? 0) * TREASURE) * (opts.training ? 3 : 1)
+    const humans = opts.humans ?? (mode === 'coop' || mode === 'sfida' ? 2 : 1)
+    const keeps = layout(mode, humans + lords.length), usual = keeps === KEEPS[mode]
     const player = (): Player => ({
-      res: { legno: 100 * d.res, pietra: 60 * d.res, pane: 80 * d.res, oro: 60 * d.res,
+      res: { legno: 100 * rich, pietra: 60 * rich, pane: 80 * rich, oro: 60 * rich,
         ferro: 0, grano: 0, farina: 0, archi: 6, lance: 6, spade: 2 },
       pop: 8, morale: 60, tax: 1,
     })
     this.s = state ?? {
-      v: 4, mode, players: KEEPS[mode].map(player), bot: vsBot ? KEEPS[mode].length - 1 : undefined,
-      botThink: 0, botAttack: lord ? LORDS[lord].firstAttack : 0, time: 0, lord, desert: opts.desert, mission: opts.mission, map: opts.map,
-      stats: KEEPS[mode].map(() => ({ recruited: 0, lost: 0, razed: 0 })),
+      v: 4, mode, players: keeps.map(player), humans, keeps: usual ? undefined : keeps, training: opts.training,
+      bots: lords.length ? lords.map((lord, i) => ({ p: humans + i, lord, think: 0,
+        attack: opts.training ? 1e9 : LORDS[lord].firstAttack * (easy ? EASE.wait : 1) + i * 90 })) : undefined,
+      time: 0, lord: lords[0], desert: opts.desert, mission: opts.mission, map: opts.map,
+      stats: keeps.map(() => ({ recruited: 0, lost: 0, razed: 0 })),
       buildings: [], units: [], wave: 0, timer: d.firstWave, nextId: 1, over: null, difficulty,
     }
     const old = this.s.v as number
@@ -31,8 +48,15 @@ export class Realm {
     // salvataggi senza le risorse nuove
     for (const p of this.s.players) for (const r of RESOURCES) p.res[r] ??= 0
     this.s.stats ??= this.s.players.map(() => ({ recruited: 0, lost: 0, razed: 0 }))
-    this.terrain = this.s.map ? decode(this.s.map) : makeTerrain(this.s.mode, this.s.desert)
-    if (!state) KEEPS[mode].forEach(([x, y], p) => {
+    // salvataggi di quando il computer era uno solo
+    const past = this.s as State & { bot?: number; botThink?: number; botAttack?: number }
+    if (past.bot !== undefined && !past.bots) {
+      past.bots = [{ p: past.bot, lord: past.lord!, think: past.botThink ?? 0, attack: past.botAttack ?? 0, said: 'start' }]
+      past.humans = past.bot
+    }
+    delete past.bot; delete past.botThink; delete past.botAttack
+    this.terrain = this.s.map ? decode(this.s.map) : makeTerrain(this.s.keeps ?? this.s.mode, this.s.desert)
+    if (!state) keepsOf(this.s).forEach(([x, y], p) => {
       this.add('rocca', x, y, p)
       // il campo di Marte è subito fuori dalla rocca, verso il centro
       this.add('campo', x > MAP / 2 ? x - 7 : x + 5, y - 1, p)
@@ -70,18 +94,20 @@ export class Realm {
   team(owner: number) {
     if (owner === RAIDERS) return 9
     if (this.s.mode === 'sfida') return owner
-    return owner === this.s.bot ? 1 : 0
+    return this.isBot(owner) ? 1 : 0
   }
+  isBot(owner: number) { return !!this.s.bots && owner >= this.s.humans! }
   hostile(a: number, b: number) { return this.team(a) !== this.team(b) }
 
   /** Battuta del signore avversario. */
-  say(key: keyof (typeof LORDS)[LordId]['says']) {
-    if (!this.s.lord) return
-    const lord = LORDS[this.s.lord]
-    this.s.say = { n: (this.s.say?.n ?? 0) + 1, text: `${lord.name}: «${lord.says[key]}»` }
+  say(bot: Bot, key: keyof (typeof LORDS)[LordId]['says']) {
+    const lord = LORDS[bot.lord]
+    bot.said = key
+    this.s.say = { n: (this.s.say?.n ?? 0) + 1, text: `${lord.name}: «${lord.says[key]}»`, lord: bot.lord }
   }
 
   protected reindex() {
+    this.debris = new Set(this.s.rubble?.map(r => r.i))
     this.occ.clear()
     for (const b of this.s.buildings) {
       const n = BUILDINGS[b.kind].size, [bx, by] = corner(b)
@@ -91,6 +117,8 @@ export class Realm {
   }
 
   protected add(kind: BKind, x: number, y: number, owner: number) {
+    const n = BUILDINGS[kind].size
+    if (this.s.rubble) this.s.rubble = this.s.rubble.filter(r => r.i % MAP < Math.floor(x) || r.i % MAP >= x + n || Math.floor(r.i / MAP) < Math.floor(y) || Math.floor(r.i / MAP) >= y + n)
     this.s.buildings.push({ id: this.s.nextId++, kind, x, y, hp: BUILDINGS[kind].hp, active: true, owner })
     this.reindex()
   }
@@ -121,8 +149,18 @@ export class Realm {
     if (!g) return []
     const rows: [string, number, number | undefined][] = [
       ['abitanti', me.pop, g.pop], ['pane', me.res.pane, g.pane], ['oro', me.res.oro, g.oro], ['spade', me.res.spade, g.spade],
+      ['macchine catturate', this.s.stats[p].seized ?? 0, g.catture], ['prigionieri', this.s.stats[p].jailed ?? 0, g.prigionieri],
     ]
     return rows.filter((r): r is [string, number, number] => r[2] !== undefined)
+  }
+
+  /** L'obiettivo secondario della missione è (ancora) rispettato? */
+  bonusMet(p = 0) {
+    const b = this.s.mission === undefined ? undefined : MISSIONS[this.s.mission].bonus
+    if (!b) return false
+    const st = this.s.stats[p], me = this.s.players[p]
+    return this.s.time <= (b.time ?? Infinity) && st.lost <= (b.lost ?? Infinity) && st.razed <= (b.razed ?? Infinity) &&
+      (st.seized ?? 0) >= (b.catture ?? 0) && (st.jailed ?? 0) >= (b.prigionieri ?? 0) && me.res.oro >= (b.oro ?? 0) && me.pop >= (b.pop ?? 0)
   }
 
   /** null se si può costruire, altrimenti il motivo. */
@@ -179,12 +217,44 @@ export class Realm {
       for (const u of this.s.units)
         if (this.occ.get(u.tile) === b && !this.hostile(u.owner, b.owner)) u.hp -= UNITS[u.kind].hp * 0.3
     if (b.hp <= 0) this.s.stats[b.owner].razed++
+    if (b.hp <= 0 && (b.kind === 'muro' || b.kind === 'porta' || b.kind === 'torre')) this.crumble(b)
     this.s.buildings = this.s.buildings.filter(o => o !== b)
     this.reindex()
     if (b.kind !== 'rocca' || this.s.over) return
     if (this.s.mode === 'solo') { this.s.over = 'sconfitta'; return }
-    this.s.over = 'vittoria'
-    this.s.winner = this.team(b.owner) === 0 ? 1 : 0
+    // chi perde la rocca esce; vince la squadra che resta sola
+    this.s.players[b.owner].out = true
+    const left = new Set(this.s.buildings.filter(o => o.kind === 'rocca').map(o => this.team(o.owner)))
+    if (left.size <= 1) { this.s.over = 'vittoria'; this.s.winner = [...left][0]; return }
+    for (const u of this.s.units) if (u.owner === b.owner) u.hp = 0
+    this.s.buildings = this.s.buildings.filter(o => o.owner !== b.owner)
+    this.reindex()
+  }
+
+  /** Il muro crolla: ferisce chi è a ridosso e lascia una breccia ingombra di macerie. */
+  private crumble(b: Building) {
+    const n = BUILDINGS[b.kind].size
+    this.s.rubble ??= []
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) this.s.rubble.push({ i: idx(b.x + x, b.y + y), t: this.s.time + RUBBLE.time })
+    const c = (n - 1) / 2
+    for (const u of this.s.units) if (Math.hypot(u.x - b.x - c, u.y - b.y - c) <= c + 1) u.hp -= RUBBLE.dmg
+  }
+
+  /** Abitanti senza lavoro né armi. */
+  hands(p = 0) { return this.s.players[p].pop - this.workers(p) - this.crewUsed(p) }
+  jailRoom(p = 0) { return this.owned(p).filter(b => b.kind === 'prigione').length * JAIL.room }
+
+  /** Prigionieri: riscatto in oro, oppure accolti tra gli abitanti. */
+  freePrisoners(how: 'riscatto' | 'accogli', p = 0): string | null {
+    const me = this.s.players[p], n = me.prisoners ?? 0
+    if (!n) return 'Nessun prigioniero'
+    if (how === 'riscatto') { me.res.oro += n * JAIL.ransom; me.prisoners = 0; return null }
+    const take = Math.min(n, Math.floor(this.housing(p) - me.pop), Math.floor(me.res.pane / JAIL.bread))
+    if (take < 1) return me.res.pane < JAIL.bread ? 'Serve pane' : 'Mancano case'
+    me.pop += take
+    me.prisoners = n - take
+    me.res.pane -= take * JAIL.bread
+    return null
   }
 
   protected owned(p: number) { return this.s.buildings.filter(b => b.owner === p) }
@@ -202,7 +272,7 @@ export class Realm {
     if (!b || b.kind !== 'torre' || b.owner !== p) return 'Serve una tua torre'
     if (b.ballista) return 'Balista già montata'
     if (!this.owned(p).some(o => o.kind === d.from)) return `Costruisci: ${BUILDINGS[d.from!].name}`
-    if (this.s.players[p].pop - this.workers(p) - this.crewUsed(p) < (d.crew ?? 1)) return 'Abitanti liberi insufficienti'
+    if (this.hands(p) < (d.crew ?? 1)) return 'Abitanti liberi insufficienti'
     if (!this.canAfford(d.cost, p)) return 'Risorse insufficienti'
     return null
   }
@@ -313,10 +383,15 @@ export class Realm {
   moraleTarget(p = 0) { return Math.max(0, Math.min(100, this.mood(p).reduce((n, [, v]) => n + v, 0))) }
 
   /** Fattore paura: le gogne fanno lavorare di più, i giardini di meno. */
-  zeal(p = 0) { return 1 + this.counted(p, 'giardino') * FEAR.giardino + this.counted(p, 'gogna') * FEAR.gogna }
+  zeal(p = 0) { return 1 + this.counted(p, 'giardino') * FEAR.giardino + this.counted(p, 'gogna') * FEAR.gogna + (this.s.players[p].prisoners ?? 0) * JAIL.zeal }
 
   protected economy(p: number, dt: number) {
     const s = this.s.players[p]
+    if (s.out) return
+    if (s.prisoners) {
+      s.prisoners = Math.min(s.prisoners, this.jailRoom(p))
+      s.res.pane = Math.max(0, s.res.pane - s.prisoners * JAIL.eat * dt)
+    }
     let free = s.pop - this.crewUsed(p)
     const zeal = this.zeal(p)
     const harvest = this.season()[1] * ((this.s.famine ?? 0) > this.s.time ? .5 : 1)

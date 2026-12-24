@@ -8,7 +8,7 @@ export const PRICES: Partial<Record<Res, [buy: number, sell: number]>> = {
 }
 export type Cost = Partial<Record<Res, number>>
 export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'fossato' | 'ponte' | 'officina' | 'campo'
-  | 'taverna' | 'cappella' | 'giardino' | 'gogna' | 'pece'
+  | 'taverna' | 'cappella' | 'giardino' | 'gogna' | 'pece' | 'prigione'
   | 'fattoria' | 'mulino' | 'forno' | 'miniera' | 'arcaio' | 'lanciaio' | 'fabbro' | 'mercato'
 export type UKind =
   | 'arciere' | 'balestriere' | 'lanciere' | 'picchiere' | 'spadaccino' | 'cavaliere'
@@ -38,6 +38,7 @@ export const BUILDINGS: Record<BKind, BDef> = {
   cappella: { name: 'Cappella', size: 2, hp: 250, cost: { legno: 20, pietra: 25 } },
   giardino: { name: 'Giardino', size: 1, hp: 60, cost: { legno: 6 } },
   gogna: { name: 'Gogna', size: 1, hp: 80, cost: { legno: 8 } },
+  prigione: { name: 'Prigione', size: 2, hp: 350, cost: { legno: 15, pietra: 30 } },
   pece: { name: 'Fossa di pece', size: 1, hp: 50, cost: { legno: 6 } },
   fattoria: { name: 'Fattoria', size: 2, hp: 100, cost: { legno: 15 }, workers: 1, produces: 'grano', rate: 0.8 },
   mulino: { name: 'Mulino', size: 2, hp: 180, cost: { legno: 25, pietra: 10 }, workers: 2, produces: 'farina', rate: 1.2, needs: { res: 'grano', per: 1 } },
@@ -94,6 +95,13 @@ export const RANK_BONUS = .2
 /** Olio bollente sulle porte. */
 export const OIL = { cost: { legno: 15, oro: 10 }, uses: 3, dmg: 45, radius: 1.8, gap: 6 }
 
+/** Prigionieri: quanti per prigione, probabilità di prenderne uno in mischia, riscatto, pane per accoglierlo. */
+export const JAIL = { room: 8, chance: .35, ransom: 12, bread: 5, eat: .05, zeal: .02 }
+/** Sotto questa quota di resistenza una macchina presa in mischia cambia padrone. */
+export const SEIZE = .4
+/** Macerie delle mura abbattute: durata, danno a chi è sotto, lentezza nell'attraversarle. */
+export const RUBBLE = { time: 90, dmg: 12, slow: .5 }
+
 const own = { siege: 1, enemy: false, from: 'caserma' as BKind }
 const engine = { siege: 1, enemy: false, from: 'officina' as BKind, machine: true }
 const foe = { cost: {}, siege: 1, enemy: true }
@@ -144,7 +152,7 @@ export const TOWER_BONUS = 2
 /** Gittata in più per chi tira da una torre (dalle mura: TOWER_BONUS). */
 export const KEEP_BONUS = 3
 
-export type Difficulty = 'facile' | 'normale' | 'difficile'
+export type Difficulty = 'facilissimo' | 'facile' | 'normale' | 'difficile'
 export const DIFFICULTY: Record<Difficulty, {
   name: string; about: string; enemies: number; firstWave: number; gap: number; res: number
   /** Tipi di nemico schierati. */
@@ -152,6 +160,8 @@ export const DIFFICULTY: Record<Difficulty, {
   /** Di quante ondate sono anticipati i tipi oltre al predone. */
   early: number
 }> = {
+  facilissimo: { name: 'Contadino', about: 'poche ondate leggere, scorte abbondanti', enemies: 0.35, firstWave: 360, gap: 150, res: 2.2,
+    foes: ['predone', 'fromboliere'], early: 0 },
   facile: { name: 'Scudiero', about: 'avversario lento, truppe leggere', enemies: 0.6, firstWave: 240, gap: 105, res: 1.5,
     foes: ['predone', 'fromboliere', 'incursore', 'ariete'], early: 0 },
   normale: { name: 'Cavaliere', about: 'avversario regolare, anche macchine', enemies: 1, firstWave: 150, gap: WAVE_GAP, res: 1,
@@ -198,18 +208,52 @@ export const MOOD = { taverna: { each: 8, max: 2 }, cappella: { each: 8, max: 2 
 /** Fattore paura: variazione della produzione per ogni giardino o gogna. */
 export const FEAR = { giardino: -0.05, gogna: 0.08 }
 
+/** Quanto si indeboliscono i signori con l'aiuto “molto facile”. */
+export const EASE = { think: 1.8, army: .5, wait: 1.7 }
+
 /** Traguardi di una missione; le ondate vanno superate tutte. */
-export interface Goal { pop?: number; pane?: number; oro?: number; spade?: number; waves?: number; conquest?: boolean }
-export interface Mission { name: string; brief: string; goal: Goal; lord?: LordId; difficulty?: Difficulty; desert?: boolean }
+export interface Goal { pop?: number; pane?: number; oro?: number; spade?: number; catture?: number; prigionieri?: number; waves?: number; conquest?: boolean }
+/** Obiettivo secondario: tutte le condizioni date vanno rispettate alla vittoria. */
+export interface Bonus { text: string; time?: number; lost?: number; razed?: number; catture?: number; prigionieri?: number; oro?: number; pop?: number }
+export interface Mission { name: string; brief: string; goal: Goal; bonus: Bonus; lords?: LordId[]; difficulty?: Difficulty; desert?: boolean; map?: string }
+/** Risorse di partenza in più per ogni obiettivo secondario già raggiunto. */
+export const TREASURE = .04
 
 export const MISSIONS: Mission[] = [
-  { name: 'Le prime pietre', brief: 'Fate crescere il borgo: case, boscaioli e orti.', goal: { pop: 20, pane: 120 }, difficulty: 'facile' },
-  { name: 'Grano e farina', brief: 'Fattoria, mulino e forno: il pane abbonda solo così.', goal: { pop: 26, pane: 220 }, difficulty: 'facile' },
-  { name: 'I razziatori', brief: 'Reclutate soldati e respingete tre ondate.', goal: { waves: 3 }, difficulty: 'facile' },
-  { name: 'Il fortino nel fango', brief: 'Abbattete la rocca del Barone Fango.', goal: { conquest: true }, lord: 'fango' },
-  { name: 'Lame per il re', brief: 'Miniera e fabbro: forgiate dieci spade.', goal: { spade: 10 }, difficulty: 'normale' },
-  { name: 'Il prezzo del deserto', brief: 'Accumulate oro: tasse e mercato.', goal: { oro: 500 }, difficulty: 'normale', desert: true },
-  { name: 'La Dama di Ferro', brief: 'Portate le macchine sotto le sue mura.', goal: { conquest: true }, lord: 'ferro' },
-  { name: 'L’ombra del Corvo', brief: 'Resistete ai suoi cavalieri e colpite la sua rocca.', goal: { conquest: true }, lord: 'corvo' },
-  { name: 'Le sabbie del Visir', brief: 'L’ultimo assedio.', goal: { conquest: true }, lord: 'visir', desert: true },
+  { name: 'Le prime pietre', brief: 'Fate crescere il borgo: case, boscaioli e orti.', goal: { pop: 20, pane: 120 }, difficulty: 'facile',
+    bonus: { text: 'finite in meno di 5 minuti', time: 300 } },
+  { name: 'Grano e farina', brief: 'Fattoria, mulino e forno: il pane abbonda solo così.', goal: { pop: 26, pane: 220 }, difficulty: 'facile',
+    bonus: { text: 'mettete da parte 100 monete', oro: 100 } },
+  { name: 'I razziatori', brief: 'Reclutate soldati e respingete tre ondate.', goal: { waves: 3 }, difficulty: 'facile',
+    bonus: { text: 'non perdete edifici', razed: 0 } },
+  { name: 'Il fortino nel fango', brief: 'Abbattete la rocca del Barone Fango.', goal: { conquest: true }, lords: ['fango'],
+    bonus: { text: 'perdete al massimo 15 soldati', lost: 15 } },
+  { name: 'Lame per il re', brief: 'Miniera e fabbro: forgiate dieci spade.', goal: { spade: 10 }, difficulty: 'normale',
+    bonus: { text: 'arrivate a 30 abitanti', pop: 30 } },
+  { name: 'Il prezzo del deserto', brief: 'Accumulate oro: tasse e mercato.', goal: { oro: 500 }, difficulty: 'normale', desert: true,
+    bonus: { text: 'finite in meno di 12 minuti', time: 720 } },
+  { name: 'La Dama di Ferro', brief: 'Portate le macchine sotto le sue mura.', goal: { conquest: true }, lords: ['ferro'],
+    bonus: { text: 'catturate una sua macchina', catture: 1 } },
+  { name: 'L’ombra del Corvo', brief: 'Resistete ai suoi cavalieri e colpite la sua rocca.', goal: { conquest: true }, lords: ['corvo'],
+    bonus: { text: 'perdete al massimo 5 edifici', razed: 5 } },
+  { name: 'Le sabbie del Visir', brief: 'Il primo grande assedio.', goal: { conquest: true }, lords: ['visir'], desert: true,
+    bonus: { text: 'finite in meno di 30 minuti', time: 1800 } },
+  { name: 'Le celle vuote', brief: 'Costruite una prigione e fate dieci prigionieri: si prendono solo in mischia.', goal: { waves: 3, prigionieri: 10 }, difficulty: 'normale',
+    bonus: { text: 'non perdete edifici', razed: 0 } },
+  { name: 'Il fiume conteso', brief: 'Due guadi soltanto: difendeteli, poi passate.', goal: { conquest: true }, lords: ['ferro'], map: 'fiume',
+    bonus: { text: 'prendete cinque prigionieri', prigionieri: 5 } },
+  { name: 'Macchine altrui', brief: 'Danneggiate le macchine d’assedio in mischia: sotto il 40% passano a voi.', goal: { waves: 5, catture: 3 }, difficulty: 'normale',
+    bonus: { text: 'catturatene sei', catture: 6 } },
+  { name: 'Due baroni', brief: 'Fango e Corvo si sono alleati. Non aspettateli insieme.', goal: { conquest: true }, lords: ['fango', 'corvo'],
+    bonus: { text: 'finite in meno di 35 minuti', time: 2100 } },
+  { name: 'Inverno di fame', brief: 'Quaranta abitanti e quattrocento pani, mentre i razziatori premono.', goal: { pop: 40, pane: 400, waves: 6 }, difficulty: 'normale',
+    bonus: { text: 'perdete al massimo 20 soldati', lost: 20 } },
+  { name: 'Le gole', brief: 'Pochi passi tra le rocce: chi li tiene comanda.', goal: { conquest: true }, lords: ['corvo', 'ferro'], map: 'gole',
+    bonus: { text: 'prendete dieci prigionieri', prigionieri: 10 } },
+  { name: 'Oro e sabbia', brief: 'Mille monete sotto assedio.', goal: { oro: 1000, waves: 7 }, difficulty: 'difficile', desert: true,
+    bonus: { text: 'perdete al massimo 10 edifici', razed: 10 } },
+  { name: 'La selva nera', brief: 'Il Visir si nasconde oltre la foresta.', goal: { conquest: true }, lords: ['visir'], map: 'selva',
+    bonus: { text: 'catturate due macchine', catture: 2 } },
+  { name: 'Tre corone', brief: 'Ferro, Corvo e Visir insieme. L’ultimo assedio.', goal: { conquest: true }, lords: ['ferro', 'corvo', 'visir'],
+    bonus: { text: 'finite in meno di un’ora', time: 3600 } },
 ]

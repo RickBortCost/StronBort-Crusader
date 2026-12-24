@@ -1,5 +1,5 @@
 import { tickFolk } from './folk'
-import { BUILDINGS, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, sight, PRICES, UKind } from './data'
+import { BUILDINGS, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, JAIL, RUBBLE, SEIZE, sight, PRICES, UKind } from './data'
 import { distanceField, findPath, nextStep, idx, inside, DIRS } from './path'
 import { think } from './bot'
 import { Realm } from './realm'
@@ -19,7 +19,7 @@ export class Game extends Realm {
     // i comandi possono arrivare dalla rete: si controlla tutto
     const tile = (x: unknown, y: unknown) => Number.isInteger(x) && Number.isInteger(y) && inside(x as number, y as number)
     const half = (x: unknown, y: unknown) => Number.isInteger((x as number) * 2) && Number.isInteger((y as number) * 2) && inside(x as number, y as number)
-    if (!this.s.players[p] || this.s.over || !c) return 'Comando non valido'
+    if (!this.s.players[p] || this.s.players[p].out || this.s.over || !c) return 'Comando non valido'
     switch (c.k) {
       case 'build':
         if (!Object.hasOwn(BUILDINGS, c.kind) || c.kind === 'rocca' || !(onGrid(c.kind) ? tile : half)(c.x, c.y)) break
@@ -43,6 +43,9 @@ export class Game extends Realm {
       case 'demolish':
         if (!tile(c.x, c.y)) break
         return this.demolish(c.x, c.y, p) ? null : 'Niente da demolire'
+      case 'prisoners':
+        if (c.v !== 'riscatto' && c.v !== 'accogli') break
+        return this.freePrisoners(c.v, p)
       case 'recruit':
         if (!Object.hasOwn(UNITS, c.kind) || UNITS[c.kind].enemy || !UNITS[c.kind].from) break
         return this.recruit(c.kind, p)
@@ -74,7 +77,7 @@ export class Game extends Realm {
     s.caravan = s.time + CARAVAN.every
     s.players.forEach((_, p) => {
       const keep = this.owned(p).find(b => b.kind === 'rocca')
-      if (p === s.bot || !keep || !this.owned(p).some(b => b.kind === 'mercato')) return
+      if (this.isBot(p) || !keep || !this.owned(p).some(b => b.kind === 'mercato')) return
       if (s.units.some(u => u.owner === p && u.kind === 'carovana')) return
       // parte dal bordo più vicino alla rocca
       const edges: [number, number][] = [[1, keep.y], [MAP - 2, keep.y], [keep.x, 1], [keep.x, MAP - 2]]
@@ -125,7 +128,7 @@ export class Game extends Realm {
     const barracks = this.owned(p).find(b => b.kind === from)
     if (this.s.over) return 'Partita finita'
     if (!barracks) return `Costruisci: ${BUILDINGS[from].name}`
-    if (this.s.players[p].pop - this.workers(p) - this.crewUsed(p) < (d.crew ?? 1)) return 'Abitanti liberi insufficienti'
+    if (this.hands(p) < (d.crew ?? 1)) return 'Abitanti liberi insufficienti'
     if (!this.canAfford(d.cost, p)) return 'Risorse insufficienti'
     const spot = this.freeAround(barracks)
     if (spot === null) return `${BUILDINGS[from].name}: uscita bloccata`
@@ -175,7 +178,7 @@ export class Game extends Realm {
   private raidCost = (i: number) => {
     if (this.blockedTerrain(i)) return Infinity
     const b = this.occ.get(i)
-    return !b || b.ramp || isOpen(b) ? 1 : 4 + b.hp / 25
+    return !b || b.ramp || isOpen(b) ? (this.debris.has(i) ? 1.6 : 1) : 4 + b.hp / 25
   }
 
   /** Mura o torre amiche. */
@@ -195,7 +198,7 @@ export class Game extends Realm {
     return (from: number, to: number) => {
       if (this.blockedTerrain(to)) return Infinity
       const b = this.occ.get(to)
-      if (!b || isOpen(b)) return 1
+      if (!b || isOpen(b)) return this.debris.has(to) ? 1.6 : 1
       if (b.kind === 'fossato' && UNITS[u.kind].digger) return 2
       if (this.hostile(u.owner, b.owner)) return b.ramp ? 1 : 4 + b.hp / 25
       if (b.kind === 'porta') return 1
@@ -332,10 +335,13 @@ export class Game extends Realm {
     this.year(s.time - dt)
     this.blaze(dt)
     s.players.forEach((_, p) => this.economy(p, dt))
-    if (s.bot !== undefined) think(this, dt)
+    for (const b of s.bots ?? []) if (!s.players[b.p].out) think(this, b, dt)
+    if (s.rubble?.some(r => r.t < s.time)) { s.rubble = s.rubble.filter(r => r.t >= s.time); this.reindex() }
 
     const waves = s.mode === 'solo'
-    if (waves && s.wave < this.waveCount) {
+    // se mancano ancora catture o prigionieri i razziatori continuano ad arrivare
+    const gathered = () => this.progress().every(([, have, need]) => have >= need)
+    if (waves && (s.wave < this.waveCount || ((this.goal?.catture || this.goal?.prigionieri) && !gathered()))) {
       s.timer -= dt
       if (s.timer <= 0) { this.spawnWave(); s.timer = DIFFICULTY[s.difficulty ?? 'normale'].gap }
     }
@@ -355,9 +361,8 @@ export class Game extends Realm {
     s.units = s.units.filter(u => u.hp > 0)
 
     const raided = s.wave >= this.waveCount && !s.units.some(u => u.owner === RAIDERS)
-    const gathered = this.progress().every(([, have, need]) => have >= need)
     // le missioni di conquista finiscono solo abbattendo la rocca
-    if (waves && !s.over && raided && gathered) s.over = 'vittoria'
+    if (waves && !s.over && raided && gathered()) s.over = 'vittoria'
   }
 
   private act(u: Unit, dt: number) {
@@ -427,7 +432,7 @@ export class Game extends Realm {
     // salire e scendere dalle mura è lento
     const from = idx(Math.round(u.x), Math.round(u.y))
     const climbing = !!this.wallAt(u.tile, u.owner) !== !!this.wallAt(from, u.owner)
-    const go = UNITS[u.kind].speed * dt * (climbing ? 0.5 : 1)
+    const go = UNITS[u.kind].speed * dt * (climbing ? 0.5 : this.debris.has(u.tile) ? RUBBLE.slow : 1)
     if (len <= go) { u.x = tx; u.y = ty }
     else { u.x += dx / len * go; u.y += dy / len * go }
     return true
@@ -495,6 +500,10 @@ export class Game extends Realm {
   /** Colpo ravvicinato a un edificio. */
   private batter(u: Unit, b: Building) {
     // la scala appoggiata resta: il muro diventa un passaggio
+    if (u.kind === 'torreassedio' && b.kind === 'muro') {
+      b.ramp = true; u.hp = 0; this.enemyField = null
+      return
+    }
     if (u.kind === 'scalatore') {
       if (b.kind === 'muro') { b.ramp = true; u.hp = 0; this.enemyField = null }
       return
@@ -518,10 +527,17 @@ export class Game extends Realm {
       // le mura riparano; dall'alto, in mischia, si colpisce a metà
       const wall = this.wallAt(o.tile, o.owner)
       const cover = wall && !high ? (wall.kind === 'torre' ? 0.35 : 0.5) : d.range < 2 && high && !wall ? 0.5 : 1
-      const alive = o.hp > 0
-      o.hp -= d.dmg * (1 + RANK_BONUS * rankOf(u)) * cover * (d.pierce ? 1 : 1 - (t.armor ?? 0)) * (t.mounted ? d.antiCavalry ?? 1 : 1)
+      const alive = o.hp > 0, hand = d.range <= 2 && !d.machine && !!this.s.players[u.owner]
+      const dmg = d.dmg * (1 + RANK_BONUS * rankOf(u)) * cover * (d.pierce ? 1 : 1 - (t.armor ?? 0)) * (t.mounted ? d.antiCavalry ?? 1 : 1)
+      // una macchina malridotta, raggiunta a piedi, cambia padrone
+      if (alive && hand && t.machine && o.kind !== 'carovana' && o.hp - dmg <= t.hp * SEIZE && this.hands(u.owner) >= (t.crew ?? 1)) return this.seize(u, o)
+      o.hp -= dmg
       if (alive && o.hp <= 0) {
-        const before = rankOf(u)
+        const before = rankOf(u), me = this.s.players[u.owner]
+        if (hand && !t.machine && (me.prisoners ?? 0) < this.jailRoom(u.owner) && this.random() < JAIL.chance) {
+          me.prisoners = (me.prisoners ?? 0) + 1
+          this.s.stats[u.owner].jailed = (this.s.stats[u.owner].jailed ?? 0) + 1
+        }
         u.kills = (u.kills ?? 0) + 1
         if (rankOf(u) > before) u.hp = Math.min(d.hp, u.hp + d.hp / 2)
       }
@@ -531,6 +547,16 @@ export class Game extends Realm {
         if (this.hostile(u.owner, o.owner) && Math.hypot(o.x - target.x, o.y - target.y) <= d.splash) hit(o)
     } else hit(target)
     if (d.range > 2) this.shoot(u, target.x, target.y)
+  }
+
+  private seize(u: Unit, o: Unit) {
+    if (this.s.stats[o.owner]) this.s.stats[o.owner].lost++
+    this.s.stats[u.owner].seized = (this.s.stats[u.owner].seized ?? 0) + 1
+    o.hp = Math.max(o.hp, UNITS[o.kind].hp * SEIZE)
+    o.owner = u.owner
+    o.goal = null; o.post = o.tile; o.cd = UNITS[o.kind].cooldown
+    delete o.amove; delete o.patrol
+    this.paths.delete(o.id)
   }
 
   /** Tiro su un edificio: quello dato, o il nemico più vicino a portata. */
@@ -578,13 +604,6 @@ export class Game extends Realm {
     if (!b || b.ramp || isOpen(b) || (b.kind === 'fossato' && UNITS[u.kind].digger)) {
       if (this.claim(u, i)) this.settle(u, dt)
       else if ((u.wait += dt) > 1.5) this.swap(u, i)
-      return
-    }
-    // la torre d'assedio si accosta al muro e diventa un passaggio
-    if (u.kind === 'torreassedio' && b.kind === 'muro') {
-      b.ramp = true
-      u.hp = 0
-      this.enemyField = null
       return
     }
     this.batter(u, b)

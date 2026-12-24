@@ -12,7 +12,7 @@ npm run build   # dist/
 npm run test:ui # prove dell'interfaccia (dopo la build; serve `npx playwright install chromium`)
 ```
 
-**Obiettivo:** abbattere la rocca avversaria (*Conquista*, contro il computer, o in due). *Assedio a ondate*: resistere a 8 ondate.
+**Obiettivo:** abbattere la rocca avversaria (*Conquista*, contro uno, due o tre signori, o in rete fino a quattro). *Assedio a ondate*: resistere a 8 ondate.
 
 | Azione | PC | Mobile |
 |---|---|---|
@@ -31,19 +31,23 @@ Le reclute si schierano al **campo di Marte**. I soldati a piedi salgono su **mu
 
 **Avversari:** Barone Fango (facile), Dama di Ferro (mura e catapulte), Conte Corvo (cavalleria, assalti continui), Visir delle Sabbie (difficile, ricco, trabucchi e pece).
 
+**Assedi:** le mura abbattute feriscono chi è sotto e lasciano una **breccia** che si attraversa piano finché restano le macerie; ricostruirci sopra la chiude. Una **macchina nemica** sotto il 40% di resistenza, colpita in mischia, passa a voi se avete abitanti liberi. Con una **prigione** la mischia può fare **prigionieri**: aumentano la produzione, oppure si riscattano o si accolgono tra gli abitanti.
+
 **Popolo:** taverne e cappelle alzano l'animo; giardini (+animo, −lavoro) e gogne (il contrario) sono il fattore paura. La **fossa di pece** è invisibile al nemico e si incendia se hai un arciere a tiro. Nel **deserto** gli orti crescono solo nelle oasi.
 
 **Economia:** il pane viene dagli orti o dalla catena fattoria → mulino → forno. Le truppe chiedono armi: arcaio (archi), lanciaio (lance), miniera e fabbro (spade). Il **mercato** compra e vende a lotti e attira **carovane** cariche d'oro, da difendere lungo la strada. Le **stagioni** cambiano i raccolti; in autunno può arrivare una carestia.
 
-**Campagna:** 9 missioni in sequenza, di raccolta, difesa e conquista; i progressi restano nel browser, con medaglia e tempo migliore.
+**Campagna:** 18 missioni in sequenza, di raccolta, difesa e conquista, ognuna con un obiettivo secondario che dà il 4% di scorte in più nelle missioni. I progressi restano nel browser, con medaglia e tempo migliore.
 
-**Mappe:** cinque predefinite e un editor (esporta/importa). **Salvataggi:** tre caselle e file. La prima missione ha una guida passo passo.
+**Per cominciare:** *Addestramento* è una guida completa contro un avversario che non attacca; il grado *Contadino* e l'opzione *molto facile* rallentano gli avversari.
+
+**Mappe:** cinque predefinite e un editor (esporta/importa). **Salvataggi:** tre caselle e file. 
 
 **Qualità grafica** (Opzioni): *alta* usa WebGL, popolani in giro, giorno/notte e meteo (questi due solo su computer); *bassa* è più leggera e carica immagini a metà risoluzione. La versione pubblicata si può installare come app e funziona senza rete.
 
 ## Grafica
 
-Edifici, personaggi e macchine sono modelli 3D originali, pre-renderizzati con Blender. Materiali, cielo, alberi, rocce ed erba sono scansioni di [Poly Haven](https://polyhaven.com) con licenza CC0, scaricate dallo script. Anche il terreno è reso in 3D, in lastre che si ripetono senza giunture. Per rigenerare tutto (Python 3.13; circa un'ora e mezza con 4 core):
+Edifici, personaggi e macchine sono modelli 3D originali, pre-renderizzati con Blender. Materiali, cielo, alberi, rocce ed erba sono scansioni di [Poly Haven](https://polyhaven.com) con licenza CC0, scaricate dallo script. Anche il terreno è reso in 3D, in lastre che si ripetono senza giunture. Per rigenerare tutto (Python 3.13; circa tre ore con 4 core):
 
 ```bash
 pip install bpy pillow
@@ -52,9 +56,9 @@ for i in 0 1 2 3; do python tools/render_sprites.py --shard $i/4 & done; wait
 python tools/render_sprites.py --pack
 ```
 
-## Multigiocatore (2 giocatori)
+## Multigiocatore (2-4 giocatori)
 
-Modalità **cooperativa** (insieme contro il computer) o **sfida** (abbatti la rocca avversaria). L'host esegue la partita; l'ospite invia i comandi. Se l'ospite si scollega la partita si ferma e può riprendere. Le partite in rete non vengono salvate.
+Modalità **cooperativa** (alleati contro uno o più signori) o **sfida** (tutti contro tutti). Chi perde la rocca esce; vince l'ultima squadra rimasta. L'host esegue la partita; gli ospiti inviano i comandi. Se un ospite si scollega la partita si ferma: può rientrare al suo posto, oppure l'host prosegue senza di lui. L'host può riprendere l'ultima partita.
 
 ### LAN / Wi-Fi
 
@@ -63,10 +67,10 @@ npm install
 npm run lan        # porta 8080, o PORT=9000 npm run lan
 ```
 
-Il terminale mostra l'indirizzo di rete. Entrambi lo aprono; uno sceglie *Multigiocatore › Ospita*, l'altro *Partecipa* e scrive il codice di 4 caratteri. Il firewall deve consentire la porta. Il traffico non è cifrato e chiunque sulla rete con il codice può entrare.
+Il terminale mostra l'indirizzo di rete. Tutti lo aprono; uno sceglie *Multigiocatore › Ospita*, gli altri *Partecipa* e scrivono il codice di 4 caratteri. Il firewall deve consentire la porta. Il traffico non è cifrato e chiunque sulla rete con il codice può entrare.
 
 ### WebRTC
 
-Collegamento diretto, anche senza server LAN (basta che entrambi aprano il gioco): l'host invia un codice, l'ospite risponde con un altro. Di base funziona sulla stessa rete. *Anche via Internet* usa un server STUN di Google, che vede gli indirizzi IP; senza un server TURN alcune reti non si collegano.
+Collegamento diretto, anche senza server LAN (basta che tutti aprano il gioco): l'host invia un codice e l'ospite risponde con un altro, una coppia di codici per ogni ospite. Di base funziona sulla stessa rete. *Anche via Internet* usa un server STUN di Google, che vede gli indirizzi IP; senza un server TURN alcune reti non si collegano.
 
 La scheda dell'host deve restare aperta: in secondo piano il browser la rallenta.

@@ -1,5 +1,5 @@
 import { BUILDINGS, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, LORDS, LordId, MISSIONS, RESOURCES, BKind, UKind } from './data'
-import { Building, Command, Game, KEEPS, Mode, State, Terrain, onGrid } from './game'
+import { Building, Command, Game, MAX_REALMS, Mode, State, Terrain, keepsOf, layout, onGrid } from './game'
 import { createGL } from './glcanvas'
 import { settings, saveSettings } from './settings'
 import { play, speak, unlock } from './audio'
@@ -13,9 +13,10 @@ import { drawMinimap, minimapToWorld } from './minimap'
 import { icon, price, Icon } from './icons'
 import { Host, TAXES, updatePopup } from './popup'
 import { attacked, watch } from './alarm'
-import { clockText, keepRecord, medal, records } from './records'
+import { bonusCount, clockText, hasBonus, keepBonus, keepRecord, medal, records } from './records'
 import { Army, GROUPS, armyPanel, saveGroup, recallGroup } from './army'
 import { Link, lanLink, rtcHost, rtcJoin, roomCode } from './net'
+import { colorOf } from './render'
 
 const SAVE = 'regni-di-brace'
 const CAMPAIGN = 'regni-di-brace-campagna'
@@ -55,6 +56,9 @@ let focus: number | null = null
 let newMode: Mode = 'conquista'
 /** Terreno della prossima partita. */
 let desert = false
+/** I signori della prossima conquista, e l'aiuto per chi comincia. */
+let foes: LordId[] = ['fango']
+let easy = false
 /** Mappa della prossima partita: id di una predefinita, oppure "tua:nome". */
 let mapChoice = 'pianura'
 let paused = false
@@ -69,24 +73,45 @@ function load(): Game | null {
   } catch { return null }
 }
 // --- multigiocatore ---
-interface Session { role: 'host' | 'client'; link: Link; peer: boolean; started: boolean }
+interface Session {
+  role: 'host' | 'client'; link: Link; started: boolean
+  /** Host: posti collegati, e a quale regno corrisponde ogni posto. */
+  peers: Set<number>; seats: Map<number, number>
+  /** Host: si gioca anche se manca qualcuno. */
+  go: boolean
+  /** Il mio regno. */
+  p: number
+  /** Cambia a ogni partita: l'ospite capisce quando ricominciare da capo. */
+  id: number
+}
 let net: Session | null = null
 /** Impostazioni della stanza e codici di collegamento. */
-const lobby = { mode: 'coop' as Mode, lord: 'ferro' as LordId, via: 'lan' as 'lan' | 'rtc', stun: false,
+const lobby = { mode: 'coop' as Mode, lords: ['ferro'] as LordId[], humans: 2, via: 'lan' as 'lan' | 'rtc', stun: false,
   room: '', offer: '', answer: '', status: '' }
 let acceptAnswer: ((code: string) => Promise<void>) | null = null
+/** WebRTC: prepara il codice per il prossimo ospite. */
+let invite: (() => Promise<void>) | null = null
+const ALL_LORDS = Object.keys(LORDS) as LordId[]
+const guests = () => (net?.started ? game.s.humans ?? 2 : lobby.humans) - 1
+const present = () => !!net && (net.role === 'client' || net.peers.size >= guests())
 /** Cambia a ogni collegamento: le risposte di tentativi superati si ignorano. */
 let attempt = 0
 
-const me = () => net?.role === 'client' && game.s.players.length > 1 ? 1 : 0
+const me = () => net && game.s.players.length > net.p ? net.p : 0
 function centre() {
   focus = null
-  const [x, y] = KEEPS[game.s.mode][me()]
+  const [x, y] = keepsOf(game.s)[me()]
   ;[cam.x, cam.y] = toWorld(x + 1, y + 1)
 }
 
 function sendState() {
-  if (net?.role === 'host' && net.peer) net.link.send({ t: 'state', s: game.s, shots: game.shots, paused })
+  if (net?.role === 'host' && net.started && net.peers.size)
+    // la mappa non cambia: viaggia solo a inizio partita
+    net.link.send({ t: 'state', id: net.id, s: { ...game.s, map: undefined }, shots: game.shots, paused })
+}
+/** Tutto lo stato, con il regno assegnato: a chi entra o quando si ricomincia. */
+function welcome(seat: number) {
+  if (net?.role === 'host' && net.started) net.link.send({ t: 'start', id: net.id, p: net.seats.get(seat), s: game.s, shots: game.shots, paused }, seat)
 }
 
 // --- simulazione a parte, per le partite in solitaria ---
@@ -135,7 +160,7 @@ function leave() {
   resume = null
   net?.link.close()
   net = null
-  acceptAnswer = null
+  acceptAnswer = invite = null
   const s = load()
   game = s ?? new Game()
   hasGame = !!s && !s.s.over
@@ -144,49 +169,96 @@ function leave() {
   centre()
 }
 
-function onMessage(msg: any) {
+let asked = 0
+function onMessage(msg: any, seat: number) {
   if (!net || !msg) return
   if (net.role === 'host') {
+    const p = net.seats.get(seat)
+    if (p === undefined) return
     if (msg.t === 'cmd') {
-      const err = game.command(1, msg.cmd)
-      if (err && (msg.cmd?.k === 'recruit' || msg.cmd?.k === 'order')) net.link.send({ t: 'msg', text: err })
+      const err = game.command(p, msg.cmd)
+      if (err && (msg.cmd?.k === 'recruit' || msg.cmd?.k === 'order')) net.link.send({ t: 'msg', text: err }, seat)
     } else if (msg.t === 'pause') setPaused(!!msg.v)
+    else if (msg.t === 'hello') welcome(seat)
     return
   }
   if (msg.t === 'msg') toast(String(msg.text))
-  if (msg.t !== 'state') return
-  const state = msg.s as State
-  const fresh = !net.started || state.nextId < game.s.nextId
-  if (fresh) { game = new Game(state); forget() } else game.apply(state)
+  if (msg.t === 'start') {
+    const again = net.started && net.id === msg.id
+    game = new Game(msg.s as State)
+    Object.assign(net, { id: msg.id, p: Number(msg.p) || 0, started: true })
+    if (!again) { forget(); centre() }
+    show(null)
+  } else if (msg.t === 'state') {
+    if (msg.id !== net.id) {
+      // manca l'inizio: lo si richiede, senza insistere
+      if (performance.now() - asked > 1000) { asked = performance.now(); net.link.send({ t: 'hello' }) }
+      return
+    }
+    game.apply({ ...msg.s, map: game.s.map })
+    if (screen === 'persa') show(null)
+  } else return
   game.shots = msg.shots
   setPaused(!!msg.paused)
-  if (fresh) { net.started = true; centre(); show(null) }
-  else if (screen === 'persa') show(null)
 }
 
-function onPeer(on: boolean) {
+/** L'host dà inizio alla partita con chi è collegato. */
+function begin() {
+  if (net?.role !== 'host' || !net.peers.size) return
+  const humans = resume?.s.humans ?? net.peers.size + 1
+  game = resume ?? new Game(undefined, 'normale', lobby.mode, { humans, lords: lobby.mode === 'coop' ? lobby.lords : undefined, desert })
+  resume = null
+  net.seats.clear()
+  ;[...net.peers].sort().slice(0, humans - 1).forEach((seat, i) => net!.seats.set(seat, i + 1))
+  net.started = true
+  net.go = true
+  net.id = Math.random()
+  forget()
+  centre()
+  setPaused(false)
+  for (const seat of net.seats.keys()) welcome(seat)
+  show(null)
+}
+
+function onPeer(on: boolean, seat: number) {
   if (!net) return
-  net.peer = on
+  if (net.role === 'client') {
+    if (on) { tries = 0; lobby.status = 'Collegato. L’host sta per iniziare…'; renderMenu() }
+    else if (net.started) show('persa')
+    return
+  }
   if (on) {
+    net.peers.add(seat)
     tries = 0
-    lobby.status = 'Collegato.'
-    if (net.role === 'host') {
-      if (!net.started) {
-        game = resume ?? new Game(undefined, 'normale', lobby.mode, { lord: lobby.lord, desert })
-        resume = null
-        net.started = true
-        forget()
-        centre()
-      }
-      setPaused(false)
-      sendState()
-      show(null)
+    if (!net.started) {
+      if (net.peers.size >= guests()) return begin()
+      lobby.status = ''
+      if (invite) return void invite()
+      return renderMenu()
     }
-  } else if (net.started) show('persa')
+    // chi rientra ritrova il suo regno; un posto nuovo prende quello rimasto libero
+    if (!net.seats.has(seat)) {
+      const free = Array.from({ length: guests() }, (_, i) => i + 1).find(p => ![...net!.seats].some(([k, v]) => v === p && net!.peers.has(k)))
+      if (free === undefined) return
+      for (const [k, v] of net.seats) if (v === free) net.seats.delete(k)
+      net.seats.set(seat, free)
+    }
+    welcome(seat)
+    if (present()) { setPaused(false); if (screen === 'persa' || screen === 'attesa') show(null) }
+    else renderMenu()
+  } else {
+    net.peers.delete(seat)
+    if (!net.started) return renderMenu()
+    net.go = false
+    const name = (net.seats.get(seat) ?? seat) + 1
+    lobby.status = `Il giocatore ${name} si è scollegato. La partita è ferma.`
+    net.link.send({ t: 'msg', text: lobby.status })
+    show('persa')
+  }
 }
 
 function attach(role: 'host' | 'client', link: Link) {
-  net = { role, link, peer: false, started: net?.started ?? false }
+  net = { role, link, peers: new Set(), started: net?.started ?? false, seats: net?.seats ?? new Map(), go: false, p: net?.p ?? 0, id: net?.id ?? 0 }
   link.onMessage = onMessage
   link.onPeer = onPeer
   link.onClose = reason => {
@@ -199,6 +271,8 @@ function attach(role: 'host' | 'client', link: Link) {
     }
   }
 }
+/** Il posto da richiedere al server: quanti ospiti, o il proprio di prima. */
+const seatFor = (role: 'host' | 'client') => role === 'host' ? guests() : Math.max(1, net?.p ?? 1)
 
 /** In LAN si ritenta da soli, con lo stesso codice di stanza. */
 let tries = 0
@@ -209,7 +283,7 @@ function retry(role: 'host' | 'client') {
   setTimeout(async () => {
     if (mine !== attempt || screen !== 'persa') return
     try {
-      const link = await lanLink(role, lobby.room)
+      const link = await lanLink(role, lobby.room, seatFor(role))
       if (mine !== attempt) return link.close()
       net?.link.close()
       attach(role, link)
@@ -223,34 +297,45 @@ function retry(role: 'host' | 'client') {
 /** Apre (o riapre) la stanza come host o ci entra come ospite. */
 async function connect(role: 'host' | 'client') {
   const mine = ++attempt
-  const started = net?.started ?? false
+  const before = net?.started ? net : null, seat = seatFor(role)
   net?.link.close()
   net = null
+  invite = null
   lobby.status = 'Collegamento in corso…'
   if (role === 'host') { lobby.offer = lobby.answer = ''; show('attesa') } else renderMenu()
+  const join = (link: Link) => {
+    net = before
+    attach(role, link)
+  }
   try {
     if (lobby.via === 'lan') {
-      const link = await lanLink(role, lobby.room)
+      const link = await lanLink(role, lobby.room, seat)
       if (mine !== attempt) return link.close()
-      attach(role, link)
-      lobby.status = role === 'host' ? 'In attesa del secondo giocatore…' : 'In attesa dell’host…'
+      join(link)
+      lobby.status = role === 'host' ? '' : 'In attesa dell’host…'
     } else if (role === 'host') {
-      const r = await rtcHost(lobby.stun)
-      if (mine !== attempt) return r.link.close()
-      attach(role, r.link)
-      lobby.offer = r.code
-      acceptAnswer = r.accept
-      lobby.status = 'Invia il codice e incolla la risposta.'
+      const hub = rtcHost(lobby.stun)
+      join(hub.link)
+      invite = async () => {
+        lobby.offer = ''; lobby.status = 'Preparo il codice…'; renderMenu()
+        const r = await hub.invite()
+        if (mine !== attempt) return
+        lobby.offer = r.code
+        acceptAnswer = r.accept
+        lobby.status = 'Invia il codice e incolla la risposta.'
+        renderMenu()
+      }
+      await invite()
     } else {
       const r = await rtcJoin(lobby.offer, lobby.stun)
       if (mine !== attempt) return r.link.close()
-      attach(role, r.link)
+      join(r.link)
       lobby.answer = r.code
       lobby.status = 'Invia la risposta all’host e attendi.'
     }
-    if (net) (net as Session).started = started && role === 'host'
   } catch (e) {
     if (mine !== attempt) return
+    net = before
     lobby.status = e instanceof Error ? e.message : 'Collegamento non riuscito'
   }
   renderMenu()
@@ -310,7 +395,7 @@ const CATEGORIES = [
   { id: 'cibo', name: 'Cibo', tools: ['orto', 'fattoria', 'mulino', 'forno'] },
   { id: 'armi', name: 'Armi', tools: ['arcaio', 'lanciaio', 'fabbro'] },
   { id: 'popolo', name: 'Popolo', tools: ['taverna', 'cappella', 'giardino', 'gogna'] },
-  { id: 'esercito', name: 'Esercito', tools: ['caserma', 'campo'] },
+  { id: 'esercito', name: 'Esercito', tools: ['caserma', 'campo', 'prigione'] },
   { id: 'macchine', name: 'Macchine', tools: ['officina'] },
 ] as const
 
@@ -364,10 +449,10 @@ function show(next: Screen) {
   renderMenu()
 }
 
-function start(difficulty: Difficulty, lord?: LordId) {
+function launch(next: Game) {
   if (net) leave()
   stopTutorial()
-  game = new Game(undefined, difficulty, newMode, { lord, desert, map: chosenMap() })
+  game = next
   hasGame = true
   setPaused(false)
   forget()
@@ -376,22 +461,22 @@ function start(difficulty: Difficulty, lord?: LordId) {
   save()
   show(null)
 }
+function start(difficulty: Difficulty, lords: LordId[] = []) {
+  launch(new Game(undefined, difficulty, newMode, { lords, desert, map: chosenMap(1 + lords.length) }))
+}
 
 function startMission(n: number) {
-  const m = MISSIONS[n]
-  if (net) leave()
-  const mode: Mode = m.goal.conquest ? 'conquista' : 'solo'
-  game = new Game(undefined, m.difficulty ?? 'normale', mode, { lord: m.lord, desert: m.desert, mission: n })
-  hasGame = true
-  setPaused(false)
-  forget()
-  openTab(0)
-  centre()
-  save()
+  const m = MISSIONS[n], mode: Mode = m.goal.conquest ? 'conquista' : 'solo'
+  const map = m.map && encode(presetTerrain(m.map, layoutFor(mode, 1 + (m.lords?.length ?? 0)), !!m.desert))
+  launch(new Game(undefined, m.difficulty ?? 'normale', mode, { lords: m.lords, desert: m.desert, mission: n, map, treasure: bonusCount() }))
   if (n === 0) startTutorial(game)
-  else stopTutorial()
-  show(null)
   toast(m.brief)
+}
+
+/** Addestramento: contro un Barone Fango che non attacca. */
+function startTraining() {
+  launch(new Game(undefined, 'facilissimo', 'conquista', { lord: 'fango', training: true }))
+  startTutorial(game)
 }
 
 function menuButton(text: string, onClick: () => void, sub = '') {
@@ -420,17 +505,33 @@ function choice(text: string, sub: string, next: () => void) {
 }
 
 const mapList = () => [...PRESETS.map(p => ({ id: p.id, name: p.name })), ...customMaps().map(m => ({ id: 'tua:' + m.name, name: m.name }))]
+/** Le rocche per tanti regni: con quelli soliti basta la modalità. */
+const layoutFor = (mode: Mode, n: number) => {
+  const spots = layout(mode, n)
+  return spots === layout(mode, mode === 'coop' ? 3 : mode === 'solo' ? 1 : 2) ? mode : spots
+}
 /** La mappa scelta in forma compatta; la pianura è quella di sempre e non serve. */
-function chosenMap(): string | undefined {
+function chosenMap(realms: number): string | undefined {
+  const where = layoutFor(newMode, realms)
   if (mapChoice === 'pianura') return undefined
   if (mapChoice.startsWith('tua:')) {
     const own = customMaps().find(m => 'tua:' + m.name === mapChoice)
-    return own && encode(clearKeeps(decodeMap(own.data), newMode))
+    return own && encode(clearKeeps(decodeMap(own.data), where))
   }
-  return encode(presetTerrain(mapChoice, newMode, desert))
+  return encode(presetTerrain(mapChoice, where, desert))
 }
 
 const terrainName = () => desert ? 'deserto: orti solo nelle oasi' : 'prateria'
+
+/** Quanti signori affrontare, e quali. */
+function lordChoices(list: LordId[], max: number) {
+  choice('Avversari', String(list.length), () => {
+    if (list.length >= max) list.length = 1
+    else list.push(ALL_LORDS.find(l => !list.includes(l)) ?? 'fango')
+  })
+  list.forEach((l, i) => choice(list.length > 1 ? `Avversario ${i + 1}` : 'Avversario', `${LORDS[l].name} · ${LORDS[l].about}`,
+    () => list[i] = ALL_LORDS[(ALL_LORDS.indexOf(l) + 1) % ALL_LORDS.length]))
+}
 
 function renderLobby() {
   const via = () => choice('Collegamento', lobby.via === 'lan' ? 'LAN / Wi-Fi (server)' : 'WebRTC (codici)',
@@ -440,17 +541,18 @@ function renderLobby() {
       () => lobby.stun = !lobby.stun)
   }
   if (screen === 'multi') {
-    paragraph('Due giocatori. L’host crea la partita, l’ospite si collega.')
+    paragraph('Da due a quattro giocatori. L’host crea la partita, gli altri si collegano.')
     menuButton('Ospita', () => show('ospita'))
     menuButton('Partecipa', () => { lobby.status = lobby.offer = lobby.answer = ''; show('partecipa') })
     menuButton('Indietro', () => show('titolo'))
   } else if (screen === 'ospita') {
-    choice('Modalità', lobby.mode === 'coop' ? 'cooperativa: insieme contro il computer' : 'sfida: abbatti la rocca avversaria',
+    choice('Modalità', lobby.mode === 'coop' ? 'cooperativa: insieme contro il computer' : 'sfida: tutti contro tutti',
       () => lobby.mode = lobby.mode === 'coop' ? 'sfida' : 'coop')
-    if (lobby.mode === 'coop') choice('Avversario', LORDS[lobby.lord].name, () => {
-      const all = Object.keys(LORDS) as LordId[]
-      lobby.lord = all[(all.indexOf(lobby.lord) + 1) % all.length]
+    choice('Giocatori', String(lobby.humans), () => {
+      lobby.humans = lobby.humans === 4 ? 2 : lobby.humans + 1
+      lobby.lords.length = Math.min(lobby.lords.length, MAX_REALMS - lobby.humans)
     })
+    if (lobby.mode === 'coop') lordChoices(lobby.lords, Math.min(3, MAX_REALMS - lobby.humans))
     choice('Terreno', terrainName(), () => desert = !desert)
     via(); stun()
     menuButton('Crea partita', () => { resume = null; lobby.room = roomCode(); void connect('host') })
@@ -458,6 +560,7 @@ function renderLobby() {
     if (old) menuButton(`Riprendi l’ultima (${old.s.mode === 'coop' ? 'cooperativa' : 'sfida'}, ${Math.floor(old.s.time / 60)} min)`, () => {
       resume = old
       lobby.mode = old.s.mode
+      lobby.humans = old.s.humans ?? 2
       lobby.room = roomCode()
       void connect('host')
     })
@@ -483,7 +586,7 @@ function renderLobby() {
     menuButton('Indietro', () => { leave(); show('multi') })
   } else if (screen === 'attesa') {
     if (lobby.via === 'lan') {
-      paragraph('L’altro giocatore apre questo stesso indirizzo, sceglie Multigiocatore › Partecipa e scrive il codice:')
+      paragraph('Gli altri aprono questo stesso indirizzo, scelgono Multigiocatore › Partecipa e scrivono il codice:')
       const code = document.createElement('h1')
       code.textContent = lobby.room
       $('card').append(code)
@@ -495,11 +598,18 @@ function renderLobby() {
         void acceptAnswer?.(answer).catch(() => { lobby.status = 'Risposta non valida.'; renderMenu() })
       })
     }
+    if (net) paragraph(`Collegati: ${net.peers.size + 1}/${guests() + 1}`)
     paragraph(lobby.status)
+    if (net?.started) menuButton('Continua senza aspettare', () => { net!.go = true; show(null) })
+    else if (net?.peers.size && net.peers.size < guests()) menuButton(`Inizia in ${net.peers.size + 1}`, begin)
     menuButton('Annulla', () => { leave(); show('multi') })
   } else {
     paragraph(lobby.status || 'L’altro giocatore si è scollegato. La partita è ferma.')
-    if (net?.role === 'host') menuButton('Aspetta / ricollega', () => void connect('host'))
+    if (net?.role === 'host') {
+      if (invite && lobby.via === 'rtc') menuButton('Nuovo codice', () => { show('attesa'); void invite!() })
+      else menuButton('Riapri la stanza', () => void connect('host'))
+      if (net.peers.size || lobby.via === 'lan') menuButton('Continua senza aspettare', () => { net!.go = true; show(null) })
+    }
     else if (lobby.via === 'lan') menuButton('Riprova', () => void connect('client'))
     else menuButton('Nuovi codici', () => { lobby.offer = lobby.answer = lobby.status = ''; show('partecipa') })
     menuButton('Esci', () => { leave(); show('titolo') })
@@ -522,7 +632,8 @@ function renderMenu() {
 
   if (screen === 'titolo') {
     if (hasGame) menuButton('Continua', () => show(null))
-    menuButton('Campagna', () => show('campagna'), `${Math.min(unlocked(), MISSIONS.length)}/${MISSIONS.length} missioni vinte`)
+    menuButton('Addestramento', startTraining, 'guida completa, senza attacchi nemici')
+    menuButton('Campagna', () => show('campagna'), `${Math.min(unlocked(), MISSIONS.length)}/${MISSIONS.length} missioni · ${bonusCount()} obiettivi secondari`)
     menuButton('Nuova conquista', () => { newMode = 'conquista'; show('difficolta') }, 'abbatti la rocca del computer')
     menuButton('Assedio a ondate', () => { newMode = 'solo'; show('difficolta') }, 'solo difesa')
     // data-solo: pagine che bloccano rete e WebRTC
@@ -534,9 +645,10 @@ function renderMenu() {
   } else if (screen === 'salvataggi') {
     renderSaves()
   } else if (screen === 'campagna') {
+    paragraph('Ogni obiettivo secondario raggiunto dà il 4% di scorte in più nelle missioni.')
     MISSIONS.forEach((m, i) => {
       const best = records()[`m${i}`]
-      if (i <= unlocked()) menuButton(`${i + 1}. ${m.name}`, () => startMission(i), best ? `${m.brief} — ${medal(i, best)}, ${clockText(best)}` : m.brief)
+      if (i <= unlocked()) menuButton(`${i + 1}. ${m.name}`, () => startMission(i), `${m.brief}<br>${hasBonus(i) ? '★' : '☆'} ${m.bonus.text}${best ? ` — ${medal(i, best)}, ${clockText(best)}` : ''}`)
       else menuButton(`${i + 1}. Bloccata`, () => toast('Vinci la missione precedente'))
     })
     menuButton('Indietro', () => show('titolo'))
@@ -545,9 +657,14 @@ function renderMenu() {
     const all = mapList(), now = all.find(m => m.id === mapChoice) ?? all[0]
     choice('Mappa', now.name, () => mapChoice = all[(all.indexOf(now) + 1) % all.length].id)
     if (newMode === 'solo')
-      for (const [k, d] of Object.entries(DIFFICULTY)) menuButton(d.name, () => start(k as Difficulty))
+      for (const [k, d] of Object.entries(DIFFICULTY)) menuButton(d.name, () => start(k as Difficulty), d.about)
     else
-      for (const [k, l] of Object.entries(LORDS)) menuButton(l.name, () => start(l.level, k as LordId), records()[k] ? `${l.about} · record ${clockText(records()[k])}` : l.about)
+    {
+      choice('Difficoltà', easy ? 'molto facile: avversari lenti, scorte abbondanti' : 'quella del signore', () => easy = !easy)
+      lordChoices(foes, 3)
+      const best = foes.length === 1 && records()[foes[0]]
+      menuButton('Inizia', () => start(easy ? 'facilissimo' : LORDS[foes[0]].level, foes), best ? `record ${clockText(best)}` : '')
+    }
     menuButton('Indietro', () => show('titolo'))
   } else if (screen === 'pausa') {
     menuButton('Riprendi', () => show(null))
@@ -561,6 +678,7 @@ function renderMenu() {
     paragraph('Picchieri contro la cavalleria, balestrieri contro le corazze. Le macchine escono dall\'Officina e richiedono più abitanti. Ferma le torri d\'assedio prima che raggiungano le mura.')
     paragraph('Clicca un edificio per le sue azioni: caserma e officina reclutano. Le reclute si schierano al campo di Marte.')
     paragraph('Pane: orti, oppure fattoria → mulino → forno, che rende molto di più. Le truppe chiedono armi: arcaio, lanciaio, miniera e fabbro. Il mercato compra e vende.')
+    paragraph('Le mura abbattute lasciano una breccia: ci si passa piano finché restano le macerie. Una macchina nemica sotto il 40%, colpita in mischia, passa a voi se avete uomini liberi. Con una prigione la mischia può fare prigionieri: lavorano, oppure si riscattano o si accolgono.')
     paragraph('Taverne (consumano pane) e cappelle alzano l’animo. I giardini pure, ma si lavora meno; le gogne al contrario.')
     paragraph('Fossa di pece: invisibile al nemico, prende fuoco quando ci passa sopra e hai un arciere o balestriere a tiro.')
     paragraph('I soldati salgono su mura e torri: ordina loro di andarci. Lassù tirano più lontano e sono riparati.')
@@ -725,9 +843,12 @@ button('menu', 'Pausa', '', () => {
 button('menu', 'Menu', '', () => show('pausa'))
 $('again').onclick = () => {
   if (net?.role === 'host') {
-    game = new Game(undefined, game.s.difficulty, game.s.mode, { lord: game.s.lord, desert: game.s.desert })
-    forget(); centre(); sendState()
+    game = new Game(undefined, game.s.difficulty, game.s.mode, { lords: game.s.bots?.map(b => b.lord), humans: game.s.humans, desert: game.s.desert })
+    net.id = Math.random()
+    forget(); centre()
+    for (const seat of net.seats.keys()) welcome(seat)
   } else if (!net && game.s.mission !== undefined) { startMission(game.s.mission)
+  } else if (!net && game.s.training) { startTraining()
   } else if (!net) { newMode = game.s.mode; hasGame = false; game = new Game(); show('difficolta') }
 }
 
@@ -997,6 +1118,15 @@ addEventListener('pointerdown', e => {
   if ((e.target as HTMLElement).closest?.('button')) play('click')
 }, true)
 
+/** Cosa resta da abbattere, coi colori quando i regni sono più di due. */
+function rivals() {
+  const s = game.s, foes = s.players.map((_, p) => p).filter(p => game.hostile(me(), p))
+  if (s.players[me()].out) return 'la vostra rocca è caduta'
+  if (foes.length < 2) return 'abbatti la rocca avversaria'
+  return 'rocche da abbattere: ' + foes.map(p => `<b style="color:${colorOf(p)}${s.players[p].out ? ';opacity:.35;text-decoration:line-through' : ''}">${
+    s.bots?.find(b => b.p === p) ? LORDS[s.bots.find(b => b.p === p)!.lord].name : `giocatore ${p + 1}`}</b>`).join(', ')
+}
+
 let shownStats = ''
 function goToAlarm() {
   const at = attacked()
@@ -1013,7 +1143,8 @@ function hud() {
   const aims = game.progress(me()).map(([name, have, need]) => `${name} ${f(Math.min(have, need))}/${need}`)
   if (s.mode === 'solo' && waves) aims.push(s.wave >= waves ? `ultima ondata: ${raiders} nemici` : `ondate ${s.wave}/${waves}`)
   const next = (s.mission === undefined ? '' : `${MISSIONS[s.mission].name}: `) +
-    (s.mode !== 'solo' ? 'abbatti la rocca avversaria' : aims.join(' · ')) +
+    (s.mode !== 'solo' ? rivals() : aims.join(' · ')) +
+    (s.mission === undefined ? '' : ` · ${game.bonusMet() ? '★' : '☆'} ${MISSIONS[s.mission].bonus.text}`) +
     ` · ${game.season()[0]}${(s.famine ?? 0) > s.time ? ' (carestia)' : ''}`
   const stats = RESOURCES.map((r, i) => `<span class="qty${i > 3 ? ' small' : ''}">${icon(r)}${f(mine.res[r])}</span>`).join('') + `<span>${next}</span>`
   if (stats !== shownStats) $('stats').innerHTML = shownStats = stats
@@ -1029,8 +1160,8 @@ function hud() {
   const won = s.mission !== undefined && s.over === 'vittoria' && (s.winner === undefined || s.winner === game.team(me()))
   const beaten = s.over && s.mode !== 'solo' ? s.winner === game.team(me()) : s.over === 'vittoria'
   if (beaten && !ended) {
-    if (s.mission !== undefined) keepRecord(`m${s.mission}`, s.time)
-    else if (s.lord) keepRecord(s.lord, s.time)
+    if (s.mission !== undefined) { keepRecord(`m${s.mission}`, s.time); if (game.bonusMet()) keepBonus(s.mission) }
+    else if (s.lord && s.bots?.length === 1 && !s.training && s.difficulty !== 'facilissimo' && !net) keepRecord(s.lord, s.time)
   }
   if (won && unlocked() <= s.mission!) {
     try { localStorage.setItem(CAMPAIGN, String(s.mission! + 1)) } catch { /* archivio non disponibile */ }
@@ -1041,14 +1172,18 @@ function hud() {
   waveSeen = s.wave
   if (s.over && !ended) play(s.over === 'vittoria' && (s.winner === undefined || s.winner === game.team(me())) ? 'win' : 'lose')
   ended = !!s.over
-  const guide = screen || editor || net ? null : tutorial(game)
+  const guide = screen || editor || net ? null : tutorial(game, selected.size)
+  // si evidenzia il pulsante che serve adesso: prima la scheda, poi l'edificio
+  const tab = guide?.step.tab, open = !!tab && !$('cat-' + tab).hidden
+  tabButtons.forEach((b, i) => b.classList.toggle('hint', !!tab && CATEGORIES[i].id === tab && !open))
+  for (const [k, b] of toolButtons) b.classList.toggle('hint', open && guide?.step.tool === k && tool !== k)
   $('tutorial').hidden = !guide
-  if (guide && $('tutorialtext').textContent !== guide) $('tutorialtext').textContent = guide
+  if (guide && $('tutorialtext').textContent !== guide.text) $('tutorialtext').textContent = guide.text
   if (s.say && s.say.n !== heard) {
     heard = s.say.n
     $('lord').textContent = s.say.text
-    if (s.lord) speak(s.say.text.replace(/^[^«]*«|»$/g, ''), { fango: .7, ferro: 1.3, corvo: .9, visir: 1.1 }[s.lord])
-    if (s.lord && s.say.text.includes(LORDS[s.lord].says.attack)) play('horn')
+    if (s.say.lord) speak(s.say.text.replace(/^[^«]*«|»$/g, ''), { fango: .7, ferro: 1.3, corvo: .9, visir: 1.1 }[s.say.lord])
+    if (s.say.lord && s.say.text.includes(LORDS[s.say.lord].says.attack)) play('horn')
     $('lord').hidden = false
     clearTimeout(lordTimer)
     lordTimer = window.setTimeout(() => $('lord').hidden = true, 6000)
@@ -1059,7 +1194,9 @@ let heard = 0, lordTimer = 0, waveSeen = -1, ended = true
 function summary() {
   const s = game.s, mine = s.stats[me()]
   const foes = [...s.players.keys(), -1].filter(p => game.hostile(me(), p)).reduce((n, p) => n + (s.stats[p]?.lost ?? 0), 0)
-  return `Durata ${Math.floor(s.time / 60)}:${String(Math.floor(s.time % 60)).padStart(2, '0')} · reclutati ${mine.recruited} · caduti ${mine.lost} · nemici abbattuti ${foes} · edifici persi ${mine.razed}`
+  const extra = [mine.seized && `macchine catturate ${mine.seized}`, mine.jailed && `prigionieri ${mine.jailed}`,
+    s.mission !== undefined && s.over === 'vittoria' && `obiettivo secondario ${game.bonusMet() ? 'raggiunto ★' : 'mancato'}`].filter(Boolean).map(t => ' · ' + t).join('')
+  return `Durata ${Math.floor(s.time / 60)}:${String(Math.floor(s.time % 60)).padStart(2, '0')} · reclutati ${mine.recruited} · caduti ${mine.lost} · nemici abbattuti ${foes} · edifici persi ${mine.razed}${extra}`
 }
 
 /** La simulazione gira in solo e sull'host; l'ospite riceve lo stato. */
@@ -1075,7 +1212,7 @@ function simulate() {
     return
   }
   // in rete i menu non fermano la partita
-  const running = net ? net.peer && net.started && !paused : !paused && !screen && !editor
+  const running = net ? net.started && (net.go || present()) && !paused : !paused && !screen && !editor
   const local = !net && !!sim
   if (local) { syncSim(); toSim({ t: 'run', running, speed }) }
   else toSim({ t: 'run', running: false, speed })
@@ -1083,7 +1220,8 @@ function simulate() {
     if (!local) for (acc += dt * (net ? 1 : speed); acc >= 0.05; acc -= 0.05) game.tick(0.05)
     if ((saveIn -= dt) <= 0) { save(); saveIn = 5 }
   }
-  if (net && (sendIn -= dt) <= 0) { sendState(); sendIn = 1 / 15 }
+  // con più ospiti si spedisce meno spesso
+  if (net && (sendIn -= dt) <= 0) { sendState(); sendIn = net.peers.size > 1 ? 1 / 10 : 1 / 15 }
 }
 setInterval(simulate, 33)
 

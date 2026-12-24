@@ -90,6 +90,48 @@ async function main() {
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-fuoco.png` })
         return page
       },
+      'l’addestramento evidenzia il pulsante da premere': async () => {
+        const page = await open()
+        await press(page, /^Addestramento/)
+        await page.locator('#tutorial').waitFor()
+        await page.keyboard.down('d'); await page.waitForTimeout(900); await page.keyboard.up('d')
+        await page.locator('#tabs button.hint').filter({ hasText: 'Industria' }).click()
+        await page.locator('#cat-industria button.hint').filter({ hasText: 'Boscaiolo' }).waitFor()
+        assert.match(await page.locator('#tutorialtext').innerText(), /^2\/14/)
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-guida.png` })
+        return page
+      },
+      'conquista contro tre signori, molto facile': async () => {
+        const page = await open()
+        await press(page, /^Nuova conquista/)
+        await press(page, /^Difficoltà/); await press(page, /^Avversari/); await press(page, /^Avversari/); await press(page, /^Avversario 3/)
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-signori.png` })
+        await press(page, /^Inizia/)
+        await page.waitForTimeout(500)
+        const s = await read(page)
+        assert.deepEqual(s.bots.map(b => b.p), [1, 2, 3])
+        assert.equal(s.difficulty, 'facilissimo')
+        assert.match(await page.locator('#stats').innerText(), /rocche da abbattere/)
+        return page
+      },
+      'prigione, breccia e obiettivo secondario': async () => {
+        const s = JSON.parse(state), [kx, ky] = [s.buildings[0].x, s.buildings[0].y]
+        s.mission = 2; s.players[0].prisoners = 3
+        s.buildings.push({ id: s.nextId++, kind: 'prigione', x: kx - 2, y: ky - 5, hp: 300, active: true, owner: 0 })
+        s.rubble = [{ i: (ky + 9) * 128 + kx + 1, t: 9999 }, { i: (ky + 9) * 128 + kx + 2, t: 9999 }]
+        const page = await open({}, JSON.stringify(s))
+        await press(page, /^Continua/)
+        await page.waitForTimeout(800)
+        assert.match(await page.locator('#stats').innerText(), /★ non perdete edifici/)
+        const at = await page.evaluate(([x, y]) => { const z = 1.2; return [innerWidth / 2 + (x - y) * 32 * z, innerHeight / 2 + ((x + y) - 2) * 16 * z] }, [-1.5, -4.5])
+        await page.mouse.click(at[0], at[1])
+        await page.locator('#popup').getByText('Prigionieri 3/8').waitFor()
+        assert.ok(!(await page.locator('#popup').innerText()).includes('<'), 'codice in vista nel riquadro')
+        await page.locator('#popup').getByRole('button', { name: /^Riscatto/ }).click()
+        await page.locator('#popup').getByText('Prigionieri 0/8').waitFor()
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-prigione.png` })
+        return page
+      },
       'su telefono i pannelli restano nello schermo': async () => {
         const page = await resume(devices['iPhone 13'])
         await press(page, /^Esercito/); await press(page, /^Tutti/)

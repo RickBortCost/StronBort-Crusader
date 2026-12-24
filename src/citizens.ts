@@ -75,7 +75,7 @@ export function walkerOn(r: Route, t: number): Walker {
   const load = back ? (r.seed > .65 ? 'donna' : 'uomo') : r.load
   return {
     x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f,
-    name: `popolo_${load}_${facing((b[0] - a[0]) * (back ? -1 : 1), (b[1] - a[1]) * (back ? -1 : 1))}_w${Math.floor(t * 6 + r.seed * 4) % 4}`,
+    name: `popolo_${load}_${facing((b[0] - a[0]) * (back ? -1 : 1), (b[1] - a[1]) * (back ? -1 : 1))}_w${Math.floor(t * 12 + r.seed * 8) % 8}`,
   }
 }
 
@@ -83,7 +83,7 @@ export function walkerOn(r: Route, t: number): Walker {
 export function folkWalkers(g: Game, t: number): Walker[] {
   return (g.s.folk ?? []).filter(p => p.back === undefined && p.mode !== 'riparo').map((p, i) => {
     const [x, y] = toWorld(p.x, p.y)
-    const code = p.path.length && p.chat <= 0 ? `w${Math.floor(t * (p.mode === 'fuga' ? 10 : 5) + i) % 4}` : 'i'
+    const code = p.path.length && p.chat <= 0 ? `w${Math.floor(t * (p.mode === 'fuga' ? 20 : 10) + i) % 8}` : 'i'
     // parlano a turno
     const talking = p.chat > 0 && (Math.floor(p.chat * 1.5) % 2 === 0) === p.woman
     return { x, y, name: `popolo_${p.woman ? 'donna' : 'uomo'}_${p.dir}_${code}`, say: talking ? p.say : undefined }

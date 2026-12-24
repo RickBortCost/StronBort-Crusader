@@ -22,20 +22,31 @@ export interface Unit {
 }
 export interface Shot { x1: number; y1: number; x2: number; y2: number; t: number; max: number; kind: UKind }
 
-/** solo: assedio a ondate. conquista: contro il computer. coop: in due contro il computer. sfida: uno contro uno. */
+/** solo: assedio a ondate. conquista: contro uno o più signori. coop: alleati contro il computer. sfida: tutti contro tutti. */
 export type Stance = 'attacca' | 'pattuglia'
 export type Formation = 'blocco' | 'linea' | 'largo'
 export type Mode = 'solo' | 'conquista' | 'coop' | 'sfida'
-export interface Stats { recruited: number; lost: number; razed: number }
-export interface Player { res: Record<Res, number>; pop: number; morale: number; tax: number; /** Dove vanno le reclute; altrimenti al campo di Marte. */ rally?: [number, number] }
+export interface Stats { recruited: number; lost: number; razed: number; /** Macchine catturate e prigionieri presi. */ seized?: number; jailed?: number }
+/** Un avversario comandato dal computer: `said` è l'ultima battuta. */
+export interface Bot { p: number; lord: LordId; think: number; attack: number; said?: string }
+export type Spot = [number, number]
+export interface Player { res: Record<Res, number>; pop: number; morale: number; tax: number; /** Rocca caduta: è fuori dalla partita. */ out?: boolean; prisoners?: number; /** Dove vanno le reclute; altrimenti al campo di Marte. */ rally?: [number, number] }
 /** Proprietario delle unità dei razziatori. */
 export const RAIDERS = -1
 export interface State {
   /** Versione del formato: la mappa di prima non è compatibile. */
   v: 4
   mode: Mode
-  /** Indice del giocatore comandato dal computer. */
-  bot?: number
+  /** I signori comandati dal computer vengono dopo i giocatori. */
+  bots?: Bot[]
+  humans?: number
+  /** Angoli delle rocche, se non sono quelli soliti della modalità. */
+  keeps?: Spot[]
+  /** Partita di addestramento: l'avversario non attacca. */
+  training?: boolean
+  /** Macerie delle mura: casella e scadenza. */
+  rubble?: { i: number; t: number }[]
+  /** Il signore principale, per i primati. */
   lord?: LordId
   /** Terreno scelto o disegnato, in forma compatta (vedi maps.ts). */
   map?: string
@@ -43,9 +54,9 @@ export interface State {
   mission?: number
   desert?: boolean
   /** L'ultimo messaggio del signore avversario. */
-  say?: { n: number; text: string }
+  say?: { n: number; text: string; lord?: LordId }
   stats: Stats[]
-  botThink: number; botAttack: number; time: number
+  time: number
   players: Player[]
   buildings: Building[]; units: Unit[]
   wave: number; timer: number; nextId: number
@@ -67,6 +78,7 @@ export type Command =
   | { k: 'repair'; x: number; y: number }
   | { k: 'rally'; x: number; y: number }
   | { k: 'demolish'; x: number; y: number }
+  | { k: 'prisoners'; v: 'riscatto' | 'accogli' }
   | { k: 'recruit'; kind: UKind }
   | { k: 'order'; ids: number[]; x: number; y: number; stance?: Stance; form?: Formation }
   | { k: 'stop'; ids: number[] }
@@ -74,9 +86,19 @@ export type Command =
   | { k: 'trade'; res: Res; sell: boolean }
 
 /** Angolo delle rocche; l'ultima, in conquista e coop, è del computer. */
-export const KEEPS: Record<Mode, [number, number][]> = {
+export const KEEPS: Record<Mode, Spot[]> = {
   solo: [[62, 62]], conquista: [[32, 62], [93, 62]], coop: [[32, 46], [32, 78], [93, 62]], sfida: [[32, 62], [93, 62]],
 }
+
+/** Quanti regni al massimo in una partita. */
+export const MAX_REALMS = 6
+/** Le rocche per `n` regni: gli alleati, che vengono prima, stanno a sinistra. */
+export function layout(mode: Mode, n: number): Spot[] {
+  if (n === KEEPS[mode].length) return KEEPS[mode]
+  const grid: Spot[] = n <= 4 ? [[32, 32], [32, 93], [93, 32], [93, 93]] : [[24, 32], [24, 93], [63, 32], [63, 93], [102, 32], [102, 93]]
+  return grid.slice(0, n)
+}
+export const keepsOf = (s: State) => s.keeps ?? KEEPS[s.mode]
 
 /** Questi stanno solo su caselle intere; gli altri edifici anche a mezza casella. */
 export const onGrid = (k: BKind) => k === 'fossato' || k === 'ponte' || k === 'muro' || k === 'porta' || k === 'torre' || k === 'pece' || k === 'rocca'
@@ -102,7 +124,8 @@ export function enlarge(s: State) {
   ;(s as { v: number }).v = 3
 }
 
-export function makeTerrain(mode: Mode = 'solo', desert = false): Terrain[] {
+export function makeTerrain(where: Mode | Spot[] = 'solo', desert = false): Terrain[] {
+  const keeps = typeof where === 'string' ? KEEPS[where] : where
   const t: Terrain[] = Array(MAP * MAP).fill('erba')
   const blob = (cx: number, cy: number, r: number, kind: Terrain) => {
     for (let y = 0; y < MAP; y++)
@@ -114,8 +137,12 @@ export function makeTerrain(mode: Mode = 'solo', desert = false): Terrain[] {
     [20, 7, 5], [64, 6, 6], [110, 9, 5], [6, 66, 5], [122, 60, 5], [18, 120, 5], [62, 122, 6], [112, 118, 5]]) blob(x, y, r, 'bosco')
   for (const [x, y, r] of [[78, 32, 4], [50, 96, 4], [10, 40, 3], [116, 88, 3], [92, 7, 3], [36, 120, 3]]) blob(x, y, r, 'roccia')
   for (const [x, y, r] of [[64, 40, 5], [64, 86, 5], [42, 9, 3], [86, 116, 3]]) blob(x, y, r, 'acqua')
+  // con più regni del solito boschi e laghi possono cadere sulle rocche
+  if (typeof where !== 'string')
+    for (const [kx, ky] of keeps)
+      for (let y = ky - 13; y <= ky + 15; y++) for (let x = kx - 13; x <= kx + 15; x++) t[idx(x, y)] = 'erba'
   // legno e pietra di ogni rocca, speculari sui due lati e oltre lo spazio delle mura
-  for (const [kx, ky] of KEEPS[mode]) {
+  for (const [kx, ky] of keeps) {
     const s = kx > MAP / 2 ? -1 : 1
     blob(kx + 1 - s * 18, ky - 8, 4.5, 'bosco')
     blob(kx + 1 + s * 3, ky + 21, 3.5, 'bosco')
@@ -128,7 +155,7 @@ export function makeTerrain(mode: Mode = 'solo', desert = false): Terrain[] {
       for (let x = 0; x < MAP; x++)
         if (t[idx(x, y)] === 'erba' && Math.hypot(x - cx, y - cy) + ((x * 5 + y * 3) % 4) * 0.4 < r) t[idx(x, y)] = 'oasi'
   }
-  for (const [kx, ky] of KEEPS[mode]) {
+  for (const [kx, ky] of keeps) {
     const s = kx > MAP / 2 ? -1 : 1
     blob(kx + 1 - s * 19, ky + 11, 2.2, 'acqua')
     oasis(kx + 1 - s * 15, ky + 11, 8)

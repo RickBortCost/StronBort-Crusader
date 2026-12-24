@@ -1,6 +1,6 @@
 /** L'avversario comandato dal computer: usa gli stessi comandi di un giocatore. */
-import { BUILDINGS, LORDS, LordId, MAP, UNITS, BKind } from './data'
-import type { Building, Game } from './game'
+import { BUILDINGS, EASE, LORDS, LordId, MAP, UNITS, BKind } from './data'
+import type { Bot, Building, Game } from './game'
 import { idx, inside } from './path'
 
 /** Ordine di costruzione: quanti edifici di ogni tipo, un passo alla volta. */
@@ -41,21 +41,22 @@ export function castle(lord: LordId, keep: Building): { kind: BKind; x: number; 
   return finish()
 }
 
-export function think(g: Game, dt: number) {
-  const s = g.s, p = s.bot!
-  const level = LORDS[s.lord!]
+export function think(g: Game, bot: Bot, dt: number) {
+  const s = g.s, p = bot.p, easy = s.difficulty === 'facilissimo'
+  const level = easy ? { ...LORDS[bot.lord], income: 0, army: Math.ceil(LORDS[bot.lord].army * EASE.army),
+    think: LORDS[bot.lord].think * EASE.think, gap: LORDS[bot.lord].gap * EASE.wait } : LORDS[bot.lord]
   const wallet = s.players[p].res
   for (const r of ['legno', 'pietra', 'oro'] as const) wallet[r] += level.income * dt
-  s.botAttack -= dt
-  if ((s.botThink -= dt) > 0) return
-  s.botThink = level.think
-  if (!s.say) g.say('start')
+  bot.attack -= dt
+  if ((bot.think -= dt) > 0) return
+  bot.think = level.think
+  if (!bot.said) g.say(bot, 'start')
 
   const own = s.buildings.filter(b => b.owner === p)
   const keep = own.find(b => b.kind === 'rocca')
   if (!keep) return
   const count = (k: BKind) => own.filter(b => b.kind === k).length
-  const walls = castle(s.lord!, keep)
+  const walls = castle(bot.lord, keep)
   const reserved = new Set(walls.flatMap(w => w.kind === 'torre'
     ? [idx(w.x, w.y), idx(w.x + 1, w.y), idx(w.x, w.y + 1), idx(w.x + 1, w.y + 1)] : [idx(w.x, w.y)]))
   const next = PLAN.find(([k, n]) => count(k) < n)
@@ -102,27 +103,29 @@ export function think(g: Game, dt: number) {
     let dug = 0
     for (let dy = 3; dy <= 7 && dug < 2; dy++)
       for (const side of [-dy, dy + 1])
-        if (dug < 2 && LORDS[s.lord!].walls !== 'nessuno' && g.build('fossato', keep.x + 1 + front * 14, keep.y + 1 + side, p)) dug++
+        if (dug < 2 && level.walls !== 'nessuno' && g.build('fossato', keep.x + 1 + front * 14, keep.y + 1 + side, p)) dug++
     for (const gate of own) if (gate.kind === 'porta') g.boil(gate.x, gate.y, p)
   }
   for (const b of own) if (b.hp < BUILDINGS[b.kind].hp * .6 || b.fire) g.repair(Math.floor(b.x), Math.floor(b.y), p)
 
-  if (keep.hp < BUILDINGS.rocca.hp / 2 && s.say?.text.includes(level.says.losing) !== true) g.say('losing')
+  if (keep.hp < BUILDINGS.rocca.hp / 2 && bot.said !== 'losing') g.say(bot, 'losing')
   const near = s.units.find(u => g.hostile(p, u.owner) && Math.hypot(u.x - keep.x, u.y - keep.y) < 16)
   if (near) {
-    if (s.say?.text.includes(level.says.threatened) !== true && s.say?.text.includes(level.says.losing) !== true) g.say('threatened')
+    if (bot.said !== 'threatened' && bot.said !== 'losing') g.say(bot, 'threatened')
     g.order(free.filter(u => u.goal === null).map(u => u.id), near.tile % MAP, (near.tile / MAP) | 0, p, 'attacca', 'linea')
     return
   }
-  const prey = s.buildings.find(b => b.kind === 'rocca' && g.hostile(p, b.owner))
+  // la rocca nemica più vicina
+  const away = (b: Building) => Math.hypot(b.x - keep.x, b.y - keep.y)
+  const prey = s.buildings.filter(b => b.kind === 'rocca' && g.hostile(p, b.owner)).sort((a, b) => away(a) - away(b))[0]
   if (!prey) return
-  if (prey.hp < BUILDINGS.rocca.hp / 2 && s.say?.text.includes(level.says.winning) !== true) g.say('winning')
+  if (prey.hp < BUILDINGS.rocca.hp / 2 && bot.said !== 'winning') g.say(bot, 'winning')
   const target = idx(prey.x + 1, prey.y + 1)
   const marching = free.filter(u => u.goal === target)
-  if (s.botAttack <= 0 && free.length >= level.army) {
+  if (bot.attack <= 0 && free.length >= level.army) {
     g.order(free.map(u => u.id), prey.x + 1, prey.y + 1, p, 'attacca')
-    s.botAttack = level.gap
-    g.say('attack')
+    bot.attack = level.gap
+    g.say(bot, 'attack')
   } else if (marching.length) {
     // chi si è fermato per combattere riprende la marcia
     const idle = free.filter(u => u.goal === null && Math.hypot(u.x - keep.x, u.y - keep.y) > 16 && UNITS[u.kind])

@@ -1,5 +1,5 @@
 /** Riquadro dell'edificio scelto: stato, reclute, commercio, difese. */
-import { BUILDINGS, LOT, OIL, PRICES, UNITS, BKind, Res, UKind } from './data'
+import { BUILDINGS, JAIL, LOT, OIL, PRICES, UNITS, BKind, Res, UKind } from './data'
 import type { Building, Command, Game } from './game'
 import { icon, price } from './icons'
 
@@ -41,7 +41,9 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
   const text = (value: () => string) => {
     const p = document.createElement('p')
     popup.append(p)
-    popupLive.push(() => p.textContent = value())
+    let was = ''
+    // i testi sono tutti nostri e possono contenere icone
+    popupLive.push(() => { const now = value(); if (now !== was) p.innerHTML = was = now })
   }
   text(() => `Resistenza ${Math.ceil(cur().hp)}/${d.hp}`)
   if (!mine) return
@@ -93,6 +95,11 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     case 'porta':
       text(() => cur().oil ? `Olio pronto: ${cur().oil!.left} colate.` : 'Con l’olio bollente colpisce chi arriva sotto.')
       add(grid, `Olio bollente<small>${price(OIL.cost)}</small>`, () => act({ k: 'oil', x: bx, y: by }), () => !G().oilError(bx, by, me()))
+      break
+    case 'prigione':
+      text(() => `Prigionieri ${G().s.players[me()].prisoners ?? 0}/${G().jailRoom(me())}: ognuno dà +${JAIL.zeal * 100}% di produzione e mangia. Si prendono in mischia.`)
+      add(grid, `Riscatto<small>+${icon('oro')}${JAIL.ransom} ciascuno</small>`, () => act({ k: 'prisoners', v: 'riscatto' }), () => !!G().s.players[me()].prisoners)
+      add(grid, `Accogli<small>diventano abitanti · ${icon('pane')}${JAIL.bread}</small>`, () => act({ k: 'prisoners', v: 'accogli' }), () => !!G().s.players[me()].prisoners)
       break
     case 'casa':
       text(() => `+6 abitanti · ${(G().s.folk ?? []).filter(p => p.home === cur().id && p.back === undefined).length} popolani`)

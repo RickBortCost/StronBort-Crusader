@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "test:ui": "node test/ui.cjs",
+    "test:ui": "node test/ui.cjs && node test/net.cjs",
     "lan": "npm run build && node server/lan.mjs"
   },
   "devDependencies": {

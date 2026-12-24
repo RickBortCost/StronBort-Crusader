@@ -242,7 +242,7 @@ def dirt(): return mat('dirt', (96, 78, 58), rough=1)
 def cloth(name, c):
     """Tinte vegetali: spente e un po' scure."""
     grey = sum(c) / 3
-    return mat('cloth' + name, tuple((grey + (v - grey) * .72) * .86 for v in c), rough=0.95)
+    return mat('cloth' + name, tuple((grey + (v - grey) * .5) * .86 for v in c), rough=0.95)
 
 # ---------------------------------------------------------------- forme
 MESHES = {}
@@ -835,6 +835,37 @@ def m_caserma():
         rod((x + .05, y, 0), (x - .08, y, .66), .012, wood(2))
         rod((x - .08, y, .66), (x - .1, y, .76), .022, steel(), .001)
 
+def m_prigione():
+    cx, cy = .5, -.5
+    shell(cx - .72, cy - .72, cx + .72, cy + .72, 0, .56, t=.1)
+    box(cx, cy, .55, 1.52, 1.52, .07, stone(0))
+    crenels(cx - .74, cy - .74, cx + .74, cy + .74, .62, n=6, t=.09, h=.09)
+    door(cx - .3, cy - .735, 0, .28, .4)
+    for x in (-.4, -.3, -.2):                  # rinforzi di ferro
+        rod((cx + x, cy - .77, .03), (cx + x, cy - .77, .37), .009, iron())
+    holes = [((cx + d, cy - .725, .2), 'x') for d in (.12, .46)] + [((cx + .725, cy + d, .2), 'y') for d in (-.4, 0, .4)]
+    for (x, y, z), along_ in holes:            # finestre con le sbarre
+        w, d = (.2, .03) if along_ == 'x' else (.03, .2)
+        box(x, y, z, w, d, .2, dark(), bevel=0)
+        for k in (-.06, 0, .06):
+            px, py = (x + k, y - .022) if along_ == 'x' else (x + .022, y + k)
+            rod((px, py, z), (px, py, z + .2), .009, iron())
+    for k in range(5):                         # catena appesa al muro
+        sphere(cx + .3, cy - .745, .46 - k * .03, .014, iron(), .8)
+    for x, y in ((.2, .2), (-.35, .25), (.3, -.3)):
+        box(cx + x, cy + y, .62, .22, .16, .07, wood(1))
+
+def m_macerie(seed):
+    random.seed(900 + seed)
+    for _ in range(46):
+        r, a = abs(random.gauss(0, .26)), random.random() * math.tau
+        x, y = max(-.5, min(.5, math.cos(a) * r)), max(-.5, min(.5, math.sin(a) * r))
+        size = random.uniform(.05, .1) * (1.2 - r)
+        box(x, y, max(0, .16 - r * .36) * random.random(), size * 1.8, size * 1.2, size, stone(),
+            (random.uniform(-.7, .7), random.uniform(-.7, .7), random.random() * 3), size * .15)
+    for _ in range(26):
+        rubble(random.gauss(0, .28), random.gauss(0, .28), random.uniform(.015, .035))
+
 def m_rocca():
     # impronta 3x3: centro in (1, -1)
     cx, cy = 1.0, -1.0
@@ -1201,7 +1232,7 @@ def figure(kind, pose, phase=0.0, mounted=False, carry=None):
     tone = random.randrange(3) if civil else 0
     swing = math.sin(phase * math.tau) * .13 if pose == 'walk' else 0.0
     lift = abs(math.cos(phase * math.tau)) * .018 if pose == 'walk' else 0.0
-    lean = (.06 if phase > 0 else -.02) if pose == 'attack' else .025 if carry in ('legno', 'pietra', 'sacco') else 0.0
+    lean = -.02 + .08 * phase if pose == 'attack' else .025 if carry in ('legno', 'pietra', 'sacco') else 0.0
     for side, s in () if mounted else ((.048, swing), (-.048, -swing)):
         hip, knee, foot = (0, side, .26 + lift), (s * .55 + .016, side, .145 + lift), (s, side, .035 + max(0, -s) * .2)
         capsule(hip, knee, .044, mail if armoured else hose, .031)
@@ -1307,7 +1338,8 @@ def figure(kind, pose, phase=0.0, mounted=False, carry=None):
         sphere(head[0] - .012, 0, head[2] + .022, .075, cloth('hood', (48, 74, 46)), .85)
         hand = (.21, .03, .48 + z) if pose == 'attack' else (.1 - swing * .4, .15, .33 + z)
         arm(sh_l, (hand[0] * .5, .14, hand[2] - .01), hand)
-        draw = (.02, -.05, .5 + z) if pose == 'attack' and strike < .5 else (.11 + swing * .5, -.13, .32 + z)
+        pull = pose == 'attack' and strike < .5
+        draw = ((.1, -.02, .49 + z) if strike < .3 else (.02, -.05, .5 + z)) if pull else ((-.05, -.13, .53 + z) if strike == 1 else (.06, -.15, .4 + z)) if pose == 'attack' else (.11 + swing * .5, -.13, .32 + z)
         arm(sh_r, (draw[0] - .07, -.17, draw[2] + .03), draw)
         pts = []
         for i in range(9):
@@ -1315,7 +1347,9 @@ def figure(kind, pose, phase=0.0, mounted=False, carry=None):
             pts.append((hand[0] + math.cos(a) * .09 - .06, hand[1], hand[2] + math.sin(a) * .24))
         for a, b in zip(pts, pts[1:]):
             rod(a, b, .011, wood(2))
-        mid = draw if pose == 'attack' and strike < .5 else (pts[0][0], hand[1], hand[2])
+        mid = draw if pull else (pts[0][0], hand[1], hand[2])
+        if pull:
+            rod(draw, (hand[0] + .06, hand[1], hand[2]), .005, wood(0))                  # freccia incoccata
         for end in (pts[0], pts[-1]):
             rod(end, mid, .0025, mat('string', (220, 215, 200)))
         rod((-.1, -.04, .33 + z), (-.12, .05, .55 + z), .035, leather)
@@ -1325,9 +1359,9 @@ def figure(kind, pose, phase=0.0, mounted=False, carry=None):
         sphere(head[0] - .006, 0, head[2] + .026, .072, leather, .82)
         rod((head[0], 0, head[2] + .014), (head[0], 0, head[2] + .028), .086, iron(), .082, 16)
         sphere(head[0] + .07, 0, head[2] + .035, .014, mat('lit', (240, 190, 100), emit=(255, 190, 90)))
-        down = pose == 'attack' and strike >= .5
-        hand = (.2, -.1, .3 + z) if down else (-.03, -.15, .64 + z) if pose == 'attack' else (.08 + swing * .5, -.16, .34 + z)
-        tipv = Vector((.2, 0, -.16)) if down else Vector((-.2, 0, .14)) if pose == 'attack' else Vector((.1, 0, .24))
+        hit = pose == 'attack'
+        hand = blow((-.03, -.15, .64 + z), (.2, -.1, .3 + z), strike) if hit else (.08 + swing * .5, -.16, .34 + z)
+        tipv = arc((-.2, 0, .14), (.2, 0, -.16), strike) if hit else Vector((.1, 0, .24))
         arm(sh_r, ((hand[0] + sh_r[0]) / 2 - .04, -.17, (hand[2] + sh_r[2]) / 2 - .03), hand)
         h = Vector(hand)
         tip = h + tipv
@@ -1339,8 +1373,8 @@ def figure(kind, pose, phase=0.0, mounted=False, carry=None):
         box(lean - .09, 0, .36 + z, .07, .14, .15, leather, bevel=.02)            # zaino
     elif kind == 'scalatore':
         sphere(head[0] - .006, 0, head[2] + .024, .07, leather, .8)
-        up = strike >= .5
-        foot_, top = (Vector((.3, 0, .02)), Vector((.12, 0, 1.0))) if up else (Vector((-.38, 0, .5 + z)), Vector((.42, 0, .74 + z)))
+        foot_ = Vector((-.38, 0, .5 + z)).lerp(Vector((.3, 0, .02)), strike)
+        top = Vector((.42, 0, .74 + z)).lerp(Vector((.12, 0, 1.0)), strike)
         side = Vector((0, .085, 0))
         for k in (-1, 1):
             rod(foot_ + side * k, top + side * k, .016, wood(1))
@@ -1363,15 +1397,15 @@ def figure(kind, pose, phase=0.0, mounted=False, carry=None):
         rod(a, b, .013, wood(0))
         rod(b, b + (b - a).normalized() * .11, .03, steel(), .001, 6)
         arm(sh_l, (.04, .17, .39 + z), (.12, .13, .37 + z))
-        rod((.14, .14, .37 + z), (.165, .15, .37 + z), .14, mat('shieldb', (56, 66, 92)), .14, 20)
+        rod((.14, .14, .37 + z), (.165, .15, .37 + z), .14, mat('shieldb', (62, 66, 78)), .14, 20)
         sphere(.17, .153, .37 + z, .035, steel())
     elif kind == 'predone':
         sphere(head[0] - .006, 0, head[2] + .028, .07, leather, .8)
         for s in (-1, 1):
             rod((head[0], s * .06, head[2] + .04), (head[0], s * .12, head[2] + .1), .018, mat('horn', (206, 196, 170)), .001)
         if pose == 'attack':
-            hand = (-.04, -.15, .68 + z) if strike < .5 else (.22, -.11, .4 + z)
-            tipv = Vector((-.2, 0, .1)) if strike < .5 else Vector((.18, 0, -.14))
+            hand = blow((-.04, -.15, .68 + z), (.22, -.11, .4 + z), strike)
+            tipv = arc((-.2, 0, .1), (.18, 0, -.14), strike)
         else:
             hand = (.06 + swing * .5, -.16, .33 + z)
             tipv = Vector((.14, 0, .2))
@@ -1386,20 +1420,20 @@ def figure(kind, pose, phase=0.0, mounted=False, carry=None):
         sphere(head[0] - .004, 0, head[2] + .03, .07, steel(), .8)
         rod((head[0], 0, head[2] + .022), (head[0], 0, head[2] + .034), .11, steel(), .1, 16)
         up = pose == 'attack'
-        hand = (.17, -.02, .47 + z) if up else (.1, -.05, .34 + z)
+        hand = ((.17, -.02, .47 + z) if .3 < strike < .5 else (.13, -.02, .49 + z) if strike == 1 else (.15, -.03, .42 + z)) if up else (.1, -.05, .34 + z)
         arm(sh_r, (.04, -.17, hand[2] - .03), (hand[0] - .08, hand[1], hand[2]))
         arm(sh_l, (.1, .12, hand[2] - .03), hand)
         h = Vector(hand)
         rod(h + Vector((-.14, 0, 0)), h + Vector((.14, 0, 0)), .02, wood(1))
         for s in (-1, 1):
             rod(h + Vector((.13, 0, .01)), h + Vector((.07, s * .15, .01)), .012, iron(), .006)
-            rod(h + Vector((.07, s * .15, .01)), h + Vector((.02 if up and phase == 0 else .12, 0, .01)), .0025, mat('string', (220, 215, 200)))
+            rod(h + Vector((.07, s * .15, .01)), h + Vector((.02 if up and phase < .5 else .12, 0, .01)), .0025, mat('string', (220, 215, 200)))
     elif kind == 'picchiere':
         sphere(head[0] - .004, 0, head[2] + .028, .072, steel(), .8)
         rod((head[0], 0, head[2] + .05), (head[0], 0, head[2] + .11), .014, steel(), .002)
         sphere(lean + .025, 0, .46 + z, .08, leather, 1.15)
         thrust = strike * .18
-        lower = 1.0 if pose == 'attack' else 0.0
+        lower = min(1.0, .55 + strike) if pose == 'attack' else 0.0
         hand = (.06 + thrust, -.13, .4 + z)
         direction = Vector((.25 + .75 * lower, 0, 1 - .85 * lower)).normalized()
         a = Vector(hand) - direction * .35
@@ -1418,8 +1452,8 @@ def figure(kind, pose, phase=0.0, mounted=False, carry=None):
             for k in (-1, 1):
                 sphere(head[0] + .069, k * .026, head[2] - .02 - j * .015, .004, dark())
         if pose == 'attack':
-            hand = (-.03, -.16, .67 + z) if strike < .5 else (.23, -.12, .4 + z)
-            blade = Vector((-.22, 0, .16)) if strike < .5 else Vector((.24, 0, -.1))
+            hand = blow((-.03, -.16, .67 + z), (.23, -.12, .4 + z), strike)
+            blade = arc((-.22, 0, .16), (.24, 0, -.1), strike)
         else:
             hand = (.09 + swing * .4, -.16, .34 + z)
             blade = Vector((.13, 0, .24))
@@ -1428,7 +1462,7 @@ def figure(kind, pose, phase=0.0, mounted=False, carry=None):
         rod(h, h + blade, .017, steel(), .003, 6)
         rod(h + Vector((0, -.045, .005)), h + Vector((0, .045, .005)), .012, mat('gold', (112, 88, 48), rough=.5, metal=.85))
         arm(sh_l, (.03, .17, .39 + z), (.11, .14, .38 + z))
-        shield = mat('shieldk' + kind, (44, 54, 92) if kind == 'cavaliere' else (150, 142, 124))
+        shield = mat('shieldk' + kind, (52, 58, 78) if kind == 'cavaliere' else (150, 142, 124))
         box(.14, .165, .26 + z, .03, .17, .22, shield, (0, 0, .15), .012)
         prim('cone', shield, (.14, .165, .215 + z), (.085, .016, .09), (math.pi, 0, math.pi / 2), smooth=False, vertices=3, radius1=1, depth=1)
         emblem = cloth('emblem' + kind, (170, 138, 66) if kind == 'cavaliere' else (150, 38, 34))
@@ -1441,22 +1475,23 @@ def figure(kind, pose, phase=0.0, mounted=False, carry=None):
         sphere(head[0] - .012, 0, head[2] + .022, .068, mat('hair', (92, 58, 30), noise=.5, scale=60), .85)
         if pose == 'attack' and strike < .5:
             hand = (-.06, -.14, .72 + z)
-            pouch = Vector((-.24, -.06, .72 + z))
+            pouch = Vector((-.24, -.06, .72 + z)) if strike < .3 else Vector((.08, -.02, .84 + z))
         elif pose == 'attack':
-            hand = (.2, -.1, .55 + z)
-            pouch = Vector((.34, -.08, .66 + z))
+            hand = (.2, -.1, .55 + z) if strike == 1 else (.17, -.12, .42 + z)
+            pouch = Vector((.34, -.08, .66 + z)) if strike == 1 else Vector((.22, -.13, .24 + z))
         else:
             hand = (.05 + swing * .5, -.16, .33 + z)
             pouch = Vector((.07 + swing * .5, -.17, .14 + z))
         arm(sh_r, ((hand[0] + sh_r[0]) / 2 - .04, -.18, (hand[2] + sh_r[2]) / 2), hand)
         arm(sh_l, (.02, .17, .38 + z), (.08 - swing * .4, .15, .33 + z))
         rod(hand, pouch, .004, leather)
-        sphere(*pouch, .026, stone(1))
+        if strike < .5:
+            sphere(*pouch, .026, stone(1))
         sphere(-.04, .11, .33 + z, .055, leather)
     elif kind == 'incursore':
         sphere(head[0] - .01, 0, head[2] + .022, .074, cloth('turban', (60, 40, 40)), .9)
-        hand = ((-.04, -.16, .68 + z) if strike < .5 else (.22, -.13, .38 + z)) if pose == 'attack' else (.08, -.16, .36 + z)
-        blade = (Vector((-.2, 0, .12)) if strike < .5 else Vector((.2, 0, -.12))) if pose == 'attack' else Vector((.16, 0, .18))
+        hand = blow((-.04, -.16, .68 + z), (.22, -.13, .38 + z), strike) if pose == 'attack' else (.08, -.16, .36 + z)
+        blade = arc((-.2, 0, .12), (.2, 0, -.12), strike) if pose == 'attack' else Vector((.16, 0, .18))
         arm(sh_r, ((hand[0] + sh_r[0]) / 2 - .04, -.18, (hand[2] + sh_r[2]) / 2 - .02), hand)
         h = Vector(hand)
         rod(h, h + blade * .6, .013, steel(), .02, 6)
@@ -1466,10 +1501,9 @@ def figure(kind, pose, phase=0.0, mounted=False, carry=None):
         for a in range(12):
             ang = a * math.tau / 12
             sphere(lean - .01 + math.cos(ang) * .055, math.sin(ang) * .1, .5 + z, .042, mat('fur', (104, 82, 58), noise=.6, scale=55, bump=1), .9)
-        if pose == 'attack' and strike >= .5:
-            a, b = Vector((.06, 0, .42 + z)), Vector((.36, 0, .2 + z))
-        elif pose == 'attack':
-            a, b = Vector((.04, -.04, .55 + z)), Vector((-.2, -.04, .86 + z))
+        if pose == 'attack':
+            a = Vector(blow((.04, -.04, .55 + z), (.06, 0, .42 + z), strike))
+            b = a + arc((-.24, 0, .31), (.3, 0, -.22), strike)
         else:
             a, b = Vector((.11 + swing * .4, -.08, .3 + z)), Vector((-.06, -.16, .7 + z))
         rod(a + (a - b) * .1, b, .018, wood(1))
@@ -1624,7 +1658,7 @@ def m_balista(phase, attack):
         rod((.2, s, .14), (.2, s, .38), .035, iron())
         tip = (.1 + attack * .16, s * 1.9, .27)
         rod((.2, s, .28), tip, .022, wood(2), .012)
-        rod(tip, (.18 if attack else -.2, 0, .28), .004, mat('string', (220, 215, 200)))
+        rod(tip, (-.2 + .38 * attack, 0, .28), .004, mat('string', (220, 215, 200)))
     if not attack:
         rod((-.2, 0, .285), (.34, 0, .285), .012, wood(2))
         rod((.34, 0, .285), (.44, 0, .285), .03, steel(), .001, 6)
@@ -1651,7 +1685,7 @@ def m_catapulta(phase, attack, colour=(124, 50, 36)):
         rod((.3, s, .18), (.02, s, .5), .028, wood(1))
     rod((.02, -.2, .46), (.02, .2, .46), .035, wood(2))
     rod((0, -.16, .2), (0, .16, .2), .055, mat('rope', (168, 140, 90), scale=60, noise=.4))
-    end = Vector((.3, 0, .8)) if attack else Vector((-.46, 0, .24))
+    end = Vector((0, 0, .2)) + arc((-.46, 0, .04), (.3, 0, .6), attack)
     rod((0, 0, .2), end, .035, wood(2), .028)
     sphere(end.x, end.y, end.z, .075, wood(0), .6)
     if not attack:
@@ -1669,7 +1703,7 @@ def m_trabucco(phase, attack):
         rod((.3, s, .17), (0, s * .6, 1.05), .04, wood(1))
     rod((0, -.18, 1.0), (0, .18, 1.0), .04, iron())
     pivot = Vector((0, 0, 1.0))
-    arm = Vector((.75, 0, .6)) if attack else Vector((-.78, 0, -.62))
+    arm = arc((-.78, 0, -.62 + 1e-6), (.75, 0, .6), attack) if attack else Vector((-.78, 0, -.62))
     tip = pivot + arm
     short = pivot - arm * .32
     rod(short, tip, .045, wood(2), .025)
@@ -1846,6 +1880,9 @@ def jobs():
     for i in range(3):
         add(f'cespuglio{i}', 110, 90, 45, 62, lambda i=i: m_cespuglio(i), margin=25)
         add(f'canna{i}', 110, 120, 45, 92, lambda i=i: m_canna(i), margin=25)
+    add('prigione', 480, 320, 116, 180, m_prigione)
+    for i in range(3):
+        add(f'macerie{i}', 150, 110, 75, 64, lambda i=i: m_macerie(i), margin=25)
     add('mulino', 480, 430, 116, 290, m_mulino)
     add('giardino', 290, 176, 90, 100, m_giardino)
     add('gogna', 290, 190, 90, 130, m_gogna)
@@ -1862,7 +1899,7 @@ def jobs():
     for i in range(3):
         add(f'roccia{i}', 240, 150, 82, 88, lambda i=i: m_roccia(i))
     # unità: 8 direzioni. d = angolo nel piano di gioco, 0 = +gx, 2 = +gy
-    frames = [('i', 'idle', 0)] + [(f'w{i}', 'walk', i / 4) for i in range(4)] + [('a0', 'attack', 0), ('a1', 'attack', 1)]
+    frames = [('i', 'idle', 0)] + [(f'w{i}', 'walk', i / 8) for i in range(8)] + [(f'a{i}', 'attack', v) for i, v in enumerate((0, .45, 1, .7))]
     for kind in ('arciere', 'balestriere', 'lanciere', 'picchiere', 'spadaccino', 'predone', 'fromboliere', 'bruto', 'geniere', 'scalatore'):
         k = 1.18 if kind == 'bruto' else 1.0
         for d in range(8):
@@ -1870,12 +1907,16 @@ def jobs():
                 add(f'{kind}_{d}_{code}', 230, 190, 100, 140,
                     lambda kind=kind, pose=pose, ph=ph, d=d, k=k: turned(d, lambda: scaled(lambda: person(kind, pose, ph), k)), margin=25, res=HERO)
         add(f'{kind}_dead', 200, 140, 100, 80, lambda kind=kind: lying(kind), margin=25, res=HERO)
+        for i, v in enumerate((.3, .68)):
+            add(f'{kind}_f{i}', 280, 220, 130, 150, lambda kind=kind, v=v: lying(kind, v), margin=25, res=HERO)
     for kind in ('cavaliere', 'incursore'):
         for d in range(8):
             for code, pose, ph in frames:
                 add(f'{kind}_{d}_{code}', 280, 260, 130, 170,
                     lambda kind=kind, pose=pose, ph=ph, d=d: turned(d, lambda: mounted(kind, pose, ph)), margin=25, res=HERO)
         add(f'{kind}_dead', 200, 140, 100, 80, lambda kind=kind: lying(kind), margin=25, res=HERO)
+        for i, v in enumerate((.3, .68)):
+            add(f'{kind}_f{i}', 280, 220, 130, 150, lambda kind=kind, v=v: lying(kind, v), margin=25, res=HERO)
     engines = {
         'ariete': (m_ariete, 300, 220, 130, 150),
         'balista': (m_balista, 300, 220, 130, 150),
@@ -1890,11 +1931,12 @@ def jobs():
             for i in range(3):
                 add(f'{kind}_{d}_w{i}', w, h, ox, oy, lambda model=model, d=d, i=i: turned(d, lambda: model(i / 3, 0)), margin=30)
             if kind not in ('torreassedio', 'carovana'):
-                add(f'{kind}_{d}_a1', w, h, ox, oy, lambda model=model, d=d: turned(d, lambda: model(0, 1)), margin=30)
+                for i, v in enumerate((.5, 1)):
+                    add(f'{kind}_{d}_a{i}', w, h, ox, oy, lambda model=model, d=d, v=v: turned(d, lambda: model(0, v)), margin=30)
     for carry in ('uomo', 'donna', 'legno', 'pietra', 'sacco', 'cesto', 'armi'):
         who = 'donna' if carry == 'donna' else 'uomo'
         for d in range(8):
-            for code, pose, ph in frames[:5]:
+            for code, pose, ph in frames[:9]:
                 add(f'popolo_{carry}_{d}_{code}', 180, 160, 90, 118,
                     lambda who=who, pose=pose, ph=ph, d=d, carry=carry: turned(d, lambda: person(who, pose, ph, carry=carry)), margin=25)
     for who in ('uomo', 'donna'):
@@ -1910,6 +1952,24 @@ def turned(d, f):
     for o in OBJS:
         o.matrix_world = r @ o.matrix_world
 
+def mix(a, b, f):
+    return tuple(p + (q - p) * f for p, q in zip(a, b))
+
+def arc(a, b, f):
+    """Ruota da a verso b passando dall'alto: la traiettoria di un fendente."""
+    a, b = Vector(a), Vector(b)
+    p, q = math.atan2(a.z, a.x), math.atan2(b.z, b.x)
+    if q > p:
+        q -= math.tau
+    t, n = p + (q - p) * f, a.length + (b.length - a.length) * f
+    return Vector((math.cos(t) * n, a.y + (b.y - a.y) * f, math.sin(t) * n))
+
+def blow(a, b, f):
+    """La mano: come mix, ma alta e avanti a metà colpo."""
+    x, y, z = mix(a, b, f)
+    k = math.sin(f * math.pi) * .07
+    return (x + k * .6, y, z + k)
+
 def raise_walls():
     """Mura e porte in proporzione con soldati, case e torri."""
     bpy.context.view_layer.update()
@@ -1917,16 +1977,16 @@ def raise_walls():
     for o in OBJS:
         o.matrix_world = tall @ o.matrix_world
 
-def lying(kind):
+def lying(kind, f=1):
     person(kind, 'idle')
     bpy.context.view_layer.update()
-    r = Matrix.Translation((-.25, 0, .09)) @ Matrix.Rotation(math.radians(88), 4, 'Y')
+    r = Matrix.Translation((-.25 * f, 0, .09 * f)) @ Matrix.Rotation(math.radians(88 * f), 4, 'Y')
     for o in OBJS:
         o.matrix_world = r @ o.matrix_world
 
 # edificio -> caselle per lato
 GROUNDED = {n: 2 for n in ('torre', 'casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'taverna', 'arcaio', 'lanciaio',
-                           'fabbro', 'miniera', 'fattoria', 'forno', 'mercato', 'mulino', 'cappella')}
+                           'fabbro', 'miniera', 'fattoria', 'forno', 'mercato', 'mulino', 'cappella', 'prigione')}
 
 def clutter(size):
     """Erba e sassolini lungo il bordo: l'edificio non sembra appoggiato sul prato."""

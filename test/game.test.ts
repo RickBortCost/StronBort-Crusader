@@ -314,3 +314,40 @@ describe('esercito', () => {
     expect(easy.kinds.has('torreassedio')).toBe(false)
   })
 })
+
+describe('ordini militari', () => {
+  const squad = () => {
+    const g = new Game()
+    g.s.timer = 9999
+    const ids = [0, 1, 2, 3, 4].map(i => g.spawn('lanciere', 70 + i, 72).id)
+    return { g, ids }
+  }
+  const run = (g: Game, s: number) => { for (let t = 0; t < s; t += .05) g.tick(.05) }
+
+  it('la linea dispone i soldati di traverso', () => {
+    const { g, ids } = squad()
+    g.order(ids, 72, 85, 0, undefined, 'linea')
+    expect(new Set(g.s.units.map(u => (u.goal! / 128) | 0))).toEqual(new Set([85]))
+  })
+
+  it('la pattuglia va e torna finché non la si ferma', () => {
+    const { g, ids } = squad()
+    g.order(ids, 72, 80, 0, 'pattuglia')
+    const seen = new Set<number>()
+    for (let i = 0; i < 30; i++) { run(g, 1); seen.add(Math.round(g.s.units[2].y)) }
+    expect(Math.max(...seen)).toBeGreaterThanOrEqual(79)
+    expect(Math.min(...seen)).toBeLessThanOrEqual(73)
+    g.stop(ids)
+    run(g, 2)
+    expect(g.s.units.every(u => u.goal === null)).toBe(true)
+  })
+
+  it('avanzando attaccando si inseguono i nemici avvistati', () => {
+    const { g, ids } = squad()
+    const foe = g.spawn('predone', 79, 82)
+    foe.cd = 999
+    g.order(ids, 72, 90, 0, 'attacca')
+    run(g, 9)
+    expect(g.s.units.some(u => u.id === foe.id)).toBe(false)
+  })
+})

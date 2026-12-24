@@ -11,6 +11,7 @@ import { idx, inside } from './path'
 import { Camera, draw, effects, HEIGHT, toMap, toTile, toWorld, unitSpot } from './render'
 import { drawMinimap, minimapToWorld } from './minimap'
 import { icon, Icon } from './icons'
+import { Army, GROUPS, armyPanel, saveGroup, recallGroup } from './army'
 import { Link, lanLink, rtcHost, rtcJoin, roomCode } from './net'
 
 const SAVE = 'regni-di-brace'
@@ -39,6 +40,10 @@ let back = null as Screen
 let tool: BKind | 'demolisci' | null = null
 let hover: [number, number] | null = null
 const selected = new Set<number>()
+const army: Army = { selected, groups: Array.from({ length: GROUPS }, () => new Set<number>()), stance: null, formation: 'blocco' }
+/** Al tocco: il dito disegna il riquadro invece di spostare la vista. */
+let boxMode = false
+const forget = () => { selected.clear(); army.groups.forEach(g => g.clear()); army.stance = null }
 /** Edificio di cui è aperto il riquadro. */
 let focus: number | null = null
 /** Modalità della prossima partita in solitaria. */
@@ -128,7 +133,7 @@ function leave() {
   game = s ?? new Game()
   hasGame = !!s && !s.s.over
   setPaused(false)
-  selected.clear()
+  forget()
   centre()
 }
 
@@ -145,7 +150,7 @@ function onMessage(msg: any) {
   if (msg.t !== 'state') return
   const state = msg.s as State
   const fresh = !net.started || state.nextId < game.s.nextId
-  if (fresh) { game = new Game(state); selected.clear() } else game.apply(state)
+  if (fresh) { game = new Game(state); forget() } else game.apply(state)
   game.shots = msg.shots
   setPaused(!!msg.paused)
   if (fresh) { net.started = true; centre(); show(null) }
@@ -160,7 +165,7 @@ function onPeer(on: boolean) {
       if (!net.started) {
         game = new Game(undefined, 'normale', lobby.mode, { lord: lobby.lord, desert })
         net.started = true
-        selected.clear()
+        forget()
         centre()
       }
       setPaused(false)
@@ -434,7 +439,7 @@ function start(difficulty: Difficulty, lord?: LordId) {
   game = new Game(undefined, difficulty, newMode, { lord, desert, map: chosenMap() })
   hasGame = true
   setPaused(false)
-  selected.clear()
+  forget()
   openTab(0)
   centre()
   save()
@@ -448,7 +453,7 @@ function startMission(n: number) {
   game = new Game(undefined, m.difficulty ?? 'normale', mode, { lord: m.lord, desert: m.desert, mission: n })
   hasGame = true
   setPaused(false)
-  selected.clear()
+  forget()
   openTab(0)
   centre()
   save()
@@ -661,7 +666,7 @@ function loadGame(next: Game | null) {
   game = next
   hasGame = !next.s.over
   setPaused(false)
-  selected.clear()
+  forget()
   centre()
   save()
   show(null)
@@ -693,7 +698,7 @@ function openEditor(terrain?: Terrain[]) {
   editor = { paint: 'acqua', size: 3, changed: false }
   showTerrain(terrain ?? presetTerrain('pianura', 'conquista', false))
   setPaused(false)
-  selected.clear()
+  forget()
   centre()
   cam.zoom = .6
   document.body.classList.add('editing')
@@ -783,7 +788,7 @@ button('menu', 'Menu', '', () => show('pausa'))
 $('again').onclick = () => {
   if (net?.role === 'host') {
     game = new Game(undefined, game.s.difficulty, game.s.mode, { lord: game.s.lord, desert: game.s.desert })
-    selected.clear(); centre(); sendState()
+    forget(); centre(); sendState()
   } else if (!net && game.s.mission !== undefined) { startMission(game.s.mission)
   } else if (!net) { newMode = game.s.mode; hasGame = false; game = new Game(); show('difficolta') }
 }
@@ -803,7 +808,7 @@ mini.onpointerdown = e => {
   if (e.button === 2) {
     const [wx, wy] = minimapToWorld((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height)
     const x = Math.round(wx / 64 + wy / 32), y = Math.round(wy / 32 - wx / 64)
-    if (selected.size) act({ k: 'order', ids: [...selected], x, y })
+    if (selected.size) march(x, y)
     return
   }
   mini.setPointerCapture(e.pointerId); minimapMove(e)
@@ -858,21 +863,36 @@ function place(t: [number, number], quiet = false) {
   else if (!quiet) toast(err)
 }
 
+function march(x: number, y: number) {
+  act({ k: 'order', ids: [...selected], x, y, stance: army.stance ?? undefined, form: army.formation })
+  army.stance = null
+}
+
 /** Muove o attacca con i selezionati. */
 function command(e: PointerEvent) {
   if (!selected.size) return
   const b = buildingAt(e)
   // sull'edificio conta il suo volume; altrimenti la casella a terra
   const [x, y] = b && b.kind !== 'campo' ? [Math.floor(b.x), Math.floor(b.y)] : tileAt(e)
-  act({ k: 'order', ids: [...selected], x, y })
+  march(x, y)
   focus = null
 }
 
+let lastHit = 0, lastHitAt = 0
 function tap(e: PointerEvent) {
   if (tool) return place(mapAt(e))
   const hit = unitAt(e)
   if (hit) {
+    // doppio tocco: tutti quelli dello stesso tipo sullo schermo
+    const twice = hit.id === lastHit && performance.now() - lastHitAt < 350
+    lastHit = hit.id; lastHitAt = performance.now()
     if (!e.shiftKey) selected.clear()
+    if (twice)
+      for (const u of game.soldiers(me())) {
+        const spot = unitSpot(game, u)
+        const [sx, sy] = toScreen(spot.x, spot.y)
+        if (u.kind === hit.kind && sx >= 0 && sx <= innerWidth && sy >= 0 && sy <= innerHeight) selected.add(u.id)
+      }
     selected.add(hit.id)
     focus = null
     return
@@ -901,7 +921,7 @@ function boxSelect(x0: number, y0: number, x1: number, y1: number, add: boolean)
 const pointers = new Map<number, { x: number; y: number; sx: number; sy: number; button: number; mouse: boolean }>()
 let dragged = false
 const painting = () => tool === 'muro' || tool === 'pece' || tool === 'demolisci'
-const boxing = (p: { button: number; mouse: boolean }) => p.mouse && p.button === 0 && !tool
+const boxing = (p: { button: number; mouse: boolean }) => p.button === 0 && !tool && (p.mouse || boxMode)
 
 canvas.onpointerdown = e => {
   canvas.setPointerCapture(e.pointerId)
@@ -950,7 +970,7 @@ canvas.onpointerup = e => {
   if (!p) return
   if (editor) { if (p.button === 0) endStroke(); return }
   if (dragged) {
-    if (boxing(p) && !pointers.size) boxSelect(p.sx, p.sy, e.clientX, e.clientY, e.shiftKey)
+    if (boxing(p) && !pointers.size) { boxSelect(p.sx, p.sy, e.clientX, e.clientY, e.shiftKey); setBoxMode(false) }
     return
   }
   if (p.button === 2) {
@@ -979,7 +999,13 @@ onkeydown = e => {
     if (tool || selected.size || focus !== null) { setTool(null); selected.clear(); focus = null }
     else show('pausa')
   }
-  if (e.key >= '1' && e.key <= '7') openTab(+e.key - 1)
+  const n = Number(e.key)
+  // Ctrl + numero salva il gruppo; il numero lo richiama, se c'è, altrimenti apre la scheda
+  if (n >= 1 && n <= GROUPS && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (selected.size) saveGroup(army, n - 1) }
+  else if (n >= 1 && n <= 7 && !(n <= GROUPS && recallGroup(army, n - 1))) openTab(n - 1)
+  if (e.key === 't' && selected.size) army.stance = army.stance === 'attacca' ? null : 'attacca'
+  if (e.key === 'g' && selected.size) army.stance = army.stance === 'pattuglia' ? null : 'pattuglia'
+  if (e.key === 'x' && selected.size) act({ k: 'stop', ids: [...selected] })
   if (e.key === 'p') $('pause').click()
   if (e.key === ' ') { e.preventDefault(); centre() }
 }
@@ -998,6 +1024,27 @@ function resize() {
 }
 onresize = resize
 resize()
+function setBoxMode(on: boolean) {
+  boxMode = on
+  $('boxmode').classList.toggle('on', on)
+}
+$('boxmode').onclick = () => setBoxMode(!boxMode)
+$('army').onclick = e => {
+  const b = (e.target as HTMLElement).closest('button')
+  if (!b) return
+  const { kind, group, form, do: todo } = b.dataset
+  if (kind) {
+    for (const u of game.soldiers(me())) if (u.kind !== kind) selected.delete(u.id)
+  } else if (group !== undefined) recallGroup(army, +group)
+  else if (form) {
+    army.formation = form as Army['formation']
+  } else if (todo === 'none') { selected.clear(); army.stance = null }
+  else if (todo === 'stop') act({ k: 'stop', ids: [...selected] })
+  else if (todo === 'save') {
+    const free = army.groups.findIndex(g => !g.size)
+    saveGroup(army, free < 0 ? 0 : free)
+  } else if (todo === 'attacca' || todo === 'pattuglia') army.stance = army.stance === todo ? null : todo
+}
 addEventListener('pointerdown', e => {
   unlock()
   if ((e.target as HTMLElement).closest?.('button')) play('click')
@@ -1104,6 +1151,9 @@ function frame(now: number) {
   draw(ctx, game, cam, innerWidth, innerHeight, canvas.width / innerWidth, selected, ghost, clock, focused(), me())
   if (showMap) drawMinimap(miniCtx, game, cam, innerWidth, innerHeight)
   hud()
+  armyPanel($('army'), army, game, me())
+  $('army').classList.toggle('away', !!screen || !!editor)
+  $('boxmode').hidden = !coarse || !!screen || !!editor
   for (const { b, ok } of priced) b.classList.toggle('poor', !ok())
   updatePopup()
   requestAnimationFrame(frame)

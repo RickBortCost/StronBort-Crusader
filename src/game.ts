@@ -14,10 +14,16 @@ export interface Unit {
   post: number
   /** Da quanto è bloccata. */
   wait: number
+  /** Avanza attaccando chi avvista. */
+  amove?: boolean
+  /** Le due caselle tra cui fa la ronda: prima quella a cui tornare. */
+  patrol?: [number, number]
 }
 export interface Shot { x1: number; y1: number; x2: number; y2: number; t: number; max: number; kind: UKind }
 
 /** solo: assedio a ondate. conquista: contro il computer. coop: in due contro il computer. sfida: uno contro uno. */
+export type Stance = 'attacca' | 'pattuglia'
+export type Formation = 'blocco' | 'linea' | 'largo'
 export type Mode = 'solo' | 'conquista' | 'coop' | 'sfida'
 export interface Stats { recruited: number; lost: number; razed: number }
 export interface Player { res: Record<Res, number>; pop: number; morale: number; tax: number }
@@ -53,7 +59,8 @@ export type Command =
   | { k: 'arm'; x: number; y: number }
   | { k: 'demolish'; x: number; y: number }
   | { k: 'recruit'; kind: UKind }
-  | { k: 'order'; ids: number[]; x: number; y: number }
+  | { k: 'order'; ids: number[]; x: number; y: number; stance?: Stance; form?: Formation }
+  | { k: 'stop'; ids: number[] }
   | { k: 'tax'; v: number }
   | { k: 'trade'; res: Res; sell: boolean }
 
@@ -220,7 +227,11 @@ export class Game {
         return this.recruit(c.kind, p)
       case 'order':
         if (!tile(c.x, c.y) || !Array.isArray(c.ids) || c.ids.length > 500) break
-        return this.order(c.ids, c.x, c.y, p) ? null : 'Non raggiungibile'
+        return this.order(c.ids, c.x, c.y, p, c.stance, c.form) ? null : 'Non raggiungibile'
+      case 'stop':
+        if (!Array.isArray(c.ids) || c.ids.length > 500) break
+        this.stop(c.ids, p)
+        return null
       case 'tax':
         if (![0, 1, 2, 3].includes(c.v)) break
         this.s.players[p].tax = c.v
@@ -474,7 +485,17 @@ export class Game {
    * Manda i soldati verso una casella. Ognuno riceve un posto suo attorno alla meta
    * (sulle mura se la meta è un muro), così non si sovrappongono.
    */
-  order(ids: number[], x: number, y: number, p = 0) {
+  stop(ids: number[], p = 0) {
+    const chosen = new Set(ids)
+    for (const u of this.s.units) {
+      if (u.owner !== p || !chosen.has(u.id)) continue
+      u.goal = null; u.post = u.tile
+      delete u.amove; delete u.patrol
+      this.paths.delete(u.id)
+    }
+  }
+
+  order(ids: number[], x: number, y: number, p = 0, stance?: Stance, form: Formation = 'blocco') {
     if (!inside(x, y)) return false
     const target = idx(x, y)
     const b = this.occ.get(target)
@@ -483,7 +504,7 @@ export class Game {
     const units = this.s.units.filter(u => u.owner === p && chosen.has(u.id))
     if (!units.length) return true
     if (b && !isFlat(b.kind) && this.hostile(p, b.owner)) {
-      for (const u of units) { u.goal = target; this.paths.delete(u.id) }
+      for (const u of units) { u.goal = target; delete u.amove; delete u.patrol; this.paths.delete(u.id) }
       return true
     }
     const wall = this.wallAt(target, p)
@@ -491,10 +512,28 @@ export class Game {
     const used = new Set(this.s.units.filter(u => u.owner >= 0 && !chosen.has(u.id)).map(u => u.goal ?? u.tile))
     const heavy: number[] = []
     const near = (i: number, o: number) => Math.max(Math.abs(i % MAP - o % MAP), Math.abs(((i / MAP) | 0) - ((o / MAP) | 0))) < 2
+    const placed: number[] = []
+    // la linea si stende di traverso alla direzione di marcia, mischia davanti
+    const cx0 = units.reduce((n, u) => n + u.x, 0) / units.length, cy0 = units.reduce((n, u) => n + u.y, 0) / units.length
+    const across = Math.abs(x - cx0) >= Math.abs(y - cy0)
+    const ahead = Math.sign(across ? x - cx0 : y - cy0) || 1
+    const rank = (ok: (i: number) => boolean) => {
+      for (let row = 0; row < 8; row++)
+        for (let n = 0; n < 17; n++) {
+          const k = n % 2 ? (n + 1) / 2 : -n / 2
+          const cx = across ? x - ahead * row : x + k, cy = across ? y + k : y - ahead * row
+          if (inside(cx, cy) && ok(idx(cx, cy))) return idx(cx, cy)
+        }
+      return null
+    }
     const slot = (u: Unit): number => {
       const high = wall && this.canClimb(u.kind)
       const ok = (i: number) => !used.has(i) && (high && this.wallAt(i, p) ? true : this.walkCost(i) === 1) &&
-        (!UNITS[u.kind].machine || !heavy.some(o => near(i, o)))
+        (!UNITS[u.kind].machine || !heavy.some(o => near(i, o))) && (form !== 'largo' || !placed.some(o => near(i, o)))
+      if (form === 'linea' && !wall) {
+        const i = rank(ok)
+        if (i !== null) return i
+      }
       // prima tutti i posti sulle mura collegate (le porte fanno da passaggio), poi a terra
       if (high) {
         const line = [target], met = new Set(line)
@@ -522,9 +561,15 @@ export class Game {
       return target
     }
     const far = (u: Unit) => Math.hypot(u.x - x, u.y - y)
-    for (const u of units.sort((a, c) => far(a) - far(c))) {
+    const order = form === 'linea' ? (a: Unit, c: Unit) => UNITS[a.kind].range - UNITS[c.kind].range || far(a) - far(c) : (a: Unit, c: Unit) => far(a) - far(c)
+    for (const u of units.sort(order)) {
       const i = slot(u)
       used.add(i)
+      placed.push(i)
+      if (stance) u.amove = true
+      else delete u.amove
+      if (stance === 'pattuglia') u.patrol = [u.tile, i]
+      else delete u.patrol
       if (UNITS[u.kind].machine) heavy.push(i)
       u.goal = u.post = i
       this.paths.delete(u.id)
@@ -693,7 +738,14 @@ export class Game {
     const target = aimed && !isFlat(aimed.kind) && this.hostile(u.owner, aimed.owner) ? aimed : undefined
     // chi tira da lontano colpisce l'edificio ordinato; le macchine ferme scelgono da sole
     if (ranged && (target || (d.machine && u.goal === null)) && this.bombard(u, range, target)) return
-    if (u.goal !== null) return this.travel(u, u.goal, dt)
+    if (u.goal === null && u.patrol) {
+      u.goal = u.post = u.patrol[0]
+      u.patrol.reverse()
+    }
+    if (u.goal !== null) {
+      if (u.amove && seen && !d.machine && !high) return this.travel(u, seen.tile, dt, true)
+      return this.travel(u, u.goal, dt)
+    }
     // fermo: va incontro a chi avvista, ma senza allontanarsi troppo dal suo posto
     const home = Math.hypot(u.post % MAP - u.x, ((u.post / MAP) | 0) - u.y)
     if (seen && !d.machine && !high && home < look * 1.5) return this.travel(u, seen.tile, dt, true)

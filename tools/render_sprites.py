@@ -1563,6 +1563,25 @@ def clear():
         bpy.data.meshes.remove(me)
     LOOSE.clear()
 
+def frame(w, h, ox, oy, k, pad=16):
+    """Calcola solo il riquadro occupato dalla figura e dalla sua ombra."""
+    import numpy as np
+    bpy.context.view_layer.update()
+    pts = []
+    for o in OBJS:
+        co = np.empty(len(o.data.vertices) * 3, 'f')
+        o.data.vertices.foreach_get('co', co)
+        m = np.array(o.matrix_world)
+        pts.append(co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3])
+    p = np.concatenate(pts)
+    z = np.maximum(p[:, 2:], 0)
+    shade = p - z * np.array([-.45, -.62, 1.0])
+    p = np.concatenate([p, shade])
+    x, y = ox + p @ np.array(RIGHT) * k, h - oy + p @ np.array(UP) * k
+    r = bpy.context.scene.render
+    r.border_min_x, r.border_max_x = max(0, (x.min() - pad) / w), min(1, (x.max() + pad) / w)
+    r.border_min_y, r.border_max_y = max(0, (y.min() - pad) / h), min(1, (y.max() + pad) / h)
+
 def render(path, w, h, ox, oy, res=1.0):
     """Immagine w×h in cui l'origine del mondo cade nel pixel (ox, oy)."""
     sc = bpy.context.scene
@@ -1574,8 +1593,17 @@ def render(path, w, h, ox, oy, res=1.0):
     bpy.data.objects['rim'].data.energy = .7 if LIVE else 0.0
     cam.location = centre + VIEW * 12
     cam.rotation_euler = VIEW.to_track_quat('Z', 'Y').to_euler()
+    sc.render.use_border = LIVE
+    if LIVE:
+        frame(w, h, ox, oy, PPU * res)
     sc.render.filepath = path
     bpy.ops.render.render(write_still=True)
+    if LIVE:                                   # il riduttore di rumore lascia puntini sul bordo del riquadro
+        r, im = sc.render, Image.open(path)
+        inner = [round(r.border_min_x * w) + 3, round((1 - r.border_max_y) * h) + 3, round(r.border_max_x * w) - 3, round((1 - r.border_min_y) * h) - 3]
+        clean = Image.new('RGBA', im.size)
+        clean.paste(im.crop(inner), inner[:2])
+        clean.save(path)
 
 def jobs():
     """(nome, larghezza, altezza, ox, oy, funzione)"""

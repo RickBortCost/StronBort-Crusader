@@ -11,12 +11,13 @@ from mathutils import Vector, Matrix
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PPU = 128 / math.sqrt(2)          # pixel per unità: una casella è larga 128 px
+K = 1.5                           # dettaglio: una casella è larga 128*K px
+PPU = 128 * K / math.sqrt(2)      # pixel per unità
 ELEV = math.radians(30)
 VIEW = Vector((math.cos(ELEV) / math.sqrt(2), -math.cos(ELEV) / math.sqrt(2), math.sin(ELEV)))
 RIGHT = Vector((1, 1, 0)).normalized()
 UP = VIEW.cross(RIGHT).normalized()
-SAMPLES = 24
+SAMPLES = 28
 
 # ---------------------------------------------------------------- materiali
 MATS = {}
@@ -46,7 +47,10 @@ def mat(name, color, rough=0.85, noise=0.25, scale=14.0, bump=0.3, metal=0.0, st
     ramp.color_ramp.elements[1].position = 0.7
     ramp.color_ramp.elements[1].color = (*[min(1, c * (1 + noise)) for c in lin], 1)
     nt.links.new(tex.outputs['Fac'], ramp.inputs['Fac'])
-    nt.links.new(ramp.outputs['Color'], bsdf.inputs['Base Color'])
+    colour = ramp.outputs['Color']
+    if name.startswith(('stone', 'keep', 'wood', 'tile', 'plaster', 'dirt', 'cap', 'brick')):
+        colour = weather(nt, geo, colour)
+    nt.links.new(colour, bsdf.inputs['Base Color'])
     b = nt.nodes.new('ShaderNodeBump')
     b.inputs['Strength'].default_value = bump
     b.inputs['Distance'].default_value = 0.05
@@ -57,6 +61,29 @@ def mat(name, color, rough=0.85, noise=0.25, scale=14.0, bump=0.3, metal=0.0, st
         bsdf.inputs['Emission Strength'].default_value = 1.5
     MATS[name] = m
     return m
+
+def weather(nt, geo, colour):
+    """Sporco a chiazze, più scuro e umido vicino a terra."""
+    def remap(source, lo, hi, a, b):
+        r = nt.nodes.new('ShaderNodeMapRange')
+        r.inputs['From Min'].default_value, r.inputs['From Max'].default_value = lo, hi
+        r.inputs['To Min'].default_value, r.inputs['To Max'].default_value = a, b
+        nt.links.new(source, r.inputs['Value'])
+        return r.outputs['Result']
+    def times(a, factor):
+        m = nt.nodes.new('ShaderNodeVectorMath')
+        m.operation = 'SCALE'
+        nt.links.new(a, m.inputs[0])
+        nt.links.new(factor, m.inputs['Scale'])
+        return m.outputs['Vector']
+    grime = nt.nodes.new('ShaderNodeTexNoise')
+    grime.inputs['Scale'].default_value = 2.6
+    grime.inputs['Detail'].default_value = 6
+    nt.links.new(geo.outputs['Position'], grime.inputs['Vector'])
+    split = nt.nodes.new('ShaderNodeSeparateXYZ')
+    nt.links.new(geo.outputs['Position'], split.inputs['Vector'])
+    colour = times(colour, remap(grime.outputs['Fac'], .35, .68, .68, 1.12))
+    return times(colour, remap(split.outputs['Z'], 0.0, 0.34, .68, 1.0))
 
 def srgb(c):
     c /= 255
@@ -1112,22 +1139,24 @@ def setup():
     sc.cycles.device = 'CPU'
     sc.cycles.samples = SAMPLES
     sc.cycles.use_denoising = True
-    sc.cycles.max_bounces = 4
+    sc.cycles.max_bounces = 6
     sc.render.film_transparent = True
     sc.render.image_settings.file_format = 'PNG'
     sc.render.image_settings.color_mode = 'RGBA'
     sc.view_settings.view_transform = 'Standard'
+    sc.view_settings.look = 'None'
+    sc.view_settings.gamma = 0.96
     sc.render.use_persistent_data = True
     w = bpy.data.worlds.new('w')
     sc.world = w
     w.use_nodes = True
     bg = w.node_tree.nodes['Background']
     bg.inputs['Color'].default_value = (0.42, 0.55, 0.78, 1)
-    bg.inputs['Strength'].default_value = 0.75
+    bg.inputs['Strength'].default_value = 0.62
     sun = bpy.data.lights.new('sun', 'SUN')
-    sun.energy = 3.9
+    sun.energy = 4.5
     sun.color = (1.0, 0.9, 0.74)
-    sun.angle = math.radians(4)
+    sun.angle = math.radians(2)
     o = bpy.data.objects.new('sun', sun)
     sc.collection.objects.link(o)
     # luce da sinistra in alto: ombre verso destra
@@ -1163,7 +1192,8 @@ def jobs():
     """(nome, larghezza, altezza, ox, oy, funzione)"""
     out = []
     def add(n, w, h, ox, oy, f, margin=90):      # margine per le ombre
-        out.append((n, w + 2 * margin, h + 2 * margin, ox + margin, oy + margin, f))
+        out.append((n, round((w + 2 * margin) * K), round((h + 2 * margin) * K),
+                    round((ox + margin) * K), round((oy + margin) * K), f))
     add('rocca', 700, 500, 220, 260, m_rocca, margin=140)
     add('casa', 480, 320, 116, 180, m_casa)
     add('boscaiolo', 480, 300, 116, 160, m_boscaiolo)
@@ -1252,7 +1282,7 @@ def main():
             continue
         if os.path.exists(path) and not only:
             continue
-        bpy.context.scene.cycles.samples = 12 if '_' in name else SAMPLES
+        bpy.context.scene.cycles.samples = 14 if '_' in name else SAMPLES
         random.seed(sum(map(ord, name.split('_')[0])))
         make()
         render(path, w, h, ox, oy)

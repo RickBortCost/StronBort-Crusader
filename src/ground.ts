@@ -2,7 +2,7 @@
 import { MAP } from './data'
 import type { Terrain } from './game'
 import { idx } from './path'
-import { C, hash, TH, TW, toWorld } from './draw'
+import { C, ellipse, hash, TH, TW, toWorld } from './draw'
 
 export const GROUND_LEFT = -MAP * TW / 2, GROUND_TOP = -TH / 2
 
@@ -18,6 +18,9 @@ function noise(x: number, y: number) {
 }
 const mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t)
 const step = (lo: number, hi: number, v: number) => smooth(Math.max(0, Math.min(1, (v - lo) / (hi - lo))))
+
+/** Pixel dipinti per ogni pixel del mondo: i dettagli restano nitidi anche da vicino. */
+const DETAIL = 1.75
 
 /** La mappa è troppo grande per un canvas solo: si dipinge a riquadri, quando servono. */
 function paintChunk(terrain: Terrain[], cx: number, cy: number, desert: boolean) {
@@ -78,40 +81,75 @@ function paintChunk(terrain: Terrain[], cx: number, cy: number, desert: boolean)
     }
   c.putImageData(img, 0, 0)
 
-  // fili d'erba, sassolini, fiori
-  c.translate(-left, -top)
-  c.lineWidth = 1
+  // il colore di fondo, ingrandito; sopra si aggiungono i particolari
+  const fine = document.createElement('canvas')
+  fine.width = Math.round(W * DETAIL); fine.height = Math.round(H * DETAIL)
+  const d = fine.getContext('2d')!
+  d.drawImage(cv, 0, 0, fine.width, fine.height)
+  d.scale(DETAIL, DETAIL)
+  d.translate(-left, -top)
+  details(d, terrain, left, top, desert)
+  return fine
+}
+
+/** Ciuffi d'erba con la loro ombra, sassi, terra smossa, fiori. */
+function details(c: C, terrain: Terrain[], left: number, top: number, desert: boolean) {
+  c.lineCap = 'round'
   // caselle che toccano il riquadro, con un margine
   const tile = (wx: number, wy: number) => [wx / TW + wy / TH, wy / TH - wx / TW]
   const x0 = Math.max(0, Math.floor(tile(left, top)[0]) - 1), x1 = Math.min(MAP - 1, Math.ceil(tile(left + CW, top + CH)[0]) + 1)
   const y0 = Math.max(0, Math.floor(tile(left + CW, top)[1]) - 1), y1 = Math.min(MAP - 1, Math.ceil(tile(left, top + CH)[1]) + 1)
+  const pebble = (x: number, y: number, r: number, shade: number) => {
+    ellipse(c, x + r * .5, y + r * .35, r, r * .55, '#00000055')
+    ellipse(c, x, y, r, r * .62, `rgb(${120 + shade},${112 + shade},${96 + shade})`)
+    ellipse(c, x - r * .25, y - r * .22, r * .5, r * .28, `rgba(235,228,205,.55)`)
+  }
   for (let y = y0; y <= y1; y++)
     for (let x = x0; x <= x1; x++) {
       const [mx, my] = toWorld(x, y)
       if (mx < left - TW || mx > left + CW + TW || my < top - TH || my > top + CH + TH) continue
       const kind = terrain[idx(x, y)]
       if (kind === 'acqua') continue
-      for (let i = 0; i < 16; i++) {
-        const [px, py] = toWorld(x + hash(x, y, i) - .5, y + hash(y, x, i + 30) - .5)
-        const r = hash(x + i, y, 60)
-        if (kind === 'roccia') {
-          c.fillStyle = r < .5 ? '#d8d0bc88' : '#4a443888'
-          c.fillRect(px, py, 2 + r * 2, 1.5)
-        } else if (desert && kind !== 'oasi') {
-          c.fillStyle = r < .5 ? '#f0d9a466' : '#8a684055'
-          c.fillRect(px, py, 2 + r * 3, 1)
-        } else {
-          c.strokeStyle = r < .5 ? '#a8b45e99' : '#34481c99'
-          c.beginPath(); c.moveTo(px, py); c.lineTo(px + (r - .5) * 4, py - 2 - r * 3); c.stroke()
+      const spot = (i: number) => toWorld(x + hash(x, y, i) - .5, y + hash(y, x, i + 30) - .5)
+      const bare = desert && kind !== 'oasi'
+      if (kind === 'roccia') {
+        for (let i = 0; i < 14; i++) pebble(...spot(i), 1 + hash(x + i, y, 61) * 3, hash(x, y + i, 62) * 50 - 20)
+        continue
+      }
+      if (hash(x, y, 80) < .22) ellipse(c, ...spot(81), 8 + hash(x, y, 82) * 12, 4 + hash(x, y, 83) * 6, bare ? '#a0764a26' : '#6b543230')
+      for (let i = 0; i < (bare ? 3 : 1); i++)
+        if (hash(x + i, y, 70) < (bare ? .5 : .28)) pebble(...spot(70 + i), .7 + hash(x, y + i, 71) * 1.8, hash(x, y, 72 + i) * 50)
+      if (bare) {
+        // increspature della sabbia
+        for (let i = 0; i < 9; i++) {
+          const [px, py] = spot(i), w = 3 + hash(x + i, y, 60) * 6
+          c.lineWidth = .7
+          c.strokeStyle = '#7a582c3d'
+          c.beginPath(); c.moveTo(px - w, py); c.quadraticCurveTo(px, py - 2, px + w, py + 1); c.stroke()
+          c.strokeStyle = '#ffeec455'
+          c.beginPath(); c.moveTo(px - w, py - .9); c.quadraticCurveTo(px, py - 2.9, px + w, py + .1); c.stroke()
+        }
+        if (hash(x, y, 90) > .05) continue
+      }
+      for (let i = 0; i < (bare ? 1 : 9); i++) {
+        const [px, py] = spot(i + 10), tall = 2.5 + hash(x + i, y, 63) * 4, tone = hash(x, y + i, 64)
+        ellipse(c, px + 2, py + .8, 3.2, 1.2, '#0000002e')
+        for (let k = -2; k <= 2; k++) {
+          const lean = k * 1.1 + (hash(i, k, x) - .5) * 1.5
+          c.lineWidth = .8
+          c.strokeStyle = bare ? '#8d8a4ecc' : k < 0 ? (tone < .5 ? '#a9bd5ccc' : '#8aa44acc') : (tone < .5 ? '#3d5a1fcc' : '#55702acc')
+          c.beginPath(); c.moveTo(px + k * .7, py); c.quadraticCurveTo(px + lean * .6, py - tall * .7, px + lean * 1.5, py - tall); c.stroke()
         }
       }
-      if (kind === 'erba' && hash(x, y, 40) < .06) {
-        const [wx, wy] = toWorld(x, y)
-        c.fillStyle = hash(x, y, 41) < .5 ? '#e8d870' : '#e6e2ee'
-        for (let i = 0; i < 5; i++) c.fillRect(wx + hash(x, i, 42) * 22 - 11, wy + hash(y, i, 43) * 10 - 5, 1.6, 1.6)
+      if (!bare && hash(x, y, 40) < .05) {
+        const hue = hash(x, y, 41) < .5 ? '#f2e06a' : '#f4f0fa'
+        for (let i = 0; i < 6; i++) {
+          const fx = mx + hash(x, i, 42) * 24 - 12, fy = my + hash(y, i, 43) * 12 - 6
+          ellipse(c, fx, fy, 1.1, .8, hue)
+          ellipse(c, fx, fy, .4, .3, '#c8761c')
+        }
       }
     }
-  return cv
 }
 
 const CW = 512, CH = 256
@@ -124,8 +162,13 @@ export function drawGround(c: C, terrain: Terrain[], x: number, y: number, w: nu
   const nx = Math.ceil(MAP * TW / CW), ny = Math.ceil(MAP * TH / CH)
   for (let j = Math.max(0, Math.floor((y - GROUND_TOP) / CH)); j < ny && GROUND_TOP + j * CH < y + h; j++)
     for (let i = Math.max(0, Math.floor((x - GROUND_LEFT) / CW)); i < nx && GROUND_LEFT + i * CW < x + w; i++) {
-      let chunk = chunks.get(j * nx + i)
-      if (!chunk) chunks.set(j * nx + i, chunk = paintChunk(terrain, i, j, desert))
+      const key = j * nx + i
+      let chunk = chunks.get(key)
+      // si riinserisce in coda: i primi della mappa sono quelli usati da più tempo
+      if (chunk) chunks.delete(key)
+      else chunk = paintChunk(terrain, i, j, desert)
+      chunks.set(key, chunk)
+      if (chunks.size > 72) chunks.delete(chunks.keys().next().value!)
       // mezzo pixel in più: niente righe tra un riquadro e l'altro
       c.drawImage(chunk, GROUND_LEFT + i * CW, GROUND_TOP + j * CH, CW + .5, CH + .5)
     }

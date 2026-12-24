@@ -16,6 +16,10 @@ export function toTile(cam: Camera, w: number, h: number, sx: number, sy: number
   return [Math.round(wx / TW + wy / TH), Math.round(wy / TH - wx / TW)]
 }
 
+/** Colori dei due giocatori. */
+export const OWNER_COLOR = ['#3f9be8', '#f0a030']
+export const colorOf = (owner: number) => OWNER_COLOR[owner] ?? '#ff4a3a'
+
 // --- sprite ---
 const HEIGHT: Record<BKind, number> = {
   rocca: 112, casa: 64, boscaiolo: 48, cava: 46, orto: 16, caserma: 82, officina: 64, muro: 32, porta: 40, torre: 66,
@@ -33,17 +37,18 @@ function buildingName(b: Building, links: boolean[]) {
 }
 
 /** Parti animate di un edificio. */
-function decorate(c: C, b: Building, t: number) {
+function decorate(c: C, b: Building, t: number, duo: boolean) {
   const seed = hash(b.x, b.y)
+  const team = duo ? OWNER_COLOR[b.owner] : null
   switch (b.kind) {
     case 'rocca':
-      flag(c, ...at(b.x + 1, b.y + 1, 110), t, '#c65a24')
+      flag(c, ...at(b.x + 1, b.y + 1, 110), t, team ?? '#c65a24')
       break
     case 'caserma':
-      flag(c, ...at(b.x + .5, b.y + .5, 74), t + seed * 9, '#7d468c')
+      flag(c, ...at(b.x + .5, b.y + .5, 74), t + seed * 9, team ?? '#7d468c')
       break
     case 'torre':
-      flag(c, ...at(b.x - .34, b.y - .34, 66), t + seed * 9, '#c65a24')
+      flag(c, ...at(b.x - .34, b.y - .34, 66), t + seed * 9, team ?? '#c65a24')
       break
     case 'casa':
       smoke(c, ...at(b.x + .19, b.y + .37, 60), t, seed)
@@ -58,7 +63,7 @@ function decorate(c: C, b: Building, t: number) {
 }
 
 // --- effetti visivi, dedotti dai cambiamenti di stato ---
-interface Track { kind: UKind; x: number; y: number; walk: number; dir: number }
+interface Track { kind: UKind; x: number; y: number; walk: number; dir: number; idle: number }
 interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; color: string }
 interface Corpse { kind: UKind; x: number; y: number; age: number }
 
@@ -85,12 +90,14 @@ function update(g: Game, dt: number) {
   const alive = new Set<number>()
   for (const u of g.s.units) {
     alive.add(u.id)
-    const p = tracks.get(u.id) ?? { kind: u.kind, x: u.x, y: u.y, walk: 0, dir: 1 }
+    const p = tracks.get(u.id) ?? { kind: u.kind, x: u.x, y: u.y, walk: 0, dir: 1, idle: 0 }
     const dx = u.x - p.x, dy = u.y - p.y, moved = Math.hypot(dx, dy)
     if (moved > 1e-4) {
       p.walk += moved * 9
       p.dir = direction(dx, dy)
-    } else if (dt > 0) p.walk = 0
+      p.idle = 0
+    // da remoto le posizioni arrivano a scatti: si aspetta un attimo prima di fermarsi
+    } else if ((p.idle += dt) > .15) p.walk = 0
     p.x = u.x; p.y = u.y
     tracks.set(u.id, p)
   }
@@ -125,12 +132,13 @@ function update(g: Game, dt: number) {
   corpses = corpses.filter(k => k.age < 4)
 }
 
-const towerOf = (g: Game, x: number, y: number) =>
-  g.s.buildings.find(b => b.kind === 'torre' && Math.hypot(b.x - x, b.y - y) <= 1.5)
+const towerOf = (g: Game, x: number, y: number, owner?: number) =>
+  g.s.buildings.find(b => b.kind === 'torre' && (owner === undefined || !g.hostile(owner, b.owner)) &&
+    Math.hypot(b.x - x, b.y - y) <= 1.5)
 
 /** Dove appare l'unità (piedi): gli arcieri vicini a una torre stanno in cima. */
 export function unitSpot(g: Game, u: Unit): { x: number; y: number; lift: number; tower?: Building } {
-  const tower = u.kind === 'arciere' || u.kind === 'balestriere' ? towerOf(g, u.x, u.y) : undefined
+  const tower = u.kind === 'arciere' || u.kind === 'balestriere' ? towerOf(g, u.x, u.y, u.owner) : undefined
   if (!tower) { const [x, y] = toWorld(u.x, u.y); return { x, y, lift: 0 } }
   const [x, y] = toWorld(tower.x, tower.y)
   return { x: x + (u.id % 3 - 1) * 9, y: y - TOWER_TOP, lift: TOWER_TOP, tower }
@@ -152,7 +160,7 @@ function unit(c: C, g: Game, u: Unit, t: number, selected: boolean) {
     }
   }
   if (!selected) {
-    c.strokeStyle = d.enemy ? '#ff4a3aaa' : '#59b8ffaa'; c.lineWidth = 1.2
+    c.strokeStyle = colorOf(u.owner) + 'cc'; c.lineWidth = 1.2
     c.beginPath(); c.ellipse(x, y, d.machine ? 22 : d.mounted ? 14 : 8, d.machine ? 11 : d.mounted ? 7 : 4, 0, 0, Math.PI * 2); c.stroke()
   }
   // girato verso il bersaglio quando colpisce
@@ -163,7 +171,7 @@ function unit(c: C, g: Game, u: Unit, t: number, selected: boolean) {
     let best = d.range + 2
     for (const o of g.s.units) {
       const dist = Math.hypot(o.x - u.x, o.y - u.y)
-      if (UNITS[o.kind].enemy !== d.enemy && dist < best) { best = dist; dir = direction(o.x - u.x, o.y - u.y) }
+      if (g.hostile(u.owner, o.owner) && dist < best) { best = dist; dir = direction(o.x - u.x, o.y - u.y) }
     }
     if (p) p.dir = dir
   }
@@ -233,8 +241,16 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
       const hit = enemies.some(u => u.cd > UNITS[u.kind].cooldown - .2 &&
         u.x > b.x - 1.2 && u.x < b.x + n + .2 && u.y > b.y - 1.2 && u.y < b.y + n + .2)
       const [ox, oy] = toWorld(b.x, b.y)
+      const duo = g.s.mode !== 'solo'
+      if (duo) {
+        const x0 = b.x - .5, y0 = b.y - .5
+        c.strokeStyle = OWNER_COLOR[b.owner]; c.lineWidth = 2
+        c.beginPath()
+        for (const [px, py] of [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)]) c.lineTo(px, py)
+        c.closePath(); c.stroke()
+      }
       sprite(c, buildingName(b, links), ox, oy)
-      decorate(c, b, t)
+      decorate(c, b, t, duo)
       if (b.ramp) sprite(c, 'rampa', ox, oy)
       damage(c, b, n, HEIGHT[b.kind], d.hp, t)
       if (hit) for (const k of [.2, .8]) {

@@ -1,7 +1,9 @@
 import { BUILDINGS, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, BKind, UKind, Cost } from './data'
-import { Game } from './game'
+import { Command, Game, KEEPS, Mode, State } from './game'
 import { Camera, draw, toTile, toWorld, unitSpot } from './render'
 import { drawMinimap, minimapToWorld } from './minimap'
+import { icon, Icon } from './icons'
+import { Link, lanLink, rtcHost, rtcJoin, roomCode } from './net'
 
 const SAVE = 'regni-di-brace'
 const canvas = document.querySelector<HTMLCanvasElement>('#world')!
@@ -13,7 +15,8 @@ let game = saved ?? new Game()
 let hasGame = !!saved && !saved.s.over
 let speed = 1
 /** Menu aperto: il gioco è fermo. */
-type Screen = 'titolo' | 'difficolta' | 'pausa' | 'aiuto' | 'opzioni' | 'rapporto' | null
+type Screen = 'titolo' | 'difficolta' | 'pausa' | 'aiuto' | 'opzioni' | 'rapporto' |
+  'multi' | 'ospita' | 'partecipa' | 'attesa' | 'persa' | null
 let screen = 'titolo' as Screen
 let back = null as Screen
 let tool: BKind | 'demolisci' | null = null
@@ -21,8 +24,7 @@ let hover: [number, number] | null = null
 const selected = new Set<number>()
 let paused = false
 let showMap = true
-const [kx, ky] = toWorld(19, 19)
-const cam: Camera = { x: kx, y: ky, zoom: innerWidth < 700 ? 0.85 : 1.3 }
+const cam: Camera = { x: toWorld(19, 19)[0], y: toWorld(19, 19)[1], zoom: innerWidth < 700 ? 0.85 : 1.3 }
 
 function load(): Game | null {
   try {
@@ -30,8 +32,139 @@ function load(): Game | null {
     return raw ? new Game(JSON.parse(raw)) : null
   } catch { return null }
 }
+// --- multigiocatore ---
+interface Session { role: 'host' | 'client'; link: Link; peer: boolean; started: boolean }
+let net: Session | null = null
+/** Impostazioni della stanza e codici di collegamento. */
+const lobby = { mode: 'coop' as Mode, difficulty: 'normale' as Difficulty, via: 'lan' as 'lan' | 'rtc', stun: false,
+  room: '', offer: '', answer: '', status: '' }
+let acceptAnswer: ((code: string) => Promise<void>) | null = null
+/** Cambia a ogni collegamento: le risposte di tentativi superati si ignorano. */
+let attempt = 0
+
+const me = () => net?.role === 'client' && game.s.players.length > 1 ? 1 : 0
+function centre() {
+  const [x, y] = KEEPS[game.s.mode][me()]
+  ;[cam.x, cam.y] = toWorld(x + 1, y + 1)
+}
+
+function sendState() {
+  if (net?.role === 'host' && net.peer) net.link.send({ t: 'state', s: game.s, shots: game.shots, paused })
+}
+
+/** Ogni azione del giocatore passa da qui: locale, oppure spedita all'host. */
+function act(c: Command, quiet = false) {
+  if (net?.role === 'client') return net.link.send({ t: 'cmd', cmd: c })
+  const err = game.command(me(), c)
+  if (err && !quiet) toast(err)
+}
+
+function setPaused(v: boolean) {
+  paused = v
+  $('pause').classList.toggle('on', v)
+}
+
+function leave() {
+  attempt++
+  net?.link.close()
+  net = null
+  acceptAnswer = null
+  const s = load()
+  game = s ?? new Game()
+  hasGame = !!s && !s.s.over
+  setPaused(false)
+  selected.clear()
+  centre()
+}
+
+function onMessage(msg: any) {
+  if (!net || !msg) return
+  if (net.role === 'host') {
+    if (msg.t === 'cmd') {
+      const err = game.command(1, msg.cmd)
+      if (err && (msg.cmd?.k === 'recruit' || msg.cmd?.k === 'order')) net.link.send({ t: 'msg', text: err })
+    } else if (msg.t === 'pause') setPaused(!!msg.v)
+    return
+  }
+  if (msg.t === 'msg') toast(String(msg.text))
+  if (msg.t !== 'state') return
+  const state = msg.s as State
+  const fresh = !net.started || state.nextId < game.s.nextId
+  if (fresh) { game = new Game(state); selected.clear() } else game.apply(state)
+  game.shots = msg.shots
+  setPaused(!!msg.paused)
+  if (fresh) { net.started = true; centre(); show(null) }
+}
+
+function onPeer(on: boolean) {
+  if (!net) return
+  net.peer = on
+  if (on) {
+    lobby.status = 'Collegato.'
+    if (net.role === 'host') {
+      if (!net.started) {
+        game = new Game(undefined, lobby.difficulty, lobby.mode)
+        net.started = true
+        selected.clear()
+        centre()
+      }
+      setPaused(false)
+      sendState()
+      show(null)
+    }
+  } else if (net.started) show('persa')
+}
+
+function attach(role: 'host' | 'client', link: Link) {
+  net = { role, link, peer: false, started: net?.started ?? false }
+  link.onMessage = onMessage
+  link.onPeer = onPeer
+  link.onClose = reason => {
+    if (net?.link !== link) return
+    lobby.status = reason
+    if (screen === 'attesa' || screen === 'partecipa') renderMenu()
+    else show('persa')
+  }
+}
+
+/** Apre (o riapre) la stanza come host o ci entra come ospite. */
+async function connect(role: 'host' | 'client') {
+  const mine = ++attempt
+  const started = net?.started ?? false
+  net?.link.close()
+  net = null
+  lobby.status = 'Collegamento in corso…'
+  if (role === 'host') { lobby.offer = lobby.answer = ''; show('attesa') } else renderMenu()
+  try {
+    if (lobby.via === 'lan') {
+      const link = await lanLink(role, lobby.room)
+      if (mine !== attempt) return link.close()
+      attach(role, link)
+      lobby.status = role === 'host' ? 'In attesa del secondo giocatore…' : 'In attesa dell’host…'
+    } else if (role === 'host') {
+      const r = await rtcHost(lobby.stun)
+      if (mine !== attempt) return r.link.close()
+      attach(role, r.link)
+      lobby.offer = r.code
+      acceptAnswer = r.accept
+      lobby.status = 'Invia il codice e incolla la risposta.'
+    } else {
+      const r = await rtcJoin(lobby.offer, lobby.stun)
+      if (mine !== attempt) return r.link.close()
+      attach(role, r.link)
+      lobby.answer = r.code
+      lobby.status = 'Invia la risposta all’host e attendi.'
+    }
+    if (net) (net as Session).started = started && role === 'host'
+  } catch (e) {
+    if (mine !== attempt) return
+    lobby.status = e instanceof Error ? e.message : 'Collegamento non riuscito'
+  }
+  renderMenu()
+}
+
 function save() {
-  if (!hasGame) return
+  if (!hasGame || net) return
   try { localStorage.setItem(SAVE, JSON.stringify(game.s)) } catch { /* archivio non disponibile */ }
 }
 
@@ -42,7 +175,7 @@ function toast(msg: string) {
   toastTimer = window.setTimeout(() => $('toast').textContent = '', 1800)
 }
 
-const price = (c: Cost) => Object.entries(c).map(([r, n]) => `${n} ${r}`).join(', ')
+const price = (c: Cost) => Object.entries(c).map(([r, n]) => `<span class="qty">${icon(r as keyof Cost)}${n}</span>`).join(' ')
 
 function button(parent: string, text: string, sub: string, onClick: (b: HTMLButtonElement) => void) {
   const b = document.createElement('button')
@@ -87,11 +220,11 @@ CATEGORIES.forEach((cat, i) => {
 for (const [k, d] of Object.entries(UNITS)) {
   if (d.enemy) continue
   const row = d.from === 'officina' ? 'cat-macchine' : 'cat-esercito'
-  button(row, '+ ' + d.name, price(d.cost), () => { const e = game.recruit(k as UKind); if (e) toast(e) })
+  button(row, '+ ' + d.name, price(d.cost), () => act({ k: 'recruit', kind: k as UKind }))
 }
 function selectArmy() {
   setTool(null)
-  game.soldiers().forEach(u => selected.add(u.id))
+  game.soldiers(me()).forEach(u => selected.add(u.id))
 }
 button('cat-esercito', 'Tutti', 'seleziona', selectArmy)
 button('cat-macchine', 'Tutti', 'seleziona', selectArmy)
@@ -107,13 +240,13 @@ function show(next: Screen) {
 }
 
 function start(difficulty: Difficulty) {
+  if (net) leave()
   game = new Game(undefined, difficulty)
   hasGame = true
-  paused = false
-  $('pause').classList.remove('on')
+  setPaused(false)
   selected.clear()
   openTab(0)
-  cam.x = kx; cam.y = ky
+  centre()
   save()
   show(null)
 }
@@ -127,6 +260,88 @@ function paragraph(text: string) {
   $('card').append(p)
 }
 
+function field(label: string, value: string, readOnly: boolean, onInput?: (v: string) => void) {
+  paragraph(label)
+  const t = document.createElement('textarea')
+  t.value = value
+  t.readOnly = readOnly
+  t.rows = 3
+  t.spellcheck = false
+  t.setAttribute('aria-label', label)
+  t.oninput = () => onInput?.(t.value)
+  t.onfocus = () => { if (readOnly) t.select() }
+  $('card').append(t)
+}
+function choice(text: string, sub: string, next: () => void) {
+  menuButton(text, () => { next(); renderMenu() }, sub)
+}
+
+function renderLobby() {
+  const via = () => choice('Collegamento', lobby.via === 'lan' ? 'LAN / Wi-Fi (server)' : 'WebRTC (codici)',
+    () => lobby.via = lobby.via === 'lan' ? 'rtc' : 'lan')
+  const stun = () => {
+    if (lobby.via === 'rtc') choice('Anche via Internet', lobby.stun ? 'sì (usa un server STUN di Google)' : 'no, solo rete locale',
+      () => lobby.stun = !lobby.stun)
+  }
+  if (screen === 'multi') {
+    paragraph('Due giocatori. L’host crea la partita, l’ospite si collega.')
+    menuButton('Ospita', () => show('ospita'))
+    menuButton('Partecipa', () => { lobby.status = lobby.offer = lobby.answer = ''; show('partecipa') })
+    menuButton('Indietro', () => show('titolo'))
+  } else if (screen === 'ospita') {
+    choice('Modalità', lobby.mode === 'coop' ? 'cooperativa: insieme contro le ondate' : 'sfida: abbatti la rocca avversaria',
+      () => lobby.mode = lobby.mode === 'coop' ? 'sfida' : 'coop')
+    if (lobby.mode === 'coop') choice('Grado', DIFFICULTY[lobby.difficulty].name, () => {
+      const all = Object.keys(DIFFICULTY) as Difficulty[]
+      lobby.difficulty = all[(all.indexOf(lobby.difficulty) + 1) % all.length]
+    })
+    via(); stun()
+    menuButton('Crea partita', () => { lobby.room = roomCode(); void connect('host') })
+    menuButton('Indietro', () => show('multi'))
+  } else if (screen === 'partecipa') {
+    via(); stun()
+    if (lobby.via === 'lan') {
+      paragraph('Codice della stanza:')
+      const input = document.createElement('input')
+      input.value = lobby.room
+      input.maxLength = 4
+      input.autocapitalize = 'characters'
+      input.setAttribute('aria-label', 'Codice della stanza')
+      input.oninput = () => lobby.room = input.value.trim().toUpperCase()
+      $('card').append(input)
+      menuButton('Entra', () => void connect('client'))
+    } else {
+      field('Codice dell’host:', lobby.offer, false, v => lobby.offer = v)
+      menuButton('Crea risposta', () => void connect('client'))
+      if (lobby.answer) field('La tua risposta (inviala all’host):', lobby.answer, true)
+    }
+    paragraph(lobby.status)
+    menuButton('Indietro', () => { leave(); show('multi') })
+  } else if (screen === 'attesa') {
+    if (lobby.via === 'lan') {
+      paragraph('L’altro giocatore apre questo stesso indirizzo, sceglie Multigiocatore › Partecipa e scrive il codice:')
+      const code = document.createElement('h1')
+      code.textContent = lobby.room
+      $('card').append(code)
+    } else if (lobby.offer) {
+      field('1. Invia questo codice:', lobby.offer, true)
+      let answer = ''
+      field('2. Incolla la risposta:', '', false, v => answer = v)
+      menuButton('Collega', () => {
+        void acceptAnswer?.(answer).catch(() => { lobby.status = 'Risposta non valida.'; renderMenu() })
+      })
+    }
+    paragraph(lobby.status)
+    menuButton('Annulla', () => { leave(); show('multi') })
+  } else {
+    paragraph(lobby.status || 'L’altro giocatore si è scollegato. La partita è ferma.')
+    if (net?.role === 'host') menuButton('Aspetta / ricollega', () => void connect('host'))
+    else if (lobby.via === 'lan') menuButton('Riprova', () => void connect('client'))
+    else menuButton('Nuovi codici', () => { lobby.offer = lobby.answer = lobby.status = ''; show('partecipa') })
+    menuButton('Esci', () => { leave(); show('titolo') })
+  }
+}
+
 const TAXES = ['nessuna', 'basse', 'medie', 'alte']
 
 function renderMenu() {
@@ -138,12 +353,14 @@ function renderMenu() {
   title.textContent = {
     titolo: 'Regni di Brace', difficolta: 'Scegli il grado', pausa: 'Pausa',
     aiuto: 'Come si gioca', opzioni: 'Opzioni', rapporto: 'Rapporto del regno',
+    multi: 'Multigiocatore', ospita: 'Nuova stanza', partecipa: 'Partecipa', attesa: 'In attesa', persa: 'Collegamento perso',
   }[screen]
   card.append(title)
 
   if (screen === 'titolo') {
     if (hasGame) menuButton('Continua', () => show(null))
     menuButton('Nuovo assedio', () => show('difficolta'))
+    menuButton('Multigiocatore', () => show('multi'))
     menuButton('Come si gioca', () => show('aiuto'))
     menuButton('Opzioni', () => show('opzioni'))
   } else if (screen === 'difficolta') {
@@ -154,7 +371,7 @@ function renderMenu() {
     menuButton('Riprendi', () => show(null))
     menuButton('Come si gioca', () => show('aiuto'))
     menuButton('Opzioni', () => show('opzioni'))
-    menuButton('Menu principale', () => { save(); show('titolo') })
+    menuButton(net ? 'Abbandona la partita' : 'Menu principale', () => { if (net) leave(); else save(); show('titolo') })
   } else if (screen === 'aiuto') {
     paragraph(`Resisti a ${WAVES} ondate senza perdere la rocca.`)
     paragraph('Boscaioli e cave vanno vicino a bosco e roccia. Gli orti danno pane: senza, la gente se ne va. Le case aumentano gli abitanti.')
@@ -166,20 +383,30 @@ function renderMenu() {
     menuButton('Velocità', () => { speed = speed === 1 ? 2 : speed === 2 ? 0.5 : 1; renderMenu() }, `×${speed}`)
     menuButton('Minimappa', () => { showMap = !showMap; $('minimap').hidden = !showMap; renderMenu() }, showMap ? 'visibile' : 'nascosta')
     menuButton('Indietro', () => show(back))
+  } else if (screen !== 'rapporto') {
+    renderLobby()
   } else {
-    const s = game.s, target = game.moraleTarget()
+    const s = game.s.players[me()], target = game.moraleTarget(me())
     paragraph(`Animo ${Math.floor(s.morale)}, tende a ${target}. ${s.res.pane <= 0 ? 'Manca il pane.' : `Tasse ${TAXES[s.tax]}: ${-s.tax * 20}.`}`)
-    paragraph(target >= 50 ? (s.pop < game.housing() ? 'Arrivano nuovi abitanti.' : 'Case piene.') : 'La popolazione non cresce.')
-    paragraph(`Abitanti ${Math.floor(s.pop)}/${game.housing()} · al lavoro ${game.workers()} · soldati ${game.soldiers().length}`)
-    menuButton('Tasse', () => { s.tax = (s.tax + 1) % 4; renderMenu() }, TAXES[s.tax])
+    paragraph(target >= 50 ? (s.pop < game.housing(me()) ? 'Arrivano nuovi abitanti.' : 'Case piene.') : 'La popolazione non cresce.')
+    paragraph(`Abitanti ${Math.floor(s.pop)}/${game.housing(me())} · al lavoro ${game.workers(me())} · soldati ${game.soldiers(me()).length}`)
+    menuButton('Tasse', () => { const v = (s.tax + 1) % 4; act({ k: 'tax', v }); s.tax = v; renderMenu() }, TAXES[s.tax])
     menuButton('Chiudi', () => show(null))
   }
 }
 
 button('menu', 'Rapporto', '', () => show('rapporto'))
-button('menu', 'Pausa', '', b => { paused = !paused; b.classList.toggle('on', paused) }).id = 'pause'
+button('menu', 'Pausa', '', () => {
+  setPaused(!paused)
+  if (net?.role === 'client') net.link.send({ t: 'pause', v: paused })
+}).id = 'pause'
 button('menu', 'Menu', '', () => show('pausa'))
-$('again').onclick = () => { hasGame = false; game = new Game(); show('difficolta') }
+$('again').onclick = () => {
+  if (net?.role === 'host') {
+    game = new Game(undefined, game.s.difficulty, game.s.mode)
+    selected.clear(); centre(); sendState()
+  } else if (!net) { hasGame = false; game = new Game(); show('difficolta') }
+}
 
 const mini = $('minimap') as HTMLCanvasElement
 const miniCtx = mini.getContext('2d')!
@@ -199,11 +426,14 @@ function anchor(kind: BKind, [x, y]: [number, number]): [number, number] {
 }
 
 function place(t: [number, number], quiet = false) {
-  if (tool === 'demolisci') { game.demolish(...t); return }
+  if (tool === 'demolisci') {
+    if (game.occ.get(t[1] * MAP + t[0])?.owner === me()) act({ k: 'demolish', x: t[0], y: t[1] }, true)
+    return
+  }
   if (!tool) return
   const [x, y] = anchor(tool, t)
-  const err = game.buildError(tool, x, y)
-  if (!err) game.build(tool, x, y)
+  const err = game.buildError(tool, x, y, me())
+  if (!err) act({ k: 'build', kind: tool, x, y }, quiet)
   else if (!quiet) toast(err)
 }
 
@@ -212,16 +442,14 @@ function tap(e: PointerEvent) {
   if (tool) return place(t)
   const wx = (e.clientX - innerWidth / 2) / cam.zoom + cam.x
   const wy = (e.clientY - innerHeight / 2) / cam.zoom + cam.y
-  const hit = game.soldiers().find(u => {
+  const hit = game.soldiers(me()).find(u => {
     const { x: ux, y: uy } = unitSpot(game, u)
     return Math.abs(wx - ux) < 16 && wy > uy - 30 && wy < uy + 8
   })
   if (hit) {
     if (!e.shiftKey) selected.clear()
     selected.add(hit.id)
-  } else if (selected.size) {
-    if (!game.order([...selected], ...t)) toast('Non raggiungibile')
-  }
+  } else if (selected.size) act({ k: 'order', ids: [...selected], x: t[0], y: t[1] })
 }
 
 // --- puntatore: mouse e tocco ---
@@ -276,7 +504,9 @@ canvas.onwheel = e => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1) }
 
 const keys = new Set<string>()
 onkeydown = e => {
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
   if (screen) {
+    if (['multi', 'ospita', 'partecipa', 'attesa', 'persa'].includes(screen)) return
     if (e.key === 'Escape') show(screen === 'aiuto' || screen === 'opzioni' ? back : screen === 'difficolta' ? 'titolo' : screen === 'titolo' ? 'titolo' : null)
     return
   }
@@ -287,7 +517,7 @@ onkeydown = e => {
   }
   if (e.key >= '1' && e.key <= '5') openTab(+e.key - 1)
   if (e.key === 'p') $('pause').click()
-  if (e.key === ' ') { e.preventDefault(); cam.x = kx; cam.y = ky }
+  if (e.key === ' ') { e.preventDefault(); centre() }
 }
 onkeyup = e => keys.delete(e.key)
 onblur = () => keys.clear()
@@ -300,21 +530,50 @@ function resize() {
 onresize = resize
 resize()
 
+let shownStats = ''
+for (const el of document.querySelectorAll<HTMLElement>('[data-ico]'))
+  el.insertAdjacentHTML('afterbegin', icon(el.dataset.ico as Icon) + ' ')
 function hud() {
-  const s = game.s, f = Math.floor
-  const enemies = s.units.filter(u => UNITS[u.kind].enemy).length
-  const next = s.wave >= WAVES ? `ultima ondata: ${enemies} nemici` : `ondata ${s.wave + 1}/${WAVES} tra ${Math.ceil(s.timer)}s`
-  $('stats').textContent =
-    `Legno ${f(s.res.legno)} · Pietra ${f(s.res.pietra)} · Pane ${f(s.res.pane)} · Oro ${f(s.res.oro)} · ${next}`
-  $('morale').textContent = String(f(s.morale))
-  $('morale').className = s.morale >= 50 ? 'good' : 'bad'
-  $('pop').textContent = `${f(s.pop)}/${game.housing()}`
-  $('gold').textContent = String(f(s.res.oro))
+  const s = game.s, mine = s.players[me()], f = Math.floor
+  const raiders = s.units.filter(u => u.owner < 0).length
+  const next = s.mode === 'sfida' ? 'abbatti la rocca avversaria'
+    : s.wave >= WAVES ? `ultima ondata: ${raiders} nemici` : `ondata ${s.wave + 1}/${WAVES} tra ${Math.ceil(s.timer)}s`
+  const stats = (['legno', 'pietra', 'pane', 'oro'] as const).map(r => `<span class="qty">${icon(r)}${f(mine.res[r])}</span>`).join('') + `<span>${next}</span>`
+  if (stats !== shownStats) $('stats').innerHTML = shownStats = stats
+  $('morale').textContent = String(f(mine.morale))
+  $('morale').className = mine.morale >= 50 ? 'good' : 'bad'
+  $('pop').textContent = `${f(mine.pop)}/${game.housing(me())}`
+  $('gold').textContent = String(f(mine.res.oro))
   $('end').hidden = !s.over || !!screen
-  $('endtext').textContent = s.over === 'vittoria' ? 'Vittoria: il regno resiste.' : 'La rocca è caduta.'
+  $('again').hidden = net?.role === 'client'
+  $('endtext').textContent = s.mode === 'sfida'
+    ? (s.winner === me() ? 'Vittoria: la rocca avversaria è caduta.' : 'Sconfitta: la tua rocca è caduta.')
+    : s.over === 'vittoria' ? 'Vittoria: il regno resiste.' : 'La rocca è caduta.'
 }
 
-let last = performance.now(), acc = 0, saveIn = 0, clock = 0
+/** La simulazione gira in solo e sull'host; l'ospite riceve lo stato. */
+let simulated = performance.now(), acc = 0, saveIn = 0, sendIn = 0
+function simulate() {
+  const now = performance.now()
+  // con la scheda nascosta i timer rallentano: in rete si recupera fino a 1,5 s
+  const dt = Math.min(net ? 1.5 : 0.25, (now - simulated) / 1000)
+  simulated = now
+  if (net?.role === 'client') {
+    for (const sh of game.shots) sh.t -= dt
+    game.shots = game.shots.filter(sh => sh.t > 0)
+    return
+  }
+  // in rete i menu non fermano la partita
+  const running = net ? net.peer && net.started && !paused : !paused && !screen
+  if (running) {
+    for (acc += dt * (net ? 1 : speed); acc >= 0.05; acc -= 0.05) game.tick(0.05)
+    if ((saveIn -= dt) <= 0) { save(); saveIn = 5 }
+  }
+  if (net && (sendIn -= dt) <= 0) { sendState(); sendIn = 1 / 15 }
+}
+setInterval(simulate, 33)
+
+let last = performance.now(), clock = 0
 function frame(now: number) {
   const dt = Math.min(0.25, (now - last) / 1000)
   last = now
@@ -326,15 +585,11 @@ function frame(now: number) {
   cam.x = Math.max(-MAP * 32, Math.min(MAP * 32, cam.x))
   cam.y = Math.max(0, Math.min(MAP * 32, cam.y))
 
-  if (!paused && !screen) {
-    clock += dt * speed
-    for (acc += dt * speed; acc >= 0.05; acc -= 0.05) game.tick(0.05)
-    if ((saveIn -= dt) <= 0) { save(); saveIn = 5 }
-  }
+  if (!paused && (net || !screen)) clock += dt * (net ? 1 : speed)
   let ghost = null
   if (tool && tool !== 'demolisci' && hover) {
     const [x, y] = anchor(tool, hover)
-    ghost = { kind: tool, x, y, ok: !game.buildError(tool, x, y) }
+    ghost = { kind: tool, x, y, ok: !game.buildError(tool, x, y, me()) }
   }
   draw(ctx, game, cam, innerWidth, innerHeight, canvas.width / innerWidth, selected, ghost, clock)
   if (showMap) drawMinimap(miniCtx, game, cam, innerWidth, innerHeight)

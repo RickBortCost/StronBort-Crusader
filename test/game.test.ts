@@ -8,7 +8,7 @@ describe('gioco', () => {
   it('costruisce e paga', () => {
     const g = new Game()
     expect(g.build('casa', 22, 18)).toBe(true)
-    expect(g.s.res.legno).toBe(80)
+    expect(g.s.players[0].res.legno).toBe(80)
     expect(g.build('casa', 22, 18)).toBe(false)
   })
 
@@ -24,7 +24,7 @@ describe('gioco', () => {
 
   it('i nemici sfondano un recinto chiuso', () => {
     const g = new Game()
-    g.s.res.pietra = 999
+    g.s.players[0].res.pietra = 999
     for (let i = 16; i <= 22; i++) for (const [x, y] of [[i, 16], [i, 22], [16, i], [22, i]]) g.build('muro', x, y)
     const walls = g.s.buildings.length
     run(g, FIRST_WAVE + 120)
@@ -33,7 +33,7 @@ describe('gioco', () => {
 
   it('i soldati passano dalla porta ma non dal muro', () => {
     const g = new Game()
-    g.s.res.pietra = g.s.res.legno = 999
+    g.s.players[0].res.pietra = g.s.players[0].res.legno = 999
     g.s.timer = 1e9
     for (let i = 24; i <= 28; i++) for (const [x, y] of [[i, 16], [i, 20], [24, i - 8], [28, i - 8]]) g.build('muro', x, y)
     const u = g.spawn('lanciere', 26, 18)
@@ -65,9 +65,9 @@ describe('gioco', () => {
 describe('esercito', () => {
   const rich = () => {
     const g = new Game()
-    g.s.res = { legno: 999, pietra: 999, pane: 999, oro: 999 }
+    g.s.players[0].res = { legno: 999, pietra: 999, pane: 999, oro: 999 }
     g.s.timer = 1e9
-    g.s.pop = 40
+    g.s.players[0].pop = 40
     return g
   }
 

@@ -1,8 +1,8 @@
-import { BUILDINGS, MAP, UNITS } from './data'
+import { BUILDINGS, MAP } from './data'
 import type { Game } from './game'
 import { idx } from './path'
 import { C, TH, TW } from './draw'
-import type { Camera } from './render'
+import { Camera, colorOf } from './render'
 
 const COLOR = { erba: '#5d7f3a', acqua: '#2f6690', bosco: '#2c5222', roccia: '#8a867c' }
 
@@ -19,11 +19,11 @@ export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: nu
     }
   for (const b of g.s.buildings) {
     const n = BUILDINGS[b.kind].size
-    c.fillStyle = b.kind === 'muro' || b.kind === 'torre' || b.kind === 'porta' ? '#eee6d0' : '#e8a04c'
+    c.fillStyle = g.s.mode !== 'solo' ? colorOf(b.owner) : b.kind === 'muro' || b.kind === 'torre' || b.kind === 'porta' ? '#eee6d0' : '#e8a04c'
     c.fillRect(b.x, b.y, n, n)
   }
   for (const u of g.s.units) {
-    c.fillStyle = UNITS[u.kind].enemy ? '#ff3b30' : '#4db8ff'
+    c.fillStyle = colorOf(u.owner)
     c.fillRect(u.x - .3, u.y - .3, 1.6, 1.6)
   }
   // riquadro della visuale

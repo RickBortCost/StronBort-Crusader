@@ -795,7 +795,7 @@ def person(kind, pose, phase=0.0, mounted=False, carry=None):
     tunic = {'arciere': (58, 98, 60), 'lanciere': (52, 76, 132), 'predone': (142, 44, 32), 'operaio': (130, 100, 70),
              'balestriere': (104, 112, 54), 'picchiere': (40, 108, 124), 'spadaccino': (74, 78, 96), 'cavaliere': (44, 62, 150),
              'fromboliere': (150, 92, 44), 'incursore': (128, 36, 40), 'bruto': (92, 48, 36),
-             'uomo': (142, 108, 66), 'donna': (132, 66, 58)}[kind]
+             'uomo': (142, 108, 66), 'donna': (132, 66, 58), 'geniere': (96, 88, 74)}[kind]
     civil = kind in ('uomo', 'donna', 'operaio')
     armoured = kind in ('spadaccino', 'cavaliere')
     t = cloth(kind, tunic)
@@ -941,6 +941,22 @@ def person(kind, pose, phase=0.0, mounted=False, carry=None):
         rod((-.1, -.04, .33 + z), (-.12, .05, .55 + z), .035, leather)
         for k in range(3):
             rod((-.115, .02 + k * .018, .5 + z), (-.14, .05 + k * .02, .66 + z), .005, wood(0))
+    elif kind == 'geniere':
+        sphere(head[0] - .006, 0, head[2] + .026, .072, leather, .82)
+        rod((head[0], 0, head[2] + .014), (head[0], 0, head[2] + .028), .086, iron(), .082, 16)
+        sphere(head[0] + .07, 0, head[2] + .035, .014, mat('lit', (240, 190, 100), emit=(255, 190, 90)))
+        down = pose == 'attack' and strike >= .5
+        hand = (.2, -.1, .3 + z) if down else (-.03, -.15, .64 + z) if pose == 'attack' else (.08 + swing * .5, -.16, .34 + z)
+        tipv = Vector((.2, 0, -.16)) if down else Vector((-.2, 0, .14)) if pose == 'attack' else Vector((.1, 0, .24))
+        arm(sh_r, ((hand[0] + sh_r[0]) / 2 - .04, -.17, (hand[2] + sh_r[2]) / 2 - .03), hand)
+        h = Vector(hand)
+        tip = h + tipv
+        rod(h - tipv * .3, tip, .012, wood(1))                                   # piccone
+        side = Vector((tipv.z, 0, -tipv.x)).normalized() * .11
+        rod(tip, tip + side, .02, iron(), .003, 8)
+        rod(tip, tip - side, .02, iron(), .006, 8)
+        arm(sh_l, (.02, .17, .38 + z), (.08, .13, .32 + z))
+        box(lean - .09, 0, .36 + z, .07, .14, .15, leather, bevel=.02)            # zaino
     elif kind == 'lanciere':
         sphere(head[0] - .004, 0, head[2] + .024, .073, steel(), .85)
         rod((head[0], 0, head[2] + .018), (head[0], 0, head[2] + .03), .095, steel(), .09, 16)
@@ -1375,7 +1391,7 @@ def jobs():
         add(f'roccia{i}', 240, 150, 82, 88, lambda i=i: m_roccia(i))
     # unità: 8 direzioni. d = angolo nel piano di gioco, 0 = +gx, 2 = +gy
     frames = [('i', 'idle', 0)] + [(f'w{i}', 'walk', i / 4) for i in range(4)] + [('a0', 'attack', 0), ('a1', 'attack', 1)]
-    for kind in ('arciere', 'balestriere', 'lanciere', 'picchiere', 'spadaccino', 'predone', 'fromboliere', 'bruto'):
+    for kind in ('arciere', 'balestriere', 'lanciere', 'picchiere', 'spadaccino', 'predone', 'fromboliere', 'bruto', 'geniere'):
         k = 1.18 if kind == 'bruto' else 1.0
         for d in range(8):
             for code, pose, ph in frames:

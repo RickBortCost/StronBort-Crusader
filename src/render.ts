@@ -5,7 +5,7 @@ import { at, C, ellipse, hash, line, poly, TH, TW, toWorld } from './draw'
 import { sprite } from './sprites'
 import { damage, fire, flag, smoke } from './fx'
 import { drawGround } from './ground'
-import { carriers, folk, walkerOn } from './citizens'
+import { carriers, folkWalkers, walkerOn } from './citizens'
 import { darkness, lights, nightTint, precipitation, storm } from './weather'
 import { play } from './audio'
 
@@ -31,9 +31,11 @@ export const colorOf = (owner: number) => OWNER_COLOR[owner] ?? '#ff4a3a'
 export const HEIGHT: Record<BKind, number> = {
   campo: 6, taverna: 64, cappella: 92, giardino: 16, gogna: 40, pece: 4,
   fattoria: 40, mulino: 100, forno: 56, miniera: 48, arcaio: 56, lanciaio: 56, fabbro: 60, mercato: 46,
-  rocca: 112, casa: 64, boscaiolo: 48, cava: 46, orto: 16, caserma: 82, officina: 64, muro: 43, porta: 54, torre: 96,
+  rocca: 112, casa: 64, boscaiolo: 48, cava: 46, orto: 16, caserma: 82, officina: 64, muro: 43, porta: 54, torre: 96, fossato: 2,
 }
 const UNIT_SCALE = 1.35
+/** I minatori nemici hanno l'aspetto dei genieri. */
+const look = (k: UKind) => k === 'minatore' ? 'geniere' : k
 const CITIZEN_SCALE = 1.1
 /** Quanti effetti disegnare: lo decide la qualità grafica e il tipo di dispositivo. */
 export const effects = { citizens: true, ambience: true, weather: true }
@@ -184,6 +186,20 @@ function bubble(c: C, x: number, y: number, text: string) {
   c.fillText(text, x, y + 4)
 }
 
+/** Fossato: un canale d'acqua scura, continuo tra caselle vicine. */
+function moat(c: C, g: Game, b: Building) {
+  const x0 = b.x - .5, y0 = b.y - .5
+  const open = [[-1, 0], [0, -1], [1, 0], [0, 1]].map(([dx, dy]) => g.occ.get(idx(b.x + dx, b.y + dy))?.kind === 'fossato')
+  // verso un altro tratto di fossato la sponda non c'è
+  const band = (m: number, color: string) => {
+    const [w, n, e, s] = open.map(on => on ? 0 : m)
+    poly(c, [at(x0 + w, y0 + n), at(x0 + 1 - e, y0 + n), at(x0 + 1 - e, y0 + 1 - s), at(x0 + w, y0 + 1 - s)], color)
+  }
+  band(0, '#5b4630')
+  band(.12, '#22343a')
+  band(.3, b.hp < BUILDINGS.fossato.hp / 2 ? '#4a3a28' : '#2d4a52')
+}
+
 function pit(c: C, b: Building, burning: boolean, t: number) {
   const x0 = b.x - .5, y0 = b.y - .5
   poly(c, [at(x0 + .08, y0 + .08), at(x0 + .92, y0 + .08), at(x0 + .92, y0 + .92), at(x0 + .08, y0 + .92)], burning ? '#3a1606dd' : '#14100ccc')
@@ -245,7 +261,7 @@ function unit(c: C, g: Game, u: Unit, t: number, selected: boolean) {
   else frame = walking ? 'w' + Math.floor(p.walk * .6) % 4 : 'i'
   // chi tira prima tende, poi scocca
   if (d.range > 2 && !d.machine && attacking) frame = swing < .2 ? 'a1' : 'a0'
-  sprite(c, `${u.kind}_${dir}_${frame}`, x, y, UNIT_SCALE)
+  sprite(c, `${look(u.kind)}_${dir}_${frame}`, x, y, UNIT_SCALE)
   if (u.hp < d.hp) bar(c, x, y - barHeight(u.kind, d), u.hp / d.hp)
 }
 
@@ -269,6 +285,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     if (b.kind === 'campo') field(c, b, t, g.s.mode !== 'solo' ? colorOf(b.owner) : '#c65a24')
     // le fosse nemiche si scoprono solo quando bruciano
     else if (b.kind === 'pece' && (b.burn !== undefined || !g.hostile(viewer, b.owner))) pit(c, b, b.burn !== undefined, t)
+    else if (b.kind === 'fossato') moat(c, g, b)
   if (focus) {
     const n = BUILDINGS[focus.kind].size, x0 = focus.x - .5, y0 = focus.y - .5
     poly(c, [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)], '#ffe66d55')
@@ -323,7 +340,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   }
   for (const b of g.s.buildings) {
     const d = BUILDINGS[b.kind], n = d.size
-    if (isFlat(b.kind) || !visible(b.x, b.y)) continue
+    if (isFlat(b.kind) || b.kind === 'fossato' || !visible(b.x, b.y)) continue
     items.push([b.x + b.y + (n - 1), () => {
       const links = [wallish(b.x - 1, b.y), wallish(b.x, b.y - 1), wallish(b.x + 1, b.y), wallish(b.x, b.y + 1)]
       const hit = g.s.units.some(u => u.cd > UNITS[u.kind].cooldown - .2 && g.hostile(u.owner, b.owner) &&
@@ -338,6 +355,12 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
         c.closePath(); c.stroke()
       }
       sprite(c, buildingName(b, links), ox, oy)
+      if (b.oil) {
+        // il calderone, e l'olio che cola quando viene rovesciato
+        const [px, py] = at(b.x, b.y, HEIGHT.porta + 2)
+        ellipse(c, px, py, 9, 6, '#2a2622'); ellipse(c, px, py - 3, 7, 3, '#c9781f')
+        if (b.burn !== undefined) { fire(c, ox - 12, oy + 4, t, hash(b.x, b.y)); fire(c, ox + 12, oy + 6, t, hash(b.y, b.x)) }
+      }
       decorate(c, b, t, duo)
       if (b.ballista) {
         const fired = b.ballista.cd > UNITS.balista.cooldown - .4
@@ -368,15 +391,13 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
       sprite(c, r.name, x + Math.sin(r.age * 40) * 3 * (1 - f), y + f * f * 40)
       c.globalAlpha = 1
     }])
-  if (effects.citizens) {
-    const people = routes.map(r => walkerOn(r, t))
-    people.push(...folk(g, t))
-    for (const p of people) {
-      const gx = p.x / TW + p.y / TH, gy = p.y / TH - p.x / TW
-      if (!visible(gx, gy)) continue
-      items.push([gx + gy, () => sprite(c, p.name, p.x, p.y, CITIZEN_SCALE)])
-      if (p.say) items.push([1e6, () => bubble(c, p.x, p.y - 46, p.say!)])
-    }
+  const people = effects.citizens ? routes.map(r => walkerOn(r, t)) : []
+  people.push(...folkWalkers(g, t))
+  for (const p of people) {
+    const gx = p.x / TW + p.y / TH, gy = p.y / TH - p.x / TW
+    if (!visible(gx, gy)) continue
+    items.push([gx + gy, () => sprite(c, p.name, p.x, p.y, CITIZEN_SCALE)])
+    if (p.say) items.push([1e6, () => bubble(c, p.x, p.y - 46, p.say!)])
   }
 
   for (const u of g.s.units) {
@@ -390,7 +411,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     items.push([k.x + k.y - .2, () => {
       const [x, y] = toWorld(k.x, k.y)
       c.globalAlpha = Math.min(1, (4 - k.age) / 1.5)
-      sprite(c, `${k.kind}_dead`, x, y, UNIT_SCALE)
+      sprite(c, `${look(k.kind)}_dead`, x, y, UNIT_SCALE)
       c.globalAlpha = 1
     }])
   items.sort((a, b) => a[0] - b[0]).forEach(([, f]) => f())

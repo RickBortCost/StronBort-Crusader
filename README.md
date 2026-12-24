@@ -24,7 +24,9 @@ npm run build   # dist/
 | Menu / pausa | Esc, P | pulsanti in alto |
 | Categorie / rocca | 1-5 / spazio | schede / minimappa |
 
-Le reclute si schierano al **campo di Marte**. I soldati a piedi salgono su **mura e torri**: lassù tirano più lontano e sono riparati. Le **torri** (2×2) possono montare una **balista** che tira da sola (serve l'officina). Ogni casa ha due popolani che girano per il borgo. Senza pane o con tasse alte la gente se ne va.
+Le reclute si schierano al **campo di Marte**. I soldati a piedi salgono su **mura e torri**: lassù tirano più lontano e sono riparati. Le **torri** (2×2) possono montare una **balista** che tira da sola (serve l'officina). Ogni casa ha due popolani: girano per il borgo, scappano in casa davanti al nemico e possono morire. Il **fossato** va riempito per passare, le **porte** possono rovesciare olio bollente, i **genieri** passano il fossato e abbattono le mura.
+
+**Comandi militari:** riquadro a destra con i selezionati; doppio clic per tutti quelli di un tipo; `Ctrl+1…5` salva un gruppo, `1…5` lo richiama; `T` avanza attaccando, `G` pattuglia, `X` ferma; formazioni a blocco, linea o larga. In LAN, se cade il collegamento si ritenta da soli e l'host può riprendere l'ultima partita. Senza pane o con tasse alte la gente se ne va.
 
 **Avversari:** Barone Fango (facile), Dama di Ferro (mura e catapulte), Conte Corvo (cavalleria, assalti continui), Visir delle Sabbie (difficile, ricco, trabucchi e pece).
 

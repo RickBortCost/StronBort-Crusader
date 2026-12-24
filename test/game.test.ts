@@ -296,7 +296,7 @@ describe('esercito', () => {
     g.s.wave = 7
     g.s.timer = 0
     g.tick(0.05)
-    expect(new Set(g.s.units.map(u => u.kind)).size).toBe(7)
+    expect(new Set(g.s.units.map(u => u.kind)).size).toBe(8)
   })
 
   it('il grado decide intervallo e tipi di nemico', () => {
@@ -349,5 +349,65 @@ describe('ordini militari', () => {
     g.order(ids, 72, 90, 0, 'attacca')
     run(g, 9)
     expect(g.s.units.some(u => u.id === foe.id)).toBe(false)
+  })
+})
+
+describe('popolani e difese', () => {
+  const town = () => {
+    const g = new Game()
+    g.s.timer = 9999
+    g.s.players[0].res.legno = g.s.players[0].res.pietra = g.s.players[0].res.oro = 500
+    return g
+  }
+  const run = (g: Game, s: number) => { for (let t = 0; t < s; t += .05) g.tick(.05) }
+
+  it('ogni casa ha due popolani, che spariscono con lei', () => {
+    const g = town()
+    g.build('casa', 68, 68)
+    run(g, 1)
+    expect(g.s.folk!.length).toBe(2)
+    g.demolish(68, 68)
+    run(g, .1)
+    expect(g.s.folk!.length).toBe(0)
+  })
+
+  it('i popolani scappano in casa e, raggiunti, muoiono', () => {
+    const g = town()
+    g.build('casa', 68, 68)
+    run(g, .1)
+    const [a, b] = g.s.folk!
+    a.x = 80; a.y = 80
+    const foe = g.spawn('predone', Math.round(a.x) + 4, Math.round(a.y))
+    foe.cd = 999
+    run(g, .1)
+    expect(a.mode).toBe('fuga')
+    const pop = g.s.players[0].pop
+    b.x = foe.x; b.y = foe.y; b.hp = .1
+    run(g, .1)
+    expect(b.back).toBeDefined()
+    expect(g.s.players[0].pop).toBeLessThan(pop)
+  })
+
+  it('l’olio della porta colpisce chi ci arriva sotto, tre volte', () => {
+    const g = town()
+    g.build('porta', 76, 76)
+    expect(g.boil(76, 76)).toBeNull()
+    const foe = g.spawn('bruto', 77, 76)
+    foe.cd = 999
+    g.tick(.05)
+    expect(foe.hp).toBeLessThan(150)
+    expect(g.occ.get(idx(76, 76))!.oil!.left).toBe(2)
+  })
+
+  it('il fossato ferma i soldati ma non i genieri', () => {
+    const g = town()
+    for (let i = 60; i <= 92; i++) g.build('fossato', i, 76)
+    const a = g.spawn('lanciere', 76, 73), b = g.spawn('geniere', 80, 73)
+    g.order([a.id], 76, 80)
+    g.order([b.id], 80, 80)
+    run(g, 6)
+    expect(Math.round(b.y)).toBe(80)
+    expect(g.s.buildings.filter(o => o.kind === 'fossato').every(o => o.owner === 0)).toBe(true)
+    expect(Math.round(a.y)).toBeLessThan(76)
   })
 })

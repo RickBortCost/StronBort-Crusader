@@ -7,13 +7,13 @@ export const PRICES: Partial<Record<Res, [buy: number, sell: number]>> = {
   ferro: [35, 17], archi: [50, 25], lance: [40, 20], spade: [90, 45],
 }
 export type Cost = Partial<Record<Res, number>>
-export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'officina' | 'campo'
+export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'fossato' | 'officina' | 'campo'
   | 'taverna' | 'cappella' | 'giardino' | 'gogna' | 'pece'
   | 'fattoria' | 'mulino' | 'forno' | 'miniera' | 'arcaio' | 'lanciaio' | 'fabbro' | 'mercato'
 export type UKind =
   | 'arciere' | 'balestriere' | 'lanciere' | 'picchiere' | 'spadaccino' | 'cavaliere'
   | 'balista' | 'catapulta' | 'trabucco'
-  | 'predone' | 'fromboliere' | 'incursore' | 'bruto' | 'ariete' | 'torreassedio' | 'mangano'
+  | 'predone' | 'fromboliere' | 'incursore' | 'bruto' | 'ariete' | 'torreassedio' | 'mangano' | 'geniere' | 'minatore'
 
 export interface BDef {
   name: string; size: number; hp: number; cost: Cost
@@ -48,6 +48,7 @@ export const BUILDINGS: Record<BKind, BDef> = {
   fabbro: { name: 'Fabbro', size: 2, hp: 200, cost: { legno: 25, pietra: 15 }, workers: 2, produces: 'spade', rate: 0.07, needs: { res: 'ferro', per: 3 } },
   mercato: { name: 'Mercato', size: 2, hp: 150, cost: { legno: 30 }, workers: 1 },
   torre: { name: 'Torre', size: 2, hp: 700, cost: { pietra: 25, legno: 10 } },
+  fossato: { name: 'Fossato', size: 1, hp: 250, cost: { legno: 4 } },
 }
 
 export interface UDef {
@@ -69,7 +70,12 @@ export interface UDef {
   machine?: boolean
   /** Ignora i soldati e punta solo alle strutture. */
   structures?: boolean
+  /** Passa i fossati senza riempirli. */
+  digger?: boolean
 }
+
+/** Olio bollente sulle porte. */
+export const OIL = { cost: { legno: 15, oro: 10 }, uses: 3, dmg: 45, radius: 1.8, gap: 6 }
 
 const own = { siege: 1, enemy: false, from: 'caserma' as BKind }
 const engine = { siege: 1, enemy: false, from: 'officina' as BKind, machine: true }
@@ -85,12 +91,14 @@ export const UNITS: Record<UKind, UDef> = {
   balista: { ...engine, name: 'Balista', hp: 90, dmg: 45, range: 8, speed: 0.8, cooldown: 3, cost: { oro: 35, legno: 30 }, crew: 2, pierce: true },
   catapulta: { ...engine, name: 'Catapulta', hp: 120, dmg: 30, range: 8.5, speed: 0.7, cooldown: 4, cost: { oro: 45, legno: 50, pietra: 10 }, crew: 3, splash: 1.2, minRange: 2 },
   trabucco: { ...engine, name: 'Trabucco', hp: 160, dmg: 70, range: 12, speed: 0.4, cooldown: 7, cost: { oro: 80, legno: 80, pietra: 30 }, crew: 4, splash: 1.6, minRange: 3 },
+  geniere: { ...own, from: 'officina', name: 'Geniere', hp: 70, dmg: 6, range: 1.1, speed: 1.5, cooldown: 1.2, cost: { oro: 25, legno: 10 }, siege: 10, structures: true, digger: true },
   predone: { ...foe, name: 'Predone', hp: 55, dmg: 9, range: 1.1, speed: 1.2, cooldown: 1 },
   fromboliere: { ...foe, name: 'Fromboliere', hp: 35, dmg: 6, range: 4.5, speed: 1.3, cooldown: 1.5 },
   incursore: { ...foe, name: 'Incursore', hp: 80, dmg: 11, range: 1.1, speed: 2.6, cooldown: 1, mounted: true },
   bruto: { ...foe, name: 'Bruto', hp: 150, dmg: 20, range: 1.1, speed: 1, cooldown: 1.4, armor: 0.3 },
   ariete: { ...foe, name: 'Ariete', hp: 260, dmg: 20, range: 1.1, speed: 0.7, cooldown: 2, siege: 5, machine: true, structures: true },
   torreassedio: { ...foe, name: "Torre d'assedio", hp: 420, dmg: 10, range: 1.1, speed: 0.6, cooldown: 2, machine: true, structures: true },
+  minatore: { ...foe, name: 'Minatore', hp: 70, dmg: 6, range: 1.1, speed: 1.2, cooldown: 1.4, siege: 9, structures: true, digger: true },
   mangano: { ...foe, name: 'Mangano', hp: 130, dmg: 40, range: 8, speed: 0.6, cooldown: 4.5, siege: 2, machine: true, structures: true },
 }
 
@@ -103,6 +111,7 @@ export const WAVE_PLAN: [UKind, (n: number) => number][] = [
   ['ariete', n => n >= 2 ? n / 3 + 0.4 : 0],
   ['torreassedio', n => n >= 5 ? (n - 3) / 3 : 0],
   ['mangano', n => n >= 6 ? (n - 4) / 3 : 0],
+  ['minatore', n => n >= 4 ? (n - 2) / 4 : 0],
 ]
 
 /** Raggio entro cui un soldato fermo avvista il nemico e gli va incontro. */
@@ -127,9 +136,9 @@ export const DIFFICULTY: Record<Difficulty, {
   facile: { name: 'Scudiero', about: 'avversario lento, truppe leggere', enemies: 0.6, firstWave: 180, gap: 105, res: 1.5,
     foes: ['predone', 'fromboliere', 'incursore', 'ariete'], early: 0 },
   normale: { name: 'Cavaliere', about: 'avversario regolare, anche macchine', enemies: 1, firstWave: FIRST_WAVE, gap: WAVE_GAP, res: 1,
-    foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio'], early: 0 },
+    foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio', 'minatore'], early: 0 },
   difficile: { name: 'Signore della guerra', about: 'avversario aggressivo, tutto l\'esercito', enemies: 1.2, firstWave: 90, gap: 55, res: 0.8,
-    foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio', 'mangano'], early: 2 },
+    foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio', 'mangano', 'minatore'], early: 2 },
 }
 
 export type LordId = 'fango' | 'ferro' | 'corvo' | 'visir'

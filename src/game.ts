@@ -1,11 +1,12 @@
-import { BUILDINGS, UNITS, MAP, WAVES, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, Difficulty, WAVE_PLAN, sight, LORDS, LordId, MOOD, FEAR, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
+import { tickFolk, Folk } from './folk'
+import { BUILDINGS, OIL, UNITS, MAP, WAVES, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, Difficulty, WAVE_PLAN, sight, LORDS, LordId, MOOD, FEAR, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
 import { distanceField, findPath, nextStep, idx, inside, DIRS } from './path'
 import { think } from './bot'
 import { decode } from './maps'
 
 export const SHOT_TIME = 0.3
 export type Terrain = 'erba' | 'oasi' | 'acqua' | 'bosco' | 'roccia'
-export interface Building { id: number; kind: BKind; x: number; y: number; hp: number; active: boolean; ramp?: boolean; /** Balista montata sulla torre: ricarica e direzione. */ ballista?: { cd: number; aim: number }; owner: number; /** Secondi di fuoco rimasti (fosse di pece). */ burn?: number }
+export interface Building { id: number; kind: BKind; x: number; y: number; hp: number; active: boolean; ramp?: boolean; /** Balista montata sulla torre: ricarica e direzione. */ ballista?: { cd: number; aim: number }; /** Calderoni d'olio bollente sulla porta. */ oil?: { left: number; cd: number }; owner: number; /** Secondi di fuoco rimasti (fosse di pece). */ burn?: number }
 export interface Unit {
   id: number; kind: UKind; x: number; y: number; hp: number; cd: number; goal: number | null; owner: number
   /** Casella occupata: mai due unità sulla stessa. */
@@ -52,11 +53,13 @@ export interface State {
   /** La squadra che ha abbattuto la rocca avversaria. */
   winner?: number
   difficulty?: Difficulty
+  folk?: Folk[]
 }
 
 export type Command =
   | { k: 'build'; kind: BKind; x: number; y: number }
   | { k: 'arm'; x: number; y: number }
+  | { k: 'oil'; x: number; y: number }
   | { k: 'demolish'; x: number; y: number }
   | { k: 'recruit'; kind: UKind }
   | { k: 'order'; ids: number[]; x: number; y: number; stance?: Stance; form?: Formation }
@@ -70,7 +73,7 @@ export const KEEPS: Record<Mode, [number, number][]> = {
 }
 
 /** Questi stanno solo su caselle intere; gli altri edifici anche a mezza casella. */
-export const onGrid = (k: BKind) => k === 'muro' || k === 'porta' || k === 'torre' || k === 'pece' || k === 'rocca'
+export const onGrid = (k: BKind) => k === 'fossato' || k === 'muro' || k === 'porta' || k === 'torre' || k === 'pece' || k === 'rocca'
 /** Casella d'angolo occupata da un edificio. */
 export const corner = (b: { x: number; y: number }): [number, number] => [Math.floor(b.x), Math.floor(b.y)]
 
@@ -216,6 +219,9 @@ export class Game {
       case 'build':
         if (!Object.hasOwn(BUILDINGS, c.kind) || c.kind === 'rocca' || !(onGrid(c.kind) ? tile : half)(c.x, c.y)) break
         return this.buildError(c.kind, c.x, c.y, p) ?? (this.build(c.kind, c.x, c.y, p) ? null : 'Impossibile')
+      case 'oil':
+        if (!tile(c.x, c.y)) break
+        return this.boil(c.x, c.y, p)
       case 'arm':
         if (!tile(c.x, c.y)) break
         return this.arm(c.x, c.y, p)
@@ -377,6 +383,39 @@ export class Game {
     return null
   }
 
+  /** null se la porta alla casella può ricevere l'olio, altrimenti il motivo. */
+  oilError(x: number, y: number, p = 0): string | null {
+    const b = this.occ.get(idx(x, y))
+    if (this.s.over) return 'Partita finita'
+    if (!b || b.kind !== 'porta' || b.owner !== p) return 'Serve una tua porta'
+    if (b.oil) return 'Olio già pronto'
+    if (!this.canAfford(OIL.cost, p)) return 'Risorse insufficienti'
+    return null
+  }
+
+  boil(x: number, y: number, p = 0): string | null {
+    const err = this.oilError(x, y, p)
+    if (err) return err
+    this.pay(OIL.cost, p)
+    this.occ.get(idx(x, y))!.oil = { left: OIL.uses, cd: 0 }
+    return null
+  }
+
+  /** L'olio si rovescia da solo su chi arriva sotto la porta. */
+  private pour(b: Building, dt: number) {
+    const oil = b.oil!
+    oil.cd = Math.max(0, oil.cd - dt)
+    if (b.burn !== undefined && (b.burn -= dt) <= 0) delete b.burn
+    if (oil.cd > 0) return
+    if (!oil.left) return void delete b.oil
+    const under = this.s.units.filter(u => this.hostile(b.owner, u.owner) && Math.hypot(u.x - b.x, u.y - b.y) <= OIL.radius)
+    if (!under.length) return
+    for (const u of under) u.hp -= OIL.dmg
+    oil.left--
+    oil.cd = OIL.gap
+    b.burn = 1.5
+  }
+
   /** La balista di una torre tira da sola al nemico più vicino. */
   private defend(b: Building, dt: number) {
     const gun = b.ballista!, d = UNITS.balista
@@ -475,6 +514,7 @@ export class Game {
       if (this.blockedTerrain(to)) return Infinity
       const b = this.occ.get(to)
       if (!b || isFlat(b.kind)) return 1
+      if (b.kind === 'fossato' && UNITS[u.kind].digger) return 2
       if (this.hostile(u.owner, b.owner)) return b.ramp ? 1 : 4 + b.hp / 25
       if (b.kind === 'porta') return 1
       return climb && this.wallAt(to, u.owner) ? (this.wallAt(from, u.owner) ? 1.01 : 6) : Infinity
@@ -691,7 +731,11 @@ export class Game {
     this.burnPits(dt)
     this.taken = new Map(s.units.map(u => [u.tile, u]))
     this.budget = 3
-    for (const b of s.buildings) if (b.ballista) this.defend(b, dt)
+    for (const b of s.buildings) {
+      if (b.ballista) this.defend(b, dt)
+      if (b.oil) this.pour(b, dt)
+    }
+    tickFolk(this, dt)
     for (const u of s.units) if (u.hp > 0) this.act(u, dt)
     for (const u of s.units) if (u.hp <= 0 && s.stats[u.owner]) s.stats[u.owner].lost++
     s.units = s.units.filter(u => u.hp > 0)
@@ -804,7 +848,7 @@ export class Game {
     }
     const next = route.path[0]
     const b = this.occ.get(next)
-    if (b && !isFlat(b.kind) && this.hostile(u.owner, b.owner) && !b.ramp) return this.batter(u, b)
+    if (b && !isFlat(b.kind) && this.hostile(u.owner, b.owner) && !b.ramp && !(b.kind === 'fossato' && UNITS[u.kind].digger)) return this.batter(u, b)
     if (this.claim(u, next)) { route.path.shift(); this.settle(u, dt); return }
     u.wait += dt
     const other = this.taken.get(next)!
@@ -864,7 +908,7 @@ export class Game {
     }
     let target: Building | null = null, best = range
     for (const b of only ? [only] : this.s.buildings) {
-      if (!this.hostile(u.owner, b.owner) || isFlat(b.kind)) continue
+      if (!this.hostile(u.owner, b.owner) || isFlat(b.kind) || (b.kind === 'fossato' && !only)) continue
       const [x, y] = centre(b)
       const dist = Math.hypot(x - u.x, y - u.y)
       if (dist <= best && dist >= (d.minRange ?? 0)) { best = dist; target = b }
@@ -896,7 +940,7 @@ export class Game {
     if (!step) return
     const i = idx(step[0], step[1])
     const b = this.occ.get(i)
-    if (!b || b.ramp || isFlat(b.kind)) {
+    if (!b || b.ramp || isFlat(b.kind) || (b.kind === 'fossato' && UNITS[u.kind].digger)) {
       if (this.claim(u, i)) this.settle(u, dt)
       else if ((u.wait += dt) > 1.5) this.swap(u, i)
       return

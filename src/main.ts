@@ -1,4 +1,4 @@
-import { BUILDINGS, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, LORDS, LordId, MISSIONS, RESOURCES, PRICES, LOT, BKind, UKind, Cost, Res } from './data'
+import { OIL, BUILDINGS, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, LORDS, LordId, MISSIONS, RESOURCES, PRICES, LOT, BKind, UKind, Cost, Res } from './data'
 import { Building, Command, Game, KEEPS, Mode, State, Terrain, onGrid } from './game'
 import { createGL } from './glcanvas'
 import { settings, saveSettings } from './settings'
@@ -16,6 +16,8 @@ import { Link, lanLink, rtcHost, rtcJoin, roomCode } from './net'
 
 const SAVE = 'regni-di-brace'
 const CAMPAIGN = 'regni-di-brace-campagna'
+/** Ultima partita di rete ospitata, per riprenderla. */
+const NET_SAVE = 'regni-di-brace-rete'
 /** Ultima missione sbloccata. */
 function unlocked() {
   try { return Number(localStorage.getItem(CAMPAIGN)) || 0 } catch { return 0 }
@@ -125,7 +127,9 @@ function setPaused(v: boolean) {
 }
 
 function leave() {
+  if (net) save()
   attempt++
+  resume = null
   net?.link.close()
   net = null
   acceptAnswer = null
@@ -154,16 +158,19 @@ function onMessage(msg: any) {
   game.shots = msg.shots
   setPaused(!!msg.paused)
   if (fresh) { net.started = true; centre(); show(null) }
+  else if (screen === 'persa') show(null)
 }
 
 function onPeer(on: boolean) {
   if (!net) return
   net.peer = on
   if (on) {
+    tries = 0
     lobby.status = 'Collegato.'
     if (net.role === 'host') {
       if (!net.started) {
-        game = new Game(undefined, 'normale', lobby.mode, { lord: lobby.lord, desert })
+        game = resume ?? new Game(undefined, 'normale', lobby.mode, { lord: lobby.lord, desert })
+        resume = null
         net.started = true
         forget()
         centre()
@@ -183,8 +190,31 @@ function attach(role: 'host' | 'client', link: Link) {
     if (net?.link !== link) return
     lobby.status = reason
     if (screen === 'attesa' || screen === 'partecipa') renderMenu()
-    else show('persa')
+    else {
+      show('persa')
+      retry(role)
+    }
   }
+}
+
+/** In LAN si ritenta da soli, con lo stesso codice di stanza. */
+let tries = 0
+function retry(role: 'host' | 'client') {
+  if (lobby.via !== 'lan' || !net?.started || tries >= 30) return
+  tries++
+  const mine = attempt
+  setTimeout(async () => {
+    if (mine !== attempt || screen !== 'persa') return
+    try {
+      const link = await lanLink(role, lobby.room)
+      if (mine !== attempt) return link.close()
+      net?.link.close()
+      attach(role, link)
+    } catch {
+      retry(role)
+    }
+    renderMenu()
+  }, 3000)
 }
 
 /** Apre (o riapre) la stanza come host o ci entra come ospite. */
@@ -223,7 +253,18 @@ async function connect(role: 'host' | 'client') {
   renderMenu()
 }
 
+function netSave(): Game | null {
+  try {
+    const g = restore(JSON.parse(localStorage.getItem(NET_SAVE) ?? 'null'))
+    return g && !g.s.over && (g.s.mode === 'coop' || g.s.mode === 'sfida') ? g : null
+  } catch { return null }
+}
+/** Partita di rete da riprendere appena l'ospite si collega. */
+let resume: Game | null = null
+
 function save() {
+  if (net?.role === 'host' && net.started)
+    try { localStorage.setItem(NET_SAVE, JSON.stringify(game.s)) } catch { /* archivio non disponibile */ }
   if (!hasGame || net || editor) return
   try { localStorage.setItem(SAVE, JSON.stringify(game.s)) } catch { /* archivio non disponibile */ }
 }
@@ -262,7 +303,7 @@ function setTool(t: typeof tool) {
 }
 
 const CATEGORIES = [
-  { id: 'castello', name: 'Castello', tools: ['muro', 'porta', 'torre', 'pece', 'casa'] },
+  { id: 'castello', name: 'Castello', tools: ['muro', 'porta', 'torre', 'fossato', 'pece', 'casa'] },
   { id: 'industria', name: 'Industria', tools: ['boscaiolo', 'cava', 'miniera', 'mercato'] },
   { id: 'cibo', name: 'Cibo', tools: ['orto', 'fattoria', 'mulino', 'forno'] },
   { id: 'armi', name: 'Armi', tools: ['arcaio', 'lanciaio', 'fabbro'] },
@@ -377,8 +418,12 @@ function fillPopup(b: Building) {
     case 'pece':
       text(() => cur().burn === undefined ? 'In agguato: serve un arciere o balestriere a tiro.' : 'In fiamme!')
       break
+    case 'porta':
+      text(() => cur().oil ? `Olio pronto: ${cur().oil!.left} colate.` : 'Con l’olio bollente colpisce chi arriva sotto.')
+      add(grid, `Olio bollente<small>${price(OIL.cost)}</small>`, () => act({ k: 'oil', x: bx, y: by }), () => !game.oilError(bx, by, me()))
+      break
     case 'casa':
-      text(() => '+6 abitanti')
+      text(() => `+6 abitanti · ${(game.s.folk ?? []).filter(p => p.home === cur().id && p.back === undefined).length} popolani`)
       break
     case 'mercato':
       text(() => cur().active ? `Lotti da ${LOT}. In alto compri, in basso vendi.` : 'Chiuso: serve un abitante libero.')
@@ -394,6 +439,9 @@ function fillPopup(b: Building) {
         return `${!cur().active ? 'Fermo: mancano abitanti liberi' : stuck ? `Fermo: manca ${d.needs!.res}` : 'Al lavoro'} · ${d.workers} operai · +${d.rate} ${d.produces}/s` +
           (d.needs ? ` (consuma ${d.needs.res})` : '')
       })
+      break
+    case 'fossato':
+      text(() => 'Il nemico deve riempirlo per passare. I genieri lo attraversano.')
       break
     case 'muro':
     case 'torre':
@@ -522,7 +570,14 @@ function renderLobby() {
     })
     choice('Terreno', terrainName(), () => desert = !desert)
     via(); stun()
-    menuButton('Crea partita', () => { lobby.room = roomCode(); void connect('host') })
+    menuButton('Crea partita', () => { resume = null; lobby.room = roomCode(); void connect('host') })
+    const old = netSave()
+    if (old) menuButton(`Riprendi l’ultima (${old.s.mode === 'coop' ? 'cooperativa' : 'sfida'}, ${Math.floor(old.s.time / 60)} min)`, () => {
+      resume = old
+      lobby.mode = old.s.mode
+      lobby.room = roomCode()
+      void connect('host')
+    })
     menuButton('Indietro', () => show('multi'))
   } else if (screen === 'partecipa') {
     via(); stun()
@@ -920,7 +975,7 @@ function boxSelect(x0: number, y0: number, x1: number, y1: number, add: boolean)
 // --- puntatore: mouse e tocco ---
 const pointers = new Map<number, { x: number; y: number; sx: number; sy: number; button: number; mouse: boolean }>()
 let dragged = false
-const painting = () => tool === 'muro' || tool === 'pece' || tool === 'demolisci'
+const painting = () => tool === 'fossato' || tool === 'muro' || tool === 'pece' || tool === 'demolisci'
 const boxing = (p: { button: number; mouse: boolean }) => p.button === 0 && !tool && (p.mouse || boxMode)
 
 canvas.onpointerdown = e => {

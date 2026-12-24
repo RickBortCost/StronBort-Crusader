@@ -1,16 +1,19 @@
-import { OIL, BUILDINGS, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, LORDS, LordId, MISSIONS, RESOURCES, PRICES, LOT, BKind, UKind, Cost, Res } from './data'
+import { BUILDINGS, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, LORDS, LordId, MISSIONS, RESOURCES, BKind, UKind } from './data'
 import { Building, Command, Game, KEEPS, Mode, State, Terrain, onGrid } from './game'
 import { createGL } from './glcanvas'
 import { settings, saveSettings } from './settings'
-import { play, speak, unlock, setBattle } from './audio'
-import { PRESETS, presetTerrain, encode, decode as decodeMap, customMaps, storeMaps, clearKeeps, isMap } from './maps'
+import { play, speak, unlock } from './audio'
+import { PRESETS, presetTerrain, encode, customMaps, storeMaps, clearKeeps, isMap, decode as decodeMap } from './maps'
 import { startTutorial, stopTutorial, tutorial, tutorialMoved } from './tutorial'
 import { SLOTS, readSlot, writeSlot, restore, download, upload } from './saves'
 import type { FromSim, ToSim } from './sim.worker'
 import { idx, inside } from './path'
 import { Camera, draw, effects, HEIGHT, toMap, toTile, toWorld, unitSpot } from './render'
 import { drawMinimap, minimapToWorld } from './minimap'
-import { icon, Icon } from './icons'
+import { icon, price, Icon } from './icons'
+import { Host, TAXES, updatePopup } from './popup'
+import { attacked, watch } from './alarm'
+import { clockText, keepRecord, medal, records } from './records'
 import { Army, GROUPS, armyPanel, saveGroup, recallGroup } from './army'
 import { Link, lanLink, rtcHost, rtcJoin, roomCode } from './net'
 
@@ -276,7 +279,6 @@ function toast(msg: string) {
   toastTimer = window.setTimeout(() => $('toast').textContent = '', 1800)
 }
 
-const price = (c: Cost) => Object.entries(c).map(([r, n]) => `<span class="qty">${icon(r as keyof Cost)}${n}</span>`).join(' ')
 
 function button(parent: string, text: string, sub: string, onClick: (b: HTMLButtonElement) => void) {
   const b = document.createElement('button')
@@ -332,6 +334,7 @@ CATEGORIES.forEach((cat, i) => {
   }
 })
 for (const [k, d] of Object.entries(UNITS)) {
+  if (!d.from) continue
   if (d.enemy) continue
   const row = d.from === 'officina' ? 'cat-macchine' : 'cat-esercito'
   priced.push({ b: button(row, '+ ' + d.name, price(d.cost), () => act({ k: 'recruit', kind: k as UKind })), ok: () => canRecruit(k as UKind) })
@@ -346,141 +349,11 @@ toolButtons.set('demolisci', button('tabs', 'Demolisci', '', () => setTool('demo
 openTab(0)
 
 // --- riquadro dell'edificio ---
-const popup = $('popup')
-let popupKey = ''
-let popupLive: (() => void)[] = []
 const focused = () => game.s.buildings.find(b => b.id === focus) ?? null
-
-function fillPopup(b: Building) {
-  const d = BUILDINGS[b.kind], mine = b.owner === me()
-  popup.innerHTML = `<header><h2></h2></header>`
-  popup.querySelector('h2')!.textContent = mine ? d.name : `${d.name} (nemico)`
-  const add = (parent: Element, html: string, onClick: () => void, ok?: () => boolean) => {
-    const btn = document.createElement('button')
-    btn.innerHTML = html
-    btn.onclick = onClick
-    parent.append(btn)
-    if (ok) popupLive.push(() => btn.classList.toggle('poor', !ok()))
-    return btn
-  }
-  add(popup.querySelector('header')!, '✕', () => focus = null).setAttribute('aria-label', 'Chiudi')
-  const cur = () => focused() ?? b
-  const bx = Math.floor(b.x), by = Math.floor(b.y)
-  const text = (value: () => string) => {
-    const p = document.createElement('p')
-    popup.append(p)
-    popupLive.push(() => p.textContent = value())
-  }
-  text(() => `Resistenza ${Math.ceil(cur().hp)}/${d.hp}`)
-  if (!mine) return
-  const grid = document.createElement('div')
-  grid.className = 'grid'
-  const troops = (from: BKind) => {
-    for (const [k, u] of Object.entries(UNITS))
-      if (!u.enemy && u.from === from)
-        add(grid, `${u.name}<small>${price(u.cost)}${u.crew ? ` · ${icon('abitanti')}${u.crew}` : ''}</small>`,
-          () => act({ k: 'recruit', kind: k as UKind }), () => canRecruit(k as UKind))
-  }
-  const free = () => Math.max(0, Math.floor(game.s.players[me()].pop - game.workers(me()) - game.crewUsed(me())))
-  switch (b.kind) {
-    case 'caserma':
-    case 'officina':
-      text(() => `Abitanti liberi: ${free()}`)
-      troops(b.kind)
-      break
-    case 'campo':
-      text(() => `Soldati: ${game.soldiers(me()).length}. Le reclute si schierano qui.`)
-      add(grid, 'Adunata<small>tutto l’esercito qui</small>', () =>
-        act({ k: 'order', ids: game.soldiers(me()).map(u => u.id), x: bx + 2, y: by + 2 }))
-      add(grid, 'Seleziona<small>tutto l’esercito</small>', () => { selectArmy(); focus = null })
-      break
-    case 'rocca':
-      text(() => `Abitanti ${Math.floor(game.s.players[me()].pop)}/${game.housing(me())} · animo ${Math.floor(game.s.players[me()].morale)}`)
-      add(grid, `Tasse<small>${TAXES[game.s.players[me()].tax]}</small>`, () => {
-        const v = (game.s.players[me()].tax + 1) % 4
-        act({ k: 'tax', v })
-        game.s.players[me()].tax = v
-        popupKey = ''
-      })
-      break
-    case 'taverna':
-      text(() => `${cur().active ? 'Aperta' : 'Chiusa: serve un abitante libero e del pane'} · +8 animo, consuma pane`)
-      break
-    case 'cappella':
-      text(() => '+8 animo (al massimo due contano)')
-      break
-    case 'giardino':
-      text(() => '+5 animo, −5% produzione')
-      break
-    case 'gogna':
-      text(() => '−5 animo, +8% produzione')
-      break
-    case 'pece':
-      text(() => cur().burn === undefined ? 'In agguato: serve un arciere o balestriere a tiro.' : 'In fiamme!')
-      break
-    case 'porta':
-      text(() => cur().oil ? `Olio pronto: ${cur().oil!.left} colate.` : 'Con l’olio bollente colpisce chi arriva sotto.')
-      add(grid, `Olio bollente<small>${price(OIL.cost)}</small>`, () => act({ k: 'oil', x: bx, y: by }), () => !game.oilError(bx, by, me()))
-      break
-    case 'casa':
-      text(() => `+6 abitanti · ${(game.s.folk ?? []).filter(p => p.home === cur().id && p.back === undefined).length} popolani`)
-      break
-    case 'mercato':
-      text(() => cur().active ? `Lotti da ${LOT}. In alto compri, in basso vendi.` : 'Chiuso: serve un abitante libero.')
-      for (const sell of [false, true])
-        for (const [r, [buy, gain]] of Object.entries(PRICES) as [Res, [number, number]][])
-          add(grid, `${sell ? 'Vendi' : 'Compra'} ${icon(r)}<small>${sell ? '+' : '−'}${icon('oro')}${sell ? gain : buy}</small>`,
-            () => act({ k: 'trade', res: r, sell }),
-            () => cur().active && (sell ? game.s.players[me()].res[r] >= LOT : game.s.players[me()].res.oro >= buy))
-      break
-    default:
-      if (d.produces) text(() => {
-        const stuck = d.needs && game.s.players[me()].res[d.needs.res] < 0.05
-        return `${!cur().active ? 'Fermo: mancano abitanti liberi' : stuck ? `Fermo: manca ${d.needs!.res}` : 'Al lavoro'} · ${d.workers} operai · +${d.rate} ${d.produces}/s` +
-          (d.needs ? ` (consuma ${d.needs.res})` : '')
-      })
-      break
-    case 'fossato':
-      text(() => 'Il nemico deve riempirlo per passare. I genieri lo attraversano.')
-      break
-    case 'muro':
-    case 'torre':
-      if (b.kind === 'torre') {
-        const u = UNITS.balista
-        text(() => cur().ballista ? 'Balista montata: tira da sola sui nemici a tiro.' : game.armError(bx, by, me()) ?? 'Puoi montare una balista.')
-        add(grid, `Monta balista<small>${price(u.cost)} · ${icon('abitanti')}${u.crew}</small>`,
-          () => act({ k: 'arm', x: bx, y: by }), () => !game.armError(bx, by, me()))
-      }
-      text(() => `Seleziona i soldati e clicca destro (o tocca) qui per farli salire. Lassù: più gittata e riparo.`)
-      add(grid, 'Guarnigione<small>manda i selezionati</small>', () => {
-        if (!selected.size) return toast('Seleziona prima dei soldati')
-        act({ k: 'order', ids: [...selected], x: bx, y: by })
-      }, () => selected.size > 0)
-      break
-  }
-  if (mine) {
-    if (b.kind === 'ponte') {
-      text(() => cur().raised ? 'Alzato: di qui non si passa.' : 'Abbassato: passa chiunque.')
-      add(grid, 'Alza o abbassa', () => act({ k: 'lift', x: bx, y: by }))
-    }
-    if (b.kind === 'caserma' || b.kind === 'officina' || b.kind === 'campo')
-      add(grid, 'Punto di raduno<small>poi clicca sulla mappa</small>', () => { rallying = true; focus = null; toast('Scegli dove si raduneranno le reclute') })
-    add(grid, 'Ripara', () => act({ k: 'repair', x: bx, y: by }), () => !game.repairError(bx, by, me()))
-    text(() => cur().fire ? 'In fiamme! Ripara per spegnere.' : cur().hp < BUILDINGS[cur().kind].hp ? `Riparazione: ${price(game.repairCost(cur())) || 'gratis'}` : '')
-  }
-  if (b.kind !== 'rocca') add(grid, 'Demolisci', () => { act({ k: 'demolish', x: bx, y: by }); focus = null })
-  popup.append(grid)
-}
-
-function updatePopup() {
-  const f = focused()
-  // le fosse di pece nemiche restano nascoste
-  const b = screen || game.s.over || (f?.kind === 'pece' && f.owner !== me()) ? null : f
-  popup.hidden = !b
-  if (!b) { popupKey = ''; return }
-  const key = `${b.id}:${b.owner === me()}`
-  if (key !== popupKey) { popupKey = key; popupLive = []; fillPopup(b) }
-  popupLive.forEach(f => f())
+const popupHost: Host = {
+  game: () => game, me, act, toast, selected, focused, selectArmy, canRecruit,
+  close: () => { focus = null },
+  rally: () => { rallying = true },
 }
 
 // --- menu ---
@@ -633,7 +506,6 @@ function renderLobby() {
   }
 }
 
-const TAXES = ['nessuna', 'basse', 'medie', 'alte']
 
 function renderMenu() {
   $('overlay').hidden = !screen
@@ -675,7 +547,7 @@ function renderMenu() {
     if (newMode === 'solo')
       for (const [k, d] of Object.entries(DIFFICULTY)) menuButton(d.name, () => start(k as Difficulty))
     else
-      for (const [k, l] of Object.entries(LORDS)) menuButton(l.name, () => start(l.level, k as LordId), l.about)
+      for (const [k, l] of Object.entries(LORDS)) menuButton(l.name, () => start(l.level, k as LordId), records()[k] ? `${l.about} · record ${clockText(records()[k])}` : l.about)
     menuButton('Indietro', () => show('titolo'))
   } else if (screen === 'pausa') {
     menuButton('Riprendi', () => show(null))
@@ -1126,56 +998,12 @@ addEventListener('pointerdown', e => {
 }, true)
 
 let shownStats = ''
-/** Salute di ciò che è nostro al giro precedente: se cala, ci stanno attaccando. */
-const health = new Map<number, number>()
-let watched: Game | null = null, alarmAt = 0, hitAt = -1e9, ping: { x: number; y: number } | null = null
-let famineSeen = 0, caravanSeen = 0
-function watch() {
-  if (watched !== game) {
-    watched = game; health.clear(); ping = null; hitAt = -1e9
-    famineSeen = game.s.famine ?? 0
-    caravanSeen = game.s.units.find(u => u.kind === 'carovana' && u.owner === me())?.id ?? 0
-  }
-  const now = performance.now()
-  for (const o of [...game.s.buildings, ...game.s.units]) {
-    if (o.owner !== me()) continue
-    const before = health.get(o.id)
-    health.set(o.id, o.hp)
-    if (before === undefined || o.hp >= before - .01) continue
-    hitAt = now
-    ping = { x: o.x, y: o.y }
-    if (now > alarmAt) {
-      alarmAt = now + 20000
-      toast('Sotto attacco!')
-      play('horn')
-    }
-  }
-  if (now - hitAt > 8000) ping = null
-  setBattle(now - hitAt < 8000)
-  $('alarm').hidden = !ping || !!screen
-  const s = game.s
-  if (s.famine && s.famine !== famineSeen) { famineSeen = s.famine; toast('Carestia: i raccolti si dimezzano') }
-  const cart = s.units.find(u => u.kind === 'carovana' && u.owner === me())
-  if (cart && cart.id !== caravanSeen) { caravanSeen = cart.id; toast('Una carovana è in arrivo: difendetela') }
+function goToAlarm() {
+  const at = attacked()
+  if (at) [cam.x, cam.y] = toWorld(at.x, at.y)
 }
-function goToAlarm() { if (ping) [cam.x, cam.y] = toWorld(ping.x, ping.y) }
 $('alarm').onclick = goToAlarm
 
-/** Medaglia e tempo migliore di ogni missione e di ogni signore. */
-const RECORDS = 'regni-di-brace-primati'
-/** Secondi entro cui vale l'oro; fino al doppio l'argento. */
-const PAR = [240, 360, 420, 600, 600, 540, 900, 900, 1200]
-function records(): Record<string, number> {
-  try { return JSON.parse(localStorage.getItem(RECORDS) ?? '{}') } catch { return {} }
-}
-function keepRecord(key: string, time: number) {
-  const all = records()
-  if (all[key] <= time) return
-  all[key] = time
-  try { localStorage.setItem(RECORDS, JSON.stringify(all)) } catch { /* archivio non disponibile */ }
-}
-const clockText = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
-const medal = (i: number, t: number) => t <= PAR[i] ? 'oro' : t <= PAR[i] * 2 ? 'argento' : 'bronzo'
 for (const el of document.querySelectorAll<HTMLElement>('[data-ico]'))
   el.insertAdjacentHTML('afterbegin', icon(el.dataset.ico as Icon) + ' ')
 function hud() {
@@ -1280,14 +1108,15 @@ function frame(now: number) {
     ghost = { kind: tool, x, y, ok: !game.buildError(tool, x, y, me()) }
   }
   draw(ctx, game, cam, innerWidth, innerHeight, canvas.width / innerWidth, selected, ghost, clock, focused(), me())
-  if (showMap) drawMinimap(miniCtx, game, cam, innerWidth, innerHeight, ping)
+  if (showMap) drawMinimap(miniCtx, game, cam, innerWidth, innerHeight, attacked())
   hud()
-  watch()
+  watch(game, me(), toast)
+  $('alarm').hidden = !attacked() || !!screen
   armyPanel($('army'), army, game, me())
   $('army').classList.toggle('away', !!screen || !!editor)
   $('boxmode').hidden = !coarse || !!screen || !!editor
   for (const { b, ok } of priced) b.classList.toggle('poor', !ok())
-  updatePopup()
+  updatePopup($('popup'), popupHost, !!screen || !!game.s.over)
   requestAnimationFrame(frame)
 }
 centre()

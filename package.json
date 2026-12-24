@@ -7,10 +7,12 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
+    "test:ui": "node test/ui.cjs",
     "lan": "npm run build && node server/lan.mjs"
   },
   "devDependencies": {
     "@types/ws": "^8.18.2",
+    "playwright": "^1.63.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"

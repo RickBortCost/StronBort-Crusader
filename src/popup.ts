@@ -1,0 +1,156 @@
+/** Riquadro dell'edificio scelto: stato, reclute, commercio, difese. */
+import { BUILDINGS, LOT, OIL, PRICES, UNITS, BKind, Res, UKind } from './data'
+import type { Building, Command, Game } from './game'
+import { icon, price } from './icons'
+
+export const TAXES = ['nessuna', 'basse', 'medie', 'alte']
+
+/** Quel che il riquadro chiede al resto dell'interfaccia. */
+export interface Host {
+  game(): Game
+  me(): number
+  act(c: Command): void
+  toast(text: string): void
+  selected: Set<number>
+  focused(): Building | null
+  close(): void
+  rally(): void
+  selectArmy(): void
+  canRecruit(kind: UKind): boolean
+}
+
+let popupKey = ''
+let popupLive: (() => void)[] = []
+function fillPopup(popup: HTMLElement, b: Building, h: Host) {
+  const { act, me, toast, selected } = h, close = h.close
+  const G = () => h.game()
+  const d = BUILDINGS[b.kind], mine = b.owner === me()
+  popup.innerHTML = `<header><h2></h2></header>`
+  popup.querySelector('h2')!.textContent = mine ? d.name : `${d.name} (nemico)`
+  const add = (parent: Element, html: string, onClick: () => void, ok?: () => boolean) => {
+    const btn = document.createElement('button')
+    btn.innerHTML = html
+    btn.onclick = onClick
+    parent.append(btn)
+    if (ok) popupLive.push(() => btn.classList.toggle('poor', !ok()))
+    return btn
+  }
+  add(popup.querySelector('header')!, '✕', () => close()).setAttribute('aria-label', 'Chiudi')
+  const cur = () => h.focused() ?? b
+  const bx = Math.floor(b.x), by = Math.floor(b.y)
+  const text = (value: () => string) => {
+    const p = document.createElement('p')
+    popup.append(p)
+    popupLive.push(() => p.textContent = value())
+  }
+  text(() => `Resistenza ${Math.ceil(cur().hp)}/${d.hp}`)
+  if (!mine) return
+  const grid = document.createElement('div')
+  grid.className = 'grid'
+  const troops = (from: BKind) => {
+    for (const [k, u] of Object.entries(UNITS))
+      if (!u.enemy && u.from === from)
+        add(grid, `${u.name}<small>${price(u.cost)}${u.crew ? ` · ${icon('abitanti')}${u.crew}` : ''}</small>`,
+          () => act({ k: 'recruit', kind: k as UKind }), () => h.canRecruit(k as UKind))
+  }
+  const free = () => Math.max(0, Math.floor(G().s.players[me()].pop - G().workers(me()) - G().crewUsed(me())))
+  switch (b.kind) {
+    case 'caserma':
+    case 'officina':
+      text(() => `Abitanti liberi: ${free()}`)
+      troops(b.kind)
+      break
+    case 'campo':
+      text(() => `Soldati: ${G().soldiers(me()).length}. Le reclute si schierano qui.`)
+      add(grid, 'Adunata<small>tutto l’esercito qui</small>', () =>
+        act({ k: 'order', ids: G().soldiers(me()).map(u => u.id), x: bx + 2, y: by + 2 }))
+      add(grid, 'Seleziona<small>tutto l’esercito</small>', () => { h.selectArmy(); close() })
+      break
+    case 'rocca':
+      text(() => `Abitanti ${Math.floor(G().s.players[me()].pop)}/${G().housing(me())} · animo ${Math.floor(G().s.players[me()].morale)}`)
+      add(grid, `Tasse<small>${TAXES[G().s.players[me()].tax]}</small>`, () => {
+        const v = (G().s.players[me()].tax + 1) % 4
+        act({ k: 'tax', v })
+        G().s.players[me()].tax = v
+        popupKey = ''
+      })
+      break
+    case 'taverna':
+      text(() => `${cur().active ? 'Aperta' : 'Chiusa: serve un abitante libero e del pane'} · +8 animo, consuma pane`)
+      break
+    case 'cappella':
+      text(() => '+8 animo (al massimo due contano)')
+      break
+    case 'giardino':
+      text(() => '+5 animo, −5% produzione')
+      break
+    case 'gogna':
+      text(() => '−5 animo, +8% produzione')
+      break
+    case 'pece':
+      text(() => cur().burn === undefined ? 'In agguato: serve un arciere o balestriere a tiro.' : 'In fiamme!')
+      break
+    case 'porta':
+      text(() => cur().oil ? `Olio pronto: ${cur().oil!.left} colate.` : 'Con l’olio bollente colpisce chi arriva sotto.')
+      add(grid, `Olio bollente<small>${price(OIL.cost)}</small>`, () => act({ k: 'oil', x: bx, y: by }), () => !G().oilError(bx, by, me()))
+      break
+    case 'casa':
+      text(() => `+6 abitanti · ${(G().s.folk ?? []).filter(p => p.home === cur().id && p.back === undefined).length} popolani`)
+      break
+    case 'mercato':
+      text(() => cur().active ? `Lotti da ${LOT}. In alto compri, in basso vendi.` : 'Chiuso: serve un abitante libero.')
+      for (const sell of [false, true])
+        for (const [r, [buy, gain]] of Object.entries(PRICES) as [Res, [number, number]][])
+          add(grid, `${sell ? 'Vendi' : 'Compra'} ${icon(r)}<small>${sell ? '+' : '−'}${icon('oro')}${sell ? gain : buy}</small>`,
+            () => act({ k: 'trade', res: r, sell }),
+            () => cur().active && (sell ? G().s.players[me()].res[r] >= LOT : G().s.players[me()].res.oro >= buy))
+      break
+    default:
+      if (d.produces) text(() => {
+        const stuck = d.needs && G().s.players[me()].res[d.needs.res] < 0.05
+        return `${!cur().active ? 'Fermo: mancano abitanti liberi' : stuck ? `Fermo: manca ${d.needs!.res}` : 'Al lavoro'} · ${d.workers} operai · +${d.rate} ${d.produces}/s` +
+          (d.needs ? ` (consuma ${d.needs.res})` : '')
+      })
+      break
+    case 'fossato':
+      text(() => 'Il nemico deve riempirlo per passare. I genieri lo attraversano.')
+      break
+    case 'muro':
+    case 'torre':
+      if (b.kind === 'torre') {
+        const u = UNITS.balista
+        text(() => cur().ballista ? 'Balista montata: tira da sola sui nemici a tiro.' : G().armError(bx, by, me()) ?? 'Puoi montare una balista.')
+        add(grid, `Monta balista<small>${price(u.cost)} · ${icon('abitanti')}${u.crew}</small>`,
+          () => act({ k: 'arm', x: bx, y: by }), () => !G().armError(bx, by, me()))
+      }
+      text(() => `Seleziona i soldati e clicca destro (o tocca) qui per farli salire. Lassù: più gittata e riparo.`)
+      add(grid, 'Guarnigione<small>manda i selezionati</small>', () => {
+        if (!selected.size) return toast('Seleziona prima dei soldati')
+        act({ k: 'order', ids: [...selected], x: bx, y: by })
+      }, () => selected.size > 0)
+      break
+  }
+  if (mine) {
+    if (b.kind === 'ponte') {
+      text(() => cur().raised ? 'Alzato: di qui non si passa.' : 'Abbassato: passa chiunque.')
+      add(grid, 'Alza o abbassa', () => act({ k: 'lift', x: bx, y: by }))
+    }
+    if (b.kind === 'caserma' || b.kind === 'officina' || b.kind === 'campo')
+      add(grid, 'Punto di raduno<small>poi clicca sulla mappa</small>', () => { h.rally(); close(); toast('Scegli dove si raduneranno le reclute') })
+    add(grid, 'Ripara', () => act({ k: 'repair', x: bx, y: by }), () => !G().repairError(bx, by, me()))
+    text(() => cur().fire ? 'In fiamme! Ripara per spegnere.' : cur().hp < BUILDINGS[cur().kind].hp ? `Riparazione: ${price(G().repairCost(cur())) || 'gratis'}` : '')
+  }
+  if (b.kind !== 'rocca') add(grid, 'Demolisci', () => { act({ k: 'demolish', x: bx, y: by }); close() })
+  popup.append(grid)
+}
+
+export function updatePopup(popup: HTMLElement, h: Host, covered: boolean) {
+  const f = h.focused()
+  // le fosse di pece nemiche restano nascoste
+  const b = covered || (f?.kind === 'pece' && f.owner !== h.me()) ? null : f
+  popup.hidden = !b
+  if (!b) { popupKey = ''; return }
+  const key = `${b.id}:${b.owner === h.me()}`
+  if (key !== popupKey) { popupKey = key; popupLive = []; fillPopup(popup, b, h) }
+  popupLive.forEach(f => f())
+}

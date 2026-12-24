@@ -1,0 +1,138 @@
+import { Folk } from './folk'
+import { RANKS, MAP, Difficulty, LordId, BKind, UKind, Res } from './data'
+import { idx } from './path'
+
+export const SHOT_TIME = 0.3
+export type Terrain = 'erba' | 'oasi' | 'acqua' | 'bosco' | 'roccia'
+export interface Building { id: number; kind: BKind; x: number; y: number; hp: number; active: boolean; ramp?: boolean; /** Balista montata sulla torre: ricarica e direzione. */ ballista?: { cd: number; aim: number }; /** Calderoni d'olio bollente sulla porta. */ oil?: { left: number; cd: number }; /** Ponte alzato. */ raised?: boolean; /** Secondi di incendio rimasti. */ fire?: number; owner: number; /** Secondi di fuoco rimasti (fosse di pece). */ burn?: number }
+export interface Unit {
+  id: number; kind: UKind; x: number; y: number; hp: number; cd: number; goal: number | null; owner: number
+  /** Casella occupata: mai due unità sulla stessa. */
+  tile: number
+  /** Dove torna quando non ha più nemici in vista. */
+  post: number
+  /** Da quanto è bloccata. */
+  wait: number
+  /** Nemici abbattuti: fanno i veterani. */
+  kills?: number
+  /** Avanza attaccando chi avvista. */
+  amove?: boolean
+  /** Le due caselle tra cui fa la ronda: prima quella a cui tornare. */
+  patrol?: [number, number]
+}
+export interface Shot { x1: number; y1: number; x2: number; y2: number; t: number; max: number; kind: UKind }
+
+/** solo: assedio a ondate. conquista: contro il computer. coop: in due contro il computer. sfida: uno contro uno. */
+export type Stance = 'attacca' | 'pattuglia'
+export type Formation = 'blocco' | 'linea' | 'largo'
+export type Mode = 'solo' | 'conquista' | 'coop' | 'sfida'
+export interface Stats { recruited: number; lost: number; razed: number }
+export interface Player { res: Record<Res, number>; pop: number; morale: number; tax: number; /** Dove vanno le reclute; altrimenti al campo di Marte. */ rally?: [number, number] }
+/** Proprietario delle unità dei razziatori. */
+export const RAIDERS = -1
+export interface State {
+  /** Versione del formato: la mappa di prima non è compatibile. */
+  v: 4
+  mode: Mode
+  /** Indice del giocatore comandato dal computer. */
+  bot?: number
+  lord?: LordId
+  /** Terreno scelto o disegnato, in forma compatta (vedi maps.ts). */
+  map?: string
+  /** Indice della missione della campagna. */
+  mission?: number
+  desert?: boolean
+  /** L'ultimo messaggio del signore avversario. */
+  say?: { n: number; text: string }
+  stats: Stats[]
+  botThink: number; botAttack: number; time: number
+  players: Player[]
+  buildings: Building[]; units: Unit[]
+  wave: number; timer: number; nextId: number
+  over: 'vittoria' | 'sconfitta' | null
+  /** La squadra che ha abbattuto la rocca avversaria. */
+  winner?: number
+  difficulty?: Difficulty
+  folk?: Folk[]
+  /** Fine della carestia, e prossima carovana. */
+  famine?: number
+  caravan?: number
+}
+
+export type Command =
+  | { k: 'build'; kind: BKind; x: number; y: number }
+  | { k: 'arm'; x: number; y: number }
+  | { k: 'oil'; x: number; y: number }
+  | { k: 'lift'; x: number; y: number }
+  | { k: 'repair'; x: number; y: number }
+  | { k: 'rally'; x: number; y: number }
+  | { k: 'demolish'; x: number; y: number }
+  | { k: 'recruit'; kind: UKind }
+  | { k: 'order'; ids: number[]; x: number; y: number; stance?: Stance; form?: Formation }
+  | { k: 'stop'; ids: number[] }
+  | { k: 'tax'; v: number }
+  | { k: 'trade'; res: Res; sell: boolean }
+
+/** Angolo delle rocche; l'ultima, in conquista e coop, è del computer. */
+export const KEEPS: Record<Mode, [number, number][]> = {
+  solo: [[62, 62]], conquista: [[32, 62], [93, 62]], coop: [[32, 46], [32, 78], [93, 62]], sfida: [[32, 62], [93, 62]],
+}
+
+/** Questi stanno solo su caselle intere; gli altri edifici anche a mezza casella. */
+export const onGrid = (k: BKind) => k === 'fossato' || k === 'ponte' || k === 'muro' || k === 'porta' || k === 'torre' || k === 'pece' || k === 'rocca'
+/** Casella d'angolo occupata da un edificio. */
+export const corner = (b: { x: number; y: number }): [number, number] => [Math.floor(b.x), Math.floor(b.y)]
+
+/** Edifici a filo di terra: ci si cammina sopra. */
+export const rankOf = (u: Unit) => RANKS.filter(n => (u.kills ?? 0) >= n).length
+
+export const isFlat = (k: BKind) => k === 'campo' || k === 'pece'
+/** Ci si passa sopra: gli edifici a filo di terra e i ponti abbassati. */
+export const isOpen = (b: Building) => isFlat(b.kind) || (b.kind === 'ponte' && !b.raised)
+
+/** I salvataggi della mappa da 96 si spostano al centro di quella nuova. */
+export function enlarge(s: State) {
+  const tile = (i: number) => idx(i % 96 + 16, Math.floor(i / 96) + 16)
+  for (const b of s.buildings) { b.x += 16; b.y += 16 }
+  for (const u of s.units) {
+    u.x += 16; u.y += 16
+    u.tile = tile(u.tile); u.post = tile(u.post)
+    if (u.goal !== null) u.goal = tile(u.goal)
+  }
+  ;(s as { v: number }).v = 3
+}
+
+export function makeTerrain(mode: Mode = 'solo', desert = false): Terrain[] {
+  const t: Terrain[] = Array(MAP * MAP).fill('erba')
+  const blob = (cx: number, cy: number, r: number, kind: Terrain) => {
+    for (let y = 0; y < MAP; y++)
+      for (let x = 0; x < MAP; x++)
+        if (Math.hypot(x - cx, y - cy) + ((x * 7 + y * 13) % 3) * 0.5 < r) t[idx(x, y)] = kind
+  }
+  // boschi, rocce e laghi sparsi: quelli di mezzo e la corona esterna
+  for (const [x, y, r] of [[64, 24, 7], [46, 34, 4], [82, 96, 5], [64, 104, 7], [24, 24, 6], [104, 102, 6], [102, 26, 5], [26, 102, 5],
+    [20, 7, 5], [64, 6, 6], [110, 9, 5], [6, 66, 5], [122, 60, 5], [18, 120, 5], [62, 122, 6], [112, 118, 5]]) blob(x, y, r, 'bosco')
+  for (const [x, y, r] of [[78, 32, 4], [50, 96, 4], [10, 40, 3], [116, 88, 3], [92, 7, 3], [36, 120, 3]]) blob(x, y, r, 'roccia')
+  for (const [x, y, r] of [[64, 40, 5], [64, 86, 5], [42, 9, 3], [86, 116, 3]]) blob(x, y, r, 'acqua')
+  // legno e pietra di ogni rocca, speculari sui due lati e oltre lo spazio delle mura
+  for (const [kx, ky] of KEEPS[mode]) {
+    const s = kx > MAP / 2 ? -1 : 1
+    blob(kx + 1 - s * 18, ky - 8, 4.5, 'bosco')
+    blob(kx + 1 + s * 3, ky + 21, 3.5, 'bosco')
+    blob(kx + 1 + s * 6, ky - 19, 3.5, 'roccia')
+  }
+  if (!desert) return t
+  // oasi: il solo terreno dove crescono gli orti
+  const oasis = (cx: number, cy: number, r: number) => {
+    for (let y = 0; y < MAP; y++)
+      for (let x = 0; x < MAP; x++)
+        if (t[idx(x, y)] === 'erba' && Math.hypot(x - cx, y - cy) + ((x * 5 + y * 3) % 4) * 0.4 < r) t[idx(x, y)] = 'oasi'
+  }
+  for (const [kx, ky] of KEEPS[mode]) {
+    const s = kx > MAP / 2 ? -1 : 1
+    blob(kx + 1 - s * 19, ky + 11, 2.2, 'acqua')
+    oasis(kx + 1 - s * 15, ky + 11, 8)
+  }
+  oasis(64, 46, 9); oasis(64, 80, 9)
+  return t
+}

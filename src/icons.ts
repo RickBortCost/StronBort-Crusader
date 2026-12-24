@@ -1,3 +1,4 @@
+import type { Cost } from './data'
 import { Res } from './data'
 
 export type Icon = Res | 'abitanti' | 'animo'
@@ -25,3 +26,6 @@ const NAMES: Record<Icon, string> = { legno: 'Legno', pietra: 'Pietra', pane: 'P
 
 export const icon = (k: Icon) =>
   `<svg class="ico" viewBox="0 0 16 16" role="img" aria-label="${NAMES[k]}"><title>${NAMES[k]}</title>${PATHS[k]}</svg>`
+
+/** Un costo con le icone delle risorse. */
+export const price = (c: Cost) => Object.entries(c).map(([r, n]) => `<span class="qty">${icon(r as Icon)}${n}</span>`).join(' ')

@@ -34,14 +34,17 @@ export function hook(g: Game, me: number, [x, y]: Spot): Spot {
   return d ? [x + d[0], y + d[1]] : [x, y]
 }
 
+/** Porte e torri vicino a un proprio muro ci si infilano, invece di fermarsi accanto. */
+const WALL_PULL = 1.5
 /** Il posto valido più vicino, entro `reach` caselle; `avoid` è quello appena occupato. */
 export function nearest(g: Game, me: number, kind: BKind, x: number, y: number, reach: number, avoid?: { x: number; y: number }): Spot | null {
-  const step = onGrid(kind) ? 1 : .5, n = BUILDINGS[kind].size
+  const step = onGrid(kind) ? 1 : .5, n = BUILDINGS[kind].size, edge = Math.ceil(reach)
   let best: Spot | null = null, far = Infinity
-  for (let j = -reach; j <= reach; j += step)
-    for (let i = -reach; i <= reach; i += step) {
-      const d = Math.hypot(i, j), cx = x + i, cy = y + j
-      if (d >= far || d > reach || (avoid && Math.abs(cx - avoid.x) < n && Math.abs(cy - avoid.y) < n)) continue
+  for (let j = -edge; j <= edge; j += step)
+    for (let i = -edge; i <= edge; i += step) {
+      const off = Math.hypot(i, j), cx = x + i, cy = y + j
+      const d = off <= WALL_PULL && inside(cx, cy) && g.swapped(kind, cx, cy, me).length ? off - 2 * WALL_PULL : off
+      if (d >= far || off > reach || (avoid && Math.abs(cx - avoid.x) < n && Math.abs(cy - avoid.y) < n)) continue
       const err = g.buildError(kind, cx, cy, me)
       // la mancanza di risorse non dipende dal posto
       if (err && err !== 'Risorse insufficienti') continue

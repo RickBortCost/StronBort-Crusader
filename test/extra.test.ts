@@ -8,6 +8,7 @@ import { newMarch, settle, spare } from '../src/province'
 import { SKILL, levelOf } from '../src/skills'
 import { encircled } from '../src/world'
 import { castle } from '../src/castle'
+import { nearest } from '../src/placing'
 
 const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds * 20 && !g.s.over; i++) g.tick(0.05) }
 const rich = (g: Game, p = 0) => { for (const r of RESOURCES) g.s.players[p].res[r] = 9999 }
@@ -23,6 +24,16 @@ describe('porte e torri nelle mura', () => {
     expect(before - me.res.pietra).toBe(BUILDINGS.porta.cost.pietra! - BUILDINGS.muro.cost.pietra!)
     expect(g.command(0, { k: 'build', kind: 'torre', x: 42, y: 62 })).toBeNull()
     expect(g.owned(0).filter(b => b.kind === 'muro').length).toBe(3)
+  })
+  it('col dito una porta posata accanto al muro ci si infila', () => {
+    const g = duel()
+    for (let y = 56; y < 66; y++) g.build('muro', 42, y)
+    for (const kind of ['porta', 'torre'] as const) {
+      const [x, y] = nearest(g, 0, kind, 43, 60, 1.5)!
+      expect(g.swapped(kind, x, y, 0).length, kind).toBeGreaterThan(0)
+    }
+    // lontano dalle mura resta dov'è
+    expect(nearest(g, 0, 'torre', 48, 60, 1.5)).toEqual([48, 60])
   })
   it('non sulle mura altrui né sopra altri edifici', () => {
     const g = duel()

@@ -1,4 +1,4 @@
-import { BUILDINGS, UNITS, MAP, WAVES, WAVE_GAP, TOWER_BONUS, DIFFICULTY, Difficulty, WAVE_PLAN, BKind, UKind, Cost, Res } from './data'
+import { BUILDINGS, UNITS, MAP, WAVES, TOWER_BONUS, DIFFICULTY, Difficulty, WAVE_PLAN, BKind, UKind, Cost, Res } from './data'
 import { distanceField, nextStep, idx, inside } from './path'
 
 export const SHOT_TIME = 0.3
@@ -254,9 +254,11 @@ export class Game {
 
   private spawnWave() {
     const n = ++this.s.wave
-    const k = DIFFICULTY[this.s.difficulty ?? 'normale'].enemies * (this.s.mode === 'coop' ? 1.6 : 1)
+    const d = DIFFICULTY[this.s.difficulty ?? 'normale']
+    const k = d.enemies * (this.s.mode === 'coop' ? 1.6 : 1)
     const side = n % 4
-    const army = WAVE_PLAN.flatMap(([kind, count]) => Array<UKind>(Math.floor(count(n) * k)).fill(kind))
+    const army = WAVE_PLAN.filter(([kind]) => d.foes.includes(kind)).flatMap(([kind, count]) =>
+      Array<UKind>(Math.floor(count(kind === 'predone' ? n : n + d.early) * k)).fill(kind))
     army.forEach((kind, i) => {
       const a = 6 + (i % 28), edge = (i / 28) | 0
       const [x, y] = [[a, edge], [MAP - 1 - edge, a], [a, MAP - 1 - edge], [edge, a]][side]
@@ -304,7 +306,7 @@ export class Game {
     const waves = s.mode !== 'sfida'
     if (waves && s.wave < WAVES) {
       s.timer -= dt
-      if (s.timer <= 0) { this.spawnWave(); s.timer = WAVE_GAP }
+      if (s.timer <= 0) { this.spawnWave(); s.timer = DIFFICULTY[s.difficulty ?? 'normale'].gap }
     }
     for (const sh of this.shots) sh.t -= dt
     this.shots = this.shots.filter(sh => sh.t > 0)

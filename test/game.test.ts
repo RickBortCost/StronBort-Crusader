@@ -113,9 +113,25 @@ describe('esercito', () => {
 
   it('le ultime ondate schierano ogni tipo di nemico', () => {
     const g = rich()
+    g.s.difficulty = 'difficile'
     g.s.wave = 7
     g.s.timer = 0
     g.tick(0.05)
     expect(new Set(g.s.units.map(u => u.kind)).size).toBe(7)
+  })
+
+  it('il grado decide intervallo e tipi di nemico', () => {
+    const wave = (difficulty: 'facile' | 'difficile') => {
+      const g = rich()
+      g.s.difficulty = difficulty
+      g.s.wave = 7
+      g.s.timer = 0
+      g.tick(0.05)
+      return { gap: g.s.timer, kinds: new Set(g.s.units.map(u => u.kind)) }
+    }
+    const easy = wave('facile'), hard = wave('difficile')
+    expect(easy.gap).toBeGreaterThan(hard.gap)
+    expect(easy.kinds.has('mangano')).toBe(false)
+    expect(easy.kinds.has('torreassedio')).toBe(false)
   })
 })

@@ -2,6 +2,7 @@ import { BUILDINGS, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, BKind, UKind, Cos
 import { Command, Game, KEEPS, Mode, State } from './game'
 import { Camera, draw, toTile, toWorld, unitSpot } from './render'
 import { drawMinimap, minimapToWorld } from './minimap'
+import { icon, Icon } from './icons'
 import { Link, lanLink, rtcHost, rtcJoin, roomCode } from './net'
 
 const SAVE = 'regni-di-brace'
@@ -174,7 +175,7 @@ function toast(msg: string) {
   toastTimer = window.setTimeout(() => $('toast').textContent = '', 1800)
 }
 
-const price = (c: Cost) => Object.entries(c).map(([r, n]) => `${n} ${r}`).join(', ')
+const price = (c: Cost) => Object.entries(c).map(([r, n]) => `<span class="qty">${icon(r as keyof Cost)}${n}</span>`).join(' ')
 
 function button(parent: string, text: string, sub: string, onClick: (b: HTMLButtonElement) => void) {
   const b = document.createElement('button')
@@ -529,13 +530,16 @@ function resize() {
 onresize = resize
 resize()
 
+let shownStats = ''
+for (const el of document.querySelectorAll<HTMLElement>('[data-ico]'))
+  el.insertAdjacentHTML('afterbegin', icon(el.dataset.ico as Icon) + ' ')
 function hud() {
   const s = game.s, mine = s.players[me()], f = Math.floor
   const raiders = s.units.filter(u => u.owner < 0).length
   const next = s.mode === 'sfida' ? 'abbatti la rocca avversaria'
     : s.wave >= WAVES ? `ultima ondata: ${raiders} nemici` : `ondata ${s.wave + 1}/${WAVES} tra ${Math.ceil(s.timer)}s`
-  $('stats').textContent =
-    `Legno ${f(mine.res.legno)} · Pietra ${f(mine.res.pietra)} · Pane ${f(mine.res.pane)} · Oro ${f(mine.res.oro)} · ${next}`
+  const stats = (['legno', 'pietra', 'pane', 'oro'] as const).map(r => `<span class="qty">${icon(r)}${f(mine.res[r])}</span>`).join('') + `<span>${next}</span>`
+  if (stats !== shownStats) $('stats').innerHTML = shownStats = stats
   $('morale').textContent = String(f(mine.morale))
   $('morale').className = mine.morale >= 50 ? 'good' : 'bad'
   $('pop').textContent = `${f(mine.pop)}/${game.housing(me())}`

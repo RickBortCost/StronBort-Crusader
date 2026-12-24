@@ -562,6 +562,86 @@ def m_fattoria():
     shell(cx - .7, cy + .42, cx - .1, cy + .82, 0, .34, t=.07)
     hiproof(cx - .8, cy + .34, cx, cy + .9, .34, .34, THATCH, rows=6)
 
+def m_granaio():
+    """Granaio su pilastri di pietra, coi sacchi fuori."""
+    cx, cy = .5, -.5
+    pad(cx, cy, .9, mat('dirtpad', (96, 78, 58), rough=1))
+    for i in (-1, 0, 1):
+        for j in (-1, 0, 1):
+            rod((cx + i * .48, cy + j * .42, 0), (cx + i * .48, cy + j * .42, .17), .06, stone(1), .045, 10)
+    box(cx, cy, .19, 1.24, 1.06, .05, wood(1), bevel=.01)
+    for k in range(9):
+        z = .24 + k * .055
+        box(cx, cy, z, 1.12, .94, .052, wood(k % 3), bevel=.008)
+    for i in (-1, 1):
+        for j in (-1, 1):
+            box(cx + i * .56, cy + j * .47, .22, .07, .07, .53, wood(2), bevel=.01)
+    hiproof(cx - .72, cy - .62, cx + .72, cy + .62, .73, .46, THATCH, rows=10)
+    box(cx + .12, cy - .485, .26, .3, .03, .36, dark(), bevel=0)
+    for k in range(4):
+        rod((cx - .06 + k * .0, cy - .5 - k * .06, .2 - k * .045), (cx + .3, cy - .5 - k * .06, .2 - k * .045), .018, wood(1))
+    sack = mat('sack', (150, 124, 84), noise=.4, scale=60, bump=.8)
+    for x, y in ((.62, .1), (.68, -.08), (.62, -.26)):
+        capsule((cx + x, cy + y, .06), (cx + x, cy + y, .15), .075, sack, .045)
+
+def m_villaggio():
+    """Tre casupole attorno a un pozzo."""
+    cx, cy = .5, -.5
+    pad(cx, cy, .95, mat('dirtpad', (96, 78, 58), rough=1))
+    for x0, y0, x1, y1, h in ((-.86, -.1, -.24, .42, .36), (.12, .2, .8, .72, .4), (.2, -.82, .82, -.3, .34)):
+        shell(cx + x0, cy + y0, cx + x1, cy + y1, 0, h, t=.06)
+        hiproof(cx + x0 - .09, cy + y0 - .09, cx + x1 + .09, cy + y1 + .09, h, .34, THATCH, rows=7)
+        box(cx + (x0 + x1) / 2, cy + y0 - .012, 0, .13, .03, .24, dark(), bevel=0)
+        box(cx + x1 + .008, cy + (y0 + y1) / 2, .16, .025, .1, .1, dark(), bevel=0)
+    rod((cx - .28, cy - .5, 0), (cx - .28, cy - .5, .15), .13, stone(0), .13, 14)
+    rod((cx - .28, cy - .5, .13), (cx - .28, cy - .5, .152), .1, dark(), .1, 14)
+    for k in (-1, 1):
+        rod((cx - .28 + k * .13, cy - .5, 0), (cx - .28 + k * .13, cy - .5, .42), .016, wood(1))
+    rod((cx - .43, cy - .5, .42), (cx - .13, cy - .5, .42), .02, wood(2))
+
+def m_dogana():
+    """Casello in pietra con la sbarra e le casse del pedaggio."""
+    cx, cy = .5, -.5
+    pad(cx, cy, .92, mat('dirtpad', (96, 78, 58), rough=1))
+    for k in range(9):
+        box(cx - .25, cy + .28, k * .075, .84, .74, .073, stone(k % 2), bevel=.012)
+    hiproof(cx - .77, cy - .19, cx + .27, cy + .75, .675, .4, SLATE, rows=9)
+    box(cx - .25, cy - .1, 0, .2, .03, .36, dark(), bevel=0)
+    for y in (.1, .42):
+        box(cx + .175, cy + y, .3, .03, .11, .16, dark(), bevel=0)
+    rod((cx - .62, cy - .52, 0), (cx - .62, cy - .52, .4), .035, wood(2))
+    rod((cx - .72, cy - .52, .32), (cx + .74, cy - .52, .36), .024, wood(1), .018)
+    rod((cx + .74, cy - .52, 0), (cx + .74, cy - .52, .33), .028, wood(2))
+    for x, y, h in ((.52, .1, .16), (.7, .22, .13), (.54, .36, .2)):
+        box(cx + x, cy + y, 0, .19, .17, h, wood(1), (0, 0, x), .012)
+        box(cx + x, cy + y, h * .45, .2, .18, .02, iron(), (0, 0, x), .003)
+
+def m_scavo():
+    """Bocca di miniera nella roccia, col carrello sui binari."""
+    cx, cy = .5, -.5
+    pad(cx, cy, .95, mat('dirtpad', (96, 78, 58), rough=1))
+    for _ in range(46):
+        x, y = random.uniform(-.85, .5), random.uniform(.02, .85)
+        rubble(cx + x, cy + y, random.uniform(.13, .27) * (1.25 - abs(x + .15) * .6))
+    for x, y, r in ((-.2, .5, .42), (-.5, .42, .32), (.14, .5, .33)):
+        rubble(cx + x, cy + y, r)
+    box(cx - .16, cy - .03, 0, .42, .1, .46, dark(), bevel=0)
+    for k in (-1, 1):
+        rod((cx - .16 + k * .22, cy - .1, 0), (cx - .16 + k * .22, cy - .1, .5), .034, wood(1))
+    rod((cx - .45, cy - .1, .5), (cx + .13, cy - .1, .5), .038, wood(2))
+    for k in (-1, 1):
+        box(cx - .16 + k * .09, cy - .5, 0, .02, .78, .025, iron(), bevel=0)
+    for k in range(6):
+        box(cx - .16, cy - .16 - k * .13, 0, .3, .05, .014, wood(0), bevel=0)
+    box(cx - .16, cy - .6, .08, .24, .3, .15, wood(1), bevel=.012)
+    for i in (-1, 1):
+        for j in (-1, 1):
+            rod((cx - .16 + i * .125, cy - .6 + j * .1, .06), (cx - .16 + i * .15, cy - .6 + j * .1, .06), .05, iron(), .05, 12)
+    for _ in range(9):
+        sphere(cx - .16 + random.uniform(-.08, .08), cy - .6 + random.uniform(-.11, .11), .24, .05, stone(1), .8)
+    for _ in range(14):
+        rubble(cx + random.uniform(.35, .75), cy - random.uniform(.2, .7), random.uniform(.03, .08))
+
 def m_mulino():
     cx, cy = .5, -.5
     box(cx, cy, 0, 1.6, 1.6, .012, dirt(), bevel=0)
@@ -1220,9 +1300,9 @@ def figure(kind, pose, phase=0.0, mounted=False, carry=None):
     tunic = {'arciere': (58, 98, 60), 'lanciere': (52, 76, 132), 'predone': (142, 44, 32), 'operaio': (130, 100, 70),
              'balestriere': (104, 112, 54), 'picchiere': (40, 108, 124), 'spadaccino': (168, 158, 136), 'cavaliere': (46, 58, 112),
              'fromboliere': (150, 92, 44), 'incursore': (128, 36, 40), 'bruto': (92, 48, 36),
-             'uomo': (142, 108, 66), 'donna': (132, 66, 58), 'geniere': (96, 88, 74), 'scalatore': (70, 104, 96)}[kind]
+             'signore': (58, 34, 78), 'uomo': (142, 108, 66), 'donna': (132, 66, 58), 'geniere': (96, 88, 74), 'scalatore': (70, 104, 96)}[kind]
     civil = kind in ('uomo', 'donna', 'operaio')
-    armoured = kind in ('spadaccino', 'cavaliere')
+    armoured = kind in ('spadaccino', 'cavaliere', 'signore')
     t = cloth(kind, tunic)
     trim = cloth(kind + 'trim', tuple(min(255, int(c * 1.45)) for c in tunic))
     hose = cloth('hose', (74, 58, 44))
@@ -1251,8 +1331,8 @@ def figure(kind, pose, phase=0.0, mounted=False, carry=None):
     sphere(lean * .5 + .02, .085, .3 + z, .027, leather, 1.2)                     # scarsella
     if not civil and not armoured and kind not in ('bruto', 'predone'):
         box(lean * .7 + .082, 0, .27 + z, .008, .062, .215, trim, bevel=.004)     # tabarro
-    if kind in ('arciere', 'cavaliere', 'incursore'):
-        cloak(lean, z, cloth(kind + 'cloak', {'arciere': (46, 70, 42), 'cavaliere': (150, 36, 36), 'incursore': (50, 30, 34)}[kind]),
+    if kind in ('arciere', 'cavaliere', 'incursore', 'signore'):
+        cloak(lean, z, cloth(kind + 'cloak', {'arciere': (46, 70, 42), 'cavaliere': (150, 36, 36), 'incursore': (50, 30, 34), 'signore': (138, 26, 30)}[kind]),
               .03 if pose == 'walk' else 0)
     head = (lean + .01, 0, .605 + z)
     hair = random.choice((('br', (92, 58, 30)), ('bk', (38, 28, 22)), ('bl', (172, 128, 66)), ('gr', (150, 144, 132))))
@@ -1442,7 +1522,7 @@ def figure(kind, pose, phase=0.0, mounted=False, carry=None):
         rod(b, b + direction * .12, .028, steel(), .001, 6)
         arm(sh_r, (-.02, -.17, .36 + z), hand)
         arm(sh_l, (.1, .08, .36 + z), tuple(Vector(hand) + direction * .16))
-    elif kind in ('spadaccino', 'cavaliere'):
+    elif kind in ('spadaccino', 'cavaliere', 'signore'):
         rod((head[0], 0, head[2] - .075), (head[0], 0, head[2] + .045), .07, bright, .074, 20)   # elmo a staio
         rod((head[0], 0, head[2] + .045), (head[0], 0, head[2] + .08), .074, bright, .046, 20)
         box(head[0] + .068, 0, head[2] + .008, .014, .1, .011, dark(), bevel=0)
@@ -1469,6 +1549,16 @@ def figure(kind, pose, phase=0.0, mounted=False, carry=None):
         box(.158, .1655, .28 + z, .008, .03, .18, emblem, (0, 0, .15), .003)
         box(.158, .1655, .385 + z, .008, .14, .03, emblem, (0, 0, .15), .003)
         sphere(.162, .168, .37 + z, .028, steel())
+        if kind == 'signore':
+            # corona sull'elmo e collo di pelliccia
+            rod((head[0], 0, head[2] + .028), (head[0], 0, head[2] + .06), .082, gold, .084, 20)
+            for a in range(8):
+                ang = a * math.tau / 8
+                x, y = head[0] + math.cos(ang) * .083, math.sin(ang) * .083
+                rod((x, y, head[2] + .055), (x, y, head[2] + .105), .014, gold, .004, 6)
+            for a in range(14):
+                ang = a * math.tau / 14
+                sphere(lean + math.cos(ang) * .075, math.sin(ang) * .115, .535 + z, .03, mat('fur', (104, 82, 58), noise=.6, scale=55, bump=1), .8)
         if kind == 'cavaliere':
             rod((head[0] - .02, 0, head[2] + .08), (head[0] - .09, 0, head[2] + .15), .03, cloth('plume', (200, 60, 50)), .004)
     elif kind == 'fromboliere':
@@ -1881,6 +1971,8 @@ def jobs():
         add(f'cespuglio{i}', 110, 90, 45, 62, lambda i=i: m_cespuglio(i), margin=25)
         add(f'canna{i}', 110, 120, 45, 92, lambda i=i: m_canna(i), margin=25)
     add('prigione', 480, 320, 116, 180, m_prigione)
+    for n, f in (('granaio', m_granaio), ('villaggio', m_villaggio), ('dogana', m_dogana), ('scavo', m_scavo)):
+        add(n, 480, 340, 116, 200, f)
     for i in range(3):
         add(f'macerie{i}', 150, 110, 75, 64, lambda i=i: m_macerie(i), margin=25)
     add('mulino', 480, 430, 116, 290, m_mulino)
@@ -1900,8 +1992,8 @@ def jobs():
         add(f'roccia{i}', 240, 150, 82, 88, lambda i=i: m_roccia(i))
     # unità: 8 direzioni. d = angolo nel piano di gioco, 0 = +gx, 2 = +gy
     frames = [('i', 'idle', 0)] + [(f'w{i}', 'walk', i / 8) for i in range(8)] + [(f'a{i}', 'attack', v) for i, v in enumerate((0, .45, 1, .7))]
-    for kind in ('arciere', 'balestriere', 'lanciere', 'picchiere', 'spadaccino', 'predone', 'fromboliere', 'bruto', 'geniere', 'scalatore'):
-        k = 1.18 if kind == 'bruto' else 1.0
+    for kind in ('arciere', 'balestriere', 'lanciere', 'picchiere', 'spadaccino', 'predone', 'fromboliere', 'bruto', 'geniere', 'scalatore', 'signore'):
+        k = 1.18 if kind == 'bruto' else 1.1 if kind == 'signore' else 1.0
         for d in range(8):
             for code, pose, ph in frames:
                 add(f'{kind}_{d}_{code}', 230, 190, 100, 140,
@@ -1986,7 +2078,7 @@ def lying(kind, f=1):
 
 # edificio -> caselle per lato
 GROUNDED = {n: 2 for n in ('torre', 'casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'taverna', 'arcaio', 'lanciaio',
-                           'fabbro', 'miniera', 'fattoria', 'forno', 'mercato', 'mulino', 'cappella', 'prigione')}
+                           'fabbro', 'miniera', 'fattoria', 'forno', 'mercato', 'mulino', 'cappella', 'prigione', 'granaio', 'villaggio', 'dogana', 'scavo')}
 
 def clutter(size):
     """Erba e sassolini lungo il bordo: l'edificio non sembra appoggiato sul prato."""

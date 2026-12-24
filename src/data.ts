@@ -8,12 +8,12 @@ export const PRICES: Partial<Record<Res, [buy: number, sell: number]>> = {
 }
 export type Cost = Partial<Record<Res, number>>
 export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'fossato' | 'ponte' | 'officina' | 'campo'
-  | 'taverna' | 'cappella' | 'giardino' | 'gogna' | 'pece' | 'prigione'
+  | 'taverna' | 'cappella' | 'giardino' | 'gogna' | 'pece' | 'prigione' | 'granaio'
   | 'fattoria' | 'mulino' | 'forno' | 'miniera' | 'arcaio' | 'lanciaio' | 'fabbro' | 'mercato'
 export type UKind =
   | 'arciere' | 'balestriere' | 'lanciere' | 'picchiere' | 'spadaccino' | 'cavaliere'
   | 'balista' | 'catapulta' | 'trabucco'
-  | 'predone' | 'fromboliere' | 'incursore' | 'bruto' | 'ariete' | 'torreassedio' | 'mangano' | 'geniere' | 'minatore' | 'scalatore' | 'carovana'
+  | 'predone' | 'fromboliere' | 'incursore' | 'bruto' | 'ariete' | 'torreassedio' | 'mangano' | 'geniere' | 'minatore' | 'scalatore' | 'carovana' | 'signore' | 'esploratore'
 
 export interface BDef {
   name: string; size: number; hp: number; cost: Cost
@@ -39,6 +39,7 @@ export const BUILDINGS: Record<BKind, BDef> = {
   giardino: { name: 'Giardino', size: 1, hp: 60, cost: { legno: 6 } },
   gogna: { name: 'Gogna', size: 1, hp: 80, cost: { legno: 8 } },
   prigione: { name: 'Prigione', size: 2, hp: 350, cost: { legno: 15, pietra: 30 } },
+  granaio: { name: 'Granaio', size: 2, hp: 250, cost: { legno: 30, pietra: 15 } },
   pece: { name: 'Fossa di pece', size: 1, hp: 50, cost: { legno: 6 } },
   fattoria: { name: 'Fattoria', size: 2, hp: 100, cost: { legno: 15 }, workers: 1, produces: 'grano', rate: 0.8 },
   mulino: { name: 'Mulino', size: 2, hp: 180, cost: { legno: 25, pietra: 10 }, workers: 2, produces: 'farina', rate: 1.2, needs: { res: 'grano', per: 1 } },
@@ -74,6 +75,8 @@ export interface UDef {
   structures?: boolean
   /** Passa i fossati senza riempirli. */
   digger?: boolean
+  /** Quanto lontano vede nella nebbia (9 se assente). */
+  view?: number
 }
 
 /** Edifici di legno: prendono fuoco sotto il tiro delle macchine e le fiamme si propagano. */
@@ -118,6 +121,8 @@ export const UNITS: Record<UKind, UDef> = {
   trabucco: { ...engine, name: 'Trabucco', hp: 160, dmg: 70, range: 12, speed: 0.4, cooldown: 7, cost: { oro: 80, legno: 80, pietra: 30 }, crew: 4, splash: 1.6, minRange: 3 },
   geniere: { ...own, from: 'officina', name: 'Geniere', hp: 70, dmg: 6, range: 1.1, speed: 1.5, cooldown: 1.2, cost: { oro: 25, legno: 10 }, siege: 10, structures: true, digger: true },
   scalatore: { ...own, name: 'Scalatore', hp: 60, dmg: 5, range: 1.1, speed: 1.4, cooldown: 1.5, cost: { oro: 15, legno: 8 }, crew: 2, structures: true },
+  esploratore: { ...own, name: 'Esploratore', hp: 60, dmg: 7, range: 1.1, speed: 3.4, cooldown: 1, cost: { oro: 10, pane: 8 }, mounted: true, view: 17 },
+  signore: { name: 'Signore', hp: 240, dmg: 26, range: 1.1, speed: 1.6, cooldown: 1, cost: {}, siege: 1, enemy: false, crew: 0, armor: .4, view: 12 },
   carovana: { name: 'Carovana', hp: 120, dmg: 0, range: 0, speed: 1.1, cooldown: 1, cost: {}, siege: 0, enemy: false, crew: 0, machine: true, structures: true },
   predone: { ...foe, name: 'Predone', hp: 55, dmg: 9, range: 1.1, speed: 1.2, cooldown: 1 },
   fromboliere: { ...foe, name: 'Fromboliere', hp: 35, dmg: 6, range: 4.5, speed: 1.3, cooldown: 1.5 },
@@ -207,6 +212,57 @@ export const LORDS: Record<LordId, Lord> = {
 export const MOOD = { taverna: { each: 8, max: 2 }, cappella: { each: 8, max: 2 }, giardino: { each: 5, max: 3 }, gogna: { each: -5, max: 3 } }
 /** Fattore paura: variazione della produzione per ogni giardino o gogna. */
 export const FEAR = { giardino: -0.05, gogna: 0.08 }
+
+/** Accerchiamento: uomini minimi, raggio che ognuno controlla, distanza a cui si è liberi, attesa della resa. */
+export const SIEGE = { least: 6, zone: 5, far: 24, grip: 10, mood: -22, granary: 8, ration: .35, harvest: .3,
+  hunger: 40, yield: 240, sortie: 25, again: 90, edge: 1.3 }
+/** Il signore: raggio e forza della sua presenza, cura alla rocca, ritorno dopo una caduta. */
+export const LORD = { aura: 7, edge: 1.1, heal: 5, back: 120, mood: -25, shock: 45 }
+/** Coraggio: la paura sale da 0 a 100 quando i nemici vicini superano di troppo i compagni. */
+export const NERVE = { near: 5, odds: 1.4, each: 4, most: 16, flank: 4, hurt: 4, calm: 8, lord: 7, vet: 4, wall: 8, time: 7 }
+/** Mercenari: subito e senza abitanti, ma a paga doppia. */
+export const HIRE = { most: 12, wage: .1, patience: 8,
+  cost: { predone: 16, fromboliere: 18, incursore: 38, bruto: 55, ariete: 90, mangano: 150 } as Partial<Record<UKind, number>> }
+/** Trattative: oro, durate e rapporti di forza. */
+export const PACT = { gift: 100, help: 150, time: 200, ally: 300, respect: .7, fear: 1.8, shame: -12 }
+
+/** Luoghi contesi: chi li tiene ne riceve i frutti ogni secondo. */
+export type SiteKind = 'villaggio' | 'dogana' | 'scavo'
+export const SITES: Record<SiteKind, { name: string; gives: Cost }> = {
+  villaggio: { name: 'Villaggio', gives: { pane: .6, oro: .25 } },
+  dogana: { name: 'Dogana', gives: { oro: .7 } },
+  scavo: { name: 'Scavo', gives: { ferro: .12, pietra: .5 } },
+}
+
+export type ChoiceId = 'peste' | 'incendio' | 'festa' | 'banditi' | 'mercante' | 'profughi' | 'disertori' | 'raccolto'
+export interface Option { label: string; about: string; cost?: Cost; gain?: Cost; /** Abitanti: tra -1 e 0 è una quota. */ pop?: number; mood?: number; fire?: boolean; bandits?: number; men?: number }
+/** Eventi del regno. L'ultima scelta è gratuita e vale anche per chi non risponde. */
+export const CHOICES: Record<ChoiceId, { title: string; text: string; options: Option[] }> = {
+  peste: { title: 'Febbre nel borgo', text: 'I primi malati sono nelle case vicino al pozzo.', options: [
+    { label: 'Isolateli e sfamateli', about: 'nessuna perdita', cost: { pane: 50, oro: 25 } },
+    { label: 'Lasciate fare al tempo', about: 'muore un abitante su sette', pop: -.15, mood: -6 }] },
+  incendio: { title: 'Fumo tra i tetti', text: 'Un magazzino ha preso fuoco e il vento è forte.', options: [
+    { label: 'Abbattete le travi', about: 'il fuoco si spegne', cost: { legno: 35 } },
+    { label: 'Ognuno salvi il suo', about: 'un edificio in fiamme', fire: true }] },
+  festa: { title: 'Giorno del patrono', text: 'La gente chiede una festa come si deve.', options: [
+    { label: 'Tavole in piazza', about: 'animo +15', cost: { pane: 50, oro: 20 }, mood: 15 },
+    { label: 'Si lavora', about: 'animo −6', mood: -6 }] },
+  banditi: { title: 'Banditi sulla strada', text: 'Vogliono un pedaggio, o verranno a prenderselo.', options: [
+    { label: 'Pagate', about: 'se ne vanno', cost: { oro: 60 } },
+    { label: 'Che vengano', about: 'cinque predoni in arrivo', bandits: 5 }] },
+  mercante: { title: 'Un mercante straniero', text: 'Ha ferro buono e poca voglia di trattare.', options: [
+    { label: 'Comprate', about: '+18 ferro', cost: { oro: 50 }, gain: { ferro: 18 } },
+    { label: 'Buon viaggio', about: 'nessun effetto' }] },
+  profughi: { title: 'Profughi alle porte', text: 'Fuggono da una guerra che non è la loro.', options: [
+    { label: 'Accoglieteli', about: '+5 abitanti', cost: { pane: 30 }, pop: 5 },
+    { label: 'Porte chiuse', about: 'animo −4', mood: -4 }] },
+  disertori: { title: 'Disertori', text: 'Tre lancieri senza bandiera cercano un padrone.', options: [
+    { label: 'Arruolateli', about: '3 lancieri a paga', cost: { oro: 25 }, men: 3 },
+    { label: 'Mandateli via', about: 'nessun effetto' }] },
+  raccolto: { title: 'Granai colmi', text: 'I campi hanno dato più del previsto.', options: [
+    { label: 'Vendete il di più', about: '+45 oro', gain: { oro: 45 } },
+    { label: 'Dividetelo', about: '+50 pane, animo +5', gain: { pane: 50 }, mood: 5 }] },
+}
 
 /** Quanto si indeboliscono i signori con l'aiuto “molto facile”. */
 export const EASE = { think: 1.8, army: .5, wait: 1.7 }

@@ -12,6 +12,8 @@
   * { box-sizing: border-box; margin: 0; }
   html, body { height: 100%; overflow: hidden; background: #17130f; color: #f4e7c3; font: 14px system-ui, sans-serif; user-select: none; }
   #world { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+  #fog { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  #fog[hidden], #council[hidden] { display: none; }
   /* luce calda e bordi più scuri */
   #grade { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 45% 40%, #ffd89a14, transparent 45%, #120a0470 100%); }
   #top { position: fixed; top: env(safe-area-inset-top); left: 0; right: 0; display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; padding: 6px; pointer-events: none; }
@@ -68,6 +70,21 @@
   #tutorial { position: fixed; left: 6px; top: 64px; width: min(300px, calc(100% - 12px)); padding: 10px; line-height: 1.4; }
   #tutorial[hidden] { display: none; }
   #tutorial button { margin-top: 6px; min-height: 32px; }
+  #council { position: fixed; left: 6px; top: 110px; width: min(270px, calc(100% - 12px)); max-height: calc(100% - 290px); overflow-y: auto; padding: 8px 10px; line-height: 1.35; }
+  #council section + section { margin-top: 8px; padding-top: 8px; border-top: 1px solid #8b7243; }
+  #council h2 { font: 16px Georgia, serif; color: #f0cd7a; }
+  #council p { margin: 3px 0 6px; font-size: 13px; }
+  #council button { width: 100%; margin-top: 3px; min-height: 38px; }
+  #tutorial:not([hidden]) ~ #council { top: 215px; }
+  .march { width: 100%; flex: none; background: #2a3a2466; border: 1px solid #8b7243; border-radius: 4px; }
+  .march .roads { stroke: #cbb27a88; stroke-width: 2; stroke-dasharray: 5 4; }
+  .march text { fill: #f4e7c3; font-size: 12px; text-anchor: middle; pointer-events: none; }
+  .march circle { stroke: #17130f; stroke-width: 2; }
+  .march .own circle { fill: #3f7fb8; } .march .open circle { fill: #b0452f; } .march .far circle { fill: #5a5146; }
+  .march .threat circle { fill: #c98a1e; }
+  .march .open, .march .threat { cursor: pointer; }
+  .march .open circle, .march .threat circle { stroke: #ffe66d; }
+  #card.wide { width: min(620px, 100%); }
   #editor { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 12px); padding: 6px; display: none; }
   #editor .row { margin-bottom: 4px; }
   #editor input { width: 150px; min-height: 44px; padding: 0 8px; background: #17130f; color: inherit; border: 1px solid #8b7243; border-radius: 4px; font: 16px system-ui; }
@@ -103,15 +120,19 @@
     #lord { top: 96px; font-size: 13px; }
     #tabs button { font-size: 10px; }
     #popup { bottom: 210px; }
+    #council { top: 142px; width: min(215px, 58%); max-height: calc(100% - 370px); font-size: 12px; }
+    #tutorial:not([hidden]) ~ #council { top: 205px; max-height: calc(100% - 430px); }
   }
 </style>
 </head>
 <body>
 <canvas id="world"></canvas>
+<canvas id="fog" hidden></canvas>
 <div id="grade"></div>
 <div id="top"><div id="stats"></div><div id="menu"></div></div>
 <div id="box" hidden></div>
 <div id="tutorial" class="panel" hidden><p id="tutorialtext"></p><button id="skip">Salta la guida</button></div>
+<div id="council" class="panel" hidden></div>
 <div id="editor" class="panel"></div>
 <div id="popup" class="panel" hidden></div>
 <div id="toast"></div>

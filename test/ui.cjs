@@ -114,6 +114,46 @@ async function main() {
         assert.match(await page.locator('#stats').innerText(), /rocche da abbattere/)
         return page
       },
+      'conquista a mappa: assalto, nebbia, evento e trattative': async () => {
+        const page = await open()
+        await press(page, /^Le dodici province/)
+        await page.locator('[data-province=trono]').click()
+        await page.locator('#card').getByText('troppo lontana').waitFor()
+        await page.locator('[data-province=guado]').click()
+        await press(page, /^Attaccate Guado/)
+        await page.waitForTimeout(1500)
+        const s = await read(page)
+        assert.equal(s.province, 'guado')
+        assert.ok(s.units.some(u => u.kind === 'signore' && u.owner === 0))
+        s.players[0].event = { id: 'raccolto', until: s.time + 40 }
+        s.rules.fog = true
+        const next = await open({}, JSON.stringify(s))
+        await press(next, /^Continua/)
+        const gold = s.players[0].res.oro
+        await next.locator('#council').getByRole('button', { name: /^Vendete/ }).click()
+        await next.locator('#council').waitFor({ state: 'hidden' })
+        assert.ok((await read(next)).players[0].res.oro >= gold + 45)
+        assert.ok(await next.locator('#fog').isVisible())
+        await next.locator('#menu').getByRole('button', { name: 'Menu' }).click()
+        await press(next, /^Trattative/)
+        await press(next, /^Offrite un tributo/)
+        await next.locator('#lord').getByText('Accetto').waitFor()
+        return next
+      },
+      'una pianta si salva, si copia e si espugna': async () => {
+        const page = await open({}, state)
+        await press(page, /^Continua/)
+        await page.waitForTimeout(300)
+        await page.mouse.click(640, 400)
+        await page.locator('#popup').getByRole('button', { name: /^Piante/ }).click()
+        await press(page, /^Salvate il castello/)
+        assert.match(await page.locator('#card textarea').inputValue(), /^RDB1-/)
+        await press(page, /^Espugnate/)
+        await page.waitForTimeout(500)
+        const s = await read(page)
+        assert.ok(s.fort && s.buildings.filter(b => b.owner === 1).length > 2)
+        return page
+      },
       'prigione, breccia e obiettivo secondario': async () => {
         const s = JSON.parse(state), [kx, ky] = [s.buildings[0].x, s.buildings[0].y]
         s.mission = 2; s.players[0].prisoners = 3
@@ -157,14 +197,16 @@ async function main() {
         return page
       },
     }
-    // pagine separate: le prove non dipendono l'una dall'altra
-    await Promise.all(Object.entries(tests).map(async ([name, run]) => {
+    // pagine separate, quattro alla volta: tutte insieme si rubano il processore. ONLY=testo ne sceglie alcune
+    const queue = Object.entries(tests).filter(([name]) => name.includes(process.env.ONLY ?? ''))
+    await Promise.all(Array.from({ length: 4 }, async () => { for (let t; (t = queue.shift());) {
+      const [name, run] = t
       try {
         const page = await run()
         assert.deepEqual(page.errors, [])
         console.log('ok  ', name)
       } catch (e) { failed++; console.log('NO  ', name, '\n', e.message) }
-    }))
+    } }))
   } finally {
     await browser.close()
     server.kill()

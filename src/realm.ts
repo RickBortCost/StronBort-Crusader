@@ -1,7 +1,9 @@
-import { BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, EASE, TREASURE, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, Cost, Res } from './data'
+import { BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, EASE, TREASURE, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
 import { idx, inside } from './path'
 import { decode } from './maps'
-import { Terrain, Building, Bot, KEEPS, Mode, Player, RAIDERS, State, layout, keepsOf, onGrid, corner, enlarge, makeTerrain } from './state'
+import { chooseSites } from './world'
+import { decodePlan } from './plan'
+import { Rules, Terrain, Building, Bot, KEEPS, Mode, Player, RAIDERS, State, layout, keepsOf, onGrid, corner, enlarge, makeTerrain } from './state'
 
 export interface Options {
   lord?: LordId; lords?: LordId[]
@@ -10,6 +12,11 @@ export interface Options {
   desert?: boolean; mission?: number; map?: string; training?: boolean
   /** Obiettivi secondari già raggiunti nella campagna. */
   treasure?: number
+  rules?: Rules
+  /** Pianta per il castello del primo signore. */
+  fort?: string
+  /** Dalla mappa delle province. */
+  army?: { kind: UKind; kills: number }[]; gold?: number; province?: string; waves?: number
 }
 
 /** Il regno: edifici, risorse, animo e difese. Le truppe stanno in Game. */
@@ -19,6 +26,10 @@ export class Realm {
   protected enemyField: Float64Array | null = null
   /** Caselle ingombre di macerie: ci si passa piano. */
   debris = new Set<number>()
+  /** Caselle dei luoghi contesi: non ci si passa e non ci si costruisce. */
+  private landmarks = new Set<number>()
+  /** Per ogni regno accerchiato, dove si arriva ancora dalla rocca. */
+  reach: (Uint8Array | null)[] = []
   s: State
 
   constructor(state?: State, difficulty: Difficulty = 'normale', mode: Mode = 'solo', opts: Options = {}) {
@@ -42,7 +53,10 @@ export class Realm {
       time: 0, lord: lords[0], desert: opts.desert, mission: opts.mission, map: opts.map,
       stats: keeps.map(() => ({ recruited: 0, lost: 0, razed: 0 })),
       buildings: [], units: [], wave: 0, timer: d.firstWave, nextId: 1, over: null, difficulty,
+      rules: opts.rules, province: opts.province, waves: opts.waves,
+      arrivals: opts.army?.length ? opts.army : undefined, fort: lords.length ? opts.fort : undefined,
     }
+    if (!state && opts.gold) this.s.players[0].res.oro += opts.gold
     const old = this.s.v as number
     if (old === 2) enlarge(this.s)
     // salvataggi senza le risorse nuove
@@ -61,6 +75,8 @@ export class Realm {
       // il campo di Marte è subito fuori dalla rocca, verso il centro
       this.add('campo', x > MAP / 2 ? x - 7 : x + 5, y - 1, p)
     })
+    if (!state && opts.rules?.world) this.s.sites = chooseSites(this.terrain, keepsOf(this.s)).map(w => ({ ...w, owner: -2, by: -2, grip: 0 }))
+    if (!state && this.s.fort) this.fortify(humans)
     this.reindex()
     if (old < 4) this.widenTowers()
   }
@@ -85,6 +101,22 @@ export class Realm {
     this.reindex()
   }
 
+  /** Il castello di una pianta condivisa, già in piedi. */
+  private fortify(p: number) {
+    const [x, y] = keepsOf(this.s)[p], me = this.s.players[p].res
+    for (const i of decodePlan(this.s.fort, { x, y }) ?? []) {
+      const n = BUILDINGS[i.kind].size, bx = Math.floor(i.x), by = Math.floor(i.y)
+      let ok = true
+      for (let j = 0; j < n; j++) for (let k = 0; k < n; k++) {
+        const t = idx(bx + k, by + j)
+        if (!inside(bx + k, by + j) || this.occ.has(t) || this.blockedTerrain(t) || this.terrain[t] === 'bosco') ok = false
+      }
+      if (ok) this.add(i.kind, i.x, i.y, p)
+    }
+    for (const r of ['legno', 'pietra', 'pane', 'oro', 'archi', 'lance'] as const) me[r] *= 3
+    this.s.players[p].pop = 8 + this.owned(p).filter(b => b.kind === 'casa').length * 6
+  }
+
   /** Sostituisce lo stato con quello ricevuto dall'host. */
   apply(state: State) {
     this.s = state
@@ -93,11 +125,18 @@ export class Realm {
 
   team(owner: number) {
     if (owner === RAIDERS) return 9
+    const side = this.s.sides?.[owner]
+    if (side) return side.team
     if (this.s.mode === 'sfida') return owner
     return this.isBot(owner) ? 1 : 0
   }
   isBot(owner: number) { return !!this.s.bots && owner >= this.s.humans! }
-  hostile(a: number, b: number) { return this.team(a) !== this.team(b) }
+  /** Di squadre diverse, anche se in tregua. */
+  foes(a: number, b: number) { return this.team(a) !== this.team(b) }
+  hostile(a: number, b: number) {
+    return this.foes(a, b) && !(this.s.pacts?.length && this.s.pacts.some(t => (t.a === a && t.b === b) || (t.a === b && t.b === a)))
+  }
+  training() { return !!this.s.training }
 
   /** Battuta del signore avversario. */
   say(bot: Bot, key: keyof (typeof LORDS)[LordId]['says']) {
@@ -106,7 +145,13 @@ export class Realm {
     this.s.say = { n: (this.s.say?.n ?? 0) + 1, text: `${lord.name}: «${lord.says[key]}»`, lord: bot.lord }
   }
 
+  /** Una frase del signore fuori copione. */
+  speak(bot: Bot, text: string) {
+    this.s.say = { n: (this.s.say?.n ?? 0) + 1, text: `${LORDS[bot.lord].name}: «${text}»`, lord: bot.lord }
+  }
+
   protected reindex() {
+    this.landmarks = new Set(this.s.sites?.flatMap(w => [idx(w.x, w.y), idx(w.x + 1, w.y), idx(w.x, w.y + 1), idx(w.x + 1, w.y + 1)]))
     this.debris = new Set(this.s.rubble?.map(r => r.i))
     this.occ.clear()
     for (const b of this.s.buildings) {
@@ -141,7 +186,7 @@ export class Realm {
   /** La meta della partita: quella della missione, o nessuna. */
   get goal(): Goal | undefined { return this.s.mission === undefined ? undefined : MISSIONS[this.s.mission].goal }
   /** Ondate da superare. */
-  get waveCount() { return this.goal ? this.goal.waves ?? 0 : WAVES }
+  get waveCount() { return this.goal ? this.goal.waves ?? 0 : this.s.waves ?? WAVES }
 
   /** Traguardi di raccolta: [nome, attuale, richiesto]. */
   progress(p = 0): [string, number, number][] {
@@ -171,7 +216,7 @@ export class Realm {
     for (let cy = Math.floor(y); cy < Math.ceil(y) + d.size; cy++)
       for (let cx = Math.floor(x); cx < Math.ceil(x) + d.size; cx++) {
         const ground = inside(cx, cy) ? this.terrain[idx(cx, cy)] : null
-        if (ground !== 'erba' && ground !== 'oasi') return 'Spazio occupato'
+        if ((ground !== 'erba' && ground !== 'oasi') || this.landmarks.has(idx(cx, cy))) return 'Spazio occupato'
         if (kind === 'orto' && this.s.desert && ground !== 'oasi') return 'Nel deserto gli orti vanno nelle oasi'
         if (kind !== 'campo' && this.s.units.some(u => u.tile === idx(cx, cy) || idx(Math.round(u.x), Math.round(u.y)) === idx(cx, cy)))
           return 'Spazio occupato'
@@ -183,7 +228,7 @@ export class Realm {
       const n = BUILDINGS[o.kind].size
       return x < o.x + n && o.x < x + d.size && y < o.y + n && o.y < y + d.size
     })) return 'Spazio occupato'
-    if (this.s.buildings.some(b => this.hostile(p, b.owner) &&
+    if (this.s.buildings.some(b => this.foes(p, b.owner) &&
       Math.max(Math.abs(b.x - x), Math.abs(b.y - y)) < 6)) return 'Troppo vicino al nemico'
     if (d.near && !this.touches(Math.floor(x), Math.floor(y), d.size, d.near)) return `Serve vicino a: ${d.near}`
     if (!this.canAfford(d.cost, p)) return 'Risorse insufficienti'
@@ -211,11 +256,11 @@ export class Realm {
     return true
   }
 
-  protected remove(b: Building) {
+  remove(b: Building) {
     // chi stava sulle mura cade
     if (b.kind === 'muro' || b.kind === 'torre')
       for (const u of this.s.units)
-        if (this.occ.get(u.tile) === b && !this.hostile(u.owner, b.owner)) u.hp -= UNITS[u.kind].hp * 0.3
+        if (this.occ.get(u.tile) === b && !this.foes(u.owner, b.owner)) u.hp -= UNITS[u.kind].hp * 0.3
     if (b.hp <= 0) this.s.stats[b.owner].razed++
     if (b.hp <= 0 && (b.kind === 'muro' || b.kind === 'porta' || b.kind === 'torre')) this.crumble(b)
     this.s.buildings = this.s.buildings.filter(o => o !== b)
@@ -257,11 +302,11 @@ export class Realm {
     return null
   }
 
-  protected owned(p: number) { return this.s.buildings.filter(b => b.owner === p) }
+  owned(p: number) { return this.s.buildings.filter(b => b.owner === p) }
   housing(p = 0) { return 8 + this.owned(p).filter(b => b.kind === 'casa').length * 6 }
   soldiers(p = 0) { return this.s.units.filter(u => u.owner === p && u.kind !== 'carovana') }
   crewUsed(p = 0) {
-    return this.soldiers(p).reduce((n, u) => n + (UNITS[u.kind].crew ?? 1), 0) +
+    return this.soldiers(p).reduce((n, u) => n + (u.hired ? 0 : UNITS[u.kind].crew ?? 1), 0) +
       this.owned(p).filter(b => b.ballista).length * (UNITS.balista.crew ?? 1)
   }
 
@@ -321,7 +366,7 @@ export class Realm {
     return null
   }
 
-  protected ignite(b: Building) {
+  ignite(b: Building) {
     if (FLAMMABLE.includes(b.kind) && !b.fire) b.fire = FIRE.time
   }
 
@@ -363,7 +408,9 @@ export class Realm {
   }
   workers(p = 0) { return this.owned(p).reduce((n, b) => n + (b.active ? BUILDINGS[b.kind].workers ?? 0 : 0), 0) }
 
-  protected blockedTerrain(i: number) { return this.terrain[i] === 'acqua' || this.terrain[i] === 'roccia' }
+  blockedTerrain(i: number) { return this.terrain[i] === 'acqua' || this.terrain[i] === 'roccia' || this.landmarks.has(i) }
+  /** Granai che contano: al massimo due. */
+  granaries(p: number) { return Math.min(2, this.owned(p).filter(b => b.kind === 'granaio').length) }
 
   protected counted(p: number, k: keyof typeof MOOD) {
     return Math.min(MOOD[k].max, this.owned(p).filter(b => b.kind === k && (!BUILDINGS[k].workers || b.active)).length)
@@ -371,11 +418,13 @@ export class Realm {
 
   /** Le voci che fanno l'animo, per il rapporto. */
   mood(p = 0): [string, number][] {
-    const { res, tax } = this.s.players[p]
+    const { res, tax, siege, moods } = this.s.players[p]
     if (res.pane <= 0) return [['Manca il pane', 0]]
     const list: [string, number][] = [['Base', 75], ['Tasse', -tax * 20]]
     for (const k of Object.keys(MOOD) as (keyof typeof MOOD)[])
       if (this.counted(p, k)) list.push([BUILDINGS[k].name, this.counted(p, k) * MOOD[k].each])
+    if (siege !== undefined) list.push(['Assedio', SIEGE.mood + this.granaries(p) * SIEGE.granary])
+    for (const m of moods ?? []) list.push([m.name, m.v])
     return list
   }
 
@@ -395,6 +444,7 @@ export class Realm {
     let free = s.pop - this.crewUsed(p)
     const zeal = this.zeal(p)
     const harvest = this.season()[1] * ((this.s.famine ?? 0) > this.s.time ? .5 : 1)
+    const shut = s.siege !== undefined, reach = this.reach[p]
     for (const b of this.owned(p)) {
       const d = BUILDINGS[b.kind]
       if (!d.workers) continue
@@ -403,7 +453,9 @@ export class Realm {
       free -= d.workers
       if (d.produces) {
         // senza materia prima si produce solo quanto ce n'è
-        let out = d.rate! * zeal * dt * (b.kind === 'orto' || b.kind === 'fattoria' ? harvest : 1)
+        let out = d.rate! * zeal * dt * (b.kind === 'orto' || b.kind === 'fattoria' ? harvest * (shut ? SIEGE.harvest : 1) : 1)
+        // fuori dal cerchio non si lavora
+        if (shut && reach && !reach[idx(Math.floor(b.x), Math.floor(b.y))]) out = 0
         if (d.needs) {
           out = Math.min(out, s.res[d.needs.res] / d.needs.per)
           s.res[d.needs.res] -= out * d.needs.per
@@ -411,11 +463,11 @@ export class Realm {
         s.res[d.produces] += out
       } else if (b.kind === 'taverna') s.res.pane -= 0.2 * dt
     }
-    s.res.pane = Math.max(0, s.res.pane - s.pop * 0.08 * dt)
+    s.res.pane = Math.max(0, s.res.pane - s.pop * 0.08 * (shut ? 1 - this.granaries(p) * SIEGE.ration : 1) * dt)
     s.res.oro = Math.max(0, s.res.oro + (s.pop * s.tax * 0.06 - this.crewUsed(p) * 0.04) * dt)
     const target = this.moraleTarget(p)
     s.morale += Math.sign(target - s.morale) * Math.min(Math.abs(target - s.morale), 2 * dt)
-    if (s.morale >= 50 && s.pop < this.housing(p)) s.pop = Math.min(this.housing(p), s.pop + 0.25 * dt)
+    if (s.morale >= 50 && s.pop < this.housing(p) && !shut) s.pop = Math.min(this.housing(p), s.pop + 0.25 * dt)
     else if (s.morale < 30) s.pop = Math.max(this.crewUsed(p), s.pop - 0.2 * dt)
   }
 

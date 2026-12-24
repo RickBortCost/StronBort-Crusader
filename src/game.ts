@@ -1,8 +1,9 @@
 import { tickFolk } from './folk'
-import { BUILDINGS, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, JAIL, RUBBLE, SEIZE, sight, PRICES, UKind } from './data'
+import { BUILDINGS, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, JAIL, RUBBLE, SEIZE, SIEGE, LORD, HIRE, sight, PRICES, UKind } from './data'
 import { distanceField, findPath, nextStep, idx, inside, DIRS } from './path'
 import { think } from './bot'
 import { Realm } from './realm'
+import { decide, hire, lordFell, reply, sortie, talk, tickWorld, usePlan, Talk } from './world'
 import { SHOT_TIME, Building, Unit, Shot, Stance, Formation, RAIDERS, Command, KEEPS, onGrid, corner, rankOf, isFlat, isOpen } from './state'
 export * from './state'
 
@@ -13,6 +14,12 @@ export class Game extends Realm {
   /** Percorsi ancora calcolabili in questo passo: senza limite la partita scatta. */
   private budget = 0
   shots: Shot[] = []
+  /** Tempo dall'ultimo giro di world.ts, e a quale giro siamo. */
+  pulse = 0
+  beat = 0
+  /** Chi ha il proprio signore vicino. */
+  inspired = new Set<number>()
+  rank(u: Unit) { return rankOf(u) }
 
   /** Esegue il comando di un giocatore. Ritorna il motivo del rifiuto, o null. */
   command(p: number, c: Command): string | null {
@@ -49,6 +56,21 @@ export class Game extends Realm {
       case 'recruit':
         if (!Object.hasOwn(UNITS, c.kind) || UNITS[c.kind].enemy || !UNITS[c.kind].from) break
         return this.recruit(c.kind, p)
+      case 'hire':
+        if (!Object.hasOwn(HIRE.cost, c.kind)) break
+        return hire(this, c.kind, p)
+      case 'choice':
+        if (!Number.isInteger(c.v)) break
+        return decide(this, p, c.v)
+      case 'talk':
+        if (!Number.isInteger(c.to) || !(['tregua', 'tributo', 'pretendi', 'aiuto', 'rompi', 'resa'] as Talk[]).includes(c.v)) break
+        return talk(this, p, c.to, c.v)
+      case 'reply':
+        return reply(this, p, c.id, !!c.yes)
+      case 'sortie':
+        return sortie(this, p)
+      case 'plan':
+        return usePlan(this, p, c.code)
       case 'order':
         if (!tile(c.x, c.y) || !Array.isArray(c.ids) || c.ids.length > 500) break
         return this.order(c.ids, c.x, c.y, p, c.stance, c.form) ? null : 'Non raggiungibile'
@@ -77,7 +99,7 @@ export class Game extends Realm {
     s.caravan = s.time + CARAVAN.every
     s.players.forEach((_, p) => {
       const keep = this.owned(p).find(b => b.kind === 'rocca')
-      if (this.isBot(p) || !keep || !this.owned(p).some(b => b.kind === 'mercato')) return
+      if (this.isBot(p) || !keep || !this.owned(p).some(b => b.kind === 'mercato') || s.players[p].siege !== undefined) return
       if (s.units.some(u => u.owner === p && u.kind === 'carovana')) return
       // parte dal bordo più vicino alla rocca
       const edges: [number, number][] = [[1, keep.y], [MAP - 2, keep.y], [keep.x, 1], [keep.x, MAP - 2]]
@@ -154,8 +176,8 @@ export class Game extends Realm {
     return null
   }
 
-  spawn(kind: UKind, x: number, y: number, p = 0) {
-    const owner = UNITS[kind].enemy ? RAIDERS : p
+  spawn(kind: UKind, x: number, y: number, p = 0, hired = false) {
+    const owner = UNITS[kind].enemy && !hired ? RAIDERS : p
     const used = new Set(this.s.units.map(u => u.tile))
     let tile = idx(x, y)
     if (used.has(tile)) {
@@ -163,6 +185,7 @@ export class Game extends Realm {
       x = tile % MAP; y = (tile / MAP) | 0
     }
     const u: Unit = { id: this.s.nextId++, kind, x, y, hp: UNITS[kind].hp, cd: 0, goal: null, owner, tile, post: tile, wait: 0 }
+    if (hired) u.hired = true
     this.s.units.push(u)
     return u
   }
@@ -184,7 +207,7 @@ export class Game extends Realm {
   /** Mura o torre amiche. */
   wallAt(i: number, owner: number): Building | null {
     const b = this.occ.get(i)
-    return b && (b.kind === 'muro' || b.kind === 'torre') && !this.hostile(owner, b.owner) ? b : null
+    return b && (b.kind === 'muro' || b.kind === 'torre') && !this.foes(owner, b.owner) ? b : null
   }
 
   private canClimb(kind: UKind) { return !UNITS[kind].machine && !UNITS[kind].mounted }
@@ -201,6 +224,8 @@ export class Game extends Realm {
       if (!b || isOpen(b)) return this.debris.has(to) ? 1.6 : 1
       if (b.kind === 'fossato' && UNITS[u.kind].digger) return 2
       if (this.hostile(u.owner, b.owner)) return b.ramp ? 1 : 4 + b.hp / 25
+      // in tregua non si passa e non si abbatte
+      if (this.foes(u.owner, b.owner)) return Infinity
       if (b.kind === 'porta') return 1
       return climb && this.wallAt(to, u.owner) ? (this.wallAt(from, u.owner) ? 1.01 : 6) : Infinity
     }
@@ -233,7 +258,7 @@ export class Game extends Realm {
       return true
     }
     const wall = this.wallAt(target, p)
-    if (b && !wall && b.kind !== 'porta' && !isOpen(b)) return false
+    if (b && !wall && (b.kind !== 'porta' || this.foes(p, b.owner)) && !isOpen(b)) return false
     const used = new Set(this.s.units.filter(u => u.owner >= 0 && !chosen.has(u.id)).map(u => u.goal ?? u.tile))
     const heavy: number[] = []
     const near = (i: number, o: number) => Math.max(Math.abs(i % MAP - o % MAP), Math.abs(((i / MAP) | 0) - ((o / MAP) | 0))) < 2
@@ -318,7 +343,7 @@ export class Game extends Realm {
     })
   }
 
-  private freeNear(x: number, y: number, used: Set<number>) {
+  freeNear(x: number, y: number, used: Set<number>) {
     for (let r = 0; r < MAP; r++)
       for (let j = -r; j <= r; j++)
         for (let i = -r; i <= r; i++) {
@@ -336,6 +361,7 @@ export class Game extends Realm {
     this.blaze(dt)
     s.players.forEach((_, p) => this.economy(p, dt))
     for (const b of s.bots ?? []) if (!s.players[b.p].out) think(this, b, dt)
+    tickWorld(this, dt)
     if (s.rubble?.some(r => r.t < s.time)) { s.rubble = s.rubble.filter(r => r.t >= s.time); this.reindex() }
 
     const waves = s.mode === 'solo'
@@ -357,7 +383,10 @@ export class Game extends Realm {
     }
     tickFolk(this, dt)
     for (const u of s.units) if (u.hp > 0) this.act(u, dt)
-    for (const u of s.units) if (u.hp <= 0 && s.stats[u.owner]) s.stats[u.owner].lost++
+    for (const u of s.units) if (u.hp <= 0) {
+      if (s.stats[u.owner]) s.stats[u.owner].lost++
+      if (u.kind === 'signore') lordFell(this, u.owner)
+    }
     s.units = s.units.filter(u => u.hp > 0)
 
     const raided = s.wave >= this.waveCount && !s.units.some(u => u.owner === RAIDERS)
@@ -374,6 +403,11 @@ export class Game extends Realm {
     // chi è in mischia colpisce anche in diagonale
     const range = !ranged ? 1.5 : d.range + (!high || d.machine ? 0 : high.kind === 'torre' ? KEEP_BONUS : TOWER_BONUS)
     const look = sight(d) + (high ? TOWER_BONUS : 0)
+
+    if (u.rout !== undefined) {
+      if (!this.settle(u, dt)) this.travel(u, u.post, dt, true)
+      return
+    }
 
     let foe: Unit | null = null, best = range
     let seen: Unit | null = null, seenAt = look
@@ -528,7 +562,7 @@ export class Game extends Realm {
       const wall = this.wallAt(o.tile, o.owner)
       const cover = wall && !high ? (wall.kind === 'torre' ? 0.35 : 0.5) : d.range < 2 && high && !wall ? 0.5 : 1
       const alive = o.hp > 0, hand = d.range <= 2 && !d.machine && !!this.s.players[u.owner]
-      const dmg = d.dmg * (1 + RANK_BONUS * rankOf(u)) * cover * (d.pierce ? 1 : 1 - (t.armor ?? 0)) * (t.mounted ? d.antiCavalry ?? 1 : 1)
+      const dmg = d.dmg * (1 + RANK_BONUS * rankOf(u)) * cover * (this.inspired.has(u.id) ? LORD.edge : 1) * ((this.s.players[u.owner]?.sortie ?? 0) > this.s.time ? SIEGE.edge : 1) * (d.pierce ? 1 : 1 - (t.armor ?? 0)) * (t.mounted ? d.antiCavalry ?? 1 : 1)
       // una macchina malridotta, raggiunta a piedi, cambia padrone
       if (alive && hand && t.machine && o.kind !== 'carovana' && o.hp - dmg <= t.hp * SEIZE && this.hands(u.owner) >= (t.crew ?? 1)) return this.seize(u, o)
       o.hp -= dmg
@@ -555,7 +589,7 @@ export class Game extends Realm {
     o.hp = Math.max(o.hp, UNITS[o.kind].hp * SEIZE)
     o.owner = u.owner
     o.goal = null; o.post = o.tile; o.cd = UNITS[o.kind].cooldown
-    delete o.amove; delete o.patrol
+    delete o.amove; delete o.patrol; delete o.hired
     this.paths.delete(o.id)
   }
 

@@ -1,5 +1,5 @@
 /** Riquadro dell'edificio scelto: stato, reclute, commercio, difese. */
-import { BUILDINGS, JAIL, LOT, OIL, PRICES, UNITS, BKind, Res, UKind } from './data'
+import { BUILDINGS, HIRE, JAIL, LOT, OIL, PRICES, UNITS, BKind, Res, UKind } from './data'
 import type { Building, Command, Game } from './game'
 import { icon, price } from './icons'
 
@@ -16,6 +16,7 @@ export interface Host {
   close(): void
   rally(): void
   selectArmy(): void
+  plans(): void
   canRecruit(kind: UKind): boolean
 }
 
@@ -76,6 +77,10 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
         G().s.players[me()].tax = v
         popupKey = ''
       })
+      add(grid, 'Piante<small>salva o ricostruisci il castello</small>', () => { close(); h.plans() })
+      text(() => `Mercenari ${G().s.units.filter(u => u.owner === me() && u.hired).length}/${HIRE.most}: subito, senza abitanti, ma vogliono ${icon('oro')}${HIRE.wage} al secondo. Senza paga se ne vanno.`)
+      for (const [k, gold] of Object.entries(HIRE.cost) as [UKind, number][])
+        add(grid, `${UNITS[k].name}<small>${icon('oro')}${gold}</small>`, () => act({ k: 'hire', kind: k }), () => G().s.players[me()].res.oro >= gold)
       break
     case 'taverna':
       text(() => `${cur().active ? 'Aperta' : 'Chiusa: serve un abitante libero e del pane'} · +8 animo, consuma pane`)
@@ -100,6 +105,9 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       text(() => `Prigionieri ${G().s.players[me()].prisoners ?? 0}/${G().jailRoom(me())}: ognuno dà +${JAIL.zeal * 100}% di produzione e mangia. Si prendono in mischia.`)
       add(grid, `Riscatto<small>+${icon('oro')}${JAIL.ransom} ciascuno</small>`, () => act({ k: 'prisoners', v: 'riscatto' }), () => !!G().s.players[me()].prisoners)
       add(grid, `Accogli<small>diventano abitanti · ${icon('pane')}${JAIL.bread}</small>`, () => act({ k: 'prisoners', v: 'accogli' }), () => !!G().s.players[me()].prisoners)
+      break
+    case 'granaio':
+      text(() => 'Sotto assedio il pane dura di più e l’animo regge meglio (al massimo due contano).')
       break
     case 'casa':
       text(() => `+6 abitanti · ${(G().s.folk ?? []).filter(p => p.home === cur().id && p.back === undefined).length} popolani`)

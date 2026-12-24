@@ -1,5 +1,7 @@
 import { Folk } from './folk'
-import { RANKS, MAP, Difficulty, LordId, BKind, UKind, Res } from './data'
+import { RANKS, MAP, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind } from './data'
+import type { PlanItem } from './plan'
+import type { Talk } from './world'
 import { idx } from './path'
 
 export const SHOT_TIME = 0.3
@@ -19,7 +21,16 @@ export interface Unit {
   amove?: boolean
   /** Le due caselle tra cui fa la ronda: prima quella a cui tornare. */
   patrol?: [number, number]
+  /** Paura, da 0 a 100; oltre si fugge fino a `rout`. */
+  fear?: number
+  rout?: number
+  /** Mercenario: vuole oro, non abitanti. */
+  hired?: boolean
 }
+/** Le parti che si possono spegnere: guerra (signori, coraggio, accerchiamenti), mondo (luoghi ed eventi), nebbia. */
+export interface Rules { war?: boolean; world?: boolean; fog?: boolean }
+export interface Site { x: number; y: number; kind: SiteKind; /** -2: di nessuno. */ owner: number; by: number; grip: number }
+export interface Offer { id: number; from: number; to: number; kind: 'tregua' | 'resa'; oro: number; until: number }
 export interface Shot { x1: number; y1: number; x2: number; y2: number; t: number; max: number; kind: UKind }
 
 /** solo: assedio a ondate. conquista: contro uno o più signori. coop: alleati contro il computer. sfida: tutti contro tutti. */
@@ -30,7 +41,21 @@ export interface Stats { recruited: number; lost: number; razed: number; /** Mac
 /** Un avversario comandato dal computer: `said` è l'ultima battuta. */
 export interface Bot { p: number; lord: LordId; think: number; attack: number; said?: string }
 export type Spot = [number, number]
-export interface Player { res: Record<Res, number>; pop: number; morale: number; tax: number; /** Rocca caduta: è fuori dalla partita. */ out?: boolean; prisoners?: number; /** Dove vanno le reclute; altrimenti al campo di Marte. */ rally?: [number, number] }
+export interface Player { res: Record<Res, number>; pop: number; morale: number; tax: number; /** Rocca caduta: è fuori dalla partita. */ out?: boolean; prisoners?: number; /** Dove vanno le reclute; altrimenti al campo di Marte. */ rally?: [number, number]
+  /** Secondi di accerchiamento, fine dell'ultima sortita. */
+  siege?: number; sortie?: number
+  /** Quando torna il signore caduto. */
+  lordBack?: number
+  moods?: { name: string; v: number; until: number }[]
+  event?: { id: ChoiceId; until: number }; eventAt?: number; lastEvent?: ChoiceId
+  /** Avviso solo per questo giocatore. */
+  note?: { n: number; text: string }
+  /** Prima di quando non si tratta ancora; chi ci ha traditi. */
+  talk?: number; grudge?: number[]
+  unpaid?: number
+  /** Pianta in costruzione. */
+  plan?: PlanItem[]
+}
 /** Proprietario delle unità dei razziatori. */
 export const RAIDERS = -1
 export interface State {
@@ -46,6 +71,18 @@ export interface State {
   training?: boolean
   /** Macerie delle mura: casella e scadenza. */
   rubble?: { i: number; t: number }[]
+  rules?: Rules
+  sites?: Site[]
+  /** Tregue, offerte e signori passati per un po' dall'altra parte. */
+  pacts?: { a: number; b: number; until: number }[]
+  offers?: Offer[]
+  sides?: Record<number, { team: number; until: number }>
+  /** Pianta del castello del primo signore. */
+  fort?: string
+  /** Soldati portati da fuori, provincia in palio e ondate da reggere. */
+  arrivals?: { kind: UKind; kills: number }[]
+  province?: string
+  waves?: number
   /** Il signore principale, per i primati. */
   lord?: LordId
   /** Terreno scelto o disegnato, in forma compatta (vedi maps.ts). */
@@ -80,6 +117,12 @@ export type Command =
   | { k: 'demolish'; x: number; y: number }
   | { k: 'prisoners'; v: 'riscatto' | 'accogli' }
   | { k: 'recruit'; kind: UKind }
+  | { k: 'hire'; kind: UKind }
+  | { k: 'choice'; v: number }
+  | { k: 'talk'; to: number; v: Talk }
+  | { k: 'reply'; id: number; yes: boolean }
+  | { k: 'sortie' }
+  | { k: 'plan'; code: string }
   | { k: 'order'; ids: number[]; x: number; y: number; stance?: Stance; form?: Formation }
   | { k: 'stop'; ids: number[] }
   | { k: 'tax'; v: number }

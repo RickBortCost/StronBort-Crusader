@@ -1,4 +1,4 @@
-import { BUILDINGS, UNITS, MAP, BKind, UKind, UDef } from './data'
+import { BUILDINGS, SIEGE, UNITS, MAP, BKind, UKind, UDef } from './data'
 import { Game, Building, Unit, SHOT_TIME, isFlat, onGrid, rankOf } from './game'
 import { idx, inside } from './path'
 import { at, C, ellipse, hash, line, poly, TH, TW, toWorld } from './draw'
@@ -8,6 +8,7 @@ import { drawGround } from './ground'
 import { carriers, folkWalkers, walkerOn } from './citizens'
 import { darkness, lights, nightTint, precipitation, storm } from './weather'
 import { play } from './audio'
+import { unknown, unseen } from './fog'
 
 export { toWorld }
 export interface Camera { x: number; y: number; zoom: number }
@@ -31,11 +32,11 @@ export const colorOf = (owner: number) => OWNER_COLOR[owner] ?? '#ff4a3a'
 export const HEIGHT: Record<BKind, number> = {
   campo: 6, taverna: 64, cappella: 92, giardino: 16, gogna: 40, pece: 4,
   fattoria: 40, mulino: 100, forno: 56, miniera: 48, arcaio: 56, lanciaio: 56, fabbro: 60, mercato: 46,
-  rocca: 112, casa: 64, boscaiolo: 48, cava: 46, orto: 16, caserma: 82, officina: 64, muro: 43, porta: 54, torre: 96, fossato: 2, ponte: 6, prigione: 56,
+  rocca: 112, casa: 64, boscaiolo: 48, cava: 46, orto: 16, caserma: 82, officina: 64, muro: 43, porta: 54, torre: 96, fossato: 2, ponte: 6, prigione: 56, granaio: 66,
 }
 const UNIT_SCALE = 1.35
 /** I minatori nemici hanno l'aspetto dei genieri. */
-const look = (k: string) => k === 'minatore' ? 'geniere' : k
+const look = (k: string) => k === 'minatore' ? 'geniere' : k === 'esploratore' ? 'incursore' : k
 const CITIZEN_SCALE = 1.1
 /** Quanti effetti disegnare: lo decide la qualità grafica e il tipo di dispositivo. */
 export const effects = { citizens: true, ambience: true, weather: true }
@@ -124,6 +125,7 @@ function update(g: Game, dt: number) {
   for (const [id, p] of tracks) {
     if (alive.has(id)) continue
     tracks.delete(id)
+    if (unseen(p.x, p.y)) continue
     play(UNITS[p.kind].machine ? 'crumble' : 'sword')
     if (!UNITS[p.kind].machine) corpses.push({ kind: p.kind, x: p.x, y: p.y, age: 0 })
     burst(p.x, p.y, UNITS[p.kind].machine ? 30 : 8, .9, 30, UNITS[p.kind].machine ? '#8b6238' : '#8c1f18')
@@ -154,7 +156,7 @@ function update(g: Game, dt: number) {
     const n = BUILDINGS[b.kind].size, cx = b.x + (n - 1) / 2, cy = b.y + (n - 1) / 2
     burst(cx, cy, 14 * n, 1.6, HEIGHT[b.kind], '#8d877b')
     burst(cx, cy, 10 * n, 1, 10, '#c2ab80')
-    play('crumble')
+    if (!unseen(cx, cy)) play('crumble')
     if (!isFlat(b.kind)) ruins.push({ x: b.x, y: b.y, n, age: 0, name: b.kind === 'muro' ? 'muro0' : b.kind === 'porta' ? 'porta0' : b.kind })
   }
   for (const r of ruins) r.age += dt
@@ -271,6 +273,15 @@ function unit(c: C, g: Game, u: Unit, t: number, selected: boolean) {
   else frame = walking ? 'w' + Math.floor(p.walk * 1.2) % 8 : 'i'
   sprite(c, `${look(u.kind)}_${dir}_${frame}`, x, y, UNIT_SCALE)
   if (u.hp < d.hp) bar(c, x, y - barHeight(u.kind, d), u.hp / d.hp)
+  if (u.kind === 'signore') {
+    // lo stendardo lo fa riconoscere nella mischia
+    line(c, [x - 9, y - 6], [x - 9, y - 66], '#3e2f20', 2)
+    flag(c, x - 9, y - 66, t, colorOf(u.owner))
+  } else if (u.rout !== undefined) {
+    c.fillStyle = '#f4efe2'; c.font = 'bold 13px sans-serif'; c.textAlign = 'center'
+    c.fillText('⚐', x, y - barHeight(u.kind, d) - 4)
+    return
+  }
   const rank = rankOf(u)
   if (rank) {
     c.fillStyle = '#ffd75e'; c.font = 'bold 10px sans-serif'; c.textAlign = 'center'
@@ -294,8 +305,10 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   c.fillStyle = '#17130f'; c.fillRect(0, 0, w, h)
   c.translate(w / 2, h / 2); c.scale(cam.zoom, cam.zoom); c.translate(-cam.x, -cam.y)
   drawGround(c, g.terrain, cam.x - w / 2 / cam.zoom, cam.y - h / 2 / cam.zoom, w / cam.zoom, h / cam.zoom, g.s.desert, cam.zoom)
+  const hiddenBuilding = (b: Building) => g.foes(viewer, b.owner) && unknown(b.x, b.y)
   for (const b of g.s.buildings)
-    if (b.kind === 'campo') field(c, b, t, g.s.mode !== 'solo' ? colorOf(b.owner) : '#8c3b22')
+    if (hiddenBuilding(b)) continue
+    else if (b.kind === 'campo') field(c, b, t, g.s.mode !== 'solo' ? colorOf(b.owner) : '#8c3b22')
     // le fosse nemiche si scoprono solo quando bruciano
     else if (b.kind === 'pece' && (b.burn !== undefined || !g.hostile(viewer, b.owner))) pit(c, b, b.burn !== undefined, t)
     else if (b.kind === 'fossato') moat(c, g, b)
@@ -366,7 +379,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   }
   for (const b of g.s.buildings) {
     const d = BUILDINGS[b.kind], n = d.size
-    if (isFlat(b.kind) || b.kind === 'fossato' || b.kind === 'ponte' || !visible(b.x, b.y)) continue
+    if (isFlat(b.kind) || b.kind === 'fossato' || b.kind === 'ponte' || !visible(b.x, b.y) || hiddenBuilding(b)) continue
     items.push([b.x + b.y + (n - 1), () => {
       const links = [wallish(b.x - 1, b.y), wallish(b.x, b.y - 1), wallish(b.x + 1, b.y), wallish(b.x, b.y + 1)]
       const hit = g.s.units.some(u => u.cd > UNITS[u.kind].cooldown - .2 && g.hostile(u.owner, b.owner) &&
@@ -434,7 +447,16 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     if (p.say) items.push([1e6, () => bubble(c, p.x, p.y - 46, p.say!)])
   }
 
+  for (const w of g.s.sites ?? []) if (visible(w.x, w.y)) items.push([w.x + w.y + 1, () => {
+    sprite(c, w.kind, ...toWorld(w.x, w.y))
+    const [px, py] = at(w.x + 1.35, w.y - .35)
+    line(c, [px, py], [px, py - 46], '#3e2f20', 2.5)
+    flag(c, px, py - 46, t, w.owner >= 0 && !unseen(w.x, w.y) ? colorOf(w.owner) : '#b9b2a0')
+    // presa in corso
+    if (w.grip > 0 && !unseen(w.x, w.y)) bar(c, ...at(w.x + .5, w.y + .5, 62), w.grip / SIEGE.grip)
+  }])
   for (const u of g.s.units) {
+    if (g.foes(viewer, u.owner) && unseen(u.x, u.y)) continue
     const { lift } = unitSpot(g, u)
     // chi è su una torre va disegnato sopra di essa, anche dalle caselle dietro
     const on = lift ? g.occ.get(idx(Math.round(u.x), Math.round(u.y))) : undefined
@@ -449,7 +471,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
       c.globalAlpha = 1
     }])
   }
-  for (const k of corpses)
+  for (const k of corpses) if (!unseen(k.x, k.y))
     items.push([k.x + k.y - .2, () => {
       const [x, y] = toWorld(k.x, k.y)
       c.globalAlpha = Math.min(1, (4 - k.age) / 1.5)
@@ -468,6 +490,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
 
   // proiettili in volo, con parabola
   for (const s of g.shots) {
+    if (unseen(s.x1, s.y1) && unseen(s.x2, s.y2)) continue
     const f = 1 - s.t / s.max
     let [ax, ay] = toWorld(s.x1, s.y1)
     ay -= liftAt(g, s.x1, s.y1)
@@ -502,6 +525,12 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     precipitation(c, w, h, t, storm(t), !!g.s.desert)
     c.restore()
     if (dark > 0) lights(c, g, t, dark, visible)
+  }
+
+  // la pianta che si sta costruendo
+  for (const i of g.s.players[viewer]?.plan ?? []) {
+    const n = BUILDINGS[i.kind].size, x0 = i.x - .5, y0 = i.y - .5
+    if (visible(i.x, i.y)) poly(c, [at(x0 + .06, y0 + .06), at(x0 + n - .06, y0 + .06), at(x0 + n - .06, y0 + n - .06), at(x0 + .06, y0 + n - .06)], '#cfe4ff44')
   }
 
   if (ghost) {

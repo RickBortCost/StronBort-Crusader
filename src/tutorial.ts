@@ -10,7 +10,7 @@ export interface Step { text: string; tab?: string; tool?: string; done: (g: Gam
 
 const mine = (g: Game, kind: BKind) => g.s.buildings.filter(b => b.kind === kind && b.owner === 0)
 const has = (kind: BKind, n = 1) => (g: Game) => mine(g, kind).length >= n
-const troops = (g: Game) => g.soldiers(0).filter(u => !UNITS[u.kind].machine)
+const troops = (g: Game) => g.soldiers(0).filter(u => !UNITS[u.kind].machine && u.kind !== 'signore')
 
 const LOOK: Step = { text: 'Guardatevi intorno: trascinate con il destro (sul telefono, con un dito) o usate WASD.', done: (_, s) => s.moved > 250 }
 

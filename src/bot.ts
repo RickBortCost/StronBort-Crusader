@@ -1,12 +1,14 @@
 /** L'avversario comandato dal computer: usa gli stessi comandi di un giocatore. */
 import { BUILDINGS, EASE, LORDS, LordId, MAP, UNITS, BKind } from './data'
 import type { Bot, Building, Game } from './game'
+import { decodePlan } from './plan'
+import { hire, scheme } from './world'
 import { idx, inside } from './path'
 
 /** Ordine di costruzione: quanti edifici di ogni tipo, un passo alla volta. */
 const PLAN: [BKind, number][] = [
   ['boscaiolo', 1], ['orto', 1], ['casa', 1], ['cava', 1], ['caserma', 1], ['lanciaio', 1], ['arcaio', 1], ['orto', 2], ['casa', 2], ['boscaiolo', 2],
-  ['casa', 3], ['cappella', 1], ['casa', 4], ['orto', 3], ['officina', 1], ['miniera', 1], ['fabbro', 1], ['taverna', 1], ['orto', 4], ['casa', 6], ['cava', 2], ['orto', 6], ['casa', 8], ['orto', 8], ['casa', 10], ['orto', 10], ['casa', 12],
+  ['casa', 3], ['cappella', 1], ['casa', 4], ['orto', 3], ['officina', 1], ['miniera', 1], ['fabbro', 1], ['taverna', 1], ['granaio', 1], ['orto', 4], ['casa', 6], ['cava', 2], ['orto', 6], ['casa', 8], ['orto', 8], ['casa', 10], ['orto', 10], ['casa', 12],
 ]
 
 /** Mura, porte e torri attorno alla rocca, nella forma voluta dal signore. */
@@ -51,12 +53,14 @@ export function think(g: Game, bot: Bot, dt: number) {
   if ((bot.think -= dt) > 0) return
   bot.think = level.think
   if (!bot.said) g.say(bot, 'start')
+  scheme(g, bot)
 
   const own = s.buildings.filter(b => b.owner === p)
   const keep = own.find(b => b.kind === 'rocca')
   if (!keep) return
   const count = (k: BKind) => own.filter(b => b.kind === k).length
-  const walls = castle(bot.lord, keep)
+  const planned = s.fort && bot === s.bots![0] ? decodePlan(s.fort, keep)?.filter(i => i.kind === 'muro' || i.kind === 'torre' || i.kind === 'porta') : null
+  const walls = planned ?? castle(bot.lord, keep)
   const reserved = new Set(walls.flatMap(w => w.kind === 'torre'
     ? [idx(w.x, w.y), idx(w.x + 1, w.y), idx(w.x, w.y + 1), idx(w.x + 1, w.y + 1)] : [idx(w.x, w.y)]))
   const next = PLAN.find(([k, n]) => count(k) < n)
@@ -76,7 +80,7 @@ export function think(g: Game, bot: Bot, dt: number) {
     }
   }
 
-  const army = g.soldiers(p)
+  const army = g.soldiers(p).filter(u => u.kind !== 'signore')
   const wanted = level.units[army.length % level.units.length]
   // se la voce di turno costa troppo si ripiega sulle altre
   // prima chi lavora: senza braccia nei campi l'esercito muore di fame
@@ -112,8 +116,16 @@ export function think(g: Game, bot: Bot, dt: number) {
   const near = s.units.find(u => g.hostile(p, u.owner) && Math.hypot(u.x - keep.x, u.y - keep.y) < 16)
   if (near) {
     if (bot.said !== 'threatened' && bot.said !== 'losing') g.say(bot, 'threatened')
+    if (wallet.oro > 220) hire(g, 'bruto', p)
     g.order(free.filter(u => u.goal === null).map(u => u.id), near.tile % MAP, (near.tile / MAP) | 0, p, 'attacca', 'linea')
     return
+  }
+  // qualcuno tiene i luoghi contesi, senza sguarnire la rocca
+  const idleHome = free.filter(u => u.goal === null && !UNITS[u.kind].machine && Math.hypot(u.x - keep.x, u.y - keep.y) < 20)
+  if (idleHome.length >= 5 && bot.attack > 40) {
+    const site = s.sites?.filter(w => !(w.owner >= 0 && !g.hostile(p, w.owner)) && !free.some(u => Math.hypot(u.x - w.x, u.y - w.y) < 6 || (u.goal !== null && Math.hypot(u.goal % MAP - w.x, Math.floor(u.goal / MAP) - w.y) < 6)))
+      .sort((a, b) => Math.hypot(a.x - keep.x, a.y - keep.y) - Math.hypot(b.x - keep.x, b.y - keep.y))[0]
+    if (site) g.order(idleHome.slice(0, 3).map(u => u.id), site.x, site.y + 2, p, 'attacca')
   }
   // la rocca nemica più vicina
   const away = (b: Building) => Math.hypot(b.x - keep.x, b.y - keep.y)
@@ -128,7 +140,8 @@ export function think(g: Game, bot: Bot, dt: number) {
     g.say(bot, 'attack')
   } else if (marching.length) {
     // chi si è fermato per combattere riprende la marcia
-    const idle = free.filter(u => u.goal === null && Math.hypot(u.x - keep.x, u.y - keep.y) > 16 && UNITS[u.kind])
+    const idle = free.filter(u => u.goal === null && Math.hypot(u.x - keep.x, u.y - keep.y) > 16 &&
+      !s.sites?.some(w => Math.hypot(u.x - w.x, u.y - w.y) < 6))
     if (idle.length) g.order(idle.map(u => u.id), prey.x + 1, prey.y + 1, p, 'attacca')
   }
 }

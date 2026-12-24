@@ -4,7 +4,7 @@ import { idx, inside } from './path'
 import { at, C, ellipse, hash, line, poly, TH, TW, toWorld } from './draw'
 import { sprite } from './sprites'
 import { damage, flag, smoke } from './fx'
-import { GROUND_LEFT, GROUND_TOP, paintGround } from './ground'
+import { drawGround } from './ground'
 
 export { toWorld }
 export interface Camera { x: number; y: number; zoom: number }
@@ -17,15 +17,18 @@ export function toTile(cam: Camera, w: number, h: number, sx: number, sy: number
 }
 
 /** Colori dei due giocatori. */
-export const OWNER_COLOR = ['#3f9be8', '#f0a030']
+export const OWNER_COLOR = ['#3f9be8', '#f0a030', '#d9483b']
 export const colorOf = (owner: number) => OWNER_COLOR[owner] ?? '#ff4a3a'
 
 // --- sprite ---
-const HEIGHT: Record<BKind, number> = {
+export const HEIGHT: Record<BKind, number> = {
+  campo: 6,
   rocca: 112, casa: 64, boscaiolo: 48, cava: 46, orto: 16, caserma: 82, officina: 64, muro: 32, porta: 40, torre: 66,
 }
 const UNIT_SCALE = 1.3
 const TOWER_TOP = 45
+/** Altezza dei piedi di chi sta sulle mura. */
+const WALL_TOP = 30
 
 /** Direzione 0..7 nel piano di gioco: 0 = +x, 2 = +y. */
 const direction = (dx: number, dy: number) => (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8
@@ -67,7 +70,6 @@ interface Track { kind: UKind; x: number; y: number; walk: number; dir: number; 
 interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; color: string }
 interface Corpse { kind: UKind; x: number; y: number; age: number }
 
-let ground: HTMLCanvasElement | null = null
 let owner: Game | null = null
 let lastT = 0
 const tracks = new Map<number, Track>()
@@ -132,16 +134,33 @@ function update(g: Game, dt: number) {
   corpses = corpses.filter(k => k.age < 4)
 }
 
-const towerOf = (g: Game, x: number, y: number, owner?: number) =>
-  g.s.buildings.find(b => b.kind === 'torre' && (owner === undefined || !g.hostile(owner, b.owner)) &&
-    Math.hypot(b.x - x, b.y - y) <= 1.5)
+/** Quanto è sollevato chi sta in quella casella. */
+function liftAt(g: Game, x: number, y: number) {
+  const k = g.occ.get(idx(Math.round(x), Math.round(y)))?.kind
+  return k === 'muro' ? WALL_TOP : k === 'torre' ? TOWER_TOP : 0
+}
 
-/** Dove appare l'unità (piedi): gli arcieri vicini a una torre stanno in cima. */
-export function unitSpot(g: Game, u: Unit): { x: number; y: number; lift: number; tower?: Building } {
-  const tower = u.kind === 'arciere' || u.kind === 'balestriere' ? towerOf(g, u.x, u.y, u.owner) : undefined
-  if (!tower) { const [x, y] = toWorld(u.x, u.y); return { x, y, lift: 0 } }
-  const [x, y] = toWorld(tower.x, tower.y)
-  return { x: x + (u.id % 3 - 1) * 9, y: y - TOWER_TOP, lift: TOWER_TOP, tower }
+/** Dove appare l'unità (piedi). */
+export function unitSpot(g: Game, u: Unit): { x: number; y: number; lift: number } {
+  const lift = UNITS[u.kind].machine || UNITS[u.kind].mounted || !g.wallAt(idx(Math.round(u.x), Math.round(u.y)), u.owner)
+    ? 0 : liftAt(g, u.x, u.y)
+  const [x, y] = toWorld(u.x, u.y)
+  return { x, y: y - lift, lift }
+}
+
+/** Il campo di Marte: terra battuta, staccionata e stendardi. */
+function field(c: C, b: Building, t: number, color: string) {
+  const n = BUILDINGS.campo.size, x0 = b.x - .5, y0 = b.y - .5
+  const corners = [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)]
+  poly(c, corners, '#8f784caa')
+  corners.forEach((p, i) => line(c, p, corners[(i + 1) % 4], '#d9c08c99', 1.5))
+  for (let i = 0; i <= n; i++)
+    for (const [px, py] of [at(x0 + i, y0), at(x0, y0 + i), at(x0 + n, y0 + i), at(x0 + i, y0 + n)])
+      line(c, [px, py], [px, py - 7], '#4d3620', 3)
+  for (const [px, py] of [at(x0, y0 + n), at(x0 + n, y0)]) {
+    line(c, [px, py], [px, py - 34], '#4d3620', 3)
+    flag(c, px, py - 34, t, color)
+  }
 }
 
 const barHeight = (kind: UKind, d: UDef) =>
@@ -191,17 +210,23 @@ function bar(c: C, x: number, y: number, f: number) {
   c.fillStyle = f > .5 ? '#7bd14f' : '#e8572c'; c.fillRect(x - 12, y, 24 * Math.max(0, f), 3)
 }
 
-export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghost: Ghost | null, t: number) {
+export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghost: Ghost | null, t: number,
+  focus: Building | null = null) {
   if (owner !== g) { tracks.clear(); known.clear(); particles = []; corpses = []; lastT = 0 }
   const dt = Math.max(0, Math.min(.1, t - lastT))
   update(g, dt)
   owner = g; lastT = t
-  ground ??= paintGround(g.terrain)
 
   c.setTransform(dpr, 0, 0, dpr, 0, 0)
   c.fillStyle = '#17130f'; c.fillRect(0, 0, w, h)
   c.translate(w / 2, h / 2); c.scale(cam.zoom, cam.zoom); c.translate(-cam.x, -cam.y)
-  c.drawImage(ground, GROUND_LEFT, GROUND_TOP)
+  drawGround(c, g.terrain, cam.x - w / 2 / cam.zoom, cam.y - h / 2 / cam.zoom, w / cam.zoom, h / cam.zoom)
+  for (const b of g.s.buildings)
+    if (b.kind === 'campo') field(c, b, t, g.s.mode !== 'solo' ? colorOf(b.owner) : '#c65a24')
+  if (focus) {
+    const n = BUILDINGS[focus.kind].size, x0 = focus.x - .5, y0 = focus.y - .5
+    poly(c, [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)], '#ffe66d55')
+  }
 
   const visible = (x: number, y: number) => {
     const [wx, wy] = toWorld(x, y)
@@ -232,13 +257,12 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     const k = g.occ.get(idx(x, y))?.kind
     return inside(x, y) && (k === 'muro' || k === 'porta' || k === 'torre')
   }
-  const enemies = g.s.units.filter(u => UNITS[u.kind].enemy)
   for (const b of g.s.buildings) {
     const d = BUILDINGS[b.kind], n = d.size
-    if (!visible(b.x, b.y)) continue
+    if (b.kind === 'campo' || !visible(b.x, b.y)) continue
     items.push([b.x + b.y + (n - 1), () => {
       const links = [wallish(b.x - 1, b.y), wallish(b.x, b.y - 1), wallish(b.x + 1, b.y), wallish(b.x, b.y + 1)]
-      const hit = enemies.some(u => u.cd > UNITS[u.kind].cooldown - .2 &&
+      const hit = g.s.units.some(u => u.cd > UNITS[u.kind].cooldown - .2 && g.hostile(u.owner, b.owner) &&
         u.x > b.x - 1.2 && u.x < b.x + n + .2 && u.y > b.y - 1.2 && u.y < b.y + n + .2)
       const [ox, oy] = toWorld(b.x, b.y)
       const duo = g.s.mode !== 'solo'
@@ -268,8 +292,8 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   }
 
   for (const u of g.s.units) {
-    const { tower } = unitSpot(g, u)
-    const depth = tower ? tower.x + tower.y + .1 : u.x + u.y + .1
+    const { lift } = unitSpot(g, u)
+    const depth = (lift ? Math.round(u.x) + Math.round(u.y) : u.x + u.y) + .1
     items.push([depth, () => unit(c, g, u, t, selected.has(u.id))])
   }
   for (const k of corpses)
@@ -292,8 +316,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   for (const s of g.shots) {
     const f = 1 - s.t / s.max
     let [ax, ay] = toWorld(s.x1, s.y1)
-    const tower = s.kind === 'arciere' || s.kind === 'balestriere' ? towerOf(g, s.x1, s.y1) : undefined
-    if (tower) { [ax, ay] = toWorld(tower.x, tower.y); ay -= TOWER_TOP }
+    ay -= liftAt(g, s.x1, s.y1)
     const [bx, by] = toWorld(s.x2, s.y2)
     const stone = s.kind === 'catapulta' || s.kind === 'trabucco' || s.kind === 'mangano' || s.kind === 'fromboliere'
     const arc = s.kind === 'balista' || s.kind === 'balestriere' ? 6 : s.max > SHOT_TIME ? 90 : 26
@@ -317,7 +340,10 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     ellipse(c, x, hash(i, 2) * MAP * TH, 220 + i * 30, 90 + i * 12, '#00000012')
   }
 
-  if (ghost) {
+  if (ghost?.kind === 'campo') {
+    const n = BUILDINGS.campo.size, x0 = ghost.x - .5, y0 = ghost.y - .5
+    poly(c, [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)], ghost.ok ? '#8fe36a88' : '#e8572c99')
+  } else if (ghost) {
     const n = BUILDINGS[ghost.kind].size
     const x0 = ghost.x - .5, y0 = ghost.y - .5
     poly(c, [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)], ghost.ok ? '#8fe36a88' : '#e8572c99')

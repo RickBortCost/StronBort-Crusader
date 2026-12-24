@@ -9,21 +9,20 @@ npm test
 npm run build   # dist/
 ```
 
-**Obiettivo:** resistere a 8 ondate senza perdere la rocca.
+**Obiettivo:** abbattere la rocca avversaria (*Conquista*, contro il computer, o in due). *Assedio a ondate*: resistere a 8 ondate.
 
 | Azione | PC | Mobile |
 |---|---|---|
-| Spostare la vista | trascinare, WASD, frecce | trascinare (con Muro o Demolisci: due dita) |
+| Spostare la vista | trascinare col destro, WASD, frecce | trascinare (con Muro o Demolisci: due dita) |
 | Zoom | rotella | pizzico |
 | Costruire | scegliere e cliccare | scegliere e toccare |
-| Muovere soldati | clic sul soldato o "Esercito", poi sulla mappa | uguale |
-| Annullare | Esc o clic destro | ritoccare il pulsante |
+| Azioni di un edificio | clic sinistro | tocco |
+| Selezionare soldati | clic o riquadro col sinistro (Maiusc aggiunge) | tocco |
+| Muovere / attaccare | clic destro | tocco sulla destinazione |
 | Menu / pausa | Esc, P | pulsanti in alto |
 | Categorie / rocca | 1-5 / spazio | schede / minimappa |
 
-Tre gradi di difficoltà. Dal menu Opzioni: velocità e minimappa.
-
-Arcieri vicino a una torre hanno più gittata. Senza pane o con tasse alte la gente se ne va.
+Le reclute si schierano al **campo di Marte**. I soldati a piedi salgono su **mura e torri**: lassù tirano più lontano e sono riparati. Senza pane o con tasse alte la gente se ne va.
 
 ## Grafica
 
@@ -36,7 +35,7 @@ python tools/render_sprites.py
 
 ## Multigiocatore (2 giocatori)
 
-Modalità **cooperativa** (insieme contro le ondate) o **sfida** (abbatti la rocca avversaria). L'host esegue la partita; l'ospite invia i comandi. Se l'ospite si scollega la partita si ferma e può riprendere. Le partite in rete non vengono salvate.
+Modalità **cooperativa** (insieme contro il computer) o **sfida** (abbatti la rocca avversaria). L'host esegue la partita; l'ospite invia i comandi. Se l'ospite si scollega la partita si ferma e può riprendere. Le partite in rete non vengono salvate.
 
 ### LAN / Wi-Fi
 

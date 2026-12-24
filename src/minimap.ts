@@ -1,4 +1,5 @@
 import { BUILDINGS, MAP } from './data'
+import type { Terrain } from './game'
 import type { Game } from './game'
 import { idx } from './path'
 import { C, TH, TW } from './draw'
@@ -6,17 +7,30 @@ import { Camera, colorOf } from './render'
 
 const COLOR = { erba: '#5d7f3a', acqua: '#2f6690', bosco: '#2c5222', roccia: '#8a867c' }
 
+/** Il terreno non cambia: si disegna una volta sola. */
+const layers = new WeakMap<Terrain[], HTMLCanvasElement>()
+function terrainLayer(terrain: Terrain[]) {
+  let cv = layers.get(terrain)
+  if (cv) return cv
+  cv = document.createElement('canvas')
+  cv.width = cv.height = MAP
+  const c = cv.getContext('2d')!
+  for (let y = 0; y < MAP; y++)
+    for (let x = 0; x < MAP; x++) {
+      c.fillStyle = COLOR[terrain[idx(x, y)]]
+      c.fillRect(x, y, 1, 1)
+    }
+  layers.set(terrain, cv)
+  return cv
+}
+
 /** Minimappa a rombo, orientata come la vista principale. */
 export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: number) {
   const { width: w, height: h } = c.canvas
   c.setTransform(1, 0, 0, 1, 0, 0)
   c.clearRect(0, 0, w, h)
   c.setTransform(w / (MAP * 2), h / (MAP * 2), -w / (MAP * 2), h / (MAP * 2), w / 2, 0)
-  for (let y = 0; y < MAP; y++)
-    for (let x = 0; x < MAP; x++) {
-      c.fillStyle = COLOR[g.terrain[idx(x, y)]]
-      c.fillRect(x, y, 1.05, 1.05)
-    }
+  c.drawImage(terrainLayer(g.terrain), 0, 0)
   for (const b of g.s.buildings) {
     const n = BUILDINGS[b.kind].size
     c.fillStyle = g.s.mode !== 'solo' ? colorOf(b.owner) : b.kind === 'muro' || b.kind === 'torre' || b.kind === 'porta' ? '#eee6d0' : '#e8a04c'

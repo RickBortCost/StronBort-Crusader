@@ -7,13 +7,13 @@ const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds * 20; i+
 describe('gioco', () => {
   it('costruisce e paga', () => {
     const g = new Game()
-    expect(g.build('casa', 22, 18)).toBe(true)
+    expect(g.build('casa', 52, 52)).toBe(true)
     expect(g.s.players[0].res.legno).toBe(80)
-    expect(g.build('casa', 22, 18)).toBe(false)
+    expect(g.build('casa', 52, 52)).toBe(false)
   })
 
   it('richiede il bosco per il boscaiolo', () => {
-    expect(new Game().buildError('boscaiolo', 22, 22)).toMatch(/bosco/)
+    expect(new Game().buildError('boscaiolo', 60, 60)).toMatch(/bosco/)
   })
 
   it('senza difese la rocca cade', () => {
@@ -25,7 +25,7 @@ describe('gioco', () => {
   it('i nemici sfondano un recinto chiuso', () => {
     const g = new Game()
     g.s.players[0].res.pietra = 999
-    for (let i = 16; i <= 22; i++) for (const [x, y] of [[i, 16], [i, 22], [16, i], [22, i]]) g.build('muro', x, y)
+    for (let i = 44; i <= 50; i++) for (const [x, y] of [[i, 44], [i, 50], [44, i], [50, i]]) g.build('muro', x, y)
     const walls = g.s.buildings.length
     run(g, FIRST_WAVE + 120)
     expect(g.s.buildings.length).toBeLessThan(walls)
@@ -35,16 +35,16 @@ describe('gioco', () => {
     const g = new Game()
     g.s.players[0].res.pietra = g.s.players[0].res.legno = 999
     g.s.timer = 1e9
-    for (let i = 24; i <= 28; i++) for (const [x, y] of [[i, 16], [i, 20], [24, i - 8], [28, i - 8]]) g.build('muro', x, y)
-    const u = g.spawn('lanciere', 26, 18)
-    g.order([u.id], 26, 22)
+    for (let i = 24; i <= 28; i++) for (const [x, y] of [[i, 30], [i, 34], [24, i + 6], [28, i + 6]]) g.build('muro', x, y)
+    const u = g.spawn('lanciere', 26, 32)
+    g.order([u.id], 26, 36)
     run(g, 20)
-    expect([u.x, u.y]).toEqual([26, 18])
-    g.demolish(26, 20)
-    g.build('porta', 26, 20)
-    g.order([u.id], 26, 22)
+    expect(u.y).toBeLessThan(34)
+    g.demolish(26, 34)
+    g.build('porta', 26, 34)
+    g.order([u.id], 26, 36)
     run(g, 20)
-    expect([u.x, u.y]).toEqual([26, 22])
+    expect([u.x, u.y]).toEqual([26, 36])
   })
 
   it('si vince dopo l\'ultima ondata', () => {
@@ -54,11 +54,65 @@ describe('gioco', () => {
     expect(g.s.over).toBe('vittoria')
   })
 
+  it('mai due soldati nella stessa casella', () => {
+    const g = new Game()
+    g.s.timer = 1e9
+    const ids = Array.from({ length: 30 }, (_, i) => g.spawn('lanciere', 20 + (i % 6), 30 + Math.floor(i / 6)).id)
+    g.order(ids, 40, 40)
+    for (let i = 0; i < 600; i++) {
+      g.tick(0.05)
+      expect(new Set(g.s.units.map(u => u.tile)).size).toBe(30)
+    }
+    expect(g.s.units.filter(u => Math.hypot(u.x - 40, u.y - 40) < 6)).toHaveLength(30)
+  })
+
+  it('si sale sulle mura, si tira più lontano e la mischia non arriva', () => {
+    const g = new Game()
+    g.s.timer = 1e9
+    g.s.players[0].res.pietra = 999
+    for (let i = 24; i <= 28; i++) g.build('muro', i, 30)
+    const a = g.spawn('arciere', 26, 33)
+    g.order([a.id], 26, 30)
+    run(g, 20)
+    expect([a.x, a.y]).toEqual([26, 30])
+    const foe = g.spawn('predone', 26, 29)
+    run(g, 3)
+    expect(a.hp).toBe(40)
+    expect(foe.hp).toBeLessThan(55)
+  })
+
+  it('con un ordine sul muro si riempiono prima le mura', () => {
+    const g = new Game()
+    g.s.timer = 1e9
+    g.s.players[0].res.pietra = 999
+    for (let i = 24; i <= 30; i++) g.build('muro', i, 30)
+    const ids = Array.from({ length: 6 }, (_, i) => g.spawn('arciere', 24 + i, 34).id)
+    g.order(ids, 26, 30)
+    run(g, 30)
+    expect(g.s.units.map(u => u.y)).toEqual([30, 30, 30, 30, 30, 30])
+  })
+
+  it('un soldato fermo va incontro al nemico avvistato', () => {
+    const g = new Game(undefined, 'normale', 'sfida')
+    const u = g.spawn('spadaccino', 25, 30)
+    const foe = g.spawn('arciere', 33, 30, 1)
+    run(g, 12)
+    expect(foe.hp).toBeLessThan(40)
+    expect(u.hp).toBeGreaterThan(0)
+  })
+
+  it('il computer costruisce, recluta e conquista', () => {
+    const g = new Game(undefined, 'difficile', 'conquista')
+    run(g, 900)
+    expect(g.s.over).toBe('vittoria')
+    expect(g.s.winner).toBe(1)
+  }, 60000)
+
   it('lo stato salvato si ricarica', () => {
     const g = new Game()
-    g.build('casa', 22, 18)
+    g.build('casa', 52, 52)
     const h = new Game(JSON.parse(JSON.stringify(g.s)))
-    expect(h.buildError('casa', 22, 18)).not.toBeNull()
+    expect(h.buildError('casa', 52, 52)).not.toBeNull()
   })
 })
 
@@ -74,7 +128,7 @@ describe('esercito', () => {
   it('le macchine richiedono l\'officina e più abitanti', () => {
     const g = rich()
     expect(g.recruit('catapulta')).toMatch(/Officina/)
-    g.build('officina', 22, 18)
+    g.build('officina', 52, 52)
     expect(g.recruit('catapulta')).toBeNull()
     expect(g.crewUsed()).toBe(3)
   })
@@ -97,15 +151,15 @@ describe('esercito', () => {
 
   it('il mangano demolisce a distanza', () => {
     const g = rich()
-    g.spawn('mangano', 14, 19)
+    g.spawn('mangano', 42, 47)
     g.tick(0.05)
-    expect(g.s.buildings[0].hp).toBe(1500 - 80)
+    expect(g.s.buildings.find(b => b.kind === 'rocca')!.hp).toBe(1500 - 80)
   })
 
   it('la torre d\'assedio apre un passaggio sul muro', () => {
     const g = rich()
-    for (let i = 16; i <= 22; i++) for (const [x, y] of [[i, 16], [i, 22], [16, i], [22, i]]) g.build('muro', x, y)
-    g.spawn('torreassedio', 19, 27)
+    for (let i = 44; i <= 50; i++) for (const [x, y] of [[i, 44], [i, 50], [44, i], [50, i]]) g.build('muro', x, y)
+    g.spawn('torreassedio', 47, 55)
     run(g, 20)
     expect(g.s.buildings.some(b => b.ramp)).toBe(true)
     expect(g.s.units.length).toBe(0)

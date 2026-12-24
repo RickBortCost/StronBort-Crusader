@@ -1,1 +1,22 @@
-# StronBort-Crusader
+# Regni di Brace
+
+Gioco originale di castelli e assedi per browser (PC e mobile). Nome del repository provvisorio.
+
+```bash
+npm install
+npm run dev     # sviluppo
+npm test
+npm run build   # dist/
+```
+
+**Obiettivo:** resistere a 8 ondate senza perdere la rocca.
+
+| Azione | PC | Mobile |
+|---|---|---|
+| Spostare la vista | trascinare, WASD, frecce | trascinare (con Muro o Demolisci: due dita) |
+| Zoom | rotella | pizzico |
+| Costruire | scegliere e cliccare | scegliere e toccare |
+| Muovere soldati | clic sul soldato o "Esercito", poi sulla mappa | uguale |
+| Annullare | Esc o clic destro | ritoccare il pulsante |
+
+Arcieri vicino a una torre hanno più gittata. Senza pane o con tasse alte la gente se ne va.

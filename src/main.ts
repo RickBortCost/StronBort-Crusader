@@ -1,6 +1,6 @@
 import { BUILDINGS, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, BKind, UKind, Cost } from './data'
-import { Command, Game, KEEPS, Mode, State } from './game'
-import { Camera, draw, toTile, toWorld, unitSpot } from './render'
+import { Building, Command, Game, KEEPS, Mode, State } from './game'
+import { Camera, draw, HEIGHT, toTile, toWorld, unitSpot } from './render'
 import { drawMinimap, minimapToWorld } from './minimap'
 import { icon, Icon } from './icons'
 import { Link, lanLink, rtcHost, rtcJoin, roomCode } from './net'
@@ -22,14 +22,20 @@ let back = null as Screen
 let tool: BKind | 'demolisci' | null = null
 let hover: [number, number] | null = null
 const selected = new Set<number>()
+/** Edificio di cui è aperto il riquadro. */
+let focus: number | null = null
+/** Modalità della prossima partita in solitaria. */
+let newMode: Mode = 'conquista'
 let paused = false
 let showMap = true
-const cam: Camera = { x: toWorld(19, 19)[0], y: toWorld(19, 19)[1], zoom: innerWidth < 700 ? 0.85 : 1.3 }
+const cam: Camera = { x: 0, y: 0, zoom: innerWidth < 700 ? 0.85 : 1.2 }
 
 function load(): Game | null {
   try {
     const raw = localStorage.getItem(SAVE)
-    return raw ? new Game(JSON.parse(raw)) : null
+    const state = raw ? JSON.parse(raw) : null
+    // i salvataggi della mappa piccola non si possono più caricare
+    return state?.v === 2 ? new Game(state) : null
   } catch { return null }
 }
 // --- multigiocatore ---
@@ -44,6 +50,7 @@ let attempt = 0
 
 const me = () => net?.role === 'client' && game.s.players.length > 1 ? 1 : 0
 function centre() {
+  focus = null
   const [x, y] = KEEPS[game.s.mode][me()]
   ;[cam.x, cam.y] = toWorld(x + 1, y + 1)
 }
@@ -187,9 +194,17 @@ function button(parent: string, text: string, sub: string, onClick: (b: HTMLButt
 
 // --- pannello di comando ---
 const toolButtons = new Map<string, HTMLButtonElement>()
+/** Pulsanti da oscurare quando mancano le risorse. */
+const priced: { b: HTMLButtonElement; ok: () => boolean }[] = []
+const canRecruit = (kind: UKind) => {
+  const d = UNITS[kind], p = game.s.players[me()]
+  return game.canAfford(d.cost, me()) && p.pop - game.workers(me()) - game.crewUsed(me()) >= (d.crew ?? 1) &&
+    game.s.buildings.some(b => b.owner === me() && b.kind === d.from)
+}
 function setTool(t: typeof tool) {
   tool = tool === t ? null : t
   hover = null
+  if (tool) focus = null
   for (const [k, b] of toolButtons) b.classList.toggle('on', k === tool)
 }
 
@@ -197,7 +212,7 @@ const CATEGORIES = [
   { id: 'castello', name: 'Castello', tools: ['muro', 'porta', 'torre', 'casa'] },
   { id: 'industria', name: 'Industria', tools: ['boscaiolo', 'cava'] },
   { id: 'cibo', name: 'Cibo', tools: ['orto'] },
-  { id: 'esercito', name: 'Esercito', tools: ['caserma'] },
+  { id: 'esercito', name: 'Esercito', tools: ['caserma', 'campo'] },
   { id: 'macchine', name: 'Macchine', tools: ['officina'] },
 ] as const
 
@@ -214,13 +229,16 @@ CATEGORIES.forEach((cat, i) => {
   row.id = 'cat-' + cat.id
   row.className = 'row'
   $('rows').append(row)
-  for (const k of cat.tools)
-    toolButtons.set(k, button(row.id, BUILDINGS[k].name, price(BUILDINGS[k].cost), () => setTool(k)))
+  for (const k of cat.tools) {
+    const b = button(row.id, BUILDINGS[k].name, price(BUILDINGS[k].cost), () => setTool(k))
+    toolButtons.set(k, b)
+    priced.push({ b, ok: () => game.canAfford(BUILDINGS[k].cost, me()) })
+  }
 })
 for (const [k, d] of Object.entries(UNITS)) {
   if (d.enemy) continue
   const row = d.from === 'officina' ? 'cat-macchine' : 'cat-esercito'
-  button(row, '+ ' + d.name, price(d.cost), () => act({ k: 'recruit', kind: k as UKind }))
+  priced.push({ b: button(row, '+ ' + d.name, price(d.cost), () => act({ k: 'recruit', kind: k as UKind })), ok: () => canRecruit(k as UKind) })
 }
 function selectArmy() {
   setTool(null)
@@ -230,6 +248,92 @@ button('cat-esercito', 'Tutti', 'seleziona', selectArmy)
 button('cat-macchine', 'Tutti', 'seleziona', selectArmy)
 toolButtons.set('demolisci', button('tabs', 'Demolisci', '', () => setTool('demolisci')))
 openTab(0)
+
+// --- riquadro dell'edificio ---
+const popup = $('popup')
+let popupKey = ''
+let popupLive: (() => void)[] = []
+const focused = () => game.s.buildings.find(b => b.id === focus) ?? null
+
+function fillPopup(b: Building) {
+  const d = BUILDINGS[b.kind], mine = b.owner === me()
+  popup.innerHTML = `<header><h2></h2></header>`
+  popup.querySelector('h2')!.textContent = mine ? d.name : `${d.name} (nemico)`
+  const add = (parent: Element, html: string, onClick: () => void, ok?: () => boolean) => {
+    const btn = document.createElement('button')
+    btn.innerHTML = html
+    btn.onclick = onClick
+    parent.append(btn)
+    if (ok) popupLive.push(() => btn.classList.toggle('poor', !ok()))
+    return btn
+  }
+  add(popup.querySelector('header')!, '✕', () => focus = null).setAttribute('aria-label', 'Chiudi')
+  const text = (value: () => string) => {
+    const p = document.createElement('p')
+    popup.append(p)
+    popupLive.push(() => p.textContent = value())
+  }
+  text(() => `Resistenza ${Math.ceil(b.hp)}/${d.hp}`)
+  if (!mine) return
+  const grid = document.createElement('div')
+  grid.className = 'grid'
+  const troops = (from: BKind) => {
+    for (const [k, u] of Object.entries(UNITS))
+      if (!u.enemy && u.from === from)
+        add(grid, `${u.name}<small>${price(u.cost)}${u.crew ? ` · ${icon('abitanti')}${u.crew}` : ''}</small>`,
+          () => act({ k: 'recruit', kind: k as UKind }), () => canRecruit(k as UKind))
+  }
+  const free = () => Math.max(0, Math.floor(game.s.players[me()].pop - game.workers(me()) - game.crewUsed(me())))
+  switch (b.kind) {
+    case 'caserma':
+    case 'officina':
+      text(() => `Abitanti liberi: ${free()}`)
+      troops(b.kind)
+      break
+    case 'campo':
+      text(() => `Soldati: ${game.soldiers(me()).length}. Le reclute si schierano qui.`)
+      add(grid, 'Adunata<small>tutto l’esercito qui</small>', () =>
+        act({ k: 'order', ids: game.soldiers(me()).map(u => u.id), x: b.x + 2, y: b.y + 2 }))
+      add(grid, 'Seleziona<small>tutto l’esercito</small>', () => { selectArmy(); focus = null })
+      break
+    case 'rocca':
+      text(() => `Abitanti ${Math.floor(game.s.players[me()].pop)}/${game.housing(me())} · animo ${Math.floor(game.s.players[me()].morale)}`)
+      add(grid, `Tasse<small>${TAXES[game.s.players[me()].tax]}</small>`, () => {
+        const v = (game.s.players[me()].tax + 1) % 4
+        act({ k: 'tax', v })
+        game.s.players[me()].tax = v
+        popupKey = ''
+      })
+      break
+    case 'casa':
+      text(() => '+6 abitanti')
+      break
+    case 'boscaiolo':
+    case 'cava':
+    case 'orto':
+      text(() => `${b.active ? 'Al lavoro' : 'Fermo: mancano abitanti liberi'} · ${d.workers} operai · +${d.rate} ${d.produces}/s`)
+      break
+    case 'muro':
+    case 'torre':
+      text(() => `Seleziona i soldati e clicca destro (o tocca) qui per farli salire. Lassù: più gittata e riparo.`)
+      add(grid, 'Guarnigione<small>manda i selezionati</small>', () => {
+        if (!selected.size) return toast('Seleziona prima dei soldati')
+        act({ k: 'order', ids: [...selected], x: b.x, y: b.y })
+      }, () => selected.size > 0)
+      break
+  }
+  if (b.kind !== 'rocca') add(grid, 'Demolisci', () => { act({ k: 'demolish', x: b.x, y: b.y }); focus = null })
+  popup.append(grid)
+}
+
+function updatePopup() {
+  const b = screen || game.s.over ? null : focused()
+  popup.hidden = !b
+  if (!b) { popupKey = ''; return }
+  const key = `${b.id}:${b.owner === me()}`
+  if (key !== popupKey) { popupKey = key; popupLive = []; fillPopup(b) }
+  popupLive.forEach(f => f())
+}
 
 // --- menu ---
 function show(next: Screen) {
@@ -241,7 +345,7 @@ function show(next: Screen) {
 
 function start(difficulty: Difficulty) {
   if (net) leave()
-  game = new Game(undefined, difficulty)
+  game = new Game(undefined, difficulty, newMode)
   hasGame = true
   setPaused(false)
   selected.clear()
@@ -289,7 +393,7 @@ function renderLobby() {
     menuButton('Partecipa', () => { lobby.status = lobby.offer = lobby.answer = ''; show('partecipa') })
     menuButton('Indietro', () => show('titolo'))
   } else if (screen === 'ospita') {
-    choice('Modalità', lobby.mode === 'coop' ? 'cooperativa: insieme contro le ondate' : 'sfida: abbatti la rocca avversaria',
+    choice('Modalità', lobby.mode === 'coop' ? 'cooperativa: insieme contro il computer' : 'sfida: abbatti la rocca avversaria',
       () => lobby.mode = lobby.mode === 'coop' ? 'sfida' : 'coop')
     if (lobby.mode === 'coop') choice('Grado', DIFFICULTY[lobby.difficulty].name, () => {
       const all = Object.keys(DIFFICULTY) as Difficulty[]
@@ -359,14 +463,15 @@ function renderMenu() {
 
   if (screen === 'titolo') {
     if (hasGame) menuButton('Continua', () => show(null))
-    menuButton('Nuovo assedio', () => show('difficolta'))
+    menuButton('Nuova conquista', () => { newMode = 'conquista'; show('difficolta') }, 'abbatti la rocca del computer')
+    menuButton('Assedio a ondate', () => { newMode = 'solo'; show('difficolta') }, 'solo difesa')
     // data-solo: pagine che bloccano rete e WebRTC
     if (!('solo' in document.documentElement.dataset)) menuButton('Multigiocatore', () => show('multi'))
     menuButton('Come si gioca', () => show('aiuto'))
     menuButton('Opzioni', () => show('opzioni'))
   } else if (screen === 'difficolta') {
     for (const [k, d] of Object.entries(DIFFICULTY))
-      menuButton(d.name, () => start(k as Difficulty), d.about)
+      menuButton(d.name, () => start(k as Difficulty), newMode === 'solo' ? '' : d.about)
     menuButton('Indietro', () => show('titolo'))
   } else if (screen === 'pausa') {
     menuButton('Riprendi', () => show(null))
@@ -374,11 +479,13 @@ function renderMenu() {
     menuButton('Opzioni', () => show('opzioni'))
     menuButton(net ? 'Abbandona la partita' : 'Menu principale', () => { if (net) leave(); else save(); show('titolo') })
   } else if (screen === 'aiuto') {
-    paragraph(`Resisti a ${WAVES} ondate senza perdere la rocca.`)
+    paragraph(`Conquista, cooperativa e sfida: abbatti la rocca avversaria senza perdere la tua. Assedio: resisti a ${WAVES} ondate.`)
     paragraph('Boscaioli e cave vanno vicino a bosco e roccia. Gli orti danno pane: senza, la gente se ne va. Le case aumentano gli abitanti.')
     paragraph('Picchieri contro la cavalleria, balestrieri contro le corazze. Le macchine escono dall\'Officina e richiedono più abitanti. Ferma le torri d\'assedio prima che raggiungano le mura.')
-    paragraph('Con una caserma recluti soldati. Tocca un soldato (o "Tutti"), poi la destinazione. Gli arcieri vicino a una torre hanno più gittata.')
-    paragraph('PC: WASD o frecce per la vista, rotella per lo zoom, 1-5 categorie, spazio sulla rocca, P pausa, Esc annulla o menu. Mobile: trascina e pizzica.')
+    paragraph('Clicca un edificio per le sue azioni: caserma e officina reclutano. Le reclute si schierano al campo di Marte.')
+    paragraph('I soldati salgono su mura e torri: ordina loro di andarci. Lassù tirano più lontano e sono riparati.')
+    paragraph('PC: clic sinistro o riquadro per selezionare, clic destro per muovere e attaccare; trascina col destro (o WASD) per la vista, rotella per lo zoom, spazio sulla rocca, P pausa.')
+    paragraph('Telefono: tocca un soldato, poi la destinazione; trascina e pizzica per la vista.')
     menuButton('Indietro', () => show(back))
   } else if (screen === 'opzioni') {
     menuButton('Velocità', () => { speed = speed === 1 ? 2 : speed === 2 ? 0.5 : 1; renderMenu() }, `×${speed}`)
@@ -406,7 +513,7 @@ $('again').onclick = () => {
   if (net?.role === 'host') {
     game = new Game(undefined, game.s.difficulty, game.s.mode)
     selected.clear(); centre(); sendState()
-  } else if (!net) { hasGame = false; game = new Game(); show('difficolta') }
+  } else if (!net) { newMode = game.s.mode; hasGame = false; game = new Game(); show('difficolta') }
 }
 
 const mini = $('minimap') as HTMLCanvasElement
@@ -415,10 +522,42 @@ function minimapMove(e: PointerEvent) {
   const r = mini.getBoundingClientRect()
   ;[cam.x, cam.y] = minimapToWorld((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height)
 }
-mini.onpointerdown = e => { mini.setPointerCapture(e.pointerId); minimapMove(e) }
+mini.onpointerdown = e => {
+  const r = mini.getBoundingClientRect()
+  // destro sulla minimappa: l'esercito selezionato marcia lì
+  if (e.button === 2) {
+    const [wx, wy] = minimapToWorld((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height)
+    const x = Math.round(wx / 64 + wy / 32), y = Math.round(wy / 32 - wx / 64)
+    if (selected.size) act({ k: 'order', ids: [...selected], x, y })
+    return
+  }
+  mini.setPointerCapture(e.pointerId); minimapMove(e)
+}
 mini.onpointermove = e => { if (mini.hasPointerCapture(e.pointerId)) minimapMove(e) }
+mini.oncontextmenu = e => e.preventDefault()
 
-function tileAt(e: PointerEvent) { return toTile(cam, innerWidth, innerHeight, e.clientX, e.clientY) }
+function tileAt(e: { clientX: number; clientY: number }) { return toTile(cam, innerWidth, innerHeight, e.clientX, e.clientY) }
+
+/** L'edificio sotto il puntatore, contando anche la sua altezza. */
+function buildingAt(e: PointerEvent): Building | null {
+  for (let z = 100; z >= 0; z -= 10) {
+    const [x, y] = tileAt({ clientX: e.clientX, clientY: e.clientY + z * cam.zoom })
+    const b = x >= 0 && y >= 0 && x < MAP && y < MAP ? game.occ.get(y * MAP + x) : undefined
+    if (b && HEIGHT[b.kind] >= z) return b
+  }
+  return null
+}
+
+const toScreen = (x: number, y: number): [number, number] =>
+  [(x - cam.x) * cam.zoom + innerWidth / 2, (y - cam.y) * cam.zoom + innerHeight / 2]
+
+function unitAt(e: PointerEvent) {
+  return game.soldiers(me()).find(u => {
+    const spot = unitSpot(game, u)
+    const [sx, sy] = toScreen(spot.x, spot.y)
+    return Math.abs(e.clientX - sx) < 16 * cam.zoom && e.clientY > sy - 30 * cam.zoom && e.clientY < sy + 8 * cam.zoom
+  })
+}
 
 /** Casella d'angolo tale che l'edificio sia centrato sul puntatore. */
 function anchor(kind: BKind, [x, y]: [number, number]): [number, number] {
@@ -438,29 +577,54 @@ function place(t: [number, number], quiet = false) {
   else if (!quiet) toast(err)
 }
 
+/** Muove o attacca con i selezionati. */
+function command(e: PointerEvent) {
+  if (!selected.size) return
+  const b = buildingAt(e)
+  // sull'edificio conta il suo volume; altrimenti la casella a terra
+  const [x, y] = b && b.kind !== 'campo' ? [b.x, b.y] : tileAt(e)
+  act({ k: 'order', ids: [...selected], x, y })
+  focus = null
+}
+
 function tap(e: PointerEvent) {
-  const t = tileAt(e)
-  if (tool) return place(t)
-  const wx = (e.clientX - innerWidth / 2) / cam.zoom + cam.x
-  const wy = (e.clientY - innerHeight / 2) / cam.zoom + cam.y
-  const hit = game.soldiers(me()).find(u => {
-    const { x: ux, y: uy } = unitSpot(game, u)
-    return Math.abs(wx - ux) < 16 && wy > uy - 30 && wy < uy + 8
-  })
+  if (tool) return place(tileAt(e))
+  const hit = unitAt(e)
   if (hit) {
     if (!e.shiftKey) selected.clear()
     selected.add(hit.id)
-  } else if (selected.size) act({ k: 'order', ids: [...selected], x: t[0], y: t[1] })
+    focus = null
+    return
+  }
+  const b = buildingAt(e)
+  const touch = e.pointerType !== 'mouse'
+  // al tocco, con soldati selezionati, un tocco è un ordine (tranne sui propri edifici che non si salgono)
+  if (touch && selected.size && !(b && b.owner === me() && b.kind !== 'muro' && b.kind !== 'torre' && b.kind !== 'campo' && b.kind !== 'porta'))
+    return command(e)
+  focus = b?.id ?? null
+  if (!touch && !e.shiftKey) selected.clear()
+}
+
+/** Selezione a riquadro. */
+function boxSelect(x0: number, y0: number, x1: number, y1: number, add: boolean) {
+  if (!add) selected.clear()
+  for (const u of game.soldiers(me())) {
+    const spot = unitSpot(game, u)
+    const [sx, sy] = toScreen(spot.x, spot.y - 12)
+    if (sx >= Math.min(x0, x1) && sx <= Math.max(x0, x1) && sy >= Math.min(y0, y1) && sy <= Math.max(y0, y1)) selected.add(u.id)
+  }
+  focus = null
 }
 
 // --- puntatore: mouse e tocco ---
-const pointers = new Map<number, { x: number; y: number; sx: number; sy: number; button: number }>()
+const pointers = new Map<number, { x: number; y: number; sx: number; sy: number; button: number; mouse: boolean }>()
 let dragged = false
 const painting = () => tool === 'muro' || tool === 'demolisci'
+const boxing = (p: { button: number; mouse: boolean }) => p.mouse && p.button === 0 && !tool
 
 canvas.onpointerdown = e => {
   canvas.setPointerCapture(e.pointerId)
-  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, button: e.button })
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, button: e.button, mouse: e.pointerType === 'mouse' })
   if (pointers.size === 1) dragged = false
   else dragged = true
 }
@@ -468,6 +632,7 @@ canvas.onpointerdown = e => {
 canvas.onpointermove = e => {
   const p = pointers.get(e.pointerId)
   if (tool) hover = tileAt(e)
+  else canvas.style.cursor = unitAt(e) || buildingAt(e) ? 'pointer' : 'default'
   if (!p) return
   const before = [...pointers.values()].map(q => ({ x: q.x, y: q.y }))
   const dx = e.clientX - p.x, dy = e.clientY - p.y
@@ -484,6 +649,11 @@ canvas.onpointermove = e => {
   if (painting() && p.button === 0) {
     if (!dragged) place(toTile(cam, innerWidth, innerHeight, p.sx, p.sy), true)
     place(tileAt(e), true)
+  } else if (boxing(p)) {
+    const box = $('box')
+    box.hidden = false
+    Object.assign(box.style, { left: Math.min(p.x, p.sx) + 'px', top: Math.min(p.y, p.sy) + 'px',
+      width: Math.abs(p.x - p.sx) + 'px', height: Math.abs(p.y - p.sy) + 'px' })
   } else {
     cam.x -= dx / cam.zoom; cam.y -= dy / cam.zoom
   }
@@ -493,14 +663,21 @@ canvas.onpointermove = e => {
 canvas.onpointerup = e => {
   const p = pointers.get(e.pointerId)
   pointers.delete(e.pointerId)
-  if (!p || dragged) return
-  if (p.button === 2) { setTool(null); selected.clear() }
-  else if (p.button === 0) tap(e)
+  $('box').hidden = true
+  if (!p) return
+  if (dragged) {
+    if (boxing(p) && !pointers.size) boxSelect(p.sx, p.sy, e.clientX, e.clientY, e.shiftKey)
+    return
+  }
+  if (p.button === 2) {
+    if (tool) setTool(null)
+    else command(e)
+  } else if (p.button === 0) tap(e)
 }
-canvas.onpointercancel = e => { pointers.delete(e.pointerId) }
+canvas.onpointercancel = e => { pointers.delete(e.pointerId); $('box').hidden = true }
 canvas.oncontextmenu = e => e.preventDefault()
 
-function zoom(f: number) { cam.zoom = Math.min(2, Math.max(0.4, cam.zoom * f)) }
+function zoom(f: number) { cam.zoom = Math.min(2, Math.max(0.35, cam.zoom * f)) }
 canvas.onwheel = e => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1) }
 
 const keys = new Set<string>()
@@ -513,7 +690,7 @@ onkeydown = e => {
   }
   keys.add(e.key)
   if (e.key === 'Escape') {
-    if (tool || selected.size) { setTool(null); selected.clear() }
+    if (tool || selected.size || focus !== null) { setTool(null); selected.clear(); focus = null }
     else show('pausa')
   }
   if (e.key >= '1' && e.key <= '5') openTab(+e.key - 1)
@@ -537,7 +714,7 @@ for (const el of document.querySelectorAll<HTMLElement>('[data-ico]'))
 function hud() {
   const s = game.s, mine = s.players[me()], f = Math.floor
   const raiders = s.units.filter(u => u.owner < 0).length
-  const next = s.mode === 'sfida' ? 'abbatti la rocca avversaria'
+  const next = s.mode !== 'solo' ? 'abbatti la rocca avversaria'
     : s.wave >= WAVES ? `ultima ondata: ${raiders} nemici` : `ondate ${s.wave}/${WAVES}`
   const stats = (['legno', 'pietra', 'pane', 'oro'] as const).map(r => `<span class="qty">${icon(r)}${f(mine.res[r])}</span>`).join('') + `<span>${next}</span>`
   if (stats !== shownStats) $('stats').innerHTML = shownStats = stats
@@ -547,8 +724,8 @@ function hud() {
   $('gold').textContent = String(f(mine.res.oro))
   $('end').hidden = !s.over || !!screen
   $('again').hidden = net?.role === 'client'
-  $('endtext').textContent = s.mode === 'sfida'
-    ? (s.winner === me() ? 'Vittoria: la rocca avversaria è caduta.' : 'Sconfitta: la tua rocca è caduta.')
+  $('endtext').textContent = s.mode !== 'solo'
+    ? (s.winner === game.team(me()) ? 'Vittoria: la rocca avversaria è caduta.' : 'Sconfitta: la rocca è caduta.')
     : s.over === 'vittoria' ? 'Vittoria: il regno resiste.' : 'La rocca è caduta.'
 }
 
@@ -592,11 +769,14 @@ function frame(now: number) {
     const [x, y] = anchor(tool, hover)
     ghost = { kind: tool, x, y, ok: !game.buildError(tool, x, y, me()) }
   }
-  draw(ctx, game, cam, innerWidth, innerHeight, canvas.width / innerWidth, selected, ghost, clock)
+  draw(ctx, game, cam, innerWidth, innerHeight, canvas.width / innerWidth, selected, ghost, clock, focused())
   if (showMap) drawMinimap(miniCtx, game, cam, innerWidth, innerHeight)
   hud()
+  for (const { b, ok } of priced) b.classList.toggle('poor', !ok())
+  updatePopup()
   requestAnimationFrame(frame)
 }
+centre()
 renderMenu()
 addEventListener('pagehide', save)
 requestAnimationFrame(frame)

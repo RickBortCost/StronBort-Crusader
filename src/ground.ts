@@ -2,7 +2,7 @@
 import { MAP } from './data'
 import type { Terrain } from './game'
 import { idx } from './path'
-import { hash, TH, TW, toWorld } from './draw'
+import { C, hash, TH, TW, toWorld } from './draw'
 
 export const GROUND_LEFT = -MAP * TW / 2, GROUND_TOP = -TH / 2
 
@@ -19,8 +19,10 @@ function noise(x: number, y: number) {
 const mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * t)
 const step = (lo: number, hi: number, v: number) => smooth(Math.max(0, Math.min(1, (v - lo) / (hi - lo))))
 
-export function paintGround(terrain: Terrain[]) {
-  const W = MAP * TW, H = MAP * TH
+/** La mappa è troppo grande per un canvas solo: si dipinge a riquadri, quando servono. */
+function paintChunk(terrain: Terrain[], cx: number, cy: number) {
+  const left = GROUND_LEFT + cx * CW, top = GROUND_TOP + cy * CH
+  const W = CW, H = CH
   const cv = document.createElement('canvas')
   cv.width = W; cv.height = H
   const c = cv.getContext('2d')!
@@ -36,13 +38,13 @@ export function paintGround(terrain: Terrain[]) {
 
   for (let py = 0; py < H; py++)
     for (let px = 0; px < W; px++) {
-      const wx = px + GROUND_LEFT, wy = py + GROUND_TOP
+      const wx = px + left, wy = py + top
       let x = wx / TW + wy / TH, y = wy / TH - wx / TW
       if (x < -.5 || y < -.5 || x > MAP - .5 || y > MAP - .5) continue
       // bordi irregolari
       x += (noise(x * 2.3, y * 2.3) - .5) * .7; y += (noise(x * 2.3 + 40, y * 2.3) - .5) * .7
       const n1 = noise(x * .35, y * .35), n2 = noise(x * 1.7, y * 1.7), n3 = noise(x * 7, y * 7)
-      const grain = hash(px, py) - .5
+      const grain = hash(px + cx * CW, py + cy * CH) - .5
 
       let col = mix([74, 98, 40], [124, 134, 62], n1)
       col = mix(col, [146, 128, 74], step(.58, .85, noise(x * .6 + 9, y * .6)) * .75)
@@ -73,10 +75,16 @@ export function paintGround(terrain: Terrain[]) {
   c.putImageData(img, 0, 0)
 
   // fili d'erba, sassolini, fiori
-  c.translate(-GROUND_LEFT, -GROUND_TOP)
+  c.translate(-left, -top)
   c.lineWidth = 1
-  for (let y = 0; y < MAP; y++)
-    for (let x = 0; x < MAP; x++) {
+  // caselle che toccano il riquadro, con un margine
+  const tile = (wx: number, wy: number) => [wx / TW + wy / TH, wy / TH - wx / TW]
+  const x0 = Math.max(0, Math.floor(tile(left, top)[0]) - 1), x1 = Math.min(MAP - 1, Math.ceil(tile(left + CW, top + CH)[0]) + 1)
+  const y0 = Math.max(0, Math.floor(tile(left + CW, top)[1]) - 1), y1 = Math.min(MAP - 1, Math.ceil(tile(left, top + CH)[1]) + 1)
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++) {
+      const [mx, my] = toWorld(x, y)
+      if (mx < left - TW || mx > left + CW + TW || my < top - TH || my > top + CH + TH) continue
       const kind = terrain[idx(x, y)]
       if (kind === 'acqua') continue
       for (let i = 0; i < 16; i++) {
@@ -97,4 +105,21 @@ export function paintGround(terrain: Terrain[]) {
       }
     }
   return cv
+}
+
+const CW = 512, CH = 256
+const cache = new WeakMap<Terrain[], Map<number, HTMLCanvasElement>>()
+
+/** Disegna il terreno che cade nel rettangolo (coordinate del mondo). */
+export function drawGround(c: C, terrain: Terrain[], x: number, y: number, w: number, h: number) {
+  let chunks = cache.get(terrain)
+  if (!chunks) cache.set(terrain, chunks = new Map())
+  const nx = Math.ceil(MAP * TW / CW), ny = Math.ceil(MAP * TH / CH)
+  for (let j = Math.max(0, Math.floor((y - GROUND_TOP) / CH)); j < ny && GROUND_TOP + j * CH < y + h; j++)
+    for (let i = Math.max(0, Math.floor((x - GROUND_LEFT) / CW)); i < nx && GROUND_LEFT + i * CW < x + w; i++) {
+      let chunk = chunks.get(j * nx + i)
+      if (!chunk) chunks.set(j * nx + i, chunk = paintChunk(terrain, i, j))
+      // mezzo pixel in più: niente righe tra un riquadro e l'altro
+      c.drawImage(chunk, GROUND_LEFT + i * CW, GROUND_TOP + j * CH, CW + .5, CH + .5)
+    }
 }

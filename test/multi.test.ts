@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { WebSocket } from 'ws'
 import { Game, KEEPS } from '../src/game'
+import { MAP } from '../src/data'
 import { startServer } from '../server/lan.mjs'
 
 const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds * 20; i++) g.tick(0.05) }
@@ -14,17 +15,17 @@ describe('due giocatori', () => {
   it('le rocche stanno su terreno libero e sono collegate', () => {
     const g = duel()
     for (const [x, y] of KEEPS.sfida)
-      for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) expect(g.terrain[(y + j) * 40 + x + i]).toBe('erba')
+      for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) expect(g.terrain[(y + j) * MAP + x + i]).toBe('erba')
   })
 
   it('risorse separate e niente comandi sulle cose altrui', () => {
     const g = duel()
-    expect(g.command(1, { k: 'build', kind: 'casa', x: 31, y: 18 })).toBeNull()
+    expect(g.command(1, { k: 'build', kind: 'casa', x: 82, y: 46 })).toBeNull()
     expect(g.s.players[1].res.legno).toBe(979)
     expect(g.s.players[0].res.legno).toBe(999)
-    expect(g.command(0, { k: 'demolish', x: 31, y: 18 })).not.toBeNull()
-    const u = g.spawn('lanciere', 14, 18, 1)
-    g.command(0, { k: 'order', ids: [u.id], x: 14, y: 25 })
+    expect(g.command(0, { k: 'demolish', x: 82, y: 46 })).not.toBeNull()
+    const u = g.spawn('lanciere', 14, 30, 1)
+    g.command(0, { k: 'order', ids: [u.id], x: 14, y: 38 })
     expect(u.goal).toBeNull()
   })
 
@@ -38,30 +39,21 @@ describe('due giocatori', () => {
 
   it('in sfida i soldati abbattono la rocca avversaria', () => {
     const g = duel()
-    const ids = Array.from({ length: 12 }, (_, i) => g.spawn('spadaccino', 18 + (i % 4), 17 + Math.floor(i / 4), 0).id)
-    g.command(0, { k: 'order', ids, x: 27, y: 19 })
+    const ids = Array.from({ length: 12 }, (_, i) => g.spawn('spadaccino', 70 + (i % 4), 46 + Math.floor(i / 4), 0).id)
+    g.command(0, { k: 'order', ids, x: 78, y: 47 })
     run(g, 90)
     expect(g.s.over).toBe('vittoria')
     expect(g.s.winner).toBe(0)
   })
 
-  it('in cooperativa non ci si colpisce e le ondate sono più grandi', () => {
+  it('in cooperativa si è alleati contro il computer', () => {
     const g = new Game(undefined, 'normale', 'coop')
     const a = g.spawn('lanciere', 20, 20, 0), b = g.spawn('lanciere', 21, 20, 1)
     g.tick(0.05)
     expect([a.hp, b.hp]).toEqual([90, 90])
-    const solo = new Game()
-    g.s.timer = solo.s.timer = 0
-    g.tick(0.05); solo.tick(0.05)
-    expect(g.s.units.length - 2).toBeGreaterThan(solo.s.units.length)
-  })
-
-  it('carica i salvataggi precedenti', () => {
-    const old: any = { res: { legno: 5, pietra: 5, pane: 5, oro: 5 }, pop: 8, morale: 60, tax: 1, wave: 0, timer: 9, nextId: 3, over: null,
-      buildings: [{ id: 1, kind: 'rocca', x: 18, y: 18, hp: 1500, active: true }], units: [{ id: 2, kind: 'predone', x: 1, y: 1, hp: 55, cd: 0, goal: null }] }
-    const g = new Game(old)
-    expect(g.s.players[0].res.legno).toBe(5)
-    expect([g.s.buildings[0].owner, g.s.units[0].owner]).toEqual([0, -1])
+    expect(g.s.bot).toBe(2)
+    expect(g.hostile(0, 1)).toBe(false)
+    expect(g.hostile(1, 2)).toBe(true)
   })
 })
 

@@ -8,9 +8,12 @@
   * { box-sizing: border-box; margin: 0; }
   html, body { height: 100%; overflow: hidden; background: #17130f; color: #f4e7c3; font: 14px system-ui, sans-serif; user-select: none; }
   #world { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+  /* luce calda e bordi più scuri */
+  #grade { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 45% 40%, #ffd89a14, transparent 45%, #120a0470 100%); }
   #top { position: fixed; top: env(safe-area-inset-top); left: 0; right: 0; display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; padding: 6px; pointer-events: none; }
   .panel, #stats { background: linear-gradient(#4a3a27, #2b2117); border: 2px solid #8b7243; border-radius: 6px; box-shadow: inset 0 0 0 1px #000a, 0 2px 8px #0008; }
   #stats { padding: 6px 10px; display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; }
+  #stats .qty.small { font-size: .85em; opacity: .92; }
   .ico { width: 16px; height: 16px; vertical-align: -3px; flex: none; }
   .qty { white-space: nowrap; }
   .qty .ico { margin-right: 3px; }
@@ -35,6 +38,7 @@
   #box[hidden] { display: none; }
   #lord { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 12px); padding: 8px 14px; font: 16px Georgia, serif; color: #f0cd7a; pointer-events: none; }
   #lord[hidden] { display: none; }
+  #next[hidden] { display: none; }
   #endstats { font-size: 14px; padding: 0 12px; text-align: center; }
   #realm { padding: 6px 10px; flex: none; display: grid; grid-template-columns: auto auto; gap: 2px 10px; }
   #realm b { text-align: right; }
@@ -72,6 +76,7 @@
 </head>
 <body>
 <canvas id="world"></canvas>
+<div id="grade"></div>
 <div id="top"><div id="stats"></div><div id="menu"></div></div>
 <div id="box" hidden></div>
 <div id="popup" class="panel" hidden></div>
@@ -82,7 +87,7 @@
   <div id="build" class="panel"><div id="tabs"></div><div id="rows"></div></div>
   <div id="realm" class="panel"><span data-ico="animo">Animo</span><b id="morale"></b><span data-ico="abitanti">Abitanti</span><b id="pop"></b><span data-ico="oro">Oro</span><b id="gold"></b></div>
 </div>
-<div id="end" hidden><p id="endtext"></p><p id="endstats"></p><button id="again">Gioca ancora</button></div>
+<div id="end" hidden><p id="endtext"></p><p id="endstats"></p><button id="next" hidden>Prossima missione</button><button id="again">Gioca ancora</button></div>
 <div id="overlay" hidden><div id="card" class="panel"></div></div>
 <script type="module" src="/src/main.ts"></script>
 </body>

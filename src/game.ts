@@ -1,4 +1,4 @@
-import { BUILDINGS, UNITS, MAP, WAVES, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, Difficulty, WAVE_PLAN, sight, LORDS, LordId, MOOD, FEAR, BKind, UKind, Cost, Res } from './data'
+import { BUILDINGS, UNITS, MAP, WAVES, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, Difficulty, WAVE_PLAN, sight, LORDS, LordId, MOOD, FEAR, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
 import { distanceField, findPath, nextStep, idx, inside, DIRS } from './path'
 import { think } from './bot'
 
@@ -29,6 +29,8 @@ export interface State {
   /** Indice del giocatore comandato dal computer. */
   bot?: number
   lord?: LordId
+  /** Indice della missione della campagna. */
+  mission?: number
   desert?: boolean
   /** L'ultimo messaggio del signore avversario. */
   say?: { n: number; text: string }
@@ -49,6 +51,7 @@ export type Command =
   | { k: 'recruit'; kind: UKind }
   | { k: 'order'; ids: number[]; x: number; y: number }
   | { k: 'tax'; v: number }
+  | { k: 'trade'; res: Res; sell: boolean }
 
 /** Angolo delle rocche; l'ultima, in conquista e coop, è del computer. */
 export const KEEPS: Record<Mode, [number, number][]> = {
@@ -103,20 +106,24 @@ export class Game {
   private enemyField: Float64Array | null = null
   s: State
 
-  constructor(state?: State, difficulty: Difficulty = 'normale', mode: Mode = 'solo', opts: { lord?: LordId; desert?: boolean } = {}) {
+  constructor(state?: State, difficulty: Difficulty = 'normale', mode: Mode = 'solo', opts: { lord?: LordId; desert?: boolean; mission?: number } = {}) {
     const vsBot = mode === 'conquista' || mode === 'coop'
     const lord = vsBot ? opts.lord ?? (Object.keys(LORDS) as LordId[]).find(k => LORDS[k].level === difficulty)! : undefined
     if (lord) difficulty = LORDS[lord].level
     const d = DIFFICULTY[difficulty]
     const player = (): Player => ({
-      res: { legno: 100 * d.res, pietra: 60 * d.res, pane: 80 * d.res, oro: 60 * d.res }, pop: 8, morale: 60, tax: 1,
+      res: { legno: 100 * d.res, pietra: 60 * d.res, pane: 80 * d.res, oro: 60 * d.res,
+        ferro: 0, grano: 0, farina: 0, archi: 6, lance: 6, spade: 2 },
+      pop: 8, morale: 60, tax: 1,
     })
     this.s = state ?? {
       v: 2, mode, players: KEEPS[mode].map(player), bot: vsBot ? KEEPS[mode].length - 1 : undefined,
-      botThink: 0, botAttack: lord ? LORDS[lord].firstAttack : 0, time: 0, lord, desert: opts.desert,
+      botThink: 0, botAttack: lord ? LORDS[lord].firstAttack : 0, time: 0, lord, desert: opts.desert, mission: opts.mission,
       stats: KEEPS[mode].map(() => ({ recruited: 0, lost: 0, razed: 0 })),
       buildings: [], units: [], wave: 0, timer: d.firstWave, nextId: 1, over: null, difficulty,
     }
+    // salvataggi senza le risorse nuove
+    for (const p of this.s.players) for (const r of RESOURCES) p.res[r] ??= 0
     this.s.stats ??= this.s.players.map(() => ({ recruited: 0, lost: 0, razed: 0 }))
     this.terrain = makeTerrain(this.s.mode, this.s.desert)
     if (!state) KEEPS[mode].forEach(([x, y], p) => {
@@ -169,6 +176,9 @@ export class Game {
         if (![0, 1, 2, 3].includes(c.v)) break
         this.s.players[p].tax = c.v
         return null
+      case 'trade':
+        if (!Object.hasOwn(PRICES, c.res)) break
+        return this.trade(c.res, !!c.sell, p)
     }
     return 'Comando non valido'
   }
@@ -189,6 +199,33 @@ export class Game {
 
   canAfford(c: Cost, p = 0) { return Object.entries(c).every(([r, n]) => this.s.players[p].res[r as Res] >= n) }
   private pay(c: Cost, p: number) { for (const [r, n] of Object.entries(c)) this.s.players[p].res[r as Res] -= n }
+
+  /** Compra o vende un lotto al mercato. */
+  trade(res: Res, sell: boolean, p = 0): string | null {
+    const price = PRICES[res]
+    if (!price) return 'Merce sconosciuta'
+    if (!this.owned(p).some(b => b.kind === 'mercato' && b.active)) return 'Serve un mercato aperto'
+    const wallet = this.s.players[p].res
+    if (sell ? wallet[res] < LOT : wallet.oro < price[0]) return 'Risorse insufficienti'
+    wallet[res] += sell ? -LOT : LOT
+    wallet.oro += sell ? price[1] : -price[0]
+    return null
+  }
+
+  /** La meta della partita: quella della missione, o nessuna. */
+  get goal(): Goal | undefined { return this.s.mission === undefined ? undefined : MISSIONS[this.s.mission].goal }
+  /** Ondate da superare. */
+  get waveCount() { return this.goal ? this.goal.waves ?? 0 : WAVES }
+
+  /** Traguardi di raccolta: [nome, attuale, richiesto]. */
+  progress(p = 0): [string, number, number][] {
+    const g = this.goal, me = this.s.players[p]
+    if (!g) return []
+    const rows: [string, number, number | undefined][] = [
+      ['abitanti', me.pop, g.pop], ['pane', me.res.pane, g.pane], ['oro', me.res.oro, g.oro], ['spade', me.res.spade, g.spade],
+    ]
+    return rows.filter((r): r is [string, number, number] => r[2] !== undefined)
+  }
 
   /** null se si può costruire, altrimenti il motivo. */
   buildError(kind: BKind, x: number, y: number, p = 0): string | null {
@@ -452,8 +489,15 @@ export class Game {
       b.active = free >= d.workers && (b.kind !== 'taverna' || s.res.pane > 0)
       if (!b.active) continue
       free -= d.workers
-      if (d.produces) s.res[d.produces] += d.rate! * zeal * dt
-      else s.res.pane -= 0.2 * dt // la taverna consuma
+      if (d.produces) {
+        // senza materia prima si produce solo quanto ce n'è
+        let out = d.rate! * zeal * dt
+        if (d.needs) {
+          out = Math.min(out, s.res[d.needs.res] / d.needs.per)
+          s.res[d.needs.res] -= out * d.needs.per
+        }
+        s.res[d.produces] += out
+      } else if (b.kind === 'taverna') s.res.pane -= 0.2 * dt
     }
     s.res.pane = Math.max(0, s.res.pane - s.pop * 0.08 * dt)
     s.res.oro = Math.max(0, s.res.oro + (s.pop * s.tax * 0.06 - this.crewUsed(p) * 0.04) * dt)
@@ -493,7 +537,7 @@ export class Game {
     if (s.bot !== undefined) think(this, dt)
 
     const waves = s.mode === 'solo'
-    if (waves && s.wave < WAVES) {
+    if (waves && s.wave < this.waveCount) {
       s.timer -= dt
       if (s.timer <= 0) { this.spawnWave(); s.timer = DIFFICULTY[s.difficulty ?? 'normale'].gap }
     }
@@ -507,7 +551,10 @@ export class Game {
     for (const u of s.units) if (u.hp <= 0 && s.stats[u.owner]) s.stats[u.owner].lost++
     s.units = s.units.filter(u => u.hp > 0)
 
-    if (waves && !s.over && s.wave >= WAVES && !s.units.some(u => u.owner === RAIDERS)) s.over = 'vittoria'
+    const raided = s.wave >= this.waveCount && !s.units.some(u => u.owner === RAIDERS)
+    const gathered = this.progress().every(([, have, need]) => have >= need)
+    // le missioni di conquista finiscono solo abbattendo la rocca
+    if (waves && !s.over && raided && gathered) s.over = 'vittoria'
   }
 
   private act(u: Unit, dt: number) {

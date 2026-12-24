@@ -1,4 +1,4 @@
-import { BUILDINGS, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, LORDS, LordId, BKind, UKind, Cost } from './data'
+import { BUILDINGS, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, LORDS, LordId, MISSIONS, RESOURCES, PRICES, LOT, BKind, UKind, Cost, Res } from './data'
 import { Building, Command, Game, KEEPS, Mode, State } from './game'
 import { Camera, draw, HEIGHT, toTile, toWorld, unitSpot } from './render'
 import { drawMinimap, minimapToWorld } from './minimap'
@@ -6,6 +6,11 @@ import { icon, Icon } from './icons'
 import { Link, lanLink, rtcHost, rtcJoin, roomCode } from './net'
 
 const SAVE = 'regni-di-brace'
+const CAMPAIGN = 'regni-di-brace-campagna'
+/** Ultima missione sbloccata. */
+function unlocked() {
+  try { return Number(localStorage.getItem(CAMPAIGN)) || 0 } catch { return 0 }
+}
 const canvas = document.querySelector<HTMLCanvasElement>('#world')!
 const ctx = canvas.getContext('2d')!
 const $ = (id: string) => document.getElementById(id)!
@@ -15,7 +20,7 @@ let game = saved ?? new Game()
 let hasGame = !!saved && !saved.s.over
 let speed = 1
 /** Menu aperto: il gioco è fermo. */
-type Screen = 'titolo' | 'difficolta' | 'pausa' | 'aiuto' | 'opzioni' | 'rapporto' |
+type Screen = 'titolo' | 'campagna' | 'difficolta' | 'pausa' | 'aiuto' | 'opzioni' | 'rapporto' |
   'multi' | 'ospita' | 'partecipa' | 'attesa' | 'persa' | null
 let screen = 'titolo' as Screen
 let back = null as Screen
@@ -212,8 +217,9 @@ function setTool(t: typeof tool) {
 
 const CATEGORIES = [
   { id: 'castello', name: 'Castello', tools: ['muro', 'porta', 'torre', 'pece', 'casa'] },
-  { id: 'industria', name: 'Industria', tools: ['boscaiolo', 'cava'] },
-  { id: 'cibo', name: 'Cibo', tools: ['orto'] },
+  { id: 'industria', name: 'Industria', tools: ['boscaiolo', 'cava', 'miniera', 'mercato'] },
+  { id: 'cibo', name: 'Cibo', tools: ['orto', 'fattoria', 'mulino', 'forno'] },
+  { id: 'armi', name: 'Armi', tools: ['arcaio', 'lanciaio', 'fabbro'] },
   { id: 'popolo', name: 'Popolo', tools: ['taverna', 'cappella', 'giardino', 'gogna'] },
   { id: 'esercito', name: 'Esercito', tools: ['caserma', 'campo'] },
   { id: 'macchine', name: 'Macchine', tools: ['officina'] },
@@ -326,10 +332,20 @@ function fillPopup(b: Building) {
     case 'casa':
       text(() => '+6 abitanti')
       break
-    case 'boscaiolo':
-    case 'cava':
-    case 'orto':
-      text(() => `${b.active ? 'Al lavoro' : 'Fermo: mancano abitanti liberi'} · ${d.workers} operai · +${d.rate} ${d.produces}/s`)
+    case 'mercato':
+      text(() => b.active ? `Lotti da ${LOT}. In alto compri, in basso vendi.` : 'Chiuso: serve un abitante libero.')
+      for (const sell of [false, true])
+        for (const [r, [buy, gain]] of Object.entries(PRICES) as [Res, [number, number]][])
+          add(grid, `${sell ? 'Vendi' : 'Compra'} ${icon(r)}<small>${sell ? '+' : '−'}${icon('oro')}${sell ? gain : buy}</small>`,
+            () => act({ k: 'trade', res: r, sell }),
+            () => b.active && (sell ? game.s.players[me()].res[r] >= LOT : game.s.players[me()].res.oro >= buy))
+      break
+    default:
+      if (d.produces) text(() => {
+        const stuck = d.needs && game.s.players[me()].res[d.needs.res] < 0.05
+        return `${!b.active ? 'Fermo: mancano abitanti liberi' : stuck ? `Fermo: manca ${d.needs!.res}` : 'Al lavoro'} · ${d.workers} operai · +${d.rate} ${d.produces}/s` +
+          (d.needs ? ` (consuma ${d.needs.res})` : '')
+      })
       break
     case 'muro':
     case 'torre':
@@ -373,6 +389,21 @@ function start(difficulty: Difficulty, lord?: LordId) {
   centre()
   save()
   show(null)
+}
+
+function startMission(n: number) {
+  const m = MISSIONS[n]
+  if (net) leave()
+  const mode: Mode = m.goal.conquest ? 'conquista' : 'solo'
+  game = new Game(undefined, m.difficulty ?? 'normale', mode, { lord: m.lord, desert: m.desert, mission: n })
+  hasGame = true
+  setPaused(false)
+  selected.clear()
+  openTab(0)
+  centre()
+  save()
+  show(null)
+  toast(m.brief)
 }
 
 function menuButton(text: string, onClick: () => void, sub = '') {
@@ -478,7 +509,7 @@ function renderMenu() {
   if (!screen) return
   const title = document.createElement('h1')
   title.textContent = {
-    titolo: 'Regni di Brace', difficolta: newMode === 'solo' ? 'Scegli il grado' : 'Scegli l’avversario', pausa: 'Pausa',
+    titolo: 'Regni di Brace', campagna: 'Campagna', difficolta: newMode === 'solo' ? 'Scegli il grado' : 'Scegli l’avversario', pausa: 'Pausa',
     aiuto: 'Come si gioca', opzioni: 'Opzioni', rapporto: 'Rapporto del regno',
     multi: 'Multigiocatore', ospita: 'Nuova stanza', partecipa: 'Partecipa', attesa: 'In attesa', persa: 'Collegamento perso',
   }[screen]
@@ -486,12 +517,19 @@ function renderMenu() {
 
   if (screen === 'titolo') {
     if (hasGame) menuButton('Continua', () => show(null))
+    menuButton('Campagna', () => show('campagna'), `${Math.min(unlocked(), MISSIONS.length)}/${MISSIONS.length} missioni vinte`)
     menuButton('Nuova conquista', () => { newMode = 'conquista'; show('difficolta') }, 'abbatti la rocca del computer')
     menuButton('Assedio a ondate', () => { newMode = 'solo'; show('difficolta') }, 'solo difesa')
     // data-solo: pagine che bloccano rete e WebRTC
     if (!('solo' in document.documentElement.dataset)) menuButton('Multigiocatore', () => show('multi'))
     menuButton('Come si gioca', () => show('aiuto'))
     menuButton('Opzioni', () => show('opzioni'))
+  } else if (screen === 'campagna') {
+    MISSIONS.forEach((m, i) => {
+      if (i <= unlocked()) menuButton(`${i + 1}. ${m.name}`, () => startMission(i), m.brief)
+      else menuButton(`${i + 1}. Bloccata`, () => toast('Vinci la missione precedente'))
+    })
+    menuButton('Indietro', () => show('titolo'))
   } else if (screen === 'difficolta') {
     choice('Terreno', terrainName(), () => desert = !desert)
     if (newMode === 'solo')
@@ -509,6 +547,7 @@ function renderMenu() {
     paragraph('Boscaioli e cave vanno vicino a bosco e roccia. Gli orti danno pane: senza, la gente se ne va. Le case aumentano gli abitanti.')
     paragraph('Picchieri contro la cavalleria, balestrieri contro le corazze. Le macchine escono dall\'Officina e richiedono più abitanti. Ferma le torri d\'assedio prima che raggiungano le mura.')
     paragraph('Clicca un edificio per le sue azioni: caserma e officina reclutano. Le reclute si schierano al campo di Marte.')
+    paragraph('Pane: orti, oppure fattoria → mulino → forno, che rende molto di più. Le truppe chiedono armi: arcaio, lanciaio, miniera e fabbro. Il mercato compra e vende.')
     paragraph('Taverne (consumano pane) e cappelle alzano l’animo. I giardini pure, ma si lavora meno; le gogne al contrario.')
     paragraph('Fossa di pece: invisibile al nemico, prende fuoco quando ci passa sopra e hai un arciere o balestriere a tiro.')
     paragraph('I soldati salgono su mura e torri: ordina loro di andarci. Lassù tirano più lontano e sono riparati.')
@@ -543,8 +582,11 @@ $('again').onclick = () => {
   if (net?.role === 'host') {
     game = new Game(undefined, game.s.difficulty, game.s.mode, { lord: game.s.lord, desert: game.s.desert })
     selected.clear(); centre(); sendState()
+  } else if (!net && game.s.mission !== undefined) { startMission(game.s.mission)
   } else if (!net) { newMode = game.s.mode; hasGame = false; game = new Game(); show('difficolta') }
 }
+
+$('next').onclick = () => startMission(game.s.mission! + 1)
 
 const mini = $('minimap') as HTMLCanvasElement
 const miniCtx = mini.getContext('2d')!
@@ -715,7 +757,7 @@ onkeydown = e => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
   if (screen) {
     if (['multi', 'ospita', 'partecipa', 'attesa', 'persa'].includes(screen)) return
-    if (e.key === 'Escape') show(screen === 'aiuto' || screen === 'opzioni' ? back : screen === 'difficolta' ? 'titolo' : screen === 'titolo' ? 'titolo' : null)
+    if (e.key === 'Escape') show(screen === 'aiuto' || screen === 'opzioni' ? back : screen === 'difficolta' || screen === 'campagna' ? 'titolo' : screen === 'titolo' ? 'titolo' : null)
     return
   }
   keys.add(e.key)
@@ -723,7 +765,7 @@ onkeydown = e => {
     if (tool || selected.size || focus !== null) { setTool(null); selected.clear(); focus = null }
     else show('pausa')
   }
-  if (e.key >= '1' && e.key <= '6') openTab(+e.key - 1)
+  if (e.key >= '1' && e.key <= '7') openTab(+e.key - 1)
   if (e.key === 'p') $('pause').click()
   if (e.key === ' ') { e.preventDefault(); centre() }
 }
@@ -744,9 +786,12 @@ for (const el of document.querySelectorAll<HTMLElement>('[data-ico]'))
 function hud() {
   const s = game.s, mine = s.players[me()], f = Math.floor
   const raiders = s.units.filter(u => u.owner < 0).length
-  const next = s.mode !== 'solo' ? 'abbatti la rocca avversaria'
-    : s.wave >= WAVES ? `ultima ondata: ${raiders} nemici` : `ondate ${s.wave}/${WAVES}`
-  const stats = (['legno', 'pietra', 'pane', 'oro'] as const).map(r => `<span class="qty">${icon(r)}${f(mine.res[r])}</span>`).join('') + `<span>${next}</span>`
+  const waves = game.waveCount
+  const aims = game.progress(me()).map(([name, have, need]) => `${name} ${f(Math.min(have, need))}/${need}`)
+  if (s.mode === 'solo' && waves) aims.push(s.wave >= waves ? `ultima ondata: ${raiders} nemici` : `ondate ${s.wave}/${waves}`)
+  const next = (s.mission === undefined ? '' : `${MISSIONS[s.mission].name}: `) +
+    (s.mode !== 'solo' ? 'abbatti la rocca avversaria' : aims.join(' · '))
+  const stats = RESOURCES.map((r, i) => `<span class="qty${i > 3 ? ' small' : ''}">${icon(r)}${f(mine.res[r])}</span>`).join('') + `<span>${next}</span>`
   if (stats !== shownStats) $('stats').innerHTML = shownStats = stats
   $('morale').textContent = String(f(mine.morale))
   $('morale').className = mine.morale >= 50 ? 'good' : 'bad'
@@ -757,6 +802,11 @@ function hud() {
   $('endtext').textContent = s.mode !== 'solo'
     ? (s.winner === game.team(me()) ? 'Vittoria: la rocca avversaria è caduta.' : 'Sconfitta: la rocca è caduta.')
     : s.over === 'vittoria' ? 'Vittoria: il regno resiste.' : 'La rocca è caduta.'
+  const won = s.mission !== undefined && s.over === 'vittoria' && (s.winner === undefined || s.winner === game.team(me()))
+  if (won && unlocked() <= s.mission!) {
+    try { localStorage.setItem(CAMPAIGN, String(s.mission! + 1)) } catch { /* archivio non disponibile */ }
+  }
+  $('next').hidden = !won || s.mission! + 1 >= MISSIONS.length
   if (s.over) $('endstats').textContent = summary()
   if (s.say && s.say.n !== heard) {
     heard = s.say.n

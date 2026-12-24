@@ -1,7 +1,15 @@
-export type Res = 'legno' | 'pietra' | 'pane' | 'oro'
+export type Res = 'legno' | 'pietra' | 'pane' | 'oro' | 'ferro' | 'grano' | 'farina' | 'archi' | 'lance' | 'spade'
+export const RESOURCES: Res[] = ['legno', 'pietra', 'pane', 'oro', 'ferro', 'grano', 'farina', 'archi', 'lance', 'spade']
+/** Mercato: oro per comprare e per vendere un lotto. */
+export const LOT = 5
+export const PRICES: Partial<Record<Res, [buy: number, sell: number]>> = {
+  legno: [15, 7], pietra: [20, 10], pane: [18, 8], grano: [10, 4], farina: [16, 7],
+  ferro: [35, 17], archi: [50, 25], lance: [40, 20], spade: [90, 45],
+}
 export type Cost = Partial<Record<Res, number>>
 export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'officina' | 'campo'
   | 'taverna' | 'cappella' | 'giardino' | 'gogna' | 'pece'
+  | 'fattoria' | 'mulino' | 'forno' | 'miniera' | 'arcaio' | 'lanciaio' | 'fabbro' | 'mercato'
 export type UKind =
   | 'arciere' | 'balestriere' | 'lanciere' | 'picchiere' | 'spadaccino' | 'cavaliere'
   | 'balista' | 'catapulta' | 'trabucco'
@@ -10,6 +18,8 @@ export type UKind =
 export interface BDef {
   name: string; size: number; hp: number; cost: Cost
   workers?: number; produces?: Res; rate?: number
+  /** Materia prima: `per` unità per ogni unità prodotta. */
+  needs?: { res: Res; per: number }
   near?: 'bosco' | 'roccia'
 }
 
@@ -29,6 +39,14 @@ export const BUILDINGS: Record<BKind, BDef> = {
   giardino: { name: 'Giardino', size: 1, hp: 60, cost: { legno: 6 } },
   gogna: { name: 'Gogna', size: 1, hp: 80, cost: { legno: 8 } },
   pece: { name: 'Fossa di pece', size: 1, hp: 50, cost: { legno: 6 } },
+  fattoria: { name: 'Fattoria', size: 2, hp: 100, cost: { legno: 15 }, workers: 1, produces: 'grano', rate: 0.8 },
+  mulino: { name: 'Mulino', size: 2, hp: 180, cost: { legno: 25, pietra: 10 }, workers: 2, produces: 'farina', rate: 1.2, needs: { res: 'grano', per: 1 } },
+  forno: { name: 'Forno', size: 2, hp: 180, cost: { legno: 15, pietra: 15 }, workers: 1, produces: 'pane', rate: 1.8, needs: { res: 'farina', per: 0.34 } },
+  miniera: { name: 'Miniera di ferro', size: 2, hp: 200, cost: { legno: 30 }, workers: 3, produces: 'ferro', rate: 0.3, near: 'roccia' },
+  arcaio: { name: 'Arcaio', size: 2, hp: 150, cost: { legno: 25 }, workers: 1, produces: 'archi', rate: 0.1, needs: { res: 'legno', per: 4 } },
+  lanciaio: { name: 'Lanciaio', size: 2, hp: 150, cost: { legno: 20 }, workers: 1, produces: 'lance', rate: 0.1, needs: { res: 'legno', per: 3 } },
+  fabbro: { name: 'Fabbro', size: 2, hp: 200, cost: { legno: 25, pietra: 15 }, workers: 2, produces: 'spade', rate: 0.07, needs: { res: 'ferro', per: 3 } },
+  mercato: { name: 'Mercato', size: 2, hp: 150, cost: { legno: 30 }, workers: 1 },
   torre: { name: 'Torre', size: 1, hp: 500, cost: { pietra: 25, legno: 10 } },
 }
 
@@ -58,12 +76,12 @@ const engine = { siege: 1, enemy: false, from: 'officina' as BKind, machine: tru
 const foe = { cost: {}, siege: 1, enemy: true }
 
 export const UNITS: Record<UKind, UDef> = {
-  arciere: { ...own, name: 'Arciere', hp: 40, dmg: 8, range: 6, speed: 1.8, cooldown: 1.2, cost: { oro: 12, legno: 5 } },
-  balestriere: { ...own, name: 'Balestriere', hp: 50, dmg: 18, range: 5.5, speed: 1.4, cooldown: 2.2, cost: { oro: 20, legno: 10 }, pierce: true },
-  lanciere: { ...own, name: 'Lanciere', hp: 90, dmg: 14, range: 1.1, speed: 1.6, cooldown: 1, cost: { oro: 15, legno: 8 } },
-  picchiere: { ...own, name: 'Picchiere', hp: 110, dmg: 12, range: 1.4, speed: 1.3, cooldown: 1.2, cost: { oro: 16, legno: 14 }, antiCavalry: 3 },
-  spadaccino: { ...own, name: 'Spadaccino', hp: 140, dmg: 20, range: 1.1, speed: 1.4, cooldown: 1, cost: { oro: 28, pietra: 6 }, armor: 0.35 },
-  cavaliere: { ...own, name: 'Cavaliere', hp: 170, dmg: 22, range: 1.2, speed: 3, cooldown: 1.1, cost: { oro: 45, pane: 20 }, armor: 0.25, mounted: true },
+  arciere: { ...own, name: 'Arciere', hp: 40, dmg: 8, range: 6, speed: 1.8, cooldown: 1.2, cost: { oro: 10, archi: 1 } },
+  balestriere: { ...own, name: 'Balestriere', hp: 50, dmg: 18, range: 5.5, speed: 1.4, cooldown: 2.2, cost: { oro: 18, legno: 5, archi: 1 }, pierce: true },
+  lanciere: { ...own, name: 'Lanciere', hp: 90, dmg: 14, range: 1.1, speed: 1.6, cooldown: 1, cost: { oro: 12, lance: 1 } },
+  picchiere: { ...own, name: 'Picchiere', hp: 110, dmg: 12, range: 1.4, speed: 1.3, cooldown: 1.2, cost: { oro: 14, legno: 6, lance: 1 }, antiCavalry: 3 },
+  spadaccino: { ...own, name: 'Spadaccino', hp: 140, dmg: 20, range: 1.1, speed: 1.4, cooldown: 1, cost: { oro: 25, spade: 1 }, armor: 0.35 },
+  cavaliere: { ...own, name: 'Cavaliere', hp: 170, dmg: 22, range: 1.2, speed: 3, cooldown: 1.1, cost: { oro: 40, pane: 20, spade: 1 }, armor: 0.25, mounted: true },
   balista: { ...engine, name: 'Balista', hp: 90, dmg: 45, range: 8, speed: 0.8, cooldown: 3, cost: { oro: 35, legno: 30 }, crew: 2, pierce: true },
   catapulta: { ...engine, name: 'Catapulta', hp: 120, dmg: 30, range: 8.5, speed: 0.7, cooldown: 4, cost: { oro: 45, legno: 50, pietra: 10 }, crew: 3, splash: 1.2, minRange: 2 },
   trabucco: { ...engine, name: 'Trabucco', hp: 160, dmg: 70, range: 12, speed: 0.4, cooldown: 7, cost: { oro: 80, legno: 80, pietra: 30 }, crew: 4, splash: 1.6, minRange: 3 },
@@ -151,3 +169,19 @@ export const LORDS: Record<LordId, Lord> = {
 export const MOOD = { taverna: { each: 8, max: 2 }, cappella: { each: 8, max: 2 }, giardino: { each: 5, max: 3 }, gogna: { each: -5, max: 3 } }
 /** Fattore paura: variazione della produzione per ogni giardino o gogna. */
 export const FEAR = { giardino: -0.05, gogna: 0.08 }
+
+/** Traguardi di una missione; le ondate vanno superate tutte. */
+export interface Goal { pop?: number; pane?: number; oro?: number; spade?: number; waves?: number; conquest?: boolean }
+export interface Mission { name: string; brief: string; goal: Goal; lord?: LordId; difficulty?: Difficulty; desert?: boolean }
+
+export const MISSIONS: Mission[] = [
+  { name: 'Le prime pietre', brief: 'Fate crescere il borgo: case, boscaioli e orti.', goal: { pop: 20, pane: 120 }, difficulty: 'facile' },
+  { name: 'Grano e farina', brief: 'Fattoria, mulino e forno: il pane abbonda solo così.', goal: { pop: 26, pane: 220 }, difficulty: 'facile' },
+  { name: 'I razziatori', brief: 'Reclutate soldati e respingete tre ondate.', goal: { waves: 3 }, difficulty: 'facile' },
+  { name: 'Il fortino nel fango', brief: 'Abbattete la rocca del Barone Fango.', goal: { conquest: true }, lord: 'fango' },
+  { name: 'Lame per il re', brief: 'Miniera e fabbro: forgiate dieci spade.', goal: { spade: 10 }, difficulty: 'normale' },
+  { name: 'Il prezzo del deserto', brief: 'Accumulate oro: tasse e mercato.', goal: { oro: 500 }, difficulty: 'normale', desert: true },
+  { name: 'La Dama di Ferro', brief: 'Portate le macchine sotto le sue mura.', goal: { conquest: true }, lord: 'ferro' },
+  { name: 'L’ombra del Corvo', brief: 'Resistete ai suoi cavalieri e colpite la sua rocca.', goal: { conquest: true }, lord: 'corvo' },
+  { name: 'Le sabbie del Visir', brief: 'L’ultimo assedio.', goal: { conquest: true }, lord: 'visir', desert: true },
+]

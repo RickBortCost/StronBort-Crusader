@@ -28,6 +28,10 @@ Le reclute si schierano al **campo di Marte**. I soldati a piedi salgono su **mu
 
 **Popolo:** taverne e cappelle alzano l'animo; giardini (+animo, −lavoro) e gogne (il contrario) sono il fattore paura. La **fossa di pece** è invisibile al nemico e si incendia se hai un arciere a tiro. Nel **deserto** gli orti crescono solo nelle oasi.
 
+**Economia:** il pane viene dagli orti o dalla catena fattoria → mulino → forno. Le truppe chiedono armi: arcaio (archi), lanciaio (lance), miniera e fabbro (spade). Il **mercato** compra e vende a lotti.
+
+**Campagna:** 9 missioni in sequenza, di raccolta, difesa e conquista; i progressi restano nel browser.
+
 ## Grafica
 
 Gli sprite sono modelli 3D originali, pre-renderizzati con Blender. Per rigenerarli (Python 3.13):

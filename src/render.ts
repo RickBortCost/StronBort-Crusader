@@ -323,13 +323,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     return Math.abs(wx - cam.x) < w / 2 / cam.zoom + TW * 2 && Math.abs(wy - cam.y) < h / 2 / cam.zoom + TW * 3
   }
 
-  // i sentieri battuti dai portatori
   const routes = effects.citizens ? carriers(g) : []
-  for (const r of routes)
-    for (let i = 1; i < r.points.length; i++) {
-      line(c, r.points[i - 1], r.points[i], 'rgba(122,94,58,0.20)', 13)
-      line(c, r.points[i - 1], r.points[i], 'rgba(150,120,78,0.22)', 6)
-    }
   // terra bruciata e sassi dei crolli
   for (const r of ruins) {
     // le mura lasciano la breccia, che sta nella simulazione

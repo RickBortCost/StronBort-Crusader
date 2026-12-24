@@ -1,0 +1,323 @@
+import { BUILDINGS, UNITS, MAP, BKind, UKind, UDef } from './data'
+import { Game, Building, Unit, SHOT_TIME } from './game'
+import { idx, inside } from './path'
+import { at, C, ellipse, hash, line, poly, TH, TW, toWorld } from './draw'
+import { sprite } from './sprites'
+import { damage, flag, smoke } from './fx'
+import { GROUND_LEFT, GROUND_TOP, paintGround } from './ground'
+
+export { toWorld }
+export interface Camera { x: number; y: number; zoom: number }
+export interface Ghost { kind: BKind; x: number; y: number; ok: boolean }
+
+/** Da pixel dello schermo a casella. */
+export function toTile(cam: Camera, w: number, h: number, sx: number, sy: number): [number, number] {
+  const wx = (sx - w / 2) / cam.zoom + cam.x, wy = (sy - h / 2) / cam.zoom + cam.y
+  return [Math.round(wx / TW + wy / TH), Math.round(wy / TH - wx / TW)]
+}
+
+// --- sprite ---
+const HEIGHT: Record<BKind, number> = {
+  rocca: 112, casa: 64, boscaiolo: 48, cava: 46, orto: 16, caserma: 82, officina: 64, muro: 32, porta: 40, torre: 66,
+}
+const UNIT_SCALE = 1.3
+const TOWER_TOP = 45
+
+/** Direzione 0..7 nel piano di gioco: 0 = +x, 2 = +y. */
+const direction = (dx: number, dy: number) => (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8
+
+function buildingName(b: Building, links: boolean[]) {
+  if (b.kind === 'muro') return 'muro' + links.reduce((m, on, i) => m | (on ? 1 << i : 0), 0)
+  if (b.kind === 'porta') return 'porta' + (links[0] || links[2] || !(links[1] || links[3]) ? 0 : 1)
+  return b.kind
+}
+
+/** Parti animate di un edificio. */
+function decorate(c: C, b: Building, t: number) {
+  const seed = hash(b.x, b.y)
+  switch (b.kind) {
+    case 'rocca':
+      flag(c, ...at(b.x + 1, b.y + 1, 110), t, '#c65a24')
+      break
+    case 'caserma':
+      flag(c, ...at(b.x + .5, b.y + .5, 74), t + seed * 9, '#7d468c')
+      break
+    case 'torre':
+      flag(c, ...at(b.x - .34, b.y - .34, 66), t + seed * 9, '#c65a24')
+      break
+    case 'casa':
+      smoke(c, ...at(b.x + .19, b.y + .37, 60), t, seed)
+      break
+    case 'boscaiolo':
+      sprite(c, `operaio_${b.active ? Math.floor(t * 3 + seed * 6) % 3 : 1}`, ...at(b.x + .22, b.y + .94), UNIT_SCALE)
+      break
+    case 'cava':
+      sprite(c, `operaio_${b.active ? Math.floor(t * 2.4 + seed * 6) % 3 : 1}`, ...at(b.x + 1.05, b.y + 1.15), UNIT_SCALE)
+      break
+  }
+}
+
+// --- effetti visivi, dedotti dai cambiamenti di stato ---
+interface Track { kind: UKind; x: number; y: number; walk: number; dir: number }
+interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; color: string }
+interface Corpse { kind: UKind; x: number; y: number; age: number }
+
+let ground: HTMLCanvasElement | null = null
+let owner: Game | null = null
+let lastT = 0
+const tracks = new Map<number, Track>()
+const known = new Map<number, Building>()
+let particles: Particle[] = []
+let corpses: Corpse[] = []
+
+function burst(x: number, y: number, n: number, spread: number, z: number, color: string) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = Math.random() * spread
+    particles.push({
+      x: x + Math.random() - .5, y: y + Math.random() - .5, z: Math.random() * z,
+      vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: 20 + Math.random() * 60,
+      age: 0, life: .5 + Math.random() * .7, size: 2 + Math.random() * 3, color,
+    })
+  }
+}
+
+function update(g: Game, dt: number) {
+  const alive = new Set<number>()
+  for (const u of g.s.units) {
+    alive.add(u.id)
+    const p = tracks.get(u.id) ?? { kind: u.kind, x: u.x, y: u.y, walk: 0, dir: 1 }
+    const dx = u.x - p.x, dy = u.y - p.y, moved = Math.hypot(dx, dy)
+    if (moved > 1e-4) {
+      p.walk += moved * 9
+      p.dir = direction(dx, dy)
+    } else if (dt > 0) p.walk = 0
+    p.x = u.x; p.y = u.y
+    tracks.set(u.id, p)
+  }
+  for (const [id, p] of tracks) {
+    if (alive.has(id)) continue
+    tracks.delete(id)
+    if (!UNITS[p.kind].machine) corpses.push({ kind: p.kind, x: p.x, y: p.y, age: 0 })
+    burst(p.x, p.y, UNITS[p.kind].machine ? 30 : 8, .9, 30, UNITS[p.kind].machine ? '#8b6238' : '#8c1f18')
+  }
+  const standing = new Set<number>()
+  for (const b of g.s.buildings) {
+    standing.add(b.id)
+    if (!known.has(b.id)) {
+      const n = BUILDINGS[b.kind].size
+      if (owner === g && lastT > 0) burst(b.x + (n - 1) / 2, b.y + (n - 1) / 2, 6 * n, 1.2, 6, '#c2ab80')
+    }
+    known.set(b.id, b)
+  }
+  for (const [id, b] of known) {
+    if (standing.has(id)) continue
+    known.delete(id)
+    const n = BUILDINGS[b.kind].size, cx = b.x + (n - 1) / 2, cy = b.y + (n - 1) / 2
+    burst(cx, cy, 14 * n, 1.6, HEIGHT[b.kind], '#8d877b')
+    burst(cx, cy, 10 * n, 1, 10, '#c2ab80')
+  }
+  for (const p of particles) {
+    p.age += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.vz -= 160 * dt
+    if (p.z < 0) { p.z = 0; p.vx = p.vy = p.vz = 0 }
+  }
+  particles = particles.filter(p => p.age < p.life).slice(-400)
+  for (const k of corpses) k.age += dt
+  corpses = corpses.filter(k => k.age < 4)
+}
+
+const towerOf = (g: Game, x: number, y: number) =>
+  g.s.buildings.find(b => b.kind === 'torre' && Math.hypot(b.x - x, b.y - y) <= 1.5)
+
+/** Dove appare l'unità (piedi): gli arcieri vicini a una torre stanno in cima. */
+export function unitSpot(g: Game, u: Unit): { x: number; y: number; lift: number; tower?: Building } {
+  const tower = u.kind === 'arciere' || u.kind === 'balestriere' ? towerOf(g, u.x, u.y) : undefined
+  if (!tower) { const [x, y] = toWorld(u.x, u.y); return { x, y, lift: 0 } }
+  const [x, y] = toWorld(tower.x, tower.y)
+  return { x: x + (u.id % 3 - 1) * 9, y: y - TOWER_TOP, lift: TOWER_TOP, tower }
+}
+
+const barHeight = (kind: UKind, d: UDef) =>
+  kind === 'torreassedio' ? 92 : kind === 'trabucco' ? 72 : d.machine ? 48 : d.mounted ? 54 : 40
+
+function unit(c: C, g: Game, u: Unit, t: number, selected: boolean) {
+  const { x, y } = unitSpot(g, u)
+  const p = tracks.get(u.id), d = UNITS[u.kind]
+  if (selected) {
+    c.strokeStyle = '#ffe66d'; c.lineWidth = 2
+    const r = 13 + Math.sin(t * 6) * 1.5
+    c.beginPath(); c.ellipse(x, y, r, r / 2, 0, 0, Math.PI * 2); c.stroke()
+    if (u.goal !== null) {
+      const [gx, gy] = toWorld(u.goal % MAP, (u.goal / MAP) | 0)
+      c.beginPath(); c.ellipse(gx, gy, 8 + (t * 12 % 8), 4 + (t * 6 % 4), 0, 0, Math.PI * 2); c.stroke()
+    }
+  }
+  if (!selected) {
+    c.strokeStyle = d.enemy ? '#ff4a3aaa' : '#59b8ffaa'; c.lineWidth = 1.2
+    c.beginPath(); c.ellipse(x, y, d.machine ? 22 : d.mounted ? 14 : 8, d.machine ? 11 : d.mounted ? 7 : 4, 0, 0, Math.PI * 2); c.stroke()
+  }
+  // girato verso il bersaglio quando colpisce
+  const swing = d.cooldown - u.cd
+  const attacking = u.cd > 0 && swing < .4
+  let dir = p?.dir ?? 1
+  if (u.cd > 0 && !(p && p.walk > 0)) {
+    let best = d.range + 2
+    for (const o of g.s.units) {
+      const dist = Math.hypot(o.x - u.x, o.y - u.y)
+      if (UNITS[o.kind].enemy !== d.enemy && dist < best) { best = dist; dir = direction(o.x - u.x, o.y - u.y) }
+    }
+    if (p) p.dir = dir
+  }
+  const walking = !!p && p.walk > 0
+  let frame: string
+  if (d.machine) frame = attacking && u.kind !== 'torreassedio' ? 'a1' : 'w' + (walking ? Math.floor(p.walk) % 3 : 0)
+  else if (attacking) frame = swing < .18 ? 'a0' : 'a1'
+  else frame = walking ? 'w' + Math.floor(p.walk * .6) % 4 : 'i'
+  // chi tira prima tende, poi scocca
+  if (d.range > 2 && !d.machine && attacking) frame = swing < .2 ? 'a1' : 'a0'
+  sprite(c, `${u.kind}_${dir}_${frame}`, x, y, UNIT_SCALE)
+  if (u.hp < d.hp) bar(c, x, y - barHeight(u.kind, d), u.hp / d.hp)
+}
+
+function bar(c: C, x: number, y: number, f: number) {
+  c.fillStyle = '#000a'; c.fillRect(x - 13, y - 1, 26, 5)
+  c.fillStyle = f > .5 ? '#7bd14f' : '#e8572c'; c.fillRect(x - 12, y, 24 * Math.max(0, f), 3)
+}
+
+export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghost: Ghost | null, t: number) {
+  if (owner !== g) { tracks.clear(); known.clear(); particles = []; corpses = []; lastT = 0 }
+  const dt = Math.max(0, Math.min(.1, t - lastT))
+  update(g, dt)
+  owner = g; lastT = t
+  ground ??= paintGround(g.terrain)
+
+  c.setTransform(dpr, 0, 0, dpr, 0, 0)
+  c.fillStyle = '#17130f'; c.fillRect(0, 0, w, h)
+  c.translate(w / 2, h / 2); c.scale(cam.zoom, cam.zoom); c.translate(-cam.x, -cam.y)
+  c.drawImage(ground, GROUND_LEFT, GROUND_TOP)
+
+  const visible = (x: number, y: number) => {
+    const [wx, wy] = toWorld(x, y)
+    return Math.abs(wx - cam.x) < w / 2 / cam.zoom + TW * 2 && Math.abs(wy - cam.y) < h / 2 / cam.zoom + TW * 3
+  }
+
+  const items: [number, () => void][] = []
+  for (let y = 0; y < MAP; y++)
+    for (let x = 0; x < MAP; x++) {
+      const k = g.terrain[idx(x, y)]
+      if (k === 'erba' || !visible(x, y)) continue
+      if (k === 'bosco') items.push([x + y, () => tree(c, x, y, t)])
+      else if (k === 'roccia') items.push([x + y, () => {
+        const [wx, wy] = toWorld(x + (hash(x, y, 5) - .5) * .3, y + (hash(x, y, 6) - .5) * .3)
+        sprite(c, 'roccia' + Math.floor(hash(x, y, 7) * 3), wx, wy, .8 + hash(x, y, 9) * .4)
+      }])
+      else {
+        // riflessi sull'acqua
+        const f = Math.sin(t * 1.5 + hash(x, y) * 7)
+        if (f > 0) {
+          const [wx, wy] = toWorld(x, y), ox = hash(x, y, 8) * 24 - 12 + f * 4
+          line(c, [wx + ox - 7 * f, wy], [wx + ox + 7 * f, wy], `rgba(210,235,255,${f * .55})`, 1.5)
+        }
+      }
+    }
+
+  const wallish = (x: number, y: number) => {
+    const k = g.occ.get(idx(x, y))?.kind
+    return inside(x, y) && (k === 'muro' || k === 'porta' || k === 'torre')
+  }
+  const enemies = g.s.units.filter(u => UNITS[u.kind].enemy)
+  for (const b of g.s.buildings) {
+    const d = BUILDINGS[b.kind], n = d.size
+    if (!visible(b.x, b.y)) continue
+    items.push([b.x + b.y + (n - 1), () => {
+      const links = [wallish(b.x - 1, b.y), wallish(b.x, b.y - 1), wallish(b.x + 1, b.y), wallish(b.x, b.y + 1)]
+      const hit = enemies.some(u => u.cd > UNITS[u.kind].cooldown - .2 &&
+        u.x > b.x - 1.2 && u.x < b.x + n + .2 && u.y > b.y - 1.2 && u.y < b.y + n + .2)
+      const [ox, oy] = toWorld(b.x, b.y)
+      sprite(c, buildingName(b, links), ox, oy)
+      decorate(c, b, t)
+      if (b.ramp) sprite(c, 'rampa', ox, oy)
+      damage(c, b, n, HEIGHT[b.kind], d.hp, t)
+      if (hit) for (const k of [.2, .8]) {
+        const [px, py] = at(b.x + k, b.y + 1 - k, HEIGHT[b.kind] * .4)
+        ellipse(c, px, py, 2, 2, '#ffd34d')
+      }
+      const [cx, cy] = toWorld(b.x + (n - 1) / 2, b.y + (n - 1) / 2)
+      if (!b.active) {
+        c.fillStyle = '#fff'; c.font = 'bold 14px sans-serif'; c.textAlign = 'center'
+        c.fillText('z', cx, cy - HEIGHT[b.kind] - 6 - (t * 8 % 8))
+        c.fillText('z', cx + 8, cy - HEIGHT[b.kind] - 14 - (t * 8 % 8))
+      }
+      if (b.hp < d.hp) bar(c, cx, cy - HEIGHT[b.kind] - 8, b.hp / d.hp)
+    }])
+  }
+
+  for (const u of g.s.units) {
+    const { tower } = unitSpot(g, u)
+    const depth = tower ? tower.x + tower.y + .1 : u.x + u.y + .1
+    items.push([depth, () => unit(c, g, u, t, selected.has(u.id))])
+  }
+  for (const k of corpses)
+    items.push([k.x + k.y - .2, () => {
+      const [x, y] = toWorld(k.x, k.y)
+      c.globalAlpha = Math.min(1, (4 - k.age) / 1.5)
+      sprite(c, `${k.kind}_dead`, x, y, UNIT_SCALE)
+      c.globalAlpha = 1
+    }])
+  items.sort((a, b) => a[0] - b[0]).forEach(([, f]) => f())
+
+  for (const p of particles) {
+    const [px, py] = at(p.x, p.y, p.z)
+    c.globalAlpha = 1 - p.age / p.life
+    ellipse(c, px, py, p.size, p.size * .8, p.color)
+  }
+  c.globalAlpha = 1
+
+  // proiettili in volo, con parabola
+  for (const s of g.shots) {
+    const f = 1 - s.t / s.max
+    let [ax, ay] = toWorld(s.x1, s.y1)
+    const tower = s.kind === 'arciere' || s.kind === 'balestriere' ? towerOf(g, s.x1, s.y1) : undefined
+    if (tower) { [ax, ay] = toWorld(tower.x, tower.y); ay -= TOWER_TOP }
+    const [bx, by] = toWorld(s.x2, s.y2)
+    const stone = s.kind === 'catapulta' || s.kind === 'trabucco' || s.kind === 'mangano' || s.kind === 'fromboliere'
+    const arc = s.kind === 'balista' || s.kind === 'balestriere' ? 6 : s.max > SHOT_TIME ? 90 : 26
+    const point = (k: number): [number, number] =>
+      [ax + (bx - ax) * k, ay - 20 + (by - ay + 6) * k - Math.sin(k * Math.PI) * arc]
+    const head = point(f)
+    if (stone) {
+      const r = s.kind === 'fromboliere' ? 2 : s.kind === 'trabucco' ? 6 : 4.5
+      ellipse(c, head[0], head[1], r, r, '#5c574d')
+      ellipse(c, head[0] - r * .3, head[1] - r * .3, r * .5, r * .5, '#a29c8e')
+    } else {
+      line(c, point(Math.max(0, f - .18)), head, '#f4e7c3', s.kind === 'balista' ? 3 : 1.8)
+      ellipse(c, head[0], head[1], 1.8, 1.8, '#444')
+    }
+  }
+
+  // ombre di nuvole in movimento
+  for (let i = 0; i < 4; i++) {
+    const span = MAP * TW
+    const x = ((t * (9 + i * 2) + hash(i, 1) * span) % (span + 600)) - span / 2 - 300
+    ellipse(c, x, hash(i, 2) * MAP * TH, 220 + i * 30, 90 + i * 12, '#00000012')
+  }
+
+  if (ghost) {
+    const n = BUILDINGS[ghost.kind].size
+    const x0 = ghost.x - .5, y0 = ghost.y - .5
+    poly(c, [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)], ghost.ok ? '#8fe36a88' : '#e8572c99')
+    c.globalAlpha = .6
+    const name = ghost.kind === 'muro' ? 'muro0' : ghost.kind === 'porta' ? 'porta0' : ghost.kind
+    sprite(c, name, ...toWorld(ghost.x, ghost.y))
+    c.globalAlpha = 1
+  }
+}
+
+function tree(c: C, x: number, y: number, t: number) {
+  const [wx, wy] = toWorld(x + (hash(x, y, 1) - .5) * .45, y + (hash(x, y, 2) - .5) * .45)
+  const name = hash(x, y, 4) < .25 ? 'quercia' + Math.floor(hash(x, y, 5) * 2) : 'pino' + Math.floor(hash(x, y, 6) * 4)
+  c.save()
+  c.translate(wx, wy)
+  c.transform(1, 0, Math.sin(t * 1.3 + x * .7 + y * .4) * .018, 1, 0, 0)
+  sprite(c, name, 0, 0, .9 + hash(x, y, 3) * .3)
+  c.restore()
+}

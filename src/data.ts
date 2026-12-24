@@ -1,0 +1,94 @@
+export type Res = 'legno' | 'pietra' | 'pane' | 'oro'
+export type Cost = Partial<Record<Res, number>>
+export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'officina'
+export type UKind =
+  | 'arciere' | 'balestriere' | 'lanciere' | 'picchiere' | 'spadaccino' | 'cavaliere'
+  | 'balista' | 'catapulta' | 'trabucco'
+  | 'predone' | 'fromboliere' | 'incursore' | 'bruto' | 'ariete' | 'torreassedio' | 'mangano'
+
+export interface BDef {
+  name: string; size: number; hp: number; cost: Cost
+  workers?: number; produces?: Res; rate?: number
+  near?: 'bosco' | 'roccia'
+}
+
+export const BUILDINGS: Record<BKind, BDef> = {
+  rocca: { name: 'Rocca', size: 3, hp: 1500, cost: {} },
+  casa: { name: 'Casa', size: 2, hp: 150, cost: { legno: 20 } },
+  boscaiolo: { name: 'Boscaiolo', size: 2, hp: 150, cost: { legno: 10 }, workers: 2, produces: 'legno', rate: 1.2, near: 'bosco' },
+  cava: { name: 'Cava', size: 2, hp: 200, cost: { legno: 30 }, workers: 3, produces: 'pietra', rate: 0.8, near: 'roccia' },
+  orto: { name: 'Orto', size: 2, hp: 100, cost: { legno: 15 }, workers: 2, produces: 'pane', rate: 1 },
+  caserma: { name: 'Caserma', size: 2, hp: 300, cost: { legno: 40, pietra: 10 } },
+  muro: { name: 'Muro', size: 1, hp: 300, cost: { pietra: 4 } },
+  porta: { name: 'Porta', size: 1, hp: 350, cost: { legno: 10, pietra: 10 } },
+  officina: { name: 'Officina', size: 2, hp: 300, cost: { legno: 60, pietra: 20 } },
+  torre: { name: 'Torre', size: 1, hp: 500, cost: { pietra: 25, legno: 10 } },
+}
+
+export interface UDef {
+  name: string; hp: number; dmg: number; range: number; speed: number; cooldown: number
+  cost: Cost; siege: number; enemy: boolean
+  /** Edificio che la produce. */
+  from?: BKind
+  /** Abitanti necessari (1 se assente). */
+  crew?: number
+  /** Raggio del danno ad area. */
+  splash?: number
+  minRange?: number
+  /** Quota di danno assorbita. */
+  armor?: number
+  /** Ignora l'armatura. */
+  pierce?: boolean
+  mounted?: boolean
+  antiCavalry?: number
+  machine?: boolean
+  /** Ignora i soldati e punta solo alle strutture. */
+  structures?: boolean
+}
+
+const own = { siege: 1, enemy: false, from: 'caserma' as BKind }
+const engine = { siege: 1, enemy: false, from: 'officina' as BKind, machine: true }
+const foe = { cost: {}, siege: 1, enemy: true }
+
+export const UNITS: Record<UKind, UDef> = {
+  arciere: { ...own, name: 'Arciere', hp: 40, dmg: 8, range: 4.5, speed: 1.8, cooldown: 1.2, cost: { oro: 12, legno: 5 } },
+  balestriere: { ...own, name: 'Balestriere', hp: 50, dmg: 18, range: 4, speed: 1.4, cooldown: 2.2, cost: { oro: 20, legno: 10 }, pierce: true },
+  lanciere: { ...own, name: 'Lanciere', hp: 90, dmg: 14, range: 1.1, speed: 1.6, cooldown: 1, cost: { oro: 15, legno: 8 } },
+  picchiere: { ...own, name: 'Picchiere', hp: 110, dmg: 12, range: 1.4, speed: 1.3, cooldown: 1.2, cost: { oro: 16, legno: 14 }, antiCavalry: 3 },
+  spadaccino: { ...own, name: 'Spadaccino', hp: 140, dmg: 20, range: 1.1, speed: 1.4, cooldown: 1, cost: { oro: 28, pietra: 6 }, armor: 0.35 },
+  cavaliere: { ...own, name: 'Cavaliere', hp: 170, dmg: 22, range: 1.2, speed: 3, cooldown: 1.1, cost: { oro: 45, pane: 20 }, armor: 0.25, mounted: true },
+  balista: { ...engine, name: 'Balista', hp: 90, dmg: 45, range: 6, speed: 0.8, cooldown: 3, cost: { oro: 35, legno: 30 }, crew: 2, pierce: true },
+  catapulta: { ...engine, name: 'Catapulta', hp: 120, dmg: 30, range: 6.5, speed: 0.7, cooldown: 4, cost: { oro: 45, legno: 50, pietra: 10 }, crew: 3, splash: 1.2, minRange: 2 },
+  trabucco: { ...engine, name: 'Trabucco', hp: 160, dmg: 70, range: 9, speed: 0.4, cooldown: 7, cost: { oro: 80, legno: 80, pietra: 30 }, crew: 4, splash: 1.6, minRange: 3 },
+  predone: { ...foe, name: 'Predone', hp: 55, dmg: 9, range: 1.1, speed: 1.2, cooldown: 1 },
+  fromboliere: { ...foe, name: 'Fromboliere', hp: 35, dmg: 6, range: 3.5, speed: 1.3, cooldown: 1.5 },
+  incursore: { ...foe, name: 'Incursore', hp: 80, dmg: 11, range: 1.1, speed: 2.6, cooldown: 1, mounted: true },
+  bruto: { ...foe, name: 'Bruto', hp: 150, dmg: 20, range: 1.1, speed: 1, cooldown: 1.4, armor: 0.3 },
+  ariete: { ...foe, name: 'Ariete', hp: 260, dmg: 20, range: 1.1, speed: 0.7, cooldown: 2, siege: 5, machine: true, structures: true },
+  torreassedio: { ...foe, name: "Torre d'assedio", hp: 420, dmg: 10, range: 1.1, speed: 0.6, cooldown: 2, machine: true, structures: true },
+  mangano: { ...foe, name: 'Mangano', hp: 130, dmg: 40, range: 6, speed: 0.6, cooldown: 4.5, siege: 2, machine: true, structures: true },
+}
+
+/** Nemici dell'ondata n (senza il moltiplicatore di difficoltà). */
+export const WAVE_PLAN: [UKind, (n: number) => number][] = [
+  ['predone', n => 3 + n * 1.5 + n * n / 8],
+  ['fromboliere', n => n >= 2 ? n * 0.5 : 0],
+  ['incursore', n => n >= 3 ? n / 3 : 0],
+  ['bruto', n => n >= 4 ? (n - 2) / 3 : 0],
+  ['ariete', n => n >= 2 ? n / 3 + 0.4 : 0],
+  ['torreassedio', n => n >= 5 ? (n - 3) / 3 : 0],
+  ['mangano', n => n >= 6 ? (n - 4) / 3 : 0],
+]
+
+export const MAP = 40
+export const WAVES = 8
+export const FIRST_WAVE = 120
+export const WAVE_GAP = 75
+export const TOWER_BONUS = 2
+
+export type Difficulty = 'facile' | 'normale' | 'difficile'
+export const DIFFICULTY: Record<Difficulty, { name: string; enemies: number; firstWave: number; res: number }> = {
+  facile: { name: 'Scudiero', enemies: 0.6, firstWave: 180, res: 1.5 },
+  normale: { name: 'Cavaliere', enemies: 1, firstWave: FIRST_WAVE, res: 1 },
+  difficile: { name: 'Signore della guerra', enemies: 1.5, firstWave: 90, res: 0.8 },
+}

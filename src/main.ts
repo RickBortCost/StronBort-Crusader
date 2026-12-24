@@ -21,6 +21,7 @@ import { fetchSheets, forgetSheets } from './sprites'
 import { drawFog, unknown, unseen, updateFog } from './fog'
 import { council, foes as enemies, realmName } from './council'
 import { decodePlan, encodePlan, savedPlans, storePlans } from './plan'
+import { art, MENU_ART } from './miniature'
 import { QUICK, QUICK_IDS, QuickId, quickAim, quickSetup } from './quick'
 import { SKILLS, SkillId, levelOf, nextStep } from './skills'
 import { daysLeft, decodeResult, encodeResult, keepResult, results, weekNow, weekly } from './weekly'
@@ -383,9 +384,11 @@ function toast(msg: string, time = 1800) {
 }
 
 
-function button(parent: string, text: string, sub: string, onClick: (b: HTMLButtonElement) => void) {
+function button(parent: string, text: string, sub: string, onClick: (b: HTMLButtonElement) => void, picture = '') {
   const b = document.createElement('button')
-  b.innerHTML = `${text}<small>${sub}</small>`
+  const image = art(picture)
+  b.innerHTML = image ? `${image}<span class="label">${text}<small>${sub}</small></span>` : `${text}<small>${sub}</small>`
+  if (image) b.classList.add('pictured')
   b.onclick = () => onClick(b)
   $(parent).append(b)
   return b
@@ -433,6 +436,7 @@ const CATEGORIES = [
   { id: 'macchine', name: 'Macchine', tools: ['officina'] },
 ] as const
 
+const TAB_ART = { castello: 'torre', industria: 'boscaiolo', cibo: 'fattoria', armi: 'fabbro', popolo: 'taverna', esercito: 'spadaccino', macchine: 'catapulta' }
 const tabButtons: HTMLButtonElement[] = []
 function openTab(n: number) {
   tabButtons.forEach((b, i) => b.classList.toggle('on', i === n))
@@ -441,13 +445,13 @@ function openTab(n: number) {
 }
 
 CATEGORIES.forEach((cat, i) => {
-  tabButtons.push(button('tabs', cat.name, '', () => openTab(i)))
+  tabButtons.push(button('tabs', cat.name, '', () => openTab(i), TAB_ART[cat.id]))
   const row = document.createElement('div')
   row.id = 'cat-' + cat.id
   row.className = 'row'
   $('rows').append(row)
   for (const k of cat.tools) {
-    const b = button(row.id, BUILDINGS[k].name, price(BUILDINGS[k].cost), () => setTool(k))
+    const b = button(row.id, BUILDINGS[k].name, price(BUILDINGS[k].cost), () => setTool(k), k)
     toolButtons.set(k, b)
     priced.push({ b, ok: () => game.canAfford(BUILDINGS[k].cost, me()) })
   }
@@ -456,17 +460,21 @@ for (const [k, d] of Object.entries(UNITS)) {
   if (!d.from) continue
   if (d.enemy) continue
   const row = d.from === 'officina' ? 'cat-macchine' : 'cat-esercito'
-  priced.push({ b: button(row, '+ ' + d.name, price(d.cost), () => act({ k: 'recruit', kind: k as UKind })), ok: () => canRecruit(k as UKind) })
+  priced.push({ b: button(row, '+ ' + d.name, price(d.cost), () => act({ k: 'recruit', kind: k as UKind }), k), ok: () => canRecruit(k as UKind) })
 }
 function selectArmy() {
   setTool(null)
   // il signore resta dov'è: si muove solo se lo si sceglie
   game.soldiers(me()).forEach(u => { if (u.kind !== 'signore') selected.add(u.id) })
 }
-button('cat-esercito', 'Tutti', 'seleziona', selectArmy)
-button('cat-macchine', 'Tutti', 'seleziona', selectArmy)
-toolButtons.set('demolisci', button('tabs', 'Demolisci', '', () => setTool('demolisci')))
+button('cat-esercito', 'Tutti', 'seleziona', selectArmy, 'signore')
+button('cat-macchine', 'Tutti', 'seleziona', selectArmy, 'signore')
+toolButtons.set('demolisci', button('tabs', 'Demolisci', '', () => setTool('demolisci'), 'demolisci'))
 openTab(0)
+// il resto dell'interfaccia sta sopra il pannello, quanto è alto
+new ResizeObserver(() => document.documentElement.style.setProperty('--hud', `${$('hud').offsetHeight}px`)).observe($('hud'))
+new ResizeObserver(() => document.documentElement.style.setProperty('--stats', `${$('top').offsetHeight}px`)).observe($('top'))
+new ResizeObserver(() => document.documentElement.style.setProperty('--guide', `${$('tutorial').offsetHeight && $('tutorial').offsetHeight + 12}px`)).observe($('tutorial'))
 
 // --- riquadro dell'edificio ---
 const focused = () => game.s.buildings.find(b => b.id === focus) ?? null
@@ -549,8 +557,8 @@ function startLesson() {
   startTutorial(game)
 }
 
-function menuButton(text: string, onClick: () => void, sub = '') {
-  button('card', text, sub, onClick)
+function menuButton(text: string, onClick: () => void, sub = '', picture = MENU_ART[text]) {
+  button('card', text, sub, onClick, picture)
 }
 function heading(text: string) {
   $('card').append(Object.assign(document.createElement('h2'), { textContent: text }))
@@ -882,7 +890,7 @@ function renderMenu() {
     menuButton('Editor di mappe', () => openEditor(), 'disegna il terreno')
     menuButton('Indietro', () => show('titolo'))
   } else if (screen === 'rapide') {
-    for (const id of QUICK_IDS) menuButton(QUICK[id].name, () => startQuick(id), QUICK[id].about + (records()[`q-${id}`] ? ` · record ${clockText(records()[`q-${id}`])}` : ''))
+    for (const id of QUICK_IDS) menuButton(QUICK[id].name, () => startQuick(id), QUICK[id].about + (records()[`q-${id}`] ? ` · record ${clockText(records()[`q-${id}`])}` : ''), MENU_ART[id])
     menuButton('Indietro', () => show('gioca'))
   } else if (screen === 'sfida') {
     renderWeekly()

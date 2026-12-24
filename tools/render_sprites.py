@@ -2187,4 +2187,5 @@ def pack(tmp, todo):
     from shrink_sprites import shrink
     shrink()
 
-main()
+if __name__ == '__main__':
+    main()

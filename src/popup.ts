@@ -2,6 +2,7 @@
 import { BUILDINGS, HIRE, JAIL, LOT, OIL, PRICES, UNITS, BKind, Res, UKind } from './data'
 import type { Building, Command, Game } from './game'
 import { icon, price } from './icons'
+import { art } from './miniature'
 
 export const TAXES = ['nessuna', 'basse', 'medie', 'alte']
 
@@ -26,7 +27,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
   const { act, me, toast, selected } = h, close = h.close
   const G = () => h.game()
   const d = BUILDINGS[b.kind], mine = b.owner === me()
-  popup.innerHTML = `<header><h2></h2></header>`
+  popup.innerHTML = `<header>${art(b.kind)}<h2></h2></header>`
   popup.querySelector('h2')!.textContent = mine ? d.name : `${d.name} (nemico)`
   const add = (parent: Element, html: string, onClick: () => void, ok?: () => boolean) => {
     const btn = document.createElement('button')
@@ -53,7 +54,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
   const troops = (from: BKind) => {
     for (const [k, u] of Object.entries(UNITS))
       if (!u.enemy && u.from === from)
-        add(grid, `${u.name}<small>${price(u.cost)}${u.crew ? ` · ${icon('abitanti')}${u.crew}` : ''}</small>`,
+        add(grid, `${art(k)}${u.name}<small>${price(u.cost)}${u.crew ? ` · ${icon('abitanti')}${u.crew}` : ''}</small>`,
           () => act({ k: 'recruit', kind: k as UKind }), () => h.canRecruit(k as UKind))
   }
   const free = () => Math.max(0, Math.floor(G().s.players[me()].pop - G().workers(me()) - G().crewUsed(me())))
@@ -80,7 +81,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       add(grid, 'Piante<small>salva o ricostruisci il castello</small>', () => { close(); h.plans() })
       text(() => `Mercenari ${G().s.units.filter(u => u.owner === me() && u.hired).length}/${HIRE.most}: subito, senza abitanti, ma vogliono ${icon('oro')}${HIRE.wage} al secondo. Senza paga se ne vanno.`)
       for (const [k, gold] of Object.entries(HIRE.cost) as [UKind, number][])
-        add(grid, `${UNITS[k].name}<small>${icon('oro')}${gold}</small>`, () => act({ k: 'hire', kind: k }), () => G().s.players[me()].res.oro >= gold)
+        add(grid, `${art(k)}${UNITS[k].name}<small>${icon('oro')}${gold}</small>`, () => act({ k: 'hire', kind: k }), () => G().s.players[me()].res.oro >= gold)
       break
     case 'taverna':
       text(() => `${cur().active ? 'Aperta' : 'Chiusa: serve un abitante libero e del pane'} · +8 animo, consuma pane`)
@@ -135,7 +136,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       if (b.kind === 'torre') {
         const u = UNITS.balista
         text(() => cur().ballista ? 'Balista montata: tira da sola sui nemici a tiro.' : G().armError(bx, by, me()) ?? 'Puoi montare una balista.')
-        add(grid, `Monta balista<small>${price(u.cost)} · ${icon('abitanti')}${u.crew}</small>`,
+        add(grid, `${art('balista')}Monta balista<small>${price(u.cost)} · ${icon('abitanti')}${u.crew}</small>`,
           () => act({ k: 'arm', x: bx, y: by }), () => !G().armError(bx, by, me()))
       }
       text(() => `Seleziona i soldati e clicca destro (o tocca) qui per farli salire. Lassù: più gittata e riparo.`)

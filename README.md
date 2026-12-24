@@ -24,3 +24,12 @@ npm run build   # dist/
 Tre gradi di difficoltà. Dal menu Opzioni: velocità e minimappa.
 
 Arcieri vicino a una torre hanno più gittata. Senza pane o con tasse alte la gente se ne va.
+
+## Grafica
+
+Gli sprite sono modelli 3D originali, pre-renderizzati con Blender. Per rigenerarli (Python 3.13):
+
+```bash
+pip install bpy pillow
+python tools/render_sprites.py
+```

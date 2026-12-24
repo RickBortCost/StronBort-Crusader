@@ -22,7 +22,7 @@ const selected = new Set<number>()
 let paused = false
 let showMap = true
 const [kx, ky] = toWorld(19, 19)
-const cam: Camera = { x: kx, y: ky, zoom: innerWidth < 700 ? 0.7 : 1 }
+const cam: Camera = { x: kx, y: ky, zoom: innerWidth < 700 ? 0.85 : 1.3 }
 
 function load(): Game | null {
   try {

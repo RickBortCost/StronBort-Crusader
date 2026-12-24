@@ -2,6 +2,8 @@ import { Folk } from './folk'
 import { RANKS, MAP, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind } from './data'
 import type { PlanItem } from './plan'
 import type { Talk } from './world'
+import type { SkillId } from './skills'
+import type { QuickState } from './quick'
 import { idx } from './path'
 
 export const SHOT_TIME = 0.3
@@ -24,6 +26,8 @@ export interface Unit {
   /** Paura, da 0 a 100; oltre si fugge fino a `rout`. */
   fear?: number
   rout?: number
+  /** Razziatore che dà la caccia a chi vede, invece di puntare alla rocca. */
+  hunt?: boolean
   /** Mercenario: vuole oro, non abitanti. */
   hired?: boolean
 }
@@ -39,7 +43,7 @@ export type Formation = 'blocco' | 'linea' | 'largo'
 export type Mode = 'solo' | 'conquista' | 'coop' | 'sfida'
 export interface Stats { recruited: number; lost: number; razed: number; /** Macchine catturate e prigionieri presi. */ seized?: number; jailed?: number }
 /** Un avversario comandato dal computer: `said` è l'ultima battuta. */
-export interface Bot { p: number; lord: LordId; think: number; attack: number; said?: string }
+export interface Bot { p: number; lord: LordId; think: number; attack: number; said?: string; /** Quando l'accerchiamento diventa assalto, e quanti erano a partire. */ ring?: number; sent?: number; prey?: number }
 export type Spot = [number, number]
 export interface Player { res: Record<Res, number>; pop: number; morale: number; tax: number; /** Rocca caduta: è fuori dalla partita. */ out?: boolean; prisoners?: number; /** Dove vanno le reclute; altrimenti al campo di Marte. */ rally?: [number, number]
   /** Secondi di accerchiamento, fine dell'ultima sortita. */
@@ -53,9 +57,14 @@ export interface Player { res: Record<Res, number>; pop: number; morale: number;
   /** Prima di quando non si tratta ancora; chi ci ha traditi. */
   talk?: number; grudge?: number[]
   unpaid?: number
+  /** Doti del signore. */
+  skills?: SkillId[]
+  /** Costruzioni ancora annullabili: `g` è il gesto che le ha fatte. */
+  recent?: Recent[]
   /** Pianta in costruzione. */
   plan?: PlanItem[]
 }
+export interface Recent { id: number; g: number; until: number; cost: Partial<Record<Res, number>>; /** Pezzi di muro che c'erano prima. */ walls?: { id: number; x: number; y: number; hp: number }[] }
 /** Proprietario delle unità dei razziatori. */
 export const RAIDERS = -1
 export interface State {
@@ -83,6 +92,11 @@ export interface State {
   arrivals?: { kind: UKind; kills: number }[]
   province?: string
   waves?: number
+  /** Partita rapida, e settimana della sfida. */
+  quick?: QuickState
+  week?: number
+  /** Con un seme il caso è uguale per tutti. */
+  seed?: number
   /** Il signore principale, per i primati. */
   lord?: LordId
   /** Terreno scelto o disegnato, in forma compatta (vedi maps.ts). */
@@ -108,7 +122,9 @@ export interface State {
 }
 
 export type Command =
-  | { k: 'build'; kind: BKind; x: number; y: number }
+  | { k: 'build'; kind: BKind; x: number; y: number; /** Numero del gesto: si annullano insieme. */ g?: number }
+  | { k: 'undo' }
+  | { k: 'surround'; ids: number[]; to: number }
   | { k: 'arm'; x: number; y: number }
   | { k: 'oil'; x: number; y: number }
   | { k: 'lift'; x: number; y: number }

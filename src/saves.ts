@@ -30,14 +30,14 @@ export function download(name: string, data: unknown) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
-export function upload(): Promise<unknown> {
+export function upload(most = 2_000_000): Promise<unknown> {
   return new Promise(resolve => {
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = '.json,application/json'
     input.onchange = async () => {
       const file = input.files?.[0]
-      if (!file || file.size > 2_000_000) return resolve(null)
+      if (!file || file.size > most) return resolve(null)
       try { resolve(JSON.parse(await file.text())) } catch { resolve(null) }
     }
     input.click()

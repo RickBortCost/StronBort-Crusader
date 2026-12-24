@@ -1,4 +1,5 @@
 /** Conquista a mappa: dodici province, un esercito e un tesoro che passano da una battaglia all'altra. */
+import { SKILLS, SkillId, isSkill, levelOf } from './skills'
 import { LordId, UKind, UNITS } from './data'
 import type { Game, Unit } from './game'
 
@@ -18,21 +19,25 @@ export const PROVINCES: Province[] = [
   { id: 'oasi', name: 'Oasi', x: 345, y: 145, near: ['dune', 'gole', 'trono'], lords: ['visir', 'fango'], desert: true, gold: 170 },
   { id: 'trono', name: 'Trono', x: 375, y: 60, near: ['gole', 'oasi'], lords: ['visir', 'ferro'], gold: 0 },
 ]
+/** Doti ancora da scegliere. */
+export const spare = (m: March) => Math.max(0, Math.min(levelOf(m.xp), Object.keys(SKILLS).length) - m.skills.length)
 export const provinceOf = (id: string) => PROVINCES.find(p => p.id === id)
 
-export interface March { own: string[]; army: { kind: UKind; kills: number }[]; gold: number; /** Provincia sotto attacco. */ threat?: string; battles: number }
+export interface March { own: string[]; army: { kind: UKind; kills: number }[]; gold: number; /** Provincia sotto attacco. */ threat?: string; battles: number; /** Esperienza e doti del signore. */ xp: number; skills: SkillId[] }
+/** Esperienza del signore per ogni battaglia. */
+const XP = { win: 60, lord: 40, loss: 25 }
 const STORE = 'regni-di-brace-province'
 /** Quanti veterani si portano dietro, e quanto oro. */
 export const CARRY = { men: 20, gold: 400 }
 export const RECRUITS = { cost: 60, men: 2 }
 
-export const newMarch = (): March => ({ own: [HOME], army: [], gold: 0, battles: 0 })
+export const newMarch = (): March => ({ own: [HOME], army: [], gold: 0, battles: 0, xp: 0, skills: [] })
 export function readMarch(): March {
   try {
     const m = JSON.parse(localStorage.getItem(STORE) ?? 'null') as March | null
     if (!m || !Array.isArray(m.own) || !m.own.includes(HOME) || !Array.isArray(m.army)) return newMarch()
     return { own: m.own.filter(id => provinceOf(id)), army: m.army.filter(a => Object.hasOwn(UNITS, a?.kind)).slice(0, CARRY.men).map(a => ({ kind: a.kind, kills: Number(a.kills) || 0 })),
-      gold: Math.max(0, Number(m.gold) || 0), battles: Number(m.battles) || 0, threat: m.own.includes(m.threat!) ? m.threat : undefined }
+      gold: Math.max(0, Number(m.gold) || 0), battles: Number(m.battles) || 0, xp: Math.max(0, Number(m.xp) || 0), skills: Array.isArray(m.skills) ? [...new Set(m.skills.filter(isSkill))] : [], threat: m.own.includes(m.threat!) ? m.threat : undefined }
   } catch { return newMarch() }
 }
 export function storeMarch(m: March) { try { localStorage.setItem(STORE, JSON.stringify(m)) } catch { /* archivio non disponibile */ } }
@@ -47,7 +52,7 @@ const veterans = (units: Unit[]) => units.filter(u => u.owner === 0 && u.hp > 0 
 /** L'esito di una battaglia, e la mossa dei signori. */
 export function settle(m: March, g: Game, won: boolean, random = Math.random): March {
   const id = g.s.province!, defence = m.own.includes(id)
-  const next: March = { ...m, own: [...m.own], battles: m.battles + 1, threat: undefined }
+  const next: March = { ...m, own: [...m.own], battles: m.battles + 1, threat: undefined, xp: m.xp + (won ? XP.win + XP.lord * provinceOf(id)!.lords.length : XP.loss) }
   if (won) {
     next.army = veterans(g.s.units)
     next.gold = Math.min(CARRY.gold, Math.floor(g.s.players[0].res.oro)) + (defence ? 0 : provinceOf(id)!.gold)

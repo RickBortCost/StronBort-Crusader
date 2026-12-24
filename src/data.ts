@@ -185,6 +185,8 @@ export interface Lord {
   walls: 'nessuno' | 'fronte' | 'quadrato' | 'ottagono'
   /** Fosse di pece davanti alle porte. */
   pits: number
+  /** Se accerchia prima di assalire, per quanti secondi. */
+  siege?: number
   says: { start: string; attack: string; threatened: string; winning: string; losing: string }
 }
 
@@ -195,7 +197,7 @@ export const LORDS: Record<LordId, Lord> = {
     says: { start: 'Questa terra è mia. Credo. Fatevi da parte!', attack: 'Avanti, miei valorosi! Qualcuno pensi ai cavalli.',
       threatened: 'Come sarebbe a dire che sono già qui?', winning: 'Visto? Ve l’avevo detto. Quasi.', losing: 'Parliamone da buoni vicini…' } },
   ferro: { name: 'Dama di Ferro', about: 'media · mura quadrate, torri e catapulte', level: 'normale',
-    think: 4, firstAttack: 420, gap: 130, army: 14, income: 0.5, units: ['balestriere', 'spadaccino', 'arciere', 'picchiere', 'catapulta', 'geniere'], walls: 'quadrato', pits: 2,
+    think: 4, firstAttack: 420, gap: 130, army: 14, income: 0.5, units: ['balestriere', 'spadaccino', 'arciere', 'picchiere', 'catapulta', 'geniere'], walls: 'quadrato', pits: 2, siege: 70,
     says: { start: 'Le mie mura non sono mai cadute. Non cominceranno oggi.', attack: 'La mia colonna è in marcia. Contate i vostri giorni.',
       threatened: 'Alle torri! Balestre in posizione.', winning: 'La vostra rocca scricchiola.', losing: 'Ben combattuto. Non è finita.' } },
   corvo: { name: 'Conte Corvo', about: 'aggressivo · cavalleria e assalti continui, senza mura', level: 'normale',
@@ -203,7 +205,7 @@ export const LORDS: Record<LordId, Lord> = {
     says: { start: 'Non costruite troppo: brucerà tutto.', attack: 'I miei cavalieri hanno fame.',
       threatened: 'Osate venire da me? Bene.', winning: 'Sento odore di cenere. La vostra.', losing: 'Un corvo torna sempre.' } },
   visir: { name: 'Visir delle Sabbie', about: 'difficile · economia ricca, mura ottagonali, trabucchi e pece', level: 'difficile',
-    think: 2, firstAttack: 360, gap: 100, army: 18, income: 1.1, units: ['arciere', 'spadaccino', 'lanciere', 'balestriere', 'catapulta', 'cavaliere', 'trabucco', 'geniere', 'scalatore'], walls: 'ottagono', pits: 5,
+    think: 2, firstAttack: 360, gap: 100, army: 18, income: 1.1, units: ['arciere', 'spadaccino', 'lanciere', 'balestriere', 'catapulta', 'cavaliere', 'trabucco', 'geniere', 'scalatore'], walls: 'ottagono', pits: 5, siege: 90,
     says: { start: 'Il deserto ha pazienza. Anch’io.', attack: 'Le mie pietre vi porgono i saluti.',
       threatened: 'Accendete la pece.', winning: 'La sabbia coprirà il vostro nome.', losing: 'Una duna si sposta, non scompare.' } },
 }
@@ -214,10 +216,12 @@ export const MOOD = { taverna: { each: 8, max: 2 }, cappella: { each: 8, max: 2 
 export const FEAR = { giardino: -0.05, gogna: 0.08 }
 
 /** Accerchiamento: uomini minimi, raggio che ognuno controlla, distanza a cui si è liberi, attesa della resa. */
-export const SIEGE = { least: 6, zone: 5, far: 24, grip: 10, mood: -22, granary: 8, ration: .35, harvest: .3,
+export const SIEGE = { /** Raggio del cerchio, e quanti uomini servono a chiuderlo. */ ring: 17, full: 13, least: 6, zone: 5, far: 24, grip: 10, mood: -22, granary: 8, ration: .35, harvest: .3,
   hunger: 40, yield: 240, sortie: 25, again: 90, edge: 1.3 }
 /** Il signore: raggio e forza della sua presenza, cura alla rocca, ritorno dopo una caduta. */
 export const LORD = { aura: 7, edge: 1.1, heal: 5, back: 120, mood: -25, shock: 45 }
+/** Per quanti secondi si può annullare una costruzione. */
+export const UNDO = 12
 /** Coraggio: la paura sale da 0 a 100 quando i nemici vicini superano di troppo i compagni. */
 export const NERVE = { near: 5, odds: 1.4, each: 4, most: 16, flank: 4, hurt: 4, calm: 8, lord: 7, vet: 4, wall: 8, time: 7 }
 /** Mercenari: subito e senza abitanti, ma a paga doppia. */

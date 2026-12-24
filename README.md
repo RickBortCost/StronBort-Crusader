@@ -39,6 +39,12 @@ Le reclute si schierano al **campo di Marte**. I soldati a piedi salgono su **mu
 
 **Al tocco:** scelto un edificio compare un'anteprima da spostare col dito e confermare. Mura, fossati e pece si tracciano trascinando: la linea si aggancia alle difese vicine, i capi si correggono, *Gira l'angolo* cambia il lato della curva. Con due dita si sposta la vista. Anche demolire chiede conferma.
 
+**Partite rapide:** tenere il guado, scortare una carovana, abbattere il signore nemico in dieci minuti, reggere in un castello già in piedi. **Sfida della settimana:** mappa, castello e caso uguali per tutti; i tempi si confrontano con un codice, senza server.
+
+**Conquista a mappa:** il proprio signore guadagna esperienza e sceglie una dote per livello.
+
+**Comodità:** porte e torri si mettono sopra i muri; ogni costruzione si annulla per dodici secondi (Ctrl+Z); *Accerchia* dispone gli uomini in cerchio; a fine partita mappa animata e grafici; *Opzioni → Altro dispositivo* porta i progressi altrove con un codice o un file.
+
 **Piante:** il proprio castello si salva come codice, si ricostruisce in un'altra partita o si condivide perché altri lo espugnino.
 
 **Le dodici province:** conquista a mappa. I superstiti e l'oro avanzato passano alla battaglia dopo; i signori contrattaccano le province di confine.
@@ -84,3 +90,5 @@ Il terminale mostra l'indirizzo di rete. Tutti lo aprono; uno sceglie *Multigioc
 Collegamento diretto, anche senza server LAN (basta che tutti aprano il gioco): l'host invia un codice e l'ospite risponde con un altro, una coppia di codici per ogni ospite. Di base funziona sulla stessa rete. *Anche via Internet* usa un server STUN di Google, che vede gli indirizzi IP; senza un server TURN alcune reti non si collegano.
 
 La scheda dell'host deve restare aperta: in secondo piano il browser la rallenta.
+
+I suoni in `public/suoni` sono registrazioni CC0: autori in `public/suoni/CREDITI.txt`.

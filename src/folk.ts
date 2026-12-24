@@ -49,8 +49,8 @@ function errand(g: Game, p: Folk, home: Building) {
   const own = g.s.buildings.filter(b => b.owner === p.owner && b !== home)
   const works = own.filter(b => BUILDINGS[b.kind].workers && b.active)
   const meets = own.filter(b => MEET.includes(b.kind))
-  const pick = (list: Building[]) => list[Math.floor(Math.random() * list.length)]
-  const roll = Math.random()
+  const pick = (list: Building[]) => list[Math.floor(g.random() * list.length)]
+  const roll = g.random()
   p.mode = 'giro'
   delete p.job
   const target = roll < .45 && works.length ? pick(works) : roll < .8 && meets.length ? pick(meets) : null
@@ -60,7 +60,7 @@ function errand(g: Game, p: Folk, home: Building) {
     if (BUILDINGS[target.kind].workers) p.job = target.id
     return go(g, p, to)
   }
-  const x = Math.round(home.x + Math.random() * 12 - 5), y = Math.round(home.y + Math.random() * 12 - 5)
+  const x = Math.round(home.x + g.random() * 12 - 5), y = Math.round(home.y + g.random() * 12 - 5)
   if (inside(x, y) && passable(g, idx(x, y))) go(g, p, idx(x, y))
 }
 
@@ -78,7 +78,7 @@ export function tickFolk(g: Game, dt: number) {
       const door = doorstep(g, home)
       if (door === null) continue
       all.push({ key, home: home.id, owner: home.owner, woman: n === 1, x: door % MAP, y: (door / MAP) | 0, dir: 2, path: [],
-        hp: FOLK_HP, mode: 'giro', rest: Math.random() * 3, chat: 0, shy: 3, say: '' })
+        hp: FOLK_HP, mode: 'giro', rest: g.random() * 3, chat: 0, shy: 3, say: '' })
     }
 
   let planned = 0
@@ -134,7 +134,7 @@ export function tickFolk(g: Game, dt: number) {
       const o = all.find(o => o !== p && out(o) && o.mode === 'giro' && o.chat <= 0 && o.shy === 0 && o.owner === p.owner &&
         Math.hypot(o.x - p.x, o.y - p.y) < 1.3)
       if (o) {
-        const say = p.woman !== o.woman && Math.random() < .25 ? '♥' : Math.random() < .2 ? '♪' : '…'
+        const say = p.woman !== o.woman && g.random() < .25 ? '♥' : g.random() < .2 ? '♪' : '…'
         for (const [a, b] of [[p, o], [o, p]]) {
           a.chat = 4
           a.say = say
@@ -153,8 +153,8 @@ export function tickFolk(g: Game, dt: number) {
       p.x += dx; p.y += dy
       p.path.shift()
       if (p.path.length) continue
-      if (p.job !== undefined && p.mode === 'giro') { p.mode = 'lavoro'; p.rest = 8 + Math.random() * 6 }
-      else p.rest = 1 + Math.random() * 4
+      if (p.job !== undefined && p.mode === 'giro') { p.mode = 'lavoro'; p.rest = 8 + g.random() * 6 }
+      else p.rest = 1 + g.random() * 4
     } else if (p.mode !== 'fuga' && (p.rest -= dt) <= 0 && planned < 2) {
       planned++
       p.rest = 1

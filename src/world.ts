@@ -3,6 +3,7 @@ import { BUILDINGS, CHOICES, ChoiceId, FLAMMABLE, HIRE, LORD, MAP, NERVE, PACT, 
 import type { Game, Bot, Spot, Offer, Terrain } from './game'
 import { RAIDERS } from './state'
 import { decodePlan } from './plan'
+import { SKILL } from './skills'
 import { idx, inside } from './path'
 
 const STEP = .5
@@ -143,10 +144,14 @@ function lords(g: Game) {
     const lord = s.units.find(u => u.owner === p && u.kind === 'signore')
     if (lord) {
       // si cura alla rocca, ma non mentre combatte
-      if (lord.hp > 0 && Math.hypot(lord.x - keep.x - 1, lord.y - keep.y - 1) < 6 && !s.units.some(u => g.hostile(p, u.owner) && Math.hypot(u.x - lord.x, u.y - lord.y) < 9)) lord.hp = Math.min(UNITS.signore.hp, lord.hp + LORD.heal * STEP)
+      const top = UNITS.signore.hp * (me.skills?.includes('corazza') ? SKILL.hp : 1)
+      if (me.skills?.includes('medico'))
+        for (const u of fighters(g, p)) if (!UNITS[u.kind].machine && u.hp < UNITS[u.kind].hp && Math.hypot(u.x - lord.x, u.y - lord.y) < LORD.aura && (u.fear ?? 0) < 20) u.hp = Math.min(UNITS[u.kind].hp, u.hp + SKILL.cure * STEP)
+      if (lord.hp > 0 && Math.hypot(lord.x - keep.x - 1, lord.y - keep.y - 1) < 6 && !s.units.some(u => g.hostile(p, u.owner) && Math.hypot(u.x - lord.x, u.y - lord.y) < 9)) lord.hp = Math.min(top, lord.hp + LORD.heal * STEP)
     } else if ((me.lordBack ?? 0) <= s.time) {
       const spot = g.freeNear(keep.x + 1, keep.y + 4, new Set(s.units.map(u => u.tile)))
-      g.spawn('signore', spot % MAP, (spot / MAP) | 0, p)
+      const born = g.spawn('signore', spot % MAP, (spot / MAP) | 0, p)
+      if (me.skills?.includes('corazza')) born.hp *= SKILL.hp
       if (me.lordBack) { delete me.lordBack; note(g, p, 'Il vostro signore è di nuovo in piedi') }
     }
   })
@@ -169,7 +174,7 @@ function nerve(g: Game) {
   for (const u of s.units) {
     const d = UNITS[u.kind]
     if (d.machine || u.kind === 'signore' || u.hp <= 0) continue
-    if (heads.some(l => !g.foes(l.owner, u.owner) && Math.hypot(l.x - u.x, l.y - u.y) < LORD.aura)) g.inspired.add(u.id)
+    if (heads.some(l => !g.foes(l.owner, u.owner) && Math.hypot(l.x - u.x, l.y - u.y) < LORD.aura + (s.players[l.owner].skills?.includes('stendardo') ? SKILL.aura : 0))) g.inspired.add(u.id)
     if (u.rout !== undefined) {
       if (u.rout > s.time) continue
       delete u.rout
@@ -185,6 +190,7 @@ function nerve(g: Game) {
     const threat = foes - mates * NERVE.odds, all = sides.toString(2).replace(/0/g, '').length > 2
     let step = threat > 0 ? Math.min(NERVE.most, threat * NERVE.each) + (all ? NERVE.flank : 0) + (u.hp < d.hp * .4 ? NERVE.hurt : 0) : -NERVE.calm
     if (step > 0) step -= (g.inspired.has(u.id) ? NERVE.lord : 0) + g.rank(u) * NERVE.vet + (g.wallAt(u.tile, u.owner) ? NERVE.wall : 0)
+    if (step > 0 && s.players[u.owner]?.skills?.includes('tempra')) step *= SKILL.fear
     if ((s.players[u.owner]?.sortie ?? 0) > s.time) step = -100
     u.fear = Math.max(0, Math.min(100, (u.fear ?? 0) + step))
     if (u.fear < 100) { if (!u.fear) delete u.fear; continue }
@@ -454,6 +460,7 @@ export function tickWorld(g: Game, dt: number) {
     if (me.out) return
     if (rules?.war && !g.beat) siege(g, p, STEP * 4)
     if (rules?.world && !g.isBot(p)) happen(g, p)
+    if (me.recent && !(me.recent = me.recent.filter(r => r.until > s.time)).length) delete me.recent
     if (me.moods) { me.moods = me.moods.filter(m => m.until > s.time); if (!me.moods.length) delete me.moods }
     raise(g, p)
     wages(g, p)

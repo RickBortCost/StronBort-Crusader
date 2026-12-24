@@ -2148,9 +2148,18 @@ def pack(tmp, todo):
         if bb[0] <= 2 or bb[1] <= 2 or bb[2] >= w - 2 or bb[3] >= h - 2:
             print('TAGLIATO', name, bb, (w, h))
         items.append((name, im.crop(bb), ox - bb[0], oy - bb[1], res))
-    items.sort(key=lambda i: -i[1].height)
-    W, x, y, row, page, atlas, pages = 2048, 0, 0, 0, 0, {}, []
+    # un foglio (o più) per famiglia: si caricano solo le truppe in campo. Le famiglie piccole stanno insieme.
+    family = lambda n: n.split('_')[0] if '_' in n else ''
+    size = {}
+    for i in items:
+        size[family(i[0])] = size.get(family(i[0]), 0) + i[1].width * i[1].height
+    group = lambda n: family(n) if not family(n) or size[family(n)] > 900_000 else '~'
+    items.sort(key=lambda i: (group(i[0]), -i[1].height))
+    W, x, y, row, page, atlas, pages, now = 2048, 0, 0, 0, 0, {}, [], ''
     for name, im, ox, oy, res in items:
+        if group(name) != now:
+            pages.append(y + row)
+            x, y, row, page, now = 0, 0, 0, page + 1, group(name)
         if x + im.width > W:
             x, y, row = 0, y + row + 2, 0
         if y + im.height > 2048:            # foglio nuovo: limite sicuro per i telefoni
@@ -2160,6 +2169,9 @@ def pack(tmp, todo):
         x += im.width + 2
         row = max(row, im.height)
     pages.append(y + row)
+    for old in os.listdir(os.path.join(ROOT, 'public')):        # fogli di prima, se erano di più
+        if old.startswith('sprites'):
+            os.remove(os.path.join(ROOT, 'public', old))
     for i, height in enumerate(pages):
         sheet = Image.new('RGBA', (W, height), (0, 0, 0, 0))
         for name, im, _, _, _ in items:

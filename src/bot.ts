@@ -1,47 +1,17 @@
 /** L'avversario comandato dal computer: usa gli stessi comandi di un giocatore. */
-import { BUILDINGS, EASE, LORDS, LordId, MAP, UNITS, BKind } from './data'
+import { BUILDINGS, EASE, LORDS, MAP, SIEGE, UNITS, BKind } from './data'
 import type { Bot, Building, Game } from './game'
 import { decodePlan } from './plan'
-import { hire, scheme } from './world'
+import { besieger, encircled, hire, might, scheme, sortie } from './world'
+import { castle } from './castle'
 import { idx, inside } from './path'
+export { castle }
 
 /** Ordine di costruzione: quanti edifici di ogni tipo, un passo alla volta. */
 const PLAN: [BKind, number][] = [
   ['boscaiolo', 1], ['orto', 1], ['casa', 1], ['cava', 1], ['caserma', 1], ['lanciaio', 1], ['arcaio', 1], ['orto', 2], ['casa', 2], ['boscaiolo', 2],
   ['casa', 3], ['cappella', 1], ['casa', 4], ['orto', 3], ['officina', 1], ['miniera', 1], ['fabbro', 1], ['taverna', 1], ['granaio', 1], ['orto', 4], ['casa', 6], ['cava', 2], ['orto', 6], ['casa', 8], ['orto', 8], ['casa', 10], ['orto', 10], ['casa', 12],
 ]
-
-/** Mura, porte e torri attorno alla rocca, nella forma voluta dal signore. */
-export function castle(lord: LordId, keep: Building): { kind: BKind; x: number; y: number }[] {
-  const shape = LORDS[lord].walls
-  if (shape === 'nessuno') return []
-  const cx = keep.x + 1, cy = keep.y + 1, front = keep.x > MAP / 2 ? -1 : 1
-  const out: { kind: BKind; x: number; y: number }[] = []
-  const add = (kind: BKind, dx: number, dy: number) => out.push({ kind, x: cx + dx, y: cy + dy })
-  // le torri occupano 2×2 verso l'interno, vanno alzate per prime e coprono il muro accanto
-  const finish = () => {
-    for (const t of out) if (t.kind === 'torre') { if (t.x > cx) t.x--; if (t.y > cy) t.y-- }
-    const towers = out.filter(t => t.kind === 'torre')
-    return [...towers, ...out.filter(w => w.kind !== 'torre' &&
-      !towers.some(t => w.x >= t.x && w.x <= t.x + 1 && w.y >= t.y && w.y <= t.y + 1))]
-  }
-  if (shape === 'fronte') {
-    for (let dy = -7; dy <= 7; dy++) add(Math.abs(dy) === 7 ? 'torre' : dy === 0 ? 'porta' : 'muro', front * 11, dy)
-    return finish()
-  }
-  const R = 12
-  const within = (x: number, y: number) =>
-    Math.max(Math.abs(x), Math.abs(y)) <= R && (shape === 'quadrato' || Math.abs(x) + Math.abs(y) <= 18)
-  for (let dy = -R; dy <= R; dy++)
-    for (let dx = -R; dx <= R; dx++) {
-      if (!within(dx, dy) || (within(dx - 1, dy) && within(dx + 1, dy) && within(dx, dy - 1) && within(dx, dy + 1))) continue
-      // agli spigoli le torri, a metà dei lati est e ovest le porte
-      const corner = shape === 'quadrato' ? Math.abs(dx) === R && Math.abs(dy) === R
-        : (Math.abs(dx) === R && Math.abs(dy) === 18 - R) || (Math.abs(dy) === R && Math.abs(dx) === 18 - R)
-      add(corner ? 'torre' : Math.abs(dx) === R && dy === 0 ? 'porta' : 'muro', dx, dy)
-    }
-  return finish()
-}
 
 export function think(g: Game, bot: Bot, dt: number) {
   const s = g.s, p = bot.p, easy = s.difficulty === 'facilissimo'
@@ -113,6 +83,11 @@ export function think(g: Game, bot: Bot, dt: number) {
   for (const b of own) if (b.hp < BUILDINGS[b.kind].hp * .6 || b.fire) g.repair(Math.floor(b.x), Math.floor(b.y), p)
 
   if (keep.hp < BUILDINGS.rocca.hp / 2 && bot.said !== 'losing') g.say(bot, 'losing')
+  // chiuso in trappola e con uomini abbastanza, prova a rompere il cerchio
+  if ((s.players[p].siege ?? 0) > 25) {
+    const foe = besieger(g, p)
+    if (foe !== null && might(g, p) > might(g, foe) * .5 && sortie(g, p) === null) { g.speak(bot, 'Aprite le porte! Si esce tutti insieme.'); return }
+  }
   const near = s.units.find(u => g.hostile(p, u.owner) && Math.hypot(u.x - keep.x, u.y - keep.y) < 16)
   if (near) {
     if (bot.said !== 'threatened' && bot.said !== 'losing') g.say(bot, 'threatened')
@@ -127,14 +102,55 @@ export function think(g: Game, bot: Bot, dt: number) {
       .sort((a, b) => Math.hypot(a.x - keep.x, a.y - keep.y) - Math.hypot(b.x - keep.x, b.y - keep.y))[0]
     if (site) g.order(idleHome.slice(0, 3).map(u => u.id), site.x, site.y + 2, p, 'attacca')
   }
-  // la rocca nemica più vicina
-  const away = (b: Building) => Math.hypot(b.x - keep.x, b.y - keep.y)
-  const prey = s.buildings.filter(b => b.kind === 'rocca' && g.hostile(p, b.owner)).sort((a, b) => away(a) - away(b))[0]
+  // la preda: vicina, ma anche debole; finché cade non si cambia idea
+  const ease = (b: Building) => Math.hypot(b.x - keep.x, b.y - keep.y) + Math.min(60, might(g, b.owner) * 1.5) - (b.owner === bot.prey ? 25 : 0)
+  const prey = s.buildings.filter(b => b.kind === 'rocca' && g.hostile(p, b.owner)).sort((a, b) => ease(a) - ease(b))[0]
   if (!prey) return
   if (prey.hp < BUILDINGS.rocca.hp / 2 && bot.said !== 'winning') g.say(bot, 'winning')
   const target = idx(prey.x + 1, prey.y + 1)
   const marching = free.filter(u => u.goal === target)
+  bot.prey = prey.owner
+  const cx = prey.x + 1, cy = prey.y + 1
+  // al guado conta il villaggio, non la rocca
+  if (s.quick?.id === 'guado') {
+    const w = s.sites![0], idle = free.filter(u => u.goal === null && Math.hypot(u.x - w.x, u.y - w.y) > 6)
+    if (idle.length >= 4 || w.owner === p) g.order(idle.map(u => u.id), w.x, w.y + 3, p, 'attacca')
+    return
+  }
+  const near2 = (u: { x: number; y: number }, r: number) => Math.hypot(u.x - cx, u.y - cy) < r
+  const foot = free.filter(u => !UNITS[u.kind].machine)
+  if (bot.ring !== undefined) {
+    // il cerchio si stringe quando dentro si ha fame, si apre una breccia o passa troppo tempo
+    const breach = s.rubble?.some(r => near2({ x: r.i % MAP, y: Math.floor(r.i / MAP) }, 16))
+    if (foot.length < SIEGE.full * .7) delete bot.ring
+    else if (s.time < bot.ring && s.players[prey.owner].res.pane > 0 && !breach) return
+    else {
+      delete bot.ring
+      g.order(free.map(u => u.id), cx, cy, p, 'attacca')
+      bot.attack = level.gap; bot.sent = free.length
+      g.say(bot, 'attack')
+      return
+    }
+  }
+  // un assalto finito male si richiama prima di perdere tutti
+  if (bot.sent && marching.length && free.length < bot.sent * .3 && might(g, prey.owner) > might(g, p) && prey.hp > BUILDINGS.rocca.hp * .35) {
+    delete bot.sent
+    g.order(marching.map(u => u.id), Math.floor(keep.x) + 1, Math.floor(keep.y) + 5, p)
+    g.speak(bot, 'Indietro! Torneremo in numero.')
+    return
+  }
+  // una breccia ancora aperta affretta l'assalto
+  const open = s.rubble?.some(r => near2({ x: r.i % MAP, y: Math.floor(r.i / MAP) }, 16))
+  if (open && bot.attack > 15 && free.length >= level.army * .7) bot.attack = 15
+  const walls2 = s.buildings.filter(b => b.owner === prey.owner && (b.kind === 'muro' || b.kind === 'porta')).length
+  if (bot.attack <= 0 && s.rules?.war && level.siege && walls2 >= 12 && foot.length >= SIEGE.full && !open && !encircled(g, prey.owner) && g.surround(foot.map(u => u.id), prey.owner, p) === null) {
+    bot.ring = s.time + level.siege
+    bot.attack = level.gap
+    g.speak(bot, 'Chiudete ogni strada. Usciranno loro da noi.')
+    return
+  }
   if (bot.attack <= 0 && free.length >= level.army) {
+    bot.sent = free.length
     g.order(free.map(u => u.id), prey.x + 1, prey.y + 1, p, 'attacca')
     bot.attack = level.gap
     g.say(bot, 'attack')

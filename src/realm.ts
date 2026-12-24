@@ -1,8 +1,11 @@
-import { BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, EASE, TREASURE, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
+import { BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
 import { idx, inside } from './path'
 import { decode } from './maps'
 import { chooseSites } from './world'
 import { decodePlan } from './plan'
+import { SKILL, SkillId } from './skills'
+import type { QuickState } from './quick'
+import { castle } from './castle'
 import { Rules, Terrain, Building, Bot, KEEPS, Mode, Player, RAIDERS, State, layout, keepsOf, onGrid, corner, enlarge, makeTerrain } from './state'
 
 export interface Options {
@@ -16,7 +19,10 @@ export interface Options {
   /** Pianta per il castello del primo signore. */
   fort?: string
   /** Dalla mappa delle province. */
-  army?: { kind: UKind; kills: number }[]; gold?: number; province?: string; waves?: number
+  army?: { kind: UKind; kills: number }[]; gold?: number; province?: string; waves?: number; skills?: SkillId[]
+  quick?: QuickState; week?: number; seed?: number
+  /** Il giocatore parte dentro il castello di quel signore. */
+  stronghold?: LordId
 }
 
 /** Il regno: edifici, risorse, animo e difese. Le truppe stanno in Game. */
@@ -53,10 +59,15 @@ export class Realm {
       time: 0, lord: lords[0], desert: opts.desert, mission: opts.mission, map: opts.map,
       stats: keeps.map(() => ({ recruited: 0, lost: 0, razed: 0 })),
       buildings: [], units: [], wave: 0, timer: d.firstWave, nextId: 1, over: null, difficulty,
-      rules: opts.rules, province: opts.province, waves: opts.waves,
+      rules: opts.rules, province: opts.province, waves: opts.waves, quick: opts.quick && structuredClone(opts.quick), week: opts.week, seed: opts.seed,
       arrivals: opts.army?.length ? opts.army : undefined, fort: lords.length ? opts.fort : undefined,
     }
     if (!state && opts.gold) this.s.players[0].res.oro += opts.gold
+    if (!state && opts.skills?.length) {
+      const me = this.s.players[0]
+      me.skills = [...opts.skills]
+      if (me.skills.includes('capomastro')) { me.res.legno += SKILL.stock; me.res.pietra += SKILL.stock }
+    }
     const old = this.s.v as number
     if (old === 2) enlarge(this.s)
     // salvataggi senza le risorse nuove
@@ -77,6 +88,12 @@ export class Realm {
     })
     if (!state && opts.rules?.world) this.s.sites = chooseSites(this.terrain, keepsOf(this.s)).map(w => ({ ...w, owner: -2, by: -2, grip: 0 }))
     if (!state && this.s.fort) this.fortify(humans)
+    // nella lezione sugli assedi il Barone ha poco pane
+    if (!state && opts.training && opts.rules?.war) this.s.players[1].res.pane = 30
+    if (!state && opts.stronghold) {
+      const keep = this.s.buildings.find(b => b.kind === 'rocca')!
+      for (const w of castle(opts.stronghold, keep)) this.add(w.kind, w.x, w.y, 0)
+    }
     this.reindex()
     if (old < 4) this.widenTowers()
   }
@@ -208,9 +225,55 @@ export class Realm {
       (st.seized ?? 0) >= (b.catture ?? 0) && (st.jailed ?? 0) >= (b.prigionieri ?? 0) && me.res.oro >= (b.oro ?? 0) && me.pop >= (b.pop ?? 0)
   }
 
+  /** Pezzi di muro propri che una porta o una torre prenderebbe il posto di. */
+  swapped(kind: BKind, x: number, y: number, p: number): Building[] {
+    if (kind !== 'porta' && kind !== 'torre') return []
+    const n = BUILDINGS[kind].size, out: Building[] = []
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const b = inside(x + i, y + j) ? this.occ.get(idx(x + i, y + j)) : undefined
+      if (b?.kind === 'muro' && b.owner === p && !b.ramp) out.push(b)
+    }
+    return out
+  }
+
+  /** Costruzione con ripensamento: per qualche secondo si può annullare. */
+  raiseBy(gesture: number, kind: BKind, x: number, y: number, p: number) {
+    const me = this.s.players[p], walls = this.swapped(kind, x, y, p).map(w => ({ id: w.id, x: w.x, y: w.y, hp: w.hp }))
+    const before = { ...me.res }
+    if (!this.build(kind, x, y, p)) return false
+    const cost: Cost = {}
+    for (const r of Object.keys(BUILDINGS[kind].cost) as Res[]) cost[r] = before[r] - me.res[r]
+    // il gesto scade tutto insieme
+    for (const r of me.recent ?? []) if (r.g === gesture) r.until = this.s.time + UNDO
+    me.recent = [...(me.recent ?? []), { id: this.s.buildings[this.s.buildings.length - 1].id, g: gesture, until: this.s.time + UNDO, cost, walls: walls.length ? walls : undefined }].slice(-200)
+    return true
+  }
+  /** Quel che un "annulla" toglierebbe adesso. */
+  undoable(p: number) {
+    const list = (this.s.players[p].recent ?? []).filter(r => r.until > this.s.time && this.s.buildings.some(b => b.id === r.id))
+    const last = list[list.length - 1]
+    return last ? list.filter(r => r.g === last.g) : []
+  }
+  undo(p: number): string | null {
+    const me = this.s.players[p], list = this.undoable(p)
+    if (!list.length) return 'Niente da annullare'
+    for (const r of list) {
+      const b = this.s.buildings.find(b => b.id === r.id)!
+      if (b.hp < BUILDINGS[b.kind].hp || b.ballista || b.oil) continue
+      this.s.buildings = this.s.buildings.filter(o => o !== b)
+      for (const [k, n] of Object.entries(r.cost)) me.res[k as Res] += n
+      for (const w of r.walls ?? []) { this.add('muro', w.x, w.y, p); Object.assign(this.s.buildings[this.s.buildings.length - 1], { id: w.id, hp: w.hp }) }
+    }
+    me.recent = me.recent!.filter(r => !list.includes(r) && r.until > this.s.time)
+    if (!me.recent.length) delete me.recent
+    this.reindex()
+    return null
+  }
+
   /** null se si può costruire, altrimenti il motivo. */
   buildError(kind: BKind, x: number, y: number, p = 0): string | null {
-    const d = BUILDINGS[kind]
+    const d = BUILDINGS[kind], swap = this.swapped(kind, x, y, p)
+    const own = (b?: Building) => !!b && swap.includes(b)
     if (onGrid(kind) && (x % 1 || y % 1)) return 'Solo su caselle intere'
     // a mezza casella il terreno sotto è quello di una fila in più
     for (let cy = Math.floor(y); cy < Math.ceil(y) + d.size; cy++)
@@ -218,15 +281,15 @@ export class Realm {
         const ground = inside(cx, cy) ? this.terrain[idx(cx, cy)] : null
         if ((ground !== 'erba' && ground !== 'oasi') || this.landmarks.has(idx(cx, cy))) return 'Spazio occupato'
         if (kind === 'orto' && this.s.desert && ground !== 'oasi') return 'Nel deserto gli orti vanno nelle oasi'
-        if (kind !== 'campo' && this.s.units.some(u => u.tile === idx(cx, cy) || idx(Math.round(u.x), Math.round(u.y)) === idx(cx, cy)))
+        if (kind !== 'campo' && !own(this.occ.get(idx(cx, cy))) && this.s.units.some(u => u.tile === idx(cx, cy) || idx(Math.round(u.x), Math.round(u.y)) === idx(cx, cy)))
           return 'Spazio occupato'
       }
     for (let j = 0; j < d.size; j++)
       for (let i = 0; i < d.size; i++)
-        if (this.occ.has(idx(Math.floor(x) + i, Math.floor(y) + j))) return 'Spazio occupato'
+        if (this.occ.has(idx(Math.floor(x) + i, Math.floor(y) + j)) && !own(this.occ.get(idx(Math.floor(x) + i, Math.floor(y) + j)))) return 'Spazio occupato'
     if (this.s.buildings.some(o => {
       const n = BUILDINGS[o.kind].size
-      return x < o.x + n && o.x < x + d.size && y < o.y + n && o.y < y + d.size
+      return !own(o) && x < o.x + n && o.x < x + d.size && y < o.y + n && o.y < y + d.size
     })) return 'Spazio occupato'
     if (this.s.buildings.some(b => this.foes(p, b.owner) &&
       Math.max(Math.abs(b.x - x), Math.abs(b.y - y)) < 6)) return 'Troppo vicino al nemico'
@@ -245,6 +308,12 @@ export class Realm {
   build(kind: BKind, x: number, y: number, p = 0) {
     if (this.s.over || kind === 'rocca' || this.buildError(kind, x, y, p)) return false
     this.pay(BUILDINGS[kind].cost, p)
+    const old = this.swapped(kind, x, y, p)
+    if (old.length) {
+      // le pietre del muro si riusano; chi c'era sopra resta dov'è
+      for (const w of old) for (const [r, n] of Object.entries(BUILDINGS[w.kind].cost)) this.s.players[p].res[r as Res] += n * w.hp / BUILDINGS[w.kind].hp
+      this.s.buildings = this.s.buildings.filter(b => !old.includes(b))
+    }
     this.add(kind, x, y, p)
     return true
   }
@@ -343,7 +412,8 @@ export class Realm {
   repairCost(b: Building): Cost {
     const missing = 1 - b.hp / BUILDINGS[b.kind].hp
     const base = b.kind === 'rocca' ? { pietra: 200, legno: 100 } : BUILDINGS[b.kind].cost
-    return Object.fromEntries(Object.entries(base).map(([r, n]) => [r, Math.ceil(n * missing / 2)]))
+    const cheap = this.s.players[b.owner]?.skills?.includes('capomastro') ? SKILL.repair : 1
+    return Object.fromEntries(Object.entries(base).map(([r, n]) => [r, Math.ceil(n * missing / 2 * cheap)]))
   }
 
   repairError(x: number, y: number, p = 0): string | null {
@@ -385,7 +455,14 @@ export class Realm {
   }
 
   /** Il caso, per incendi e carestie: nei test si può sostituire. */
-  random = Math.random
+  random = () => {
+    if (this.s?.seed === undefined) return Math.random()
+    // mulberry32: lo stato del caso viaggia con la partita
+    let t = this.s.seed = (this.s.seed + 0x6D2B79F5) | 0
+    t = Math.imul(t ^ t >>> 15, t | 1)
+    t ^= t + Math.imul(t ^ t >>> 7, t | 61)
+    return ((t ^ t >>> 14) >>> 0) / 4294967296
+  }
 
   season() { return SEASONS[Math.floor(this.s.time / SEASON_TIME) % 4] }
 
@@ -464,7 +541,7 @@ export class Realm {
       } else if (b.kind === 'taverna') s.res.pane -= 0.2 * dt
     }
     s.res.pane = Math.max(0, s.res.pane - s.pop * 0.08 * (shut ? 1 - this.granaries(p) * SIEGE.ration : 1) * dt)
-    s.res.oro = Math.max(0, s.res.oro + (s.pop * s.tax * 0.06 - this.crewUsed(p) * 0.04) * dt)
+    s.res.oro = Math.max(0, s.res.oro + (s.pop * s.tax * 0.06 * (s.skills?.includes('esattore') ? SKILL.tax : 1) - this.crewUsed(p) * 0.04) * dt)
     const target = this.moraleTarget(p)
     s.morale += Math.sign(target - s.morale) * Math.min(Math.abs(target - s.morale), 2 * dt)
     if (s.morale >= 50 && s.pop < this.housing(p) && !shut) s.pop = Math.min(this.housing(p), s.pop + 0.25 * dt)

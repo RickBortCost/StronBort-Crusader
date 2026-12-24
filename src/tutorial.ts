@@ -1,10 +1,10 @@
 /** Guide passo passo: quella breve della prima missione e l'addestramento completo. */
 import type { BKind } from './data'
-import { UNITS } from './data'
+import { LORD, UNITS } from './data'
 import type { Game } from './game'
 
 /** Cosa può sapere un passo oltre allo stato della partita. */
-export interface Seen { moved: number; picked: number }
+export interface Seen { moved: number; picked: number; /** Il signore è tra i selezionati. */ lord: boolean }
 /** `tab` e `tool`: i pulsanti da evidenziare. */
 export interface Step { text: string; tab?: string; tool?: string; done: (g: Game, seen: Seen) => boolean }
 
@@ -43,14 +43,27 @@ const FULL: Step[] = [
     done: g => !!g.s.over },
 ]
 
+const lordOf = (g: Game) => g.soldiers(0).find(u => u.kind === 'signore')
+/** Seconda lezione: signore, luoghi contesi, trattative e assedio. */
+const SIEGE_LESSON: Step[] = [
+  { text: 'Il vostro signore è il cavaliere con la corona, accanto alla rocca: selezionatelo (tasto C, o un tocco).', done: (_, s) => s.lord },
+  { text: 'Chi combatte vicino a lui è più forte e ha meno paura. Portatelo in mezzo ai soldati, al campo di Marte.', done: g => { const l = lordOf(g); return !!l && troops(g).filter(u => Math.hypot(u.x - l.x, u.y - l.y) < LORD.aura).length >= 6 } },
+  { text: 'I quadrati bianchi sulla minimappa sono luoghi contesi. Mandate tre uomini al più vicino e teneteli lì dieci secondi: poi rende da solo.', done: g => !!g.s.sites?.some(w => w.owner === 0) },
+  { text: 'Toccate la rocca e assoldate un mercenario: arriva subito, ma vuole la paga.', done: g => g.s.units.some(u => u.owner === 0 && u.hired) },
+  { text: 'Menu → Trattative: offrite un tributo al Barone. In tregua non ci si può attaccare.', done: g => !!g.s.pacts?.length || !!g.s.players[1].grudge?.length },
+  { text: 'Menu → Trattative: rompete la tregua. L’animo cala e lui non si fiderà più: in una partita vera, pensateci.', done: g => !g.s.pacts?.length && !!g.s.players[1].grudge?.length },
+  { text: 'Esercito → Tutti, poi “Accerchia”: gli uomini si dispongono in cerchio attorno alla rocca nemica. Ne servono tredici.', tab: 'esercito', done: g => g.s.players[1].siege !== undefined },
+  { text: 'È chiuso dentro: campi e carovane fermi. Restate in cerchio finché il pane finisce, poi accettate la resa nel riquadro a sinistra. O assalite.', done: g => !!g.s.over },
+]
+
 let steps: Step[] = FIRST, step = 0, moved = 0, owner: Game | null = null
-export function startTutorial(g: Game) { owner = g; step = 0; moved = 0; steps = g.s.training ? FULL : FIRST }
+export function startTutorial(g: Game) { owner = g; step = 0; moved = 0; steps = !g.s.training ? FIRST : g.s.rules?.war ? SIEGE_LESSON : FULL }
 export function stopTutorial() { owner = null }
 export const tutorialMoved = (d: number) => { moved += d }
 
 /** Il passo da mostrare, o null. */
-export function tutorial(g: Game, picked: number): { text: string; step: Step } | null {
+export function tutorial(g: Game, picked: number, lord = false): { text: string; step: Step } | null {
   if (g !== owner || g.s.over) return null
-  while (step < steps.length && steps[step].done(g, { moved, picked })) step++
+  while (step < steps.length && steps[step].done(g, { moved, picked, lord })) step++
   return step < steps.length ? { text: `${step + 1}/${steps.length} · ${steps[step].text}`, step: steps[step] } : null
 }

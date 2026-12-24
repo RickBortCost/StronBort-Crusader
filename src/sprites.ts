@@ -8,11 +8,35 @@ declare const __ASSETS__: string
 const frames = atlas as unknown as Record<string, number[]>
 // in qualità bassa si caricano i fogli a metà risoluzione: un quarto della memoria
 const half = settings.quality === 'bassa'
-const sheets = Array.from({ length: 1 + Math.max(...Object.values(frames).map(f => f[6] ?? 0)) }, (_, i) => {
-  const img = new Image()
-  img.src = `./sprites${i}${half ? '-lo' : ''}.webp?v=${__ASSETS__}`
+const url = (i: number) => `./sprites${i}${half ? '-lo' : ''}.webp?v=${__ASSETS__}`
+const COUNT = 1 + Math.max(...Object.values(frames).map(f => f[6] ?? 0))
+/** Ogni foglio si carica la prima volta che serve: in memoria restano solo gli edifici e le truppe in campo. */
+const sheets = new Map<number, HTMLImageElement>()
+const used = new Map<number, number>()
+function sheetOf(i: number) {
+  let img = sheets.get(i)
+  if (!img) {
+    img = new Image()
+    img.src = url(i)
+    sheets.set(i, img)
+  }
+  used.set(i, performance.now())
   return img
-})
+}
+for (const name of ['rocca', 'muro0', 'pino0']) if (frames[name]) sheetOf(frames[name][6] ?? 0)
+/** Lascia andare i fogli che nessuno disegna da un po'; ritorna quelli tolti. */
+export function forgetSheets(idle = 60_000): HTMLImageElement[] {
+  const gone: HTMLImageElement[] = [], now = performance.now()
+  for (const [i, img] of sheets) if (now - used.get(i)! > idle) { sheets.delete(i); gone.push(img) }
+  return gone
+}
+export const sheetsInMemory = () => sheets.size
+/** Con calma, a gioco avviato, il resto finisce nella cache: serve per giocare senza rete. */
+export async function fetchSheets() {
+  const saving = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+  if (saving || !navigator.serviceWorker?.controller) return
+  for (let i = 0; i < COUNT; i++) if (!sheets.has(i)) try { await (await fetch(url(i))).arrayBuffer() } catch { return }
+}
 
 /** Disegna lo spicchio verticale `i` di `n` dello sprite, con l'origine in (x, y). */
 export function spriteSlice(c: C, name: string, x: number, y: number, i: number, n: number, scale = 1) {
@@ -20,7 +44,7 @@ export function spriteSlice(c: C, name: string, x: number, y: number, i: number,
   if (!f) return
   // gli sprite sono a 2×, i soldati a 3× (ultimo valore dell'atlante)
   const [sx, sy, w, h, ox, oy, page = 0, res = 1] = f, k = scale / 2 / res, m = half ? .5 : 1
-  const sheet = sheets[page]
+  const sheet = sheetOf(page)
   if (sheet.complete && sheet.naturalWidth)
     c.drawImage(sheet, (sx + w * i / n) * m, sy * m, w / n * m, h * m, x - ox * k + w * k * i / n, y - oy * k, w * k / n, h * k)
 }

@@ -1,11 +1,14 @@
 import { tickFolk } from './folk'
-import { BUILDINGS, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, JAIL, RUBBLE, SEIZE, SIEGE, LORD, HIRE, sight, PRICES, UKind } from './data'
+import { BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, JAIL, RUBBLE, SEIZE, SIEGE, LORD, HIRE, sight, PRICES, UKind } from './data'
 import { distanceField, findPath, nextStep, idx, inside, DIRS } from './path'
 import { think } from './bot'
-import { Realm } from './realm'
+import { Realm, Options } from './realm'
+import { quickStart, tickQuick } from './quick'
+import { SKILL } from './skills'
 import { decide, hire, lordFell, reply, sortie, talk, tickWorld, usePlan, Talk } from './world'
-import { SHOT_TIME, Building, Unit, Shot, Stance, Formation, RAIDERS, Command, KEEPS, onGrid, corner, rankOf, isFlat, isOpen } from './state'
+import { SHOT_TIME, State, Mode, Building, Unit, Shot, Stance, Formation, RAIDERS, Command, KEEPS, onGrid, corner, rankOf, isFlat, isOpen } from './state'
 export * from './state'
+export type { Options }
 
 /** La partita: il regno più le truppe, gli ordini e la battaglia. */
 export class Game extends Realm {
@@ -14,6 +17,10 @@ export class Game extends Realm {
   /** Percorsi ancora calcolabili in questo passo: senza limite la partita scatta. */
   private budget = 0
   shots: Shot[] = []
+  constructor(state?: State, difficulty: Difficulty = 'normale', mode: Mode = 'solo', opts: Options = {}) {
+    super(state, difficulty, mode, opts)
+    if (!state && this.s.quick) quickStart(this)
+  }
   /** Tempo dall'ultimo giro di world.ts, e a quale giro siamo. */
   pulse = 0
   beat = 0
@@ -30,7 +37,12 @@ export class Game extends Realm {
     switch (c.k) {
       case 'build':
         if (!Object.hasOwn(BUILDINGS, c.kind) || c.kind === 'rocca' || !(onGrid(c.kind) ? tile : half)(c.x, c.y)) break
-        return this.buildError(c.kind, c.x, c.y, p) ?? (this.build(c.kind, c.x, c.y, p) ? null : 'Impossibile')
+        return this.buildError(c.kind, c.x, c.y, p) ?? (this.raiseBy(Number.isFinite(c.g) ? c.g! : 0, c.kind, c.x, c.y, p) ? null : 'Impossibile')
+      case 'undo':
+        return this.undo(p)
+      case 'surround':
+        if (!Array.isArray(c.ids) || c.ids.length > 500) break
+        return this.surround(c.ids, c.to, p)
       case 'lift':
         if (!tile(c.x, c.y)) break
         return this.lift(c.x, c.y, p)
@@ -245,6 +257,27 @@ export class Game extends Realm {
     }
   }
 
+  /** Dispone i soldati in cerchio attorno a una rocca nemica, oltre le sue mura. */
+  surround(ids: number[], to: number, p = 0): string | null {
+    const keep = this.s.buildings.find(b => b.kind === 'rocca' && b.owner === to)
+    if (!keep || !this.hostile(p, to)) return 'Nessuna rocca da accerchiare'
+    const chosen = new Set(ids), cx = keep.x + 1, cy = keep.y + 1
+    const angle = (x: number, y: number) => Math.atan2(y - cy, x - cx)
+    const units = this.s.units.filter(u => u.owner === p && chosen.has(u.id) && u.kind !== 'signore' && !UNITS[u.kind].machine).sort((a, b) => angle(a.x, a.y) - angle(b.x, b.y))
+    if (units.length < SIEGE.least) return `Servono almeno ${SIEGE.least} uomini a piedi o a cavallo`
+    const first = angle(units[0].x, units[0].y), used = new Set<number>()
+    units.forEach((u, i) => {
+      const a = first + i / units.length * Math.PI * 2
+      const at = (v: number) => Math.max(1, Math.min(MAP - 2, Math.round(v)))
+      const spot = this.freeNear(at(cx + Math.cos(a) * SIEGE.ring), at(cy + Math.sin(a) * SIEGE.ring), used)
+      used.add(spot)
+      u.goal = u.post = spot
+      delete u.amove; delete u.patrol
+      this.paths.delete(u.id)
+    })
+    return units.length < SIEGE.full ? `Cerchio troppo largo: servono ${SIEGE.full} uomini` : null
+  }
+
   order(ids: number[], x: number, y: number, p = 0, stance?: Stance, form: Formation = 'blocco') {
     if (!inside(x, y)) return false
     const target = idx(x, y)
@@ -389,6 +422,7 @@ export class Game extends Realm {
     }
     s.units = s.units.filter(u => u.hp > 0)
 
+    if (s.quick) return tickQuick(this, dt)
     const raided = s.wave >= this.waveCount && !s.units.some(u => u.owner === RAIDERS)
     // le missioni di conquista finiscono solo abbattendo la rocca
     if (waves && !s.over && raided && gathered()) s.over = 'vittoria'
@@ -431,7 +465,7 @@ export class Game extends Realm {
     }
     if (this.settle(u, dt)) return
 
-    if (u.owner === RAIDERS) return this.raid(u, dt)
+    if (u.owner === RAIDERS && !u.hunt) return this.raid(u, dt)
     const aimed = u.goal === null ? undefined : this.occ.get(u.goal)
     const target = aimed && !isFlat(aimed.kind) && this.hostile(u.owner, aimed.owner) ? aimed : undefined
     // chi tira da lontano colpisce l'edificio ordinato; le macchine ferme scelgono da sole
@@ -454,6 +488,7 @@ export class Game extends Realm {
   private haul(u: Unit, dt: number) {
     if (this.settle(u, dt)) return
     if (u.goal !== null) return this.travel(u, u.goal, dt)
+    if (this.s.quick?.id === 'scorta') return
     this.s.players[u.owner].res.oro += CARAVAN.gold
     this.s.units = this.s.units.filter(o => o !== u)
   }
@@ -562,7 +597,7 @@ export class Game extends Realm {
       const wall = this.wallAt(o.tile, o.owner)
       const cover = wall && !high ? (wall.kind === 'torre' ? 0.35 : 0.5) : d.range < 2 && high && !wall ? 0.5 : 1
       const alive = o.hp > 0, hand = d.range <= 2 && !d.machine && !!this.s.players[u.owner]
-      const dmg = d.dmg * (1 + RANK_BONUS * rankOf(u)) * cover * (this.inspired.has(u.id) ? LORD.edge : 1) * ((this.s.players[u.owner]?.sortie ?? 0) > this.s.time ? SIEGE.edge : 1) * (d.pierce ? 1 : 1 - (t.armor ?? 0)) * (t.mounted ? d.antiCavalry ?? 1 : 1)
+      const dmg = d.dmg * (1 + RANK_BONUS * rankOf(u)) * cover * (this.inspired.has(u.id) ? LORD.edge + (this.s.players[u.owner]?.skills?.includes('stendardo') ? SKILL.edge : 0) : 1) * ((this.s.players[u.owner]?.sortie ?? 0) > this.s.time ? SIEGE.edge : 1) * (d.pierce ? 1 : 1 - (t.armor ?? 0)) * (t.mounted ? d.antiCavalry ?? 1 : 1)
       // una macchina malridotta, raggiunta a piedi, cambia padrone
       if (alive && hand && t.machine && o.kind !== 'carovana' && o.hp - dmg <= t.hp * SEIZE && this.hands(u.owner) >= (t.crew ?? 1)) return this.seize(u, o)
       o.hp -= dmg

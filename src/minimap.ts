@@ -10,7 +10,7 @@ const COLOR = { erba: '#5d7f3a', oasi: '#5d7f3a', acqua: '#2f6690', bosco: '#2c5
 
 /** Il terreno non cambia: si disegna una volta sola. */
 const layers = new WeakMap<Terrain[], HTMLCanvasElement>()
-function terrainLayer(terrain: Terrain[], desert?: boolean) {
+export function terrainLayer(terrain: Terrain[], desert?: boolean) {
   let cv = layers.get(terrain)
   if (cv) return cv
   cv = document.createElement('canvas')

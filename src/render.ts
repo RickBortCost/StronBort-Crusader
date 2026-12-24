@@ -12,7 +12,7 @@ import { unknown, unseen } from './fog'
 
 export { toWorld }
 export interface Camera { x: number; y: number; zoom: number }
-export interface Ghost { kind: BKind; x: number; y: number; ok: boolean }
+export interface Ghost { kind: BKind; x: number; y: number; ok: boolean; /** Un capo da afferrare. */ end?: boolean }
 
 /** Da pixel dello schermo a coordinate di mappa, con la frazione di casella. */
 export function toMap(cam: Camera, w: number, h: number, sx: number, sy: number): [number, number] {
@@ -294,7 +294,7 @@ function bar(c: C, x: number, y: number, f: number) {
   c.fillStyle = f > .5 ? '#7bd14f' : '#e8572c'; c.fillRect(x - 12, y, 24 * Math.max(0, f), 3)
 }
 
-export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghost: Ghost | null, t: number,
+export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghosts: Ghost[], t: number,
   focus: Building | null = null, viewer = 0) {
   if (owner !== g) { tracks.clear(); known.clear(); particles = []; corpses = []; ruins = []; fallen.clear(); heardShots = new WeakSet(); lastT = 0 }
   const dt = Math.max(0, Math.min(.1, t - lastT))
@@ -533,7 +533,8 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     if (visible(i.x, i.y)) poly(c, [at(x0 + .06, y0 + .06), at(x0 + n - .06, y0 + .06), at(x0 + n - .06, y0 + n - .06), at(x0 + .06, y0 + n - .06)], '#cfe4ff44')
   }
 
-  if (ghost) {
+  const [ghost] = ghosts
+  if (ghosts.length === 1) {
     // la griglia a mezza casella attorno al punto in cui si costruisce
     const n = BUILDINGS[ghost.kind].size
     if (!onGrid(ghost.kind)) {
@@ -546,17 +547,23 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     }
   }
 
-  if (ghost?.kind === 'campo') {
+  for (const ghost of ghosts) if (ghost.kind === 'campo') {
     const n = BUILDINGS.campo.size, x0 = ghost.x - .5, y0 = ghost.y - .5
     poly(c, [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)], ghost.ok ? '#8fe36a88' : '#e8572c99')
-  } else if (ghost) {
+  } else {
     const n = BUILDINGS[ghost.kind].size
     const x0 = ghost.x - .5, y0 = ghost.y - .5
     poly(c, [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)], ghost.ok ? '#8fe36a88' : '#e8572c99')
     c.globalAlpha = .6
-    const name = ghost.kind === 'muro' ? 'muro0' : ghost.kind === 'porta' ? 'porta0' : ghost.kind
+    const joined = (dx: number, dy: number, bit: number) => ghosts.some(o => o.x === ghost.x + dx && o.y === ghost.y + dy) || wallish(ghost.x + dx, ghost.y + dy) ? bit : 0
+    const name = ghost.kind === 'muro' ? `muro${joined(-1, 0, 1) | joined(0, -1, 2) | joined(1, 0, 4) | joined(0, 1, 8)}` : ghost.kind === 'porta' ? 'porta0' : ghost.kind
     sprite(c, name, ...toWorld(ghost.x, ghost.y))
     c.globalAlpha = 1
+    if (ghost.end) {
+      const [ex, ey] = toWorld(ghost.x, ghost.y), r = 20 + Math.sin(t * 5) * 2
+      c.strokeStyle = '#ffe66d'; c.lineWidth = 3
+      c.beginPath(); c.ellipse(ex, ey, r, r / 2, 0, 0, Math.PI * 2); c.stroke()
+    }
   }
   ;(c as C & { flush?: () => void }).flush?.()
 }

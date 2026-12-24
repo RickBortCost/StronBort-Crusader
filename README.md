@@ -37,6 +37,8 @@ Le reclute si schierano al **campo di Marte**. I soldati a piedi salgono su **mu
 
 **Mondo:** villaggi, dogane e scavi rendono a chi li tiene. Ogni pochi minuti un **evento** chiede una scelta. Dal menu di pausa si **tratta**: tregue, tributi, aiuto di un signore contro un altro, tradimenti. Dalla rocca si assoldano **mercenari**, pagati in oro e subito pronti. La **nebbia di guerra** è facoltativa; l'esploratore vede lontano.
 
+**Al tocco:** scelto un edificio compare un'anteprima da spostare col dito e confermare. Mura, fossati e pece si tracciano trascinando: la linea si aggancia alle difese vicine, i capi si correggono, *Gira l'angolo* cambia il lato della curva. Con due dita si sposta la vista. Anche demolire chiede conferma.
+
 **Piante:** il proprio castello si salva come codice, si ricostruisce in un'altra partita o si condivide perché altri lo espugnino.
 
 **Le dodici province:** conquista a mappa. I superstiti e l'oro avanzato passano alla battaglia dopo; i signori contrattaccano le province di confine.

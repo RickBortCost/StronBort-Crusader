@@ -154,6 +154,64 @@ async function main() {
         assert.ok(s.fort && s.buildings.filter(b => b.owner === 1).length > 2)
         return page
       },
+      'col dito: mura a linea, correzione, pizzico, casa e demolizione': async () => {
+        const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+        await page.locator('#card').getByRole('button', { name: /^Assedio a ondate/ }).tap()
+        await page.locator('#card').getByRole('button', { name: /^Scudiero/ }).tap()
+        await page.waitForTimeout(500)
+        const cdp = await page.context().newCDPSession(page)
+        const send = (type, ...pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) })
+        const drag = async (from, to) => {
+          await send('touchStart', from)
+          for (let i = 1; i <= 8; i++) { await send('touchMove', from.map((v, k) => v + (to[k] - v) * i / 8)); await page.waitForTimeout(16) }
+          await send('touchEnd')
+          await page.waitForTimeout(120)
+        }
+        const count = kind => read(page).then(s => s.buildings.filter(b => b.kind === kind).length)
+        const text = () => page.locator('#placetext').innerText()
+        const shot = n => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/dito-${n}.png` })
+        const tool = async (tab, name) => {
+          await page.locator('#tabs button').filter({ hasText: tab }).tap()
+          await page.locator('#rows button').filter({ hasText: name }).first().tap()
+          await page.locator('#placing').waitFor()
+        }
+        await tool('Castello', 'Muro')
+        assert.ok(await page.locator('#build').isHidden(), 'i pannelli devono farsi da parte')
+        // un pizzico non lascia mura per strada
+        await send('touchStart', [150, 560]); await send('touchMove', [170, 560]); await send('touchStart', [170, 560], [260, 560])
+        await send('touchMove', [150, 560], [290, 560]); await send('touchEnd'); await page.waitForTimeout(150)
+        assert.match(await text(), /trascinate un dito/)
+        await drag([90, 520], [250, 600])
+        const first = Number(/×(\d+)/.exec(await text())[1])
+        assert.ok(first > 2, await text())
+        assert.equal(await count('muro'), 0, 'prima della conferma non si costruisce')
+        await drag([250, 600], [290, 620])
+        const longer = Number(/×(\d+)/.exec(await text())[1])
+        assert.ok(longer > first, `${first} → ${longer}`)
+        await shot('mura')
+        await page.locator('#placeyes').tap(); await page.waitForTimeout(300)
+        assert.equal(await count('muro'), longer)
+        await page.locator('#placeno').tap()
+        assert.ok(await page.locator('#build').isVisible())
+        // la casa compare in vista su un posto valido; confermata, l'anteprima passa al posto accanto
+        await tool('Castello', 'Casa')
+        assert.ok(!(await page.locator('#placeyes').getAttribute('class') ?? '').includes('poor'), await text())
+        await shot('casa')
+        await page.touchscreen.tap(120, 250)
+        await page.waitForTimeout(100)
+        await page.locator('#placeyes').tap(); await page.waitForTimeout(300)
+        await page.locator('#placeyes').tap(); await page.waitForTimeout(300)
+        assert.equal(await count('casa'), 2)
+        await page.locator('#placeno').tap()
+        // demolire chiede conferma: si tocca un muro sullo schermo
+        await page.locator('#tabs button').filter({ hasText: 'Demolisci' }).tap()
+        for (const p of [[120, 240], [120, 250], [130, 235], [110, 235]]) { await page.touchscreen.tap(...p); await page.waitForTimeout(80); if (/\(/.test(await page.locator('#placeyes').innerText())) break }
+        assert.match(await page.locator('#placeyes').innerText(), /\(1\)/)
+        assert.equal(await count('casa'), 2)
+        await page.locator('#placeyes').tap(); await page.waitForTimeout(300)
+        assert.equal(await count('casa'), 1)
+        return page
+      },
       'prigione, breccia e obiettivo secondario': async () => {
         const s = JSON.parse(state), [kx, ky] = [s.buildings[0].x, s.buildings[0].y]
         s.mission = 2; s.players[0].prisoners = 3

@@ -1,5 +1,5 @@
 import { BUILDINGS, PACT, SITES, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, LORDS, LordId, MISSIONS, RESOURCES, BKind, UKind } from './data'
-import { Building, Command, Game, MAX_REALMS, Mode, State, Terrain, keepsOf, layout, onGrid } from './game'
+import { Building, Command, Game, Unit, MAX_REALMS, Mode, State, Terrain, keepsOf, layout, onGrid } from './game'
 import { createGL } from './glcanvas'
 import { settings, saveSettings } from './settings'
 import { play, speak, unlock } from './audio'
@@ -20,6 +20,7 @@ import { colorOf } from './render'
 import { drawFog, unknown, unseen, updateFog } from './fog'
 import { council, foes as enemies, realmName } from './council'
 import { decodePlan, encodePlan, savedPlans, storePlans } from './plan'
+import { Draft, hook, isLine, nearest, preview } from './placing'
 import { truce, might, Talk } from './world'
 import { CARRY, PROVINCES, RECRUITS, conquered, marchMap, newMarch, provinceOf, reachable, readMarch, settle, storeMarch } from './province'
 
@@ -390,11 +391,27 @@ const canRecruit = (kind: UKind) => {
   return game.canAfford(d.cost, me()) && p.pop - game.workers(me()) - game.crewUsed(me()) >= (d.crew ?? 1) &&
     game.s.buildings.some(b => b.owner === me() && b.kind === d.from)
 }
+/** L'ultimo comando è venuto da un dito? */
+let touching = coarse
+/** Quel che si sta posando col dito, prima della conferma. */
+let draft: Draft | null = null
+function beginDraft() {
+  draft = null
+  if (!tool || !touching) return
+  if (tool === 'demolisci') draft = { mode: 'demolisci', ids: new Set() }
+  else if (!isLine(tool)) {
+    // l'anteprima compare al centro, sul posto valido più vicino
+    const [x, y] = anchor(tool, toMap(cam, innerWidth, innerHeight, innerWidth / 2, innerHeight / 2))
+    const at = nearest(game, me(), tool, x, y, 7) ?? [x, y]
+    draft = { mode: 'uno', kind: tool, x: at[0], y: at[1] }
+  }
+}
 function setTool(t: typeof tool) {
   tool = tool === t ? null : t
   hover = null
   if (tool) focus = null
   for (const [k, b] of toolButtons) b.classList.toggle('on', k === tool)
+  beginDraft()
 }
 
 const CATEGORIES = [
@@ -820,7 +837,7 @@ function renderMenu() {
     paragraph('Fossa di pece: invisibile al nemico, prende fuoco quando ci passa sopra e hai un arciere o balestriere a tiro.')
     paragraph('I soldati salgono su mura e torri: ordina loro di andarci. Lassù tirano più lontano e sono riparati.')
     paragraph('PC: clic sinistro o riquadro per selezionare, clic destro per muovere e attaccare; trascina col destro (o WASD) per la vista, rotella per lo zoom, spazio sulla rocca, P pausa.')
-    paragraph('Telefono: tocca un soldato, poi la destinazione; trascina e pizzica per la vista.')
+    paragraph('Telefono: tocca un soldato, poi la destinazione; trascina e pizzica per la vista. Per costruire scegli l’edificio, spostalo col dito e conferma. Mura, fossati e pece si tracciano trascinando: i due capi si correggono, e con due dita si sposta la vista.')
     menuButton('Indietro', () => show(back))
   } else if (screen === 'opzioni') {
     menuButton('Velocità', () => { speed = speed === 1 ? 2 : speed === 2 ? 0.5 : 1; renderMenu() }, `×${speed}`)
@@ -1030,11 +1047,18 @@ const toScreen = (x: number, y: number): [number, number] =>
   [(x - cam.x) * cam.zoom + innerWidth / 2, (y - cam.y) * cam.zoom + innerHeight / 2]
 
 function unitAt(e: PointerEvent) {
-  return game.soldiers(me()).find(u => {
+  // il dito è largo: attorno al soldato c'è un margine, e vince il più vicino
+  const slack = e.pointerType === 'mouse' ? 0 : 14
+  let best: Unit | undefined, near = Infinity
+  for (const u of game.soldiers(me())) {
     const spot = unitSpot(game, u)
     const [sx, sy] = toScreen(spot.x, spot.y)
-    return Math.abs(e.clientX - sx) < 16 * cam.zoom && e.clientY > sy - 30 * cam.zoom && e.clientY < sy + 8 * cam.zoom
-  })
+    const dx = Math.abs(e.clientX - sx), up = sy - e.clientY
+    if (dx >= 16 * cam.zoom + slack || up >= 30 * cam.zoom + slack || up <= -8 * cam.zoom - slack) continue
+    const d = Math.hypot(dx, up - 12 * cam.zoom)
+    if (d < near) { near = d; best = u }
+  }
+  return best
 }
 
 /** Angolo tale che l'edificio sia centrato sul puntatore: a mezza casella, tranne mura e affini. */
@@ -1075,6 +1099,120 @@ function command(e: PointerEvent) {
   march(x, y)
   focus = null
 }
+
+// --- posare col dito ---
+/** Cosa sta trascinando il dito: l'edificio, un capo della linea o una linea nuova. */
+/** La linea è nata con questo gesto: se diventa un pizzico si butta. */
+let fresh = false
+let grip: { what: 'uno' | 'from' | 'to'; dx: number; dy: number } | null = null
+const roundSpot = ([x, y]: [number, number]): [number, number] => [Math.max(0, Math.min(MAP - 1, Math.round(x))), Math.max(0, Math.min(MAP - 1, Math.round(y)))]
+const onScreen = (x: number, y: number) => toScreen(...toWorld(x, y))
+
+function touchDown(x: number, y: number) {
+  grip = null
+  fresh = false
+  const at = toMap(cam, innerWidth, innerHeight, x, y)
+  if (draft?.mode === 'uno') {
+    const half = (BUILDINGS[draft.kind].size - 1) / 2, [sx, sy] = onScreen(draft.x + half, draft.y + half)
+    if (Math.hypot(x - sx, y - sy) < Math.max(60, 50 * BUILDINGS[draft.kind].size * cam.zoom)) grip = { what: 'uno', dx: draft.x - at[0], dy: draft.y - at[1] }
+  } else if (draft?.mode === 'linea') {
+    const ends = (['to', 'from'] as const).map(what => {
+      const [px, py] = (draft as Extract<Draft, { mode: 'linea' }>)[what], [sx, sy] = onScreen(px, py)
+      return { what, d: Math.hypot(x - sx, y - sy), dx: px - at[0], dy: py - at[1] }
+    }).sort((a, b) => a.d - b.d)
+    if (ends[0].d < 44) grip = ends[0]
+  }
+}
+/** Il dito si muove: vero se sta posando, falso se sposta la vista. */
+function touchDrag(x: number, y: number, sx: number, sy: number): boolean {
+  const at = toMap(cam, innerWidth, innerHeight, x, y)
+  if (!grip) {
+    if (!tool || tool === 'demolisci' || !isLine(tool) || draft) return false
+    const from = hook(game, me(), roundSpot(toMap(cam, innerWidth, innerHeight, sx, sy)))
+    draft = { mode: 'linea', kind: tool, from, to: from, bend: false }
+    grip = { what: 'to', dx: 0, dy: 0 }
+    fresh = true
+  }
+  if (draft?.mode === 'uno') {
+    const step = onGrid(draft.kind) ? 1 : 2
+    draft.x = Math.round((at[0] + grip.dx) * step) / step
+    draft.y = Math.round((at[1] + grip.dy) * step) / step
+  } else if (draft?.mode === 'linea' && grip.what !== 'uno') draft[grip.what] = roundSpot([at[0] + grip.dx, at[1] + grip.dy])
+  return true
+}
+/** Alla fine l'edificio scivola sul posto valido accanto, la linea si aggancia alle mura. */
+function touchEnd() {
+  if (!grip) return
+  if (draft?.mode === 'uno') {
+    const at = nearest(game, me(), draft.kind, draft.x, draft.y, 1.5)
+    if (at) [draft.x, draft.y] = at
+  } else if (draft?.mode === 'linea' && grip.what !== 'uno') draft[grip.what] = hook(game, me(), draft[grip.what])
+  grip = null
+}
+function touchTap(e: PointerEvent) {
+  if (!tool) return
+  if (draft?.mode === 'demolisci') {
+    const b = buildingAt(e)
+    if (!b || b.owner !== me() || b.kind === 'rocca') return
+    if (!draft.ids.delete(b.id)) draft.ids.add(b.id)
+  } else if (draft?.mode === 'uno') {
+    const [x, y] = anchor(draft.kind, mapAt(e)), at = nearest(game, me(), draft.kind, x, y, 1.5) ?? [x, y]
+    ;[draft.x, draft.y] = at
+  } else if (draft?.mode === 'linea') draft.to = hook(game, me(), roundSpot(mapAt(e)))
+  else if (tool !== 'demolisci') {
+    const from = hook(game, me(), roundSpot(mapAt(e)))
+    draft = { mode: 'linea', kind: tool, from, to: from, bend: false }
+  }
+}
+function confirmDraft() {
+  if (!draft) return
+  const d = draft, { good, error } = preview(game, me(), d)
+  if (!good.length) return toast(error ?? 'Tracciate prima qualcosa')
+  if (d.mode === 'demolisci') {
+    for (const [x, y] of good) act({ k: 'demolish', x, y }, true)
+    d.ids.clear()
+    return
+  }
+  for (const [x, y] of good) act({ k: 'build', kind: d.kind, x, y }, true)
+  if (d.mode === 'linea') { draft = null; return }
+  // pronti per il prossimo, accanto a questo
+  const n = BUILDINGS[d.kind].size, at = nearest(game, me(), d.kind, d.x + n, d.y, 6, { x: d.x, y: d.y })
+  if (at) [d.x, d.y] = at
+}
+/** Vicino ai bordi, trascinando, la vista scorre. */
+function edgeScroll(dt: number) {
+  const p = [...pointers.values()][0]
+  if (!grip || pointers.size !== 1 || !p) return
+  const edge = 46, push = (v: number, max: number) => v < edge ? -(edge - v) / edge : v > max - edge ? (v - max + edge) / edge : 0
+  const vx = push(p.x, innerWidth), vy = push(p.y, innerHeight - 90)
+  if (!vx && !vy) return
+  cam.x += vx * 420 * dt / cam.zoom; cam.y += vy * 420 * dt / cam.zoom
+  touchDrag(p.x, p.y, p.sx, p.sy)
+}
+let placeShown = ''
+function placeBar() {
+  const show = !!tool && touching && !screen && !editor
+  $('placing').hidden = !show
+  document.body.classList.toggle('placing', show)
+  if (!show) return []
+  const p = draft && preview(game, me(), draft), n = p?.good.length ?? 0
+  let text = '', yes = 'Costruisci'
+  if (tool === 'demolisci') { text = n ? 'Toccate ancora per togliere la scelta' : 'Toccate gli edifici da demolire'; yes = n ? `Demolisci (${n})` : 'Demolisci' }
+  else if (tool) {
+    const d = BUILDINGS[tool], line = isLine(tool)
+    const total = Object.fromEntries(Object.entries(d.cost).map(([r, c]) => [r, c * Math.max(1, n)]))
+    text = line && !draft ? `${d.name}: trascinate un dito per tracciare, due dita per spostare la vista`
+      : `${d.name}${line ? ` ×${n}` : ''} ${price(total)}${p?.error ? ` · <span class="bad">${p.error}</span>` : ''}`
+  }
+  $('placebend').hidden = draft?.mode !== 'linea' || draft.from[0] === draft.to[0] || draft.from[1] === draft.to[1]
+  $('placeyes').classList.toggle('poor', !n)
+  if (text + yes !== placeShown) { placeShown = text + yes; $('placetext').innerHTML = text; $('placeyes').textContent = yes }
+  return p?.ghosts ?? []
+}
+$('placeyes').onclick = confirmDraft
+// la prima volta si annulla la linea, poi si esce
+$('placeno').onclick = () => { if (draft?.mode === 'linea') draft = null; else setTool(null) }
+$('placebend').onclick = () => { if (draft?.mode === 'linea') draft.bend = !draft.bend }
 
 let lastHit = 0, lastHitAt = 0
 /** Il prossimo clic sulla mappa fissa il punto di raduno. */
@@ -1135,13 +1273,15 @@ canvas.onpointerdown = e => {
   canvas.setPointerCapture(e.pointerId)
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, button: e.button, mouse: e.pointerType === 'mouse' })
   if (pointers.size === 1) dragged = false
-  else dragged = true
+  else { dragged = true; if (fresh) { draft = null; fresh = false } grip = null }
+  if (tool && e.pointerType !== 'mouse' && pointers.size === 1) touchDown(e.clientX, e.clientY)
   if (editor && e.button === 0 && pointers.size === 1) brush(e)
 }
 
 canvas.onpointermove = e => {
   const p = pointers.get(e.pointerId)
-  if (tool) hover = mapAt(e)
+  if (e.pointerType !== 'mouse') hover = null
+  else if (tool) hover = mapAt(e)
   else canvas.style.cursor = unitAt(e) || buildingAt(e) ? 'pointer' : 'default'
   if (!p) return
   const before = [...pointers.values()].map(q => ({ x: q.x, y: q.y }))
@@ -1156,7 +1296,13 @@ canvas.onpointermove = e => {
     return
   }
   if (editor && p.button === 0) return brush(e)
-  if (!dragged && Math.hypot(p.x - p.sx, p.y - p.sy) < 8) return
+  if (!dragged && Math.hypot(p.x - p.sx, p.y - p.sy) < (p.mouse ? 8 : 14)) return
+  // col dito si posa un'anteprima; dopo un pizzico il dito rimasto sposta soltanto
+  if (tool && !p.mouse) {
+    if ((dragged && !grip) || !touchDrag(p.x, p.y, p.sx, p.sy)) { cam.x -= dx / cam.zoom; cam.y -= dy / cam.zoom }
+    dragged = true
+    return
+  }
   if (painting() && p.button === 0) {
     if (!dragged) place(toMap(cam, innerWidth, innerHeight, p.sx, p.sy), true)
     place(mapAt(e), true)
@@ -1177,6 +1323,7 @@ canvas.onpointerup = e => {
   $('box').hidden = true
   if (!p) return
   if (editor) { if (p.button === 0) endStroke(); return }
+  if (tool && !p.mouse) { if (dragged) touchEnd(); else touchTap(e); grip = null; return }
   if (dragged) {
     if (boxing(p) && !pointers.size) { boxSelect(p.sx, p.sy, e.clientX, e.clientY, e.shiftKey); setBoxMode(false) }
     return
@@ -1186,7 +1333,7 @@ canvas.onpointerup = e => {
     else command(e)
   } else if (p.button === 0) tap(e)
 }
-canvas.onpointercancel = e => { pointers.delete(e.pointerId); $('box').hidden = true }
+canvas.onpointercancel = e => { grip = null; pointers.delete(e.pointerId); $('box').hidden = true }
 canvas.oncontextmenu = e => e.preventDefault()
 
 function zoom(f: number) { cam.zoom = Math.min(2, Math.max(0.35, cam.zoom * f)) }
@@ -1263,6 +1410,7 @@ $('army').onclick = e => {
   } else if (todo === 'attacca' || todo === 'pattuglia') army.stance = army.stance === todo ? null : todo
 }
 addEventListener('pointerdown', e => {
+  touching = e.pointerType !== 'mouse'
   unlock()
   if ((e.target as HTMLElement).closest?.('button')) play('click')
 }, true)
@@ -1395,13 +1543,14 @@ function frame(now: number) {
   cam.y = Math.max(0, Math.min(MAP * 32, cam.y))
 
   if (!paused && (net || !screen)) clock += dt * (net ? 1 : speed)
-  let ghost = null
-  if (tool && tool !== 'demolisci' && hover) {
+  edgeScroll(dt)
+  let ghosts = placeBar()
+  if (tool && tool !== 'demolisci' && hover && !touching) {
     const [x, y] = anchor(tool, hover)
-    ghost = { kind: tool, x, y, ok: !game.buildError(tool, x, y, me()) }
+    ghosts = [{ kind: tool, x, y, ok: !game.buildError(tool, x, y, me()) }]
   }
   updateFog(game, me())
-  draw(ctx, game, cam, innerWidth, innerHeight, canvas.width / innerWidth, selected, ghost, clock, focused(), me())
+  draw(ctx, game, cam, innerWidth, innerHeight, canvas.width / innerWidth, selected, ghosts, clock, focused(), me())
   drawFog($('fog') as HTMLCanvasElement, cam, innerWidth, innerHeight)
   if (showMap) drawMinimap(miniCtx, game, cam, innerWidth, innerHeight, attacked(), me())
   council($('council'), game, me(), !!screen || !!editor || !!game.s.over)

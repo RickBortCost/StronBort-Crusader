@@ -102,6 +102,16 @@
   #army .pair button, #army .groups button { flex: 1; font-size: 11px; padding: 2px; }
   #alarm { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); min-height: 36px; border-color: #ff6a50; background: linear-gradient(#9a2a1c, #5a150d); }
   #alarm[hidden] { display: none; }
+  #placing { position: fixed; left: 50%; bottom: calc(8px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(440px, calc(100% - 12px)); padding: 8px; }
+  #placing[hidden], #placebend[hidden] { display: none; }
+  #placing p { text-align: center; margin-bottom: 6px; min-height: 20px; }
+  #placing div { display: flex; gap: 8px; }
+  #placing button { flex: 1; min-height: 52px; font-size: 16px; }
+  #placing #placeno { flex: 0 0 60px; }
+  #placing #placeyes { flex: 2; background: linear-gradient(#5d8a3a, #35561f); border-color: #b9e08a; }
+  /* mentre si posa col dito i pannelli lasciano spazio alla mappa */
+  body.placing #hud, body.placing #army, body.placing #council, body.placing #boxmode { display: none; }
+  body.placing #toast { bottom: 130px; }
   #boxmode { position: fixed; left: 6px; bottom: 270px; min-height: 40px; }
   @media (max-width: 700px) {
     #army { top: 58px; width: 138px; max-height: calc(100% - 300px); gap: 2px; padding: 4px; }
@@ -138,6 +148,7 @@
 <div id="toast"></div>
 <button id="alarm" hidden>Sotto attacco: vai</button>
 <div id="army" class="panel" hidden></div>
+<div id="placing" class="panel" hidden><p id="placetext"></p><div><button id="placeno" aria-label="Annulla">✕</button><button id="placebend">Gira l’angolo</button><button id="placeyes"></button></div></div>
 <button id="boxmode" hidden>Riquadro</button>
 <div id="lord" class="panel" hidden></div>
 <div id="hud">

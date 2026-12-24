@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { Game } from '../src/game'
 import { RESOURCES, UNITS, SITES, CHOICES } from '../src/data'
+import { hook, nearest, preview, trace } from '../src/placing'
 import { encodePlan, decodePlan } from '../src/plan'
 import { encircled } from '../src/world'
 import { HOME, PROVINCES, conquered, newMarch, provinceOf, reachable, settle } from '../src/province'
@@ -299,5 +300,35 @@ describe('province', () => {
     expect(men.find(u => u.kind === 'spadaccino')!.kills).toBe(7)
     expect(g.hands()).toBeGreaterThanOrEqual(0)
     expect(UNITS.esploratore.view).toBeGreaterThan(UNITS.signore.view!)
+  })
+})
+
+describe('posare col dito', () => {
+  it('le linee sono continue, si raddrizzano e girano l’angolo', () => {
+    expect(trace([10, 10], [14, 10], false)).toHaveLength(5)
+    expect(trace([10, 10], [22, 11], false).every(([, y]) => y === 10)).toBe(true)
+    for (const bend of [false, true]) {
+      const l = trace([10, 10], [16, 14], bend)
+      expect(l).toHaveLength(11)
+      expect(l.at(-1)).toEqual([16, 14])
+      l.slice(1).forEach(([x, y], i) => expect(Math.abs(x - l[i][0]) + Math.abs(y - l[i][1])).toBe(1))
+      expect(l.some(([x, y]) => x === (bend ? 10 : 16) && y === (bend ? 14 : 10))).toBe(true)
+    }
+  })
+  it('conta solo ciò che si può pagare e si aggancia alle mura', () => {
+    const g = duel()
+    g.s.players[0].res.pietra = 20
+    g.build('muro', 50, 60)
+    expect(hook(g, 0, [51, 61])).toEqual([50, 60])
+    const p = preview(g, 0, { mode: 'linea', kind: 'muro', from: [50, 60], to: [58, 60], bend: false })
+    expect([p.ghosts.length, p.good.length, p.error]).toEqual([8, 4, 'Risorse insufficienti'])
+  })
+  it('un edificio scivola sul posto valido più vicino', () => {
+    const g = duel()
+    expect(g.buildError('casa', 32, 62)).toBeTruthy()
+    const at = nearest(g, 0, 'casa', 34, 62, 4)!
+    expect(g.buildError('casa', ...at)).toBeNull()
+    const next = nearest(g, 0, 'casa', at[0], at[1], 6, { x: at[0], y: at[1] })!
+    expect(Math.max(Math.abs(next[0] - at[0]), Math.abs(next[1] - at[1]))).toBeGreaterThanOrEqual(2)
   })
 })

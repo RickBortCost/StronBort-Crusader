@@ -1961,12 +1961,12 @@ def jobs():
     for n, f in (('arcaio', m_arcaio), ('lanciaio', m_lanciaio), ('fabbro', m_fabbro), ('miniera', m_miniera),
                  ('fattoria', m_fattoria), ('forno', m_forno), ('mercato', m_mercato)):
         add(n, 480, 340, 116, 200, f)
-    add('campo', 780, 480, 330, 110, m_campo, margin=30, res=1.0)
+    add('campo', 780, 480, 330, 110, m_campo, margin=60, res=1.0)
     for k in range(16):
         add(f'fossato{k}', 150, 100, 75, 60, lambda k=k: m_fossato(k), margin=20)
     for k in (5, 10, 15, 0):
         add(f'ponte{k}', 150, 100, 75, 60, lambda k=k: m_ponte(k), margin=20)
-        add(f'ponte{k}su', 170, 200, 85, 160, lambda k=k: m_ponte(k | 16), margin=40)
+        add(f'ponte{k}su', 170, 200, 85, 160, lambda k=k: m_ponte(k | 16), margin=90)
     for i in range(3):
         add(f'cespuglio{i}', 110, 90, 45, 62, lambda i=i: m_cespuglio(i), margin=25)
         add(f'canna{i}', 110, 120, 45, 92, lambda i=i: m_canna(i), margin=25)
@@ -2172,12 +2172,15 @@ def pack(tmp, todo):
     for old in os.listdir(os.path.join(ROOT, 'public')):        # fogli di prima, se erano di più
         if old.startswith('sprites'):
             os.remove(os.path.join(ROOT, 'public', old))
-    for i, height in enumerate(pages):
-        sheet = Image.new('RGBA', (W, height), (0, 0, 0, 0))
+    def save(i):
+        sheet = Image.new('RGBA', (W, pages[i]), (0, 0, 0, 0))
         for name, im, _, _, _ in items:
             if atlas[name][6] == i:
                 sheet.paste(im, tuple(atlas[name][:2]))
         sheet.save(os.path.join(ROOT, 'public', f'sprites{i}.webp'), quality=86, method=6)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(4) as pool:         # la compressione lavora fuori dal lucchetto di Python
+        list(pool.map(save, range(len(pages))))
     with open(os.path.join(ROOT, 'src', 'atlas.json'), 'w') as f:
         json.dump(dict(sorted(atlas.items())), f, separators=(',', ':'))
     print('ATLAS', len(pages), 'fogli', len(atlas), 'sprite')

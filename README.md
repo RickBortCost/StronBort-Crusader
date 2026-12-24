@@ -2,6 +2,8 @@
 
 Gioco originale di castelli e assedi per browser (PC e mobile). Nome del repository provvisorio.
 
+**[▶ Gioca ora](https://rickbortcost.github.io/StronBort-Crusader/)**
+
 ```bash
 npm install
 npm run dev     # sviluppo

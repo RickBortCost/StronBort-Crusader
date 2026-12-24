@@ -16,7 +16,7 @@ ELEV = math.radians(30)
 VIEW = Vector((math.cos(ELEV) / math.sqrt(2), -math.cos(ELEV) / math.sqrt(2), math.sin(ELEV)))
 RIGHT = Vector((1, 1, 0)).normalized()
 UP = VIEW.cross(RIGHT).normalized()
-SAMPLES = 32
+SAMPLES = 24
 
 # ---------------------------------------------------------------- materiali
 MATS = {}
@@ -515,9 +515,11 @@ def m_roccia(seed):
         tuft(random.uniform(-.45, .45), random.uniform(-.45, .45))
 
 # ---------------------------------------------------------------- persone
-def person(kind, pose, phase=0.0):
+def person(kind, pose, phase=0.0, mounted=False):
     """Figura rivolta verso +x. pose: idle | walk | attack | dead."""
-    tunic = {'arciere': (58, 98, 60), 'lanciere': (52, 76, 132), 'predone': (142, 44, 32), 'operaio': (130, 100, 70)}[kind]
+    tunic = {'arciere': (58, 98, 60), 'lanciere': (52, 76, 132), 'predone': (142, 44, 32), 'operaio': (130, 100, 70),
+             'balestriere': (104, 112, 54), 'picchiere': (40, 108, 124), 'spadaccino': (74, 78, 96), 'cavaliere': (44, 62, 150),
+             'fromboliere': (150, 92, 44), 'incursore': (128, 36, 40), 'bruto': (92, 48, 36)}[kind]
     t = cloth(kind, tunic)
     hose = cloth('hose', (74, 58, 44))
     leather = mat('leather', (86, 56, 34), rough=.7, noise=.25)
@@ -525,7 +527,7 @@ def person(kind, pose, phase=0.0):
     swing = math.sin(phase * math.tau) * .13 if pose == 'walk' else 0.0
     lift = abs(math.cos(phase * math.tau)) * .018 if pose == 'walk' else 0.0
     lean = (.06 if phase > 0 else -.02) if pose == 'attack' else 0.0
-    for side, s in ((.055, swing), (-.055, -swing)):
+    for side, s in () if mounted else ((.055, swing), (-.055, -swing)):
         hip, knee, foot = (0, side, .25 + lift), (s * .55 + .012, side, .14 + lift), (s, side, .03 + max(0, -s) * .2)
         rod(hip, knee, .043, hose, .034)
         rod(knee, foot, .034, hose, .027)
@@ -598,6 +600,94 @@ def person(kind, pose, phase=0.0):
         arm(sh_l, (.03, .17, .39 + z), (.1, .14, .36 + z))
         rod((.12, .15, .36 + z), (.145, .16, .36 + z), .12, wood(0), .12, 18)
         sphere(.15, .163, .36 + z, .03, iron())
+    elif kind == 'balestriere':
+        sphere(head[0] - .004, 0, head[2] + .03, .07, steel(), .8)
+        rod((head[0], 0, head[2] + .022), (head[0], 0, head[2] + .034), .11, steel(), .1, 16)
+        up = pose == 'attack'
+        hand = (.17, -.02, .47 + z) if up else (.1, -.05, .34 + z)
+        arm(sh_r, (.04, -.17, hand[2] - .03), (hand[0] - .08, hand[1], hand[2]))
+        arm(sh_l, (.1, .12, hand[2] - .03), hand)
+        h = Vector(hand)
+        rod(h + Vector((-.14, 0, 0)), h + Vector((.14, 0, 0)), .02, wood(1))
+        for s in (-1, 1):
+            rod(h + Vector((.13, 0, .01)), h + Vector((.07, s * .15, .01)), .012, iron(), .006)
+            rod(h + Vector((.07, s * .15, .01)), h + Vector((.02 if up and phase == 0 else .12, 0, .01)), .0025, mat('string', (220, 215, 200)))
+    elif kind == 'picchiere':
+        sphere(head[0] - .004, 0, head[2] + .028, .072, steel(), .8)
+        rod((head[0], 0, head[2] + .05), (head[0], 0, head[2] + .11), .014, steel(), .002)
+        sphere(lean + .025, 0, .46 + z, .08, leather, 1.15)
+        thrust = strike * .18
+        lower = 1.0 if pose == 'attack' else 0.0
+        hand = (.06 + thrust, -.13, .4 + z)
+        direction = Vector((.25 + .75 * lower, 0, 1 - .85 * lower)).normalized()
+        a = Vector(hand) - direction * .35
+        b = Vector(hand) + direction * .85
+        rod(a, b, .012, wood(2))
+        rod(b, b + direction * .12, .028, steel(), .001, 6)
+        arm(sh_r, (-.02, -.17, .36 + z), hand)
+        arm(sh_l, (.1, .08, .36 + z), tuple(Vector(hand) + direction * .16))
+    elif kind in ('spadaccino', 'cavaliere'):
+        sphere(head[0], 0, head[2] + .008, .078, steel(), 1.05)
+        box(head[0] + .072, 0, head[2], .012, .09, .014, dark())
+        sphere(lean + .012, 0, .455 + z, .098, steel(), 1.05)
+        for s in (-.11, .11):
+            sphere(lean, s, .5 + z, .045, steel())
+        if pose == 'attack':
+            hand = (-.03, -.16, .67 + z) if strike < .5 else (.23, -.12, .4 + z)
+            blade = Vector((-.22, 0, .16)) if strike < .5 else Vector((.24, 0, -.1))
+        else:
+            hand = (.09 + swing * .4, -.16, .34 + z)
+            blade = Vector((.13, 0, .24))
+        arm(sh_r, ((hand[0] + sh_r[0]) / 2 - .04, -.18, (hand[2] + sh_r[2]) / 2 - .03), hand)
+        h = Vector(hand)
+        rod(h, h + blade, .017, steel(), .003, 6)
+        rod(h + Vector((0, -.045, .005)), h + Vector((0, .045, .005)), .012, mat('gold', (212, 170, 70), rough=.35, metal=.9))
+        arm(sh_l, (.03, .17, .39 + z), (.11, .14, .38 + z))
+        shield = mat('shieldk', (52, 70, 150) if kind == 'cavaliere' else (168, 164, 150), noise=.15)
+        box(.14, .165, .26 + z, .03, .17, .22, shield, (0, 0, .15), .012)
+        prim('cone', shield, (.14, .165, .215 + z), (.085, .016, .09), (math.pi, 0, math.pi / 2), smooth=False, vertices=3, radius1=1, depth=1)
+        sphere(.162, .168, .37 + z, .028, steel())
+        if kind == 'cavaliere':
+            rod((head[0] - .02, 0, head[2] + .08), (head[0] - .09, 0, head[2] + .15), .03, cloth('plume', (200, 60, 50)), .004)
+    elif kind == 'fromboliere':
+        sphere(head[0] - .012, 0, head[2] + .022, .068, mat('hair', (92, 58, 30), noise=.5, scale=60), .85)
+        if pose == 'attack' and strike < .5:
+            hand = (-.06, -.14, .72 + z)
+            pouch = Vector((-.24, -.06, .72 + z))
+        elif pose == 'attack':
+            hand = (.2, -.1, .55 + z)
+            pouch = Vector((.34, -.08, .66 + z))
+        else:
+            hand = (.05 + swing * .5, -.16, .33 + z)
+            pouch = Vector((.07 + swing * .5, -.17, .14 + z))
+        arm(sh_r, ((hand[0] + sh_r[0]) / 2 - .04, -.18, (hand[2] + sh_r[2]) / 2), hand)
+        arm(sh_l, (.02, .17, .38 + z), (.08 - swing * .4, .15, .33 + z))
+        rod(hand, pouch, .004, leather)
+        sphere(*pouch, .026, stone(1))
+        sphere(-.04, .11, .33 + z, .055, leather)
+    elif kind == 'incursore':
+        sphere(head[0] - .01, 0, head[2] + .022, .074, cloth('turban', (60, 40, 40)), .9)
+        hand = ((-.04, -.16, .68 + z) if strike < .5 else (.22, -.13, .38 + z)) if pose == 'attack' else (.08, -.16, .36 + z)
+        blade = (Vector((-.2, 0, .12)) if strike < .5 else Vector((.2, 0, -.12))) if pose == 'attack' else Vector((.16, 0, .18))
+        arm(sh_r, ((hand[0] + sh_r[0]) / 2 - .04, -.18, (hand[2] + sh_r[2]) / 2 - .02), hand)
+        h = Vector(hand)
+        rod(h, h + blade * .6, .013, steel(), .02, 6)
+        rod(h + blade * .6, h + blade + Vector((.02, 0, .03)), .02, steel(), .002, 6)
+        arm(sh_l, (.04, .17, .39 + z), (.12, .1, .36 + z))
+    elif kind == 'bruto':
+        sphere(lean - .01, 0, .48 + z, .125, mat('fur', (104, 82, 58), noise=.6, scale=55, bump=1), .9)
+        sphere(head[0], 0, head[2] + .005, .066, skin())
+        sphere(head[0] + .035, 0, head[2] - .035, .048, mat('beard', (86, 52, 28), noise=.4, scale=60))
+        if pose == 'attack' and strike >= .5:
+            a, b = Vector((.06, 0, .42 + z)), Vector((.36, 0, .2 + z))
+        elif pose == 'attack':
+            a, b = Vector((.04, -.04, .55 + z)), Vector((-.2, -.04, .86 + z))
+        else:
+            a, b = Vector((.11 + swing * .4, -.08, .3 + z)), Vector((-.06, -.16, .7 + z))
+        rod(a + (a - b) * .1, b, .018, wood(1))
+        box(b.x, b.y, b.z - .06, .11, .16, .11, iron(), bevel=.02)
+        arm(sh_r, (a.x * .4, -.19, (a.z + sh_r[2]) / 2 - .03), tuple(a))
+        arm(sh_l, (a.x * .5 + .04, .16, (a.z + sh_l[2]) / 2 - .05), tuple(a.lerp(b, .25)))
     else:   # operaio
         sphere(head[0] - .008, 0, head[2] + .025, .068, mat('straw', (180, 146, 80), noise=.4, scale=50), .7)
         rod((head[0], 0, head[2] + .025), (head[0], 0, head[2] + .037), .1, mat('straw', (180, 146, 80)), .095, 16)
@@ -633,6 +723,178 @@ def m_ariete(phase, attack):
             x = -.42 + i * .076
             rod((x, 0, .76), (x, side * .3, .54), .04, wood(i % 3), verts=7)
     rod((-.46, 0, .77), (.46, 0, .77), .035, wood(1))
+
+# ---------------------------------------------------------------- cavalleria e macchine
+def scaled(f, k, offset=(0, 0, 0)):
+    """Applica scala e traslazione a ciò che f crea."""
+    start = len(OBJS)
+    f()
+    bpy.context.view_layer.update()
+    t = Matrix.Translation(offset) @ Matrix.Scale(k, 4)
+    for o in OBJS[start:]:
+        o.matrix_world = t @ o.matrix_world
+
+def horse(coat, barding, pose, phase):
+    hide = mat('hide' + coat[0], coat[1], rough=.6, noise=.2, scale=20)
+    mane = mat('mane', (40, 28, 20), noise=.3, scale=50)
+    prim('uv_sphere', hide, (0, 0, .42), (.27, .12, .14), segments=20, ring_count=12, radius=1)
+    sphere(.17, 0, .43, .12, hide)
+    sphere(-.18, 0, .43, .125, hide)
+    for i, (x, y) in enumerate(((.18, .075), (.18, -.075), (-.18, .075), (-.18, -.075))):
+        off = (0, .5, .5, 0)[i]
+        a = math.sin((phase + off) * math.tau) * .11 if pose == 'walk' else 0
+        up = max(0, math.cos((phase + off) * math.tau)) * .07 if pose == 'walk' else 0
+        knee, foot = (x + a * .5, y, .22 + up * .5), (x + a, y, .02 + up)
+        rod((x, y, .38), knee, .045, hide, .027)
+        rod(knee, foot, .027, hide, .02)
+        box(foot[0] + .008, y, foot[2] - .02, .055, .045, .04, dark())
+    rod((.23, 0, .46), (.38, 0, .66), .085, hide, .05)
+    rod((.36, 0, .68), (.5, 0, .57), .058, hide, .03)
+    for s in (-.028, .028):
+        rod((.37, s, .7), (.36, s, .77), .018, hide, .001, 5)
+        sphere(.42, s * 1.7, .66, .009, dark())
+    rod((.21, 0, .53), (.35, 0, .72), .028, mane, .016)
+    rod((-.28, 0, .47), (-.4, 0, .2), .045, mane, .008)
+    if barding:
+        box(-.01, 0, .34, .34, .26, .19, cloth('barding', barding), bevel=.05)
+    box(-.02, 0, .535, .17, .17, .045, mat('leather', (86, 56, 34)), bevel=.015)
+    for s in (-.14, .14):
+        rod((0, s * .7, .54), (.06, s, .33), .035, cloth('hose', (74, 58, 44)), .028)
+
+def mounted(kind, pose, phase):
+    k = .92
+    if kind == 'cavaliere':
+        horse(('w', (170, 162, 150)), (44, 62, 150), pose, phase)
+    else:
+        horse(('b', (104, 68, 42)), None, pose, phase)
+    bob = abs(math.cos(phase * math.tau)) * .025 if pose == 'walk' else 0
+    scaled(lambda: person(kind, 'attack' if pose == 'attack' else 'idle', phase if pose == 'attack' else 0, mounted=True),
+           k, (-.02, 0, .3 + bob))
+
+def wheels(phase, xs, y, r):
+    for x in xs:
+        for s in (-y, y):
+            rod((x, s - .035, r), (x, s + .035, r), r, wood(1), verts=16)
+            rod((x, s - .048, r), (x, s + .048, r), r * .3, iron())
+            for k in range(3):
+                a = phase * math.tau / 3 + k * math.tau / 6
+                d = Vector((math.cos(a), 0, math.sin(a))) * r * .85
+                c = Vector((x, s + (.04 if s > 0 else -.04), r))
+                rod(c - d, c + d, .012, wood(2))
+
+def crewman(x, y, kind='operaio'):
+    scaled(lambda: person(kind, 'idle'), .85, (x, y, 0))
+
+def m_balista(phase, attack):
+    wheels(phase, (-.18,), .2, .12)
+    rod((.2, 0, 0), (.12, 0, .2), .03, wood(0))
+    box(-.04, 0, .2, .56, .09, .06, wood(1))
+    box(.2, 0, .2, .07, .42, .12, wood(0))
+    for s in (-.18, .18):
+        rod((.2, s, .14), (.2, s, .38), .035, iron())
+        tip = (.1 + attack * .16, s * 1.9, .27)
+        rod((.2, s, .28), tip, .022, wood(2), .012)
+        rod(tip, (.18 if attack else -.2, 0, .28), .004, mat('string', (220, 215, 200)))
+    if not attack:
+        rod((-.2, 0, .285), (.34, 0, .285), .012, wood(2))
+        rod((.34, 0, .285), (.44, 0, .285), .03, steel(), .001, 6)
+    crewman(-.4, .1)
+
+def m_catapulta(phase, attack, colour=(196, 82, 34)):
+    wheels(phase, (-.27, .27), .23, .11)
+    for s in (-.17, .17):
+        box(0, s, .11, .78, .07, .08, wood(0))
+        rod((.1, s, .18), (.02, s, .52), .035, wood(1))
+        rod((.3, s, .18), (.02, s, .5), .028, wood(1))
+    rod((.02, -.2, .46), (.02, .2, .46), .035, wood(2))
+    rod((0, -.16, .2), (0, .16, .2), .055, mat('rope', (168, 140, 90), scale=60, noise=.4))
+    end = Vector((.3, 0, .8)) if attack else Vector((-.46, 0, .24))
+    rod((0, 0, .2), end, .035, wood(2), .028)
+    sphere(end.x, end.y, end.z, .075, wood(0), .6)
+    if not attack:
+        sphere(end.x, end.y, end.z + .06, .065, stone(0))
+    box(-.36, .0, .11, .07, .36, .07, wood(1))
+    rod((.36, .17, .19), (.36, .17, .55), .01, wood(1))
+    box(.42, .17, .44, .13, .012, .09, cloth('flag' + str(colour[0]), colour), bevel=0)
+    crewman(-.5, -.2)
+
+def m_trabucco(phase, attack):
+    wheels(phase, (-.3, .3), .28, .09)
+    for s in (-.22, .22):
+        box(0, s, .09, .95, .08, .09, wood(0))
+        rod((-.3, s, .17), (0, s * .6, 1.05), .04, wood(1))
+        rod((.3, s, .17), (0, s * .6, 1.05), .04, wood(1))
+    rod((0, -.18, 1.0), (0, .18, 1.0), .04, iron())
+    pivot = Vector((0, 0, 1.0))
+    arm = Vector((.75, 0, .6)) if attack else Vector((-.78, 0, -.62))
+    tip = pivot + arm
+    short = pivot - arm * .32
+    rod(short, tip, .045, wood(2), .025)
+    box(short.x, 0, short.z - .26, .24, .26, .22, wood(0), bevel=.02)
+    for z in (.21, .05):
+        box(short.x, 0, short.z - z, .26, .28, .025, iron())
+    rod(short, (short.x, 0, short.z - .08), .012, iron())
+    pouch = tip + (Vector((.1, 0, .16)) if attack else Vector((.3, 0, -.06)))
+    rod(tip, pouch, .006, mat('rope', (168, 140, 90)))
+    if not attack:
+        sphere(pouch.x, pouch.y, pouch.z, .075, stone(1))
+    crewman(-.45, .38)
+    crewman(.45, -.38)
+
+def m_torreassedio(phase):
+    wheels(phase, (-.25, .25), .33, .13)
+    for x in (-.28, .28):
+        for y in (-.26, .26):
+            rod((x, y, .13), (x * .72, y * .72, 1.55), .04, wood(1))
+    hide = mat('hides', (128, 96, 66), noise=.5, scale=18, bump=.8)
+    for k, z in enumerate((.16, .62, 1.08)):
+        w = .58 - k * .06
+        box(0, 0, z, w, w - .03, .05, wood(0))
+        for i in range(6):
+            y = -w / 2 + .06 + i * (w - .12) / 5
+            box(w / 2 - .02, y, z + .05, .035, (w - .08) / 6, .4, wood(i % 3))
+            box(y, -w / 2 + .03, z + .05, (w - .08) / 6, .035, .4, wood((i + 1) % 3) if k != 1 else hide)
+    box(0, 0, 1.52, .5, .48, .05, wood(2))
+    for x in (-.21, -.07, .07, .21):
+        for y in (-.21, .21):
+            box(x, y, 1.57, .09, .05, .12, wood(1))
+    box(.3, 0, 1.57, .04, .34, .2, wood(2), (0, .5, 0))
+    rod((-.18, 0, 1.55), (-.18, 0, 2.0), .012, wood(1))
+    box(-.09, 0, 1.86, .17, .012, .11, cloth('flag150', (150, 40, 34)), bevel=0)
+
+def m_rampa():
+    for side in (0, 1, 2, 3):
+        a = side * math.pi / 2
+        r = Matrix.Rotation(a, 3, 'Z')
+        for s in (-.13, .13):
+            rod(r @ Vector((.6, s, 0)), r @ Vector((.22, s, .68)), .022, wood(0))
+        for i in range(1, 7):
+            f = i / 7
+            rod(r @ Vector((.6 - .38 * f, -.13, .68 * f)), r @ Vector((.6 - .38 * f, .13, .68 * f)), .015, wood(2))
+
+def m_officina():
+    cx, cy = .5, -.5
+    box(cx, cy, 0, 1.82, 1.82, .012, dirt(), bevel=0)
+    for x in (-.75, .15):
+        for y in (-.2, .72):
+            rod((cx + x, cy + y, 0), (cx + x, cy + y, .72), .05, wood(1))
+    shell(cx - .8, cy + .66, cx + .2, cy + .8, 0, .66, t=.09)
+    hiproof(cx - .9, cy - .34, cx + .3, cy + .88, .72, .42, THATCH, rows=10)
+    box(cx - .3, cy + .2, 0, .55, .28, .26, wood(0))
+    for k in range(3):                       # travi
+        rod((cx - .55, cy - .55 - k * .12, .05), (cx + .5, cy - .5 - k * .12, .05), .045, wood(k))
+    wx = cx + .55
+    rod((wx, cy + .25, .26), (wx + .07, cy + .25, .26), .26, wood(1), verts=20)
+    rod((wx - .01, cy + .25, .26), (wx + .08, cy + .25, .26), .06, iron())
+    for k in range(4):
+        d = Vector((0, math.cos(k * math.pi / 4), math.sin(k * math.pi / 4))) * .23
+        rod(Vector((wx + .08, cy + .25, .26)) - d, Vector((wx + .08, cy + .25, .26)) + d, .016, wood(2))
+    box(cx + .55, cy - .25, 0, .16, .1, .14, iron(), bevel=.02)
+    box(cx + .55, cy - .25, .14, .26, .12, .06, iron(), bevel=.02)
+    barrel(cx - .72, cy - .66)
+    barrel(cx - .52, cy - .72)
+    banner_pole(cx + .66, cy + .7, 0, .9)
+    box(cx + .76, cy + .7, .68, .18, .012, .14, cloth('flag196', (196, 82, 34)), bevel=0)
 
 # ---------------------------------------------------------------- scena e render
 def setup():
@@ -701,6 +963,8 @@ def jobs():
     add('orto', 440, 240, 116, 100, m_orto)
     add('caserma', 480, 340, 116, 200, m_caserma)
     add('torre', 360, 270, 90, 200, m_torre)
+    add('officina', 480, 320, 116, 180, m_officina)
+    add('rampa', 290, 176, 90, 112, m_rampa)
     for k in range(16):
         add(f'muro{k}', 290, 176, 90, 112, lambda k=k: m_muro(k))
     for a in (0, 1):
@@ -711,17 +975,35 @@ def jobs():
         add(f'quercia{i}', 280, 180, 76, 130, lambda i=i: m_quercia(i))
     for i in range(3):
         add(f'roccia{i}', 240, 150, 82, 88, lambda i=i: m_roccia(i))
-    # persone: 8 direzioni. d = angolo nel piano di gioco, 0 = +gx, 2 = +gy
-    for kind in ('arciere', 'lanciere', 'predone'):
+    # unità: 8 direzioni. d = angolo nel piano di gioco, 0 = +gx, 2 = +gy
+    frames = [('i', 'idle', 0)] + [(f'w{i}', 'walk', i / 4) for i in range(4)] + [('a0', 'attack', 0), ('a1', 'attack', 1)]
+    for kind in ('arciere', 'balestriere', 'lanciere', 'picchiere', 'spadaccino', 'predone', 'fromboliere', 'bruto'):
+        k = 1.18 if kind == 'bruto' else 1.0
         for d in range(8):
-            frames = [('i', 'idle', 0)] + [(f'w{i}', 'walk', i / 6) for i in range(6)] + [('a0', 'attack', 0), ('a1', 'attack', 1)]
             for code, pose, ph in frames:
-                add(f'{kind}_{d}_{code}', 200, 140, 70, 104, lambda kind=kind, pose=pose, ph=ph, d=d: turned(d, lambda: person(kind, pose, ph)))
-        add(f'{kind}_dead', 150, 100, 75, 60, lambda kind=kind: lying(kind))
-    for d in range(8):
-        for i in range(3):
-            add(f'ariete_{d}_w{i}', 300, 200, 108, 130, lambda d=d, i=i: turned(d, lambda: m_ariete(i / 3, 0)))
-        add(f'ariete_{d}_a1', 300, 200, 108, 130, lambda d=d: turned(d, lambda: m_ariete(0, 1)))
+                add(f'{kind}_{d}_{code}', 230, 190, 100, 140,
+                    lambda kind=kind, pose=pose, ph=ph, d=d, k=k: turned(d, lambda: scaled(lambda: person(kind, pose, ph), k)), margin=25)
+        add(f'{kind}_dead', 200, 140, 100, 80, lambda kind=kind: lying(kind), margin=25)
+    for kind in ('cavaliere', 'incursore'):
+        for d in range(8):
+            for code, pose, ph in frames:
+                add(f'{kind}_{d}_{code}', 280, 230, 130, 170,
+                    lambda kind=kind, pose=pose, ph=ph, d=d: turned(d, lambda: mounted(kind, pose, ph)), margin=25)
+        add(f'{kind}_dead', 200, 140, 100, 80, lambda kind=kind: lying(kind), margin=25)
+    engines = {
+        'ariete': (m_ariete, 300, 220, 130, 150),
+        'balista': (m_balista, 300, 220, 130, 150),
+        'catapulta': (m_catapulta, 340, 270, 150, 190),
+        'mangano': (lambda p, a: m_catapulta(p, a, (150, 40, 34)), 340, 270, 150, 190),
+        'trabucco': (m_trabucco, 440, 400, 200, 290),
+        'torreassedio': (lambda p, a: m_torreassedio(p), 380, 390, 160, 300),
+    }
+    for kind, (model, w, h, ox, oy) in engines.items():
+        for d in range(8):
+            for i in range(3):
+                add(f'{kind}_{d}_w{i}', w, h, ox, oy, lambda model=model, d=d, i=i: turned(d, lambda: model(i / 3, 0)), margin=30)
+            if kind != 'torreassedio':
+                add(f'{kind}_{d}_a1', w, h, ox, oy, lambda model=model, d=d: turned(d, lambda: model(0, 1)), margin=30)
     for i in range(3):
         add(f'operaio_{i}', 200, 140, 70, 104, lambda i=i: turned(1, lambda: person('operaio', 'work', i)))
     return out
@@ -750,6 +1032,9 @@ def main():
         path = os.path.join(tmp, name + '.png')
         if only and name not in only:
             continue
+        if os.path.exists(path) and not only:
+            continue
+        bpy.context.scene.cycles.samples = 12 if '_' in name else SAMPLES
         random.seed(sum(map(ord, name.split('_')[0])))
         make()
         render(path, w, h, ox, oy)
@@ -770,19 +1055,25 @@ def pack(tmp, todo):
             print('TAGLIATO', name, bb, (w, h))
         items.append((name, im.crop(bb), ox - bb[0], oy - bb[1]))
     items.sort(key=lambda i: -i[1].height)
-    W, x, y, row, atlas = 2048, 0, 0, 0, {}
+    W, x, y, row, page, atlas, pages = 2048, 0, 0, 0, 0, {}, []
     for name, im, ox, oy in items:
         if x + im.width > W:
             x, y, row = 0, y + row + 2, 0
-        atlas[name] = [x, y, im.width, im.height, ox, oy]
+        if y + im.height > 2048:            # foglio nuovo: limite sicuro per i telefoni
+            pages.append(y)
+            x, y, row, page = 0, 0, 0, page + 1
+        atlas[name] = [x, y, im.width, im.height, ox, oy, page]
         x += im.width + 2
         row = max(row, im.height)
-    sheet = Image.new('RGBA', (W, y + row), (0, 0, 0, 0))
-    for name, im, _, _ in items:
-        sheet.paste(im, tuple(atlas[name][:2]))
-    sheet.save(os.path.join(ROOT, 'public', 'sprites.webp'), quality=88, method=6)
+    pages.append(y + row)
+    for i, height in enumerate(pages):
+        sheet = Image.new('RGBA', (W, height), (0, 0, 0, 0))
+        for name, im, _, _ in items:
+            if atlas[name][6] == i:
+                sheet.paste(im, tuple(atlas[name][:2]))
+        sheet.save(os.path.join(ROOT, 'public', f'sprites{i}.webp'), quality=86, method=6)
     with open(os.path.join(ROOT, 'src', 'atlas.json'), 'w') as f:
         json.dump(dict(sorted(atlas.items())), f, separators=(',', ':'))
-    print('ATLAS', sheet.size)
+    print('ATLAS', len(pages), 'fogli', len(atlas), 'sprite')
 
 main()

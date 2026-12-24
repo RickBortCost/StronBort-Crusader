@@ -1,4 +1,4 @@
-import { BUILDINGS, UNITS, MAP, BKind, UKind } from './data'
+import { BUILDINGS, UNITS, MAP, BKind, UKind, UDef } from './data'
 import { Game, Building, Unit, SHOT_TIME } from './game'
 import { idx, inside } from './path'
 import { at, C, ellipse, hash, line, poly, TH, TW, toWorld } from './draw'
@@ -18,7 +18,7 @@ export function toTile(cam: Camera, w: number, h: number, sx: number, sy: number
 
 // --- sprite ---
 const HEIGHT: Record<BKind, number> = {
-  rocca: 112, casa: 64, boscaiolo: 48, cava: 46, orto: 16, caserma: 82, muro: 32, porta: 40, torre: 66,
+  rocca: 112, casa: 64, boscaiolo: 48, cava: 46, orto: 16, caserma: 82, officina: 64, muro: 32, porta: 40, torre: 66,
 }
 const UNIT_SCALE = 1.3
 const TOWER_TOP = 45
@@ -97,8 +97,8 @@ function update(g: Game, dt: number) {
   for (const [id, p] of tracks) {
     if (alive.has(id)) continue
     tracks.delete(id)
-    corpses.push({ kind: p.kind, x: p.x, y: p.y, age: 0 })
-    burst(p.x, p.y, 8, .8, 20, p.kind === 'ariete' ? '#8b6238' : '#8c1f18')
+    if (!UNITS[p.kind].machine) corpses.push({ kind: p.kind, x: p.x, y: p.y, age: 0 })
+    burst(p.x, p.y, UNITS[p.kind].machine ? 30 : 8, .9, 30, UNITS[p.kind].machine ? '#8b6238' : '#8c1f18')
   }
   const standing = new Set<number>()
   for (const b of g.s.buildings) {
@@ -130,11 +130,14 @@ const towerOf = (g: Game, x: number, y: number) =>
 
 /** Dove appare l'unità (piedi): gli arcieri vicini a una torre stanno in cima. */
 export function unitSpot(g: Game, u: Unit): { x: number; y: number; lift: number; tower?: Building } {
-  const tower = u.kind === 'arciere' ? towerOf(g, u.x, u.y) : undefined
+  const tower = u.kind === 'arciere' || u.kind === 'balestriere' ? towerOf(g, u.x, u.y) : undefined
   if (!tower) { const [x, y] = toWorld(u.x, u.y); return { x, y, lift: 0 } }
   const [x, y] = toWorld(tower.x, tower.y)
   return { x: x + (u.id % 3 - 1) * 9, y: y - TOWER_TOP, lift: TOWER_TOP, tower }
 }
+
+const barHeight = (kind: UKind, d: UDef) =>
+  kind === 'torreassedio' ? 92 : kind === 'trabucco' ? 72 : d.machine ? 48 : d.mounted ? 54 : 40
 
 function unit(c: C, g: Game, u: Unit, t: number, selected: boolean) {
   const { x, y } = unitSpot(g, u)
@@ -150,7 +153,7 @@ function unit(c: C, g: Game, u: Unit, t: number, selected: boolean) {
   }
   if (!selected) {
     c.strokeStyle = d.enemy ? '#ff4a3aaa' : '#59b8ffaa'; c.lineWidth = 1.2
-    c.beginPath(); c.ellipse(x, y, u.kind === 'ariete' ? 22 : 8, u.kind === 'ariete' ? 11 : 4, 0, 0, Math.PI * 2); c.stroke()
+    c.beginPath(); c.ellipse(x, y, d.machine ? 22 : d.mounted ? 14 : 8, d.machine ? 11 : d.mounted ? 7 : 4, 0, 0, Math.PI * 2); c.stroke()
   }
   // girato verso il bersaglio quando colpisce
   const swing = d.cooldown - u.cd
@@ -166,13 +169,13 @@ function unit(c: C, g: Game, u: Unit, t: number, selected: boolean) {
   }
   const walking = !!p && p.walk > 0
   let frame: string
-  if (u.kind === 'ariete') frame = attacking ? 'a1' : 'w' + (walking ? Math.floor(p.walk) % 3 : 0)
+  if (d.machine) frame = attacking && u.kind !== 'torreassedio' ? 'a1' : 'w' + (walking ? Math.floor(p.walk) % 3 : 0)
   else if (attacking) frame = swing < .18 ? 'a0' : 'a1'
-  else frame = walking ? 'w' + Math.floor(p.walk * .9) % 6 : 'i'
-  // l'arciere tende l'arco, poi scocca
-  if (u.kind === 'arciere' && attacking) frame = swing < .2 ? 'a1' : 'a0'
+  else frame = walking ? 'w' + Math.floor(p.walk * .6) % 4 : 'i'
+  // chi tira prima tende, poi scocca
+  if (d.range > 2 && !d.machine && attacking) frame = swing < .2 ? 'a1' : 'a0'
   sprite(c, `${u.kind}_${dir}_${frame}`, x, y, UNIT_SCALE)
-  if (u.hp < d.hp) bar(c, x, y - (u.kind === 'ariete' ? 46 : 40), u.hp / d.hp)
+  if (u.hp < d.hp) bar(c, x, y - barHeight(u.kind, d), u.hp / d.hp)
 }
 
 function bar(c: C, x: number, y: number, f: number) {
@@ -232,6 +235,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
       const [ox, oy] = toWorld(b.x, b.y)
       sprite(c, buildingName(b, links), ox, oy)
       decorate(c, b, t)
+      if (b.ramp) sprite(c, 'rampa', ox, oy)
       damage(c, b, n, HEIGHT[b.kind], d.hp, t)
       if (hit) for (const k of [.2, .8]) {
         const [px, py] = at(b.x + k, b.y + 1 - k, HEIGHT[b.kind] * .4)
@@ -268,19 +272,26 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   }
   c.globalAlpha = 1
 
-  // frecce in volo, con parabola
+  // proiettili in volo, con parabola
   for (const s of g.shots) {
-    const f = 1 - s.t / SHOT_TIME
-    const point = (k: number): [number, number] => {
-      let [ax, ay] = toWorld(s.x1, s.y1)
-      const tower = towerOf(g, s.x1, s.y1)
-      if (tower) { [ax, ay] = toWorld(tower.x, tower.y); ay -= TOWER_TOP }
-      const [bx, by] = toWorld(s.x2, s.y2)
-      return [ax + (bx - ax) * k, ay - 20 + (by - ay + 6) * k - Math.sin(k * Math.PI) * 26]
+    const f = 1 - s.t / s.max
+    let [ax, ay] = toWorld(s.x1, s.y1)
+    const tower = s.kind === 'arciere' || s.kind === 'balestriere' ? towerOf(g, s.x1, s.y1) : undefined
+    if (tower) { [ax, ay] = toWorld(tower.x, tower.y); ay -= TOWER_TOP }
+    const [bx, by] = toWorld(s.x2, s.y2)
+    const stone = s.kind === 'catapulta' || s.kind === 'trabucco' || s.kind === 'mangano' || s.kind === 'fromboliere'
+    const arc = s.kind === 'balista' || s.kind === 'balestriere' ? 6 : s.max > SHOT_TIME ? 90 : 26
+    const point = (k: number): [number, number] =>
+      [ax + (bx - ax) * k, ay - 20 + (by - ay + 6) * k - Math.sin(k * Math.PI) * arc]
+    const head = point(f)
+    if (stone) {
+      const r = s.kind === 'fromboliere' ? 2 : s.kind === 'trabucco' ? 6 : 4.5
+      ellipse(c, head[0], head[1], r, r, '#5c574d')
+      ellipse(c, head[0] - r * .3, head[1] - r * .3, r * .5, r * .5, '#a29c8e')
+    } else {
+      line(c, point(Math.max(0, f - .18)), head, '#f4e7c3', s.kind === 'balista' ? 3 : 1.8)
+      ellipse(c, head[0], head[1], 1.8, 1.8, '#444')
     }
-    const tail = point(Math.max(0, f - .18)), head = point(f)
-    line(c, tail, head, '#f4e7c3', 1.8)
-    ellipse(c, head[0], head[1], 1.8, 1.8, '#444')
   }
 
   // ombre di nuvole in movimento

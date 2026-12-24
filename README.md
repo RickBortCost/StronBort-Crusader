@@ -19,7 +19,7 @@ npm run build   # dist/
 | Muovere soldati | clic sul soldato o "Esercito", poi sulla mappa | uguale |
 | Annullare | Esc o clic destro | ritoccare il pulsante |
 | Menu / pausa | Esc, P | pulsanti in alto |
-| Categorie / rocca | 1-4 / spazio | schede / minimappa |
+| Categorie / rocca | 1-5 / spazio | schede / minimappa |
 
 Tre gradi di difficoltà. Dal menu Opzioni: velocità e minimappa.
 

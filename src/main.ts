@@ -65,6 +65,7 @@ const CATEGORIES = [
   { id: 'industria', name: 'Industria', tools: ['boscaiolo', 'cava'] },
   { id: 'cibo', name: 'Cibo', tools: ['orto'] },
   { id: 'esercito', name: 'Esercito', tools: ['caserma'] },
+  { id: 'macchine', name: 'Macchine', tools: ['officina'] },
 ] as const
 
 const tabButtons: HTMLButtonElement[] = []
@@ -83,13 +84,17 @@ CATEGORIES.forEach((cat, i) => {
   for (const k of cat.tools)
     toolButtons.set(k, button(row.id, BUILDINGS[k].name, price(BUILDINGS[k].cost), () => setTool(k)))
 })
-for (const k of ['arciere', 'lanciere'] as UKind[])
-  button('cat-esercito', '+ ' + UNITS[k].name, price(UNITS[k].cost), () => { const e = game.recruit(k); if (e) toast(e) })
+for (const [k, d] of Object.entries(UNITS)) {
+  if (d.enemy) continue
+  const row = d.from === 'officina' ? 'cat-macchine' : 'cat-esercito'
+  button(row, '+ ' + d.name, price(d.cost), () => { const e = game.recruit(k as UKind); if (e) toast(e) })
+}
 function selectArmy() {
   setTool(null)
   game.soldiers().forEach(u => selected.add(u.id))
 }
 button('cat-esercito', 'Tutti', 'seleziona', selectArmy)
+button('cat-macchine', 'Tutti', 'seleziona', selectArmy)
 toolButtons.set('demolisci', button('tabs', 'Demolisci', '', () => setTool('demolisci')))
 openTab(0)
 
@@ -153,8 +158,9 @@ function renderMenu() {
   } else if (screen === 'aiuto') {
     paragraph(`Resisti a ${WAVES} ondate senza perdere la rocca.`)
     paragraph('Boscaioli e cave vanno vicino a bosco e roccia. Gli orti danno pane: senza, la gente se ne va. Le case aumentano gli abitanti.')
+    paragraph('Picchieri contro la cavalleria, balestrieri contro le corazze. Le macchine escono dall\'Officina e richiedono più abitanti. Ferma le torri d\'assedio prima che raggiungano le mura.')
     paragraph('Con una caserma recluti soldati. Tocca un soldato (o "Tutti"), poi la destinazione. Gli arcieri vicino a una torre hanno più gittata.')
-    paragraph('PC: WASD o frecce per la vista, rotella per lo zoom, 1-4 categorie, spazio sulla rocca, P pausa, Esc annulla o menu. Mobile: trascina e pizzica.')
+    paragraph('PC: WASD o frecce per la vista, rotella per lo zoom, 1-5 categorie, spazio sulla rocca, P pausa, Esc annulla o menu. Mobile: trascina e pizzica.')
     menuButton('Indietro', () => show(back))
   } else if (screen === 'opzioni') {
     menuButton('Velocità', () => { speed = speed === 1 ? 2 : speed === 2 ? 0.5 : 1; renderMenu() }, `×${speed}`)
@@ -279,7 +285,7 @@ onkeydown = e => {
     if (tool || selected.size) { setTool(null); selected.clear() }
     else show('pausa')
   }
-  if (e.key >= '1' && e.key <= '4') openTab(+e.key - 1)
+  if (e.key >= '1' && e.key <= '5') openTab(+e.key - 1)
   if (e.key === 'p') $('pause').click()
   if (e.key === ' ') { e.preventDefault(); cam.x = kx; cam.y = ky }
 }

@@ -1,23 +1,11 @@
-/** Giorno e notte, pioggia e tempeste di sabbia: solo effetti, sopra la scena. */
+/** Giorno e notte, pioggia, neve e tempeste di sabbia sopra la scena. Quando arrivano lo dice climate.ts. */
 import { BUILDINGS } from './data'
 import type { Game } from './game'
 import { C, hash, toWorld } from './draw'
 
-const DAY = 300
+export { darkness, storm } from './climate'
 
-/** 0 in pieno giorno, 1 a notte fonda. Si comincia di mattina. */
-export function darkness(t: number) {
-  const phase = (t % DAY) / DAY
-  const night = Math.max(0, Math.cos((phase - .75) * Math.PI * 2))
-  return Math.max(0, (night - .35) / .65)
-}
-/** Un rovescio di tanto in tanto. */
-export function storm(t: number) {
-  const slot = Math.floor(t / 70), f = (t % 70) / 70
-  return slot % 4 === 2 ? Math.sin(f * Math.PI) : 0
-}
-
-const LIT = new Set(['rocca', 'casa', 'caserma', 'taverna', 'cappella', 'forno', 'fabbro', 'mercato'])
+const LIT = new Set(['rocca', 'casa', 'caserma', 'taverna', 'cappella', 'forno', 'fabbro', 'mercato', 'braciere', 'tenda'])
 
 /** Luci alle finestre: in coordinate del mondo. */
 export function lights(c: C, g: Game, t: number, dark: number, visible: (x: number, y: number) => boolean) {
@@ -40,10 +28,19 @@ export function lights(c: C, g: Game, t: number, dark: number, visible: (x: numb
 export const nightTint = (dark: number) => `rgba(10,18,52,${(dark * .52).toFixed(3)})`
 
 /** Pioggia o sabbia, in coordinate dello schermo. */
-export function precipitation(c: C, w: number, h: number, t: number, force: number, desert: boolean) {
+export function precipitation(c: C, w: number, h: number, t: number, force: number, desert: boolean, snow = false) {
   if (force < .03) return
   c.fillStyle = desert ? `rgba(196,150,88,${(force * .28).toFixed(3)})` : `rgba(70,84,104,${(force * .24).toFixed(3)})`
   c.fillRect(0, 0, w, h)
+  if (snow) {
+    c.fillStyle = 'rgba(244,247,252,0.8)'
+    const flakes = Math.floor(320 * force * Math.min(1, w * h / 900000))
+    for (let i = 0; i < flakes; i++) {
+      const x = ((hash(i, 1) * w + Math.sin(t + i) * 14 - t * 24) % w + w) % w, y = (hash(i, 2) * h + t * (46 + hash(i, 3) * 40)) % h, r = 1 + hash(i, 4) * 1.6
+      c.fillRect(x, y, r, r)
+    }
+    return
+  }
   c.strokeStyle = desert ? 'rgba(240,210,150,0.4)' : 'rgba(200,215,240,0.45)'
   c.lineWidth = 1.2
   c.beginPath()

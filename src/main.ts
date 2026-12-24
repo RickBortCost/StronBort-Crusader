@@ -1,4 +1,4 @@
-import { BUILDINGS, PACT, SITES, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, LORDS, LordId, MISSIONS, RESOURCES, BKind, UKind } from './data'
+import { BUILDINGS, PACT, SITES, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, AIMS, Aim, Ammo, SPY, LORDS, LordId, MISSIONS, RESOURCES, BKind, UKind } from './data'
 import { Building, Command, Game, Unit, MAX_REALMS, Mode, State, Terrain, keepsOf, layout, onGrid } from './game'
 import { createGL } from './glcanvas'
 import { settings, saveSettings } from './settings'
@@ -14,6 +14,7 @@ import { icon, price, Icon } from './icons'
 import { Host, TAXES, updatePopup } from './popup'
 import { attacked, watch } from './alarm'
 import { bonusCount, clockText, hasBonus, keepBonus, keepRecord, medal, records } from './records'
+import { PHASES, aimProgress, siegePhase, spyError } from './tactics'
 import { Army, GROUPS, armyPanel, saveGroup, recallGroup } from './army'
 import { Link, lanLink, rtcHost, rtcJoin, roomCode } from './net'
 import { colorOf } from './render'
@@ -78,7 +79,9 @@ let desert = false
 let foes: LordId[] = ['fango']
 let easy = false
 /** Regole delle partite: la prima missione e l'addestramento restano semplici. */
-const rules = () => ({ war: true, world: true, fog: settings.fog })
+const rules = (level: Difficulty = 'normale') => ({ war: true, world: true, fog: settings.fog, tactics: true, supply: settings.supply && level !== 'facilissimo' && level !== 'facile' })
+/** Come si vince la prossima partita. */
+let aim: Aim = 'rocche'
 /** Mappa della prossima partita: id di una predefinita, oppure "tua:nome". */
 let mapChoice = 'pianura'
 let paused = false
@@ -226,7 +229,7 @@ function onMessage(msg: any, seat: number) {
 function begin() {
   if (net?.role !== 'host' || !net.peers.size) return
   const humans = resume?.s.humans ?? net.peers.size + 1
-  game = resume ?? new Game(undefined, 'normale', lobby.mode, { humans, lords: lobby.mode === 'coop' ? lobby.lords : undefined, desert, rules: rules() })
+  game = resume ?? new Game(undefined, 'normale', lobby.mode, { humans, lords: lobby.mode === 'coop' ? lobby.lords : undefined, desert, rules: rules(), aim })
   resume = null
   net.seats.clear()
   ;[...net.peers].sort().slice(0, humans - 1).forEach((seat, i) => net!.seats.set(seat, i + 1))
@@ -428,12 +431,12 @@ function setTool(t: typeof tool) {
 }
 
 const CATEGORIES = [
-  { id: 'castello', name: 'Castello', tools: ['muro', 'porta', 'torre', 'fossato', 'ponte', 'pece', 'casa'] },
+  { id: 'castello', name: 'Castello', tools: ['muro', 'porta', 'torre', 'fossato', 'ponte', 'pece', 'casa', 'palizzata', 'pali', 'trappola', 'braciere'] },
   { id: 'industria', name: 'Industria', tools: ['boscaiolo', 'cava', 'miniera', 'mercato'] },
   { id: 'cibo', name: 'Cibo', tools: ['orto', 'fattoria', 'mulino', 'forno'] },
   { id: 'armi', name: 'Armi', tools: ['arcaio', 'lanciaio', 'fabbro'] },
   { id: 'popolo', name: 'Popolo', tools: ['taverna', 'cappella', 'granaio', 'giardino', 'gogna'] },
-  { id: 'esercito', name: 'Esercito', tools: ['caserma', 'campo', 'prigione'] },
+  { id: 'esercito', name: 'Esercito', tools: ['caserma', 'campo', 'prigione', 'stendardo', 'tenda'] },
   { id: 'macchine', name: 'Macchine', tools: ['officina'] },
 ] as const
 
@@ -509,13 +512,13 @@ function launch(next: Game) {
   show(null)
 }
 function start(difficulty: Difficulty, lords: LordId[] = []) {
-  launch(new Game(undefined, difficulty, newMode, { lords, desert, map: chosenMap(1 + lords.length), rules: rules() }))
+  launch(new Game(undefined, difficulty, newMode, { lords, desert, map: chosenMap(1 + lords.length), rules: rules(difficulty), aim: newMode === 'solo' ? undefined : aim }))
 }
 
 function startMission(n: number) {
   const m = MISSIONS[n], mode: Mode = m.goal.conquest ? 'conquista' : 'solo'
   const map = m.map && encode(presetTerrain(m.map, layoutFor(mode, 1 + (m.lords?.length ?? 0)), !!m.desert))
-  launch(new Game(undefined, m.difficulty ?? 'normale', mode, { lords: m.lords, desert: m.desert, mission: n, map, treasure: bonusCount(), rules: { war: n > 1, world: n > 2, fog: settings.fog && n > 1 } }))
+  launch(new Game(undefined, m.difficulty ?? 'normale', mode, { lords: m.lords, desert: m.desert, mission: n, map, treasure: bonusCount(), rules: { war: n > 1, world: n > 2, fog: settings.fog && n > 1, tactics: n > 3, supply: settings.supply && n > 8 } }))
   if (n === 0) startTutorial(game)
   toast(m.brief)
 }
@@ -616,6 +619,14 @@ function lordChoices(list: LordId[], max: number) {
     () => list[i] = ALL_LORDS[(ALL_LORDS.indexOf(l) + 1) % ALL_LORDS.length]))
 }
 
+function aimChoice() {
+  const all = Object.keys(AIMS) as Aim[]
+  choice('Vittoria', `${AIMS[aim].name.toLowerCase()}: ${AIMS[aim].about}`, () => aim = all[(all.indexOf(aim) + 1) % all.length])
+}
+function supplyChoice() {
+  choice('Viveri e stanchezza', settings.supply ? 'sì, dalle difficoltà medie in su' : 'no', () => { settings.supply = !settings.supply; saveSettings() })
+}
+
 function fogChoice() {
   choice('Nebbia di guerra', settings.fog ? 'sì: si vede solo attorno ai propri uomini' : 'no', () => { settings.fog = !settings.fog; saveSettings() })
 }
@@ -636,6 +647,13 @@ function renderTalks() {
     if (!game.foes(me(), p)) { paragraph(side ? `Combatte con voi, ${until(side.until)}.` : 'Alleato.'); continue }
     paragraph((pact ? `In tregua, ${until(pact.until)}.` : 'In guerra.') + ` Esercito ${strength > 1.3 ? 'più forte del vostro' : strength < .7 ? 'più debole del vostro' : 'pari al vostro'}.` +
       (s.players[p].grudge?.includes(me()) ? ' Non si fida più di voi.' : ''))
+    const news = mine.news?.to === p
+    if (news) paragraph(`La spia riferisce: ${(['oro', 'pane', 'legno', 'pietra'] as const).map(r => `${Math.floor(s.players[p].res[r])} ${r}`).join(', ')}; ${game.soldiers(p).length} soldati. ${until(mine.news!.until)}.`)
+    if (mine.spy) paragraph(`Una spia è in viaggio, ${until(mine.spy.until)}.`)
+    else for (const v of ['spia', 'sabota'] as const) {
+      const err = spyError(game, me(), p, v)
+      menuButton(v === 'spia' ? 'Mandate una spia' : 'Fate sabotare', () => { act({ k: 'spy', to: p, v }); show(null) }, `${SPY[v]} oro: ${v === 'spia' ? 'vedete il suo regno per un minuto' : 'incendia o guasta il pane'}${err ? ` · ${err.toLowerCase()}` : ''}`)
+    }
     const ask = (v: Talk, text: string, sub: string) => menuButton(text, () => { act({ k: 'talk', to: p, v }); show(null) }, sub)
     if (pact) {
       if (bot && s.bots!.length > 1) ask('aiuto', 'Chiedete aiuto', `${PACT.help} oro: combatte con voi per 5 minuti`)
@@ -792,6 +810,7 @@ function renderLobby() {
       lobby.humans = lobby.humans === 4 ? 2 : lobby.humans + 1
       lobby.lords.length = Math.min(lobby.lords.length, MAX_REALMS - lobby.humans)
     })
+    aimChoice()
     if (lobby.mode === 'coop') lordChoices(lobby.lords, Math.min(3, MAX_REALMS - lobby.humans))
     choice('Terreno', terrainName(), () => desert = !desert)
     fogChoice()
@@ -932,12 +951,14 @@ function renderMenu() {
     const all = mapList(), now = all.find(m => m.id === mapChoice) ?? all[0]
     choice('Mappa', now.name, () => mapChoice = all[(all.indexOf(now) + 1) % all.length].id)
     fogChoice()
+    supplyChoice()
     if (newMode === 'solo')
       for (const [k, d] of Object.entries(DIFFICULTY)) menuButton(d.name, () => start(k as Difficulty), d.about)
     else
     {
       choice('Difficoltà', easy ? 'molto facile: avversari lenti, scorte abbondanti' : 'quella del signore', () => easy = !easy)
       lordChoices(foes, 3)
+      aimChoice()
       const best = foes.length === 1 && records()[foes[0]]
       menuButton('Inizia', () => start(easy ? 'facilissimo' : LORDS[foes[0]].level, foes), best ? `record ${clockText(best)}` : '')
     }
@@ -964,6 +985,10 @@ function renderMenu() {
     paragraph('Taverne (consumano pane) e cappelle alzano l’animo. I giardini pure, ma si lavora meno; le gogne al contrario.')
     paragraph('Fossa di pece: invisibile al nemico, prende fuoco quando ci passa sopra e hai un arciere o balestriere a tiro.')
     paragraph('I soldati salgono su mura e torri: ordina loro di andarci. Lassù tirano più lontano e sono riparati.')
+    paragraph('Notte, pioggia e inverno contano: al buio si vede e si tira meno, la pioggia spegne il fuoco e rallenta macchine e cavalli, il gelo rende i fossati attraversabili. Dalle colline si tira più lontano; nel bosco non si è visti e il primo colpo vale di più; il fango rallenta.')
+    paragraph('Lontano da casa l’esercito mangia da un accampamento o da una salmeria, che fa la spola da sola. Chi non mangia si indebolisce; chi combatte a lungo si stanca e va fatto riposare.')
+    paragraph('Assedio: il pavese ripara dai tiri, il geniere scava una mina sotto le mura (30 secondi, ma un geniere avversario la scopre), catapulte e trabucchi cambiano munizioni. Il sabotatore passa le mura di notte e apre una porta. Il difensore ha massi, olio, pali, trappole, bracieri e soccorsi.')
+    paragraph('Dal quarto minuto la rocca offre una dottrina, una sola per partita. Se il signore cade gli succede un erede con una dote diversa. Le spie si mandano da Trattative e partono da una taverna.')
     paragraph('PC: clic sinistro o riquadro per selezionare, clic destro per muovere e attaccare; trascina col destro (o WASD) per la vista, rotella per lo zoom, spazio sulla rocca, P pausa.')
     paragraph('Telefono: tocca un soldato, poi la destinazione; trascina e pizzica per la vista. Per costruire scegli l’edificio, spostalo col dito e conferma. Mura, fossati e pece si tracciano trascinando: i due capi si correggono, e con due dita si sposta la vista.')
     menuButton('Indietro', () => show(back))
@@ -1126,7 +1151,7 @@ button('menu', 'Pausa', '', () => {
 button('menu', 'Menu', '', () => show('pausa'))
 $('again').onclick = () => {
   if (net?.role === 'host') {
-    game = new Game(undefined, game.s.difficulty, game.s.mode, { lords: game.s.bots?.map(b => b.lord), humans: game.s.humans, desert: game.s.desert, rules: game.s.rules })
+    game = new Game(undefined, game.s.difficulty, game.s.mode, { lords: game.s.bots?.map(b => b.lord), humans: game.s.humans, desert: game.s.desert, rules: game.s.rules, aim: game.s.aim })
     net.id = Math.random()
     forget(); centre()
     for (const seat of net.seats.keys()) welcome(seat)
@@ -1233,7 +1258,10 @@ function command(e: PointerEvent) {
   const b = buildingAt(e)
   // sull'edificio conta il suo volume; altrimenti la casella a terra
   const [x, y] = b && b.kind !== 'campo' ? [Math.floor(b.x), Math.floor(b.y)] : tileAt(e)
-  march(x, y)
+  if (army.mining) {
+    army.mining = false
+    act({ k: 'mine', ids: [...selected], x, y })
+  } else march(x, y)
   focus = null
 }
 
@@ -1404,7 +1432,7 @@ function boxSelect(x0: number, y0: number, x1: number, y1: number, add: boolean)
 // --- puntatore: mouse e tocco ---
 const pointers = new Map<number, { x: number; y: number; sx: number; sy: number; button: number; mouse: boolean }>()
 let dragged = false
-const painting = () => tool === 'ponte' || tool === 'fossato' || tool === 'muro' || tool === 'pece' || tool === 'demolisci'
+const painting = () => tool === 'ponte' || tool === 'fossato' || tool === 'muro' || tool === 'pece' || tool === 'palizzata' || tool === 'pali' || tool === 'demolisci'
 const boxing = (p: { button: number; mouse: boolean }) => p.button === 0 && !tool && (p.mouse || boxMode)
 
 canvas.onpointerdown = e => {
@@ -1541,7 +1569,9 @@ $('army').onclick = e => {
   } else if (group !== undefined) recallGroup(army, +group)
   else if (form) {
     army.formation = form as Army['formation']
-  } else if (todo === 'none') { selected.clear(); army.stance = null }
+  } else if (b.dataset.ammo) act({ k: 'ammo', ids: [...selected], v: b.dataset.ammo as Ammo })
+  else if (todo === 'mina') army.mining = !army.mining
+  else if (todo === 'none') { selected.clear(); army.stance = null; army.mining = false }
   else if (todo === 'accerchia') {
     const men = game.soldiers(me()).filter(u => selected.has(u.id)), x = men.reduce((n, u) => n + u.x, 0) / men.length, y = men.reduce((n, u) => n + u.y, 0) / men.length
     const keep = game.s.buildings.filter(b => b.kind === 'rocca' && game.hostile(me(), b.owner)).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0]
@@ -1588,10 +1618,14 @@ function hud() {
   const aims = game.progress(me()).map(([name, have, need]) => `${name} ${f(Math.min(have, need))}/${need}`)
   if (s.mode === 'solo' && waves && !s.quick) aims.push(s.wave >= waves ? `ultima ondata: ${raiders} nemici` : `ondate ${s.wave}/${waves}`)
   aims.unshift(...tidy)
+  const phase = s.rules?.tactics && s.mode !== 'solo' ? siegePhase(game, me()) : null, goal = aimProgress(game, me())
+  const foe = goal ? s.players.findIndex((o, p) => !o.out && game.foes(me(), p)) : -1, rival = foe < 0 ? null : aimProgress(game, foe)
   const next = (s.mission === undefined ? '' : `${MISSIONS[s.mission].name}: `) +
     (s.mode !== 'solo' ? rivals() : aims.join(' · ')) +
     (s.mission === undefined ? '' : ` · ${game.bonusMet() ? '★' : '☆'} ${MISSIONS[s.mission].bonus.text}`) +
-    ` · ${game.season()[0]}${(s.famine ?? 0) > s.time ? ' (carestia)' : ''}`
+    ` · ${game.season()[0]}${(s.famine ?? 0) > s.time ? ' (carestia)' : ''}${game.sky.dark > .4 ? ' · notte' : ''}${game.sky.rain > .4 ? s.desert ? ' · tempesta' : game.sky.ice ? ' · neve' : ' · pioggia' : ''}` +
+    (phase ? ` · Assedio: ${PHASES[phase.step].toLowerCase()} (${phase.step + 1}/4)` : '') +
+    (goal ? ` · ${AIMS[s.aim!].name} ${f(Math.min(...goal))}/${goal[1]}${rival && rival[0] > goal[0] ? `, avversario ${f(rival[0])}` : ''}` : '')
   const stats = RESOURCES.map((r, i) => `<span class="qty${i > 3 ? ' small' : ''}">${icon(r)}${f(mine.res[r])}</span>`).join('') + `<span>${next}</span>`
   if (stats !== shownStats) $('stats').innerHTML = shownStats = stats
   $('morale').textContent = String(f(mine.morale))
@@ -1603,6 +1637,7 @@ function hud() {
   $('endtext').textContent = s.mode !== 'solo'
     ? (s.winner === game.team(me()) ? 'Vittoria: la rocca avversaria è caduta.' : 'Sconfitta: la rocca è caduta.')
     : s.over === 'vittoria' ? 'Vittoria: il regno resiste.' : 'La rocca è caduta.'
+  if (s.won && s.over) $('endtext').textContent = `${s.winner === game.team(me()) ? 'Vittoria' : 'Sconfitta'}: ${{ oro: 'il tesoro è pieno', prestigio: 'il mondo intero ne parla', luoghi: 'i luoghi contesi hanno un padrone', rocche: '' }[s.won]}.`
   if (s.quick && s.over) $('endtext').textContent = `${QUICK[s.quick.id].name}: ${(s.mode === 'solo' ? s.over === 'vittoria' : s.winner === game.team(me())) ? 'riuscito' : 'fallito'}.`
   $('review').hidden = !hasChronicle()
   const won = s.mission !== undefined && s.over === 'vittoria' && (s.winner === undefined || s.winner === game.team(me()))

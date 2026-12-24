@@ -1114,6 +1114,121 @@ def m_campo():
     for _ in range(60):
         rubble(random.uniform(-.3, 4.3), random.uniform(-4.3, .3), random.uniform(.008, .02))
 
+def stake(x, y, h, r=.04, lean=(0, 0)):
+    """Palo col capo appuntito."""
+    top = (x + lean[0], y + lean[1], h)
+    m = wood(random.randrange(3))
+    rod((x, y, 0), top, r, m, r * .93, 9)
+    d = Vector(top) - Vector((x, y, 0))
+    rod(top, tuple(Vector(top) + d.normalized() * r * 2.6), r * .93, wood(0), .003, 9)
+
+def m_palizzata(mask):
+    dirs = [(-1, 0), (0, 1), (1, 0), (0, -1)]
+    stake(0, 0, .62, .055)
+    on = [d for i, d in enumerate(dirs) if mask & (1 << i)] or [(1, 0), (-1, 0)]
+    for dx, dy in on:
+        for i in range(1, 6):
+            f = i * .098 + .005
+            stake(dx * f + random.uniform(-.008, .008), dy * f + random.uniform(-.008, .008), random.uniform(.53, .63), random.uniform(.042, .05))
+        for z in (.18, .42):                       # traverse legate con corda
+            side = (.052 if dy else 0, -.052 if dx else 0)
+            rod((side[0], side[1], z), (dx * .5 + side[0], dy * .5 + side[1], z + .01), .02, wood(2))
+            for f in (.13, .33):
+                rod((dx * f + side[0] * 1.1 - .001, dy * f + side[1] * 1.1, z - .03), (dx * f + side[0] * 1.1, dy * f + side[1] * 1.1, z + .035), .03, mat('corda', (150, 124, 82), noise=.5, scale=60))
+    for _ in range(9):
+        rubble(random.uniform(-.2, .2), random.uniform(-.2, .2), random.uniform(.01, .03))
+
+def m_pali():
+    for i in range(5):
+        for s in (-1, 1):                          # incrociati, punte verso fuori
+            x = -.4 + i * .2 + s * .03
+            a, b = (x, -s * .24, 0), (x + random.uniform(-.02, .02), s * .2, .4)
+            m = wood(random.randrange(3))
+            rod(a, b, .026, m, .024, 8)
+            d = (Vector(b) - Vector(a)).normalized()
+            rod(b, tuple(Vector(b) + d * .09), .024, wood(0), .002, 8)
+    rod((-.47, 0, .215), (.47, 0, .215), .026, wood(1))
+    for _ in range(6):
+        rubble(random.uniform(-.4, .4), random.uniform(-.3, .3), random.uniform(.01, .025))
+
+def m_trappola():
+    box(0, 0, -.006, .74, .74, .012, dark(), bevel=0)
+    for x, y in ((-.2, -.2), (.2, -.2), (0, 0), (-.2, .2), (.2, .2)):
+        stake(x, y, .07, .02)
+    for i in range(9):                             # rami e zolle che la nascondono in parte
+        a = random.uniform(-.4, .4)
+        p, q = ((a, -.42), (a + random.uniform(-.1, .1), .42)) if i % 2 else ((-.42, a), (.42, a + random.uniform(-.1, .1)))
+        rod((*p, .03), (*q, .035), .011, wood(i % 3))
+    for _ in range(26):
+        a, r = random.uniform(0, math.tau), random.uniform(.3, .46)
+        tuft(math.cos(a) * r, math.sin(a) * r, random.uniform(.05, .09))
+    for _ in range(12):
+        a = random.uniform(0, math.tau)
+        rubble(math.cos(a) * .42, math.sin(a) * .42, random.uniform(.015, .04))
+
+def m_braciere():
+    for k in range(3):
+        a = k * math.tau / 3 + .4
+        rod((math.cos(a) * .2, math.sin(a) * .2, 0), (math.cos(a) * .1, math.sin(a) * .1, .36), .016, iron())
+    for r, z in ((.1, .3), (.15, .35), (.18, .41)):
+        prim('torus', iron(), (0, 0, z), (r, r, r), major_radius=1, minor_radius=.11, major_segments=26, minor_segments=8)
+    rod((0, 0, .29), (0, 0, .4), .1, iron(), .17, 22)
+    coal = mat('brace viva', (255, 110, 30), emit=(255, 96, 24), noise=.6, scale=30)
+    for i in range(16):
+        a, r = random.uniform(0, math.tau), random.uniform(0, .13)
+        sphere(math.cos(a) * r, math.sin(a) * r, .41, random.uniform(.025, .042), coal if i % 3 else dark(), .8)
+    for i in range(5):                             # frecce pronte nel secchio, e legna
+        rod((.3 + random.uniform(-.02, .02), -.2, 0), (.3 + random.uniform(-.05, .05), -.2 + random.uniform(-.05, .05), .34), .006, wood(2))
+    rod((.3, -.2, 0), (.3, -.2, .14), .06, wood(1), .07, 12)
+    for i in range(4):
+        rod((-.36 + i * .05, -.3, .03 + (i % 2) * .04), (-.34 + i * .05, -.06, .03 + (i % 2) * .04), .024, wood(i % 3))
+
+def m_stendardo():
+    rod((0, 0, 0), (0, 0, 1.02), .02, wood(1))
+    sphere(0, 0, 1.03, .032, mat('gold', (112, 88, 48), rough=.5, metal=.85))
+    for i in range(8):
+        a = i * math.tau / 8
+        rubble(math.cos(a) * .11, math.sin(a) * .11, random.uniform(.045, .065))
+    for a in (.6, 2.7, 4.8):
+        rod((math.cos(a) * .3, math.sin(a) * .3, 0), (0, 0, .55), .005, mat('corda', (150, 124, 82), noise=.5, scale=60))
+        rod((math.cos(a) * .3, math.sin(a) * .3, -.02), (math.cos(a) * .32, math.sin(a) * .32, .07), .012, wood(0))
+
+def m_tenda():
+    """Padiglione di tela su due caselle, col fuoco e le casse."""
+    import numpy as np
+    canvas, trim = cloth('tela', (178, 164, 130)), cloth('tela bordo', (122, 48, 38))
+    n, rings = 96, [(.02, .98), (.2, .82), (.46, .62), (.68, .47), (.7, .44), (.72, .2), (.75, .01)]
+    pts, faces = [], []
+    for r, z in rings:
+        for i in range(n):
+            a = i / n * math.tau
+            fold = 1 + (.035 * math.cos(a * 12) + .012 * math.sin(a * 31)) * min(1, r * 1.6)
+            sag = -.03 * (1 - math.cos(a * 12)) * (.2 < r < .7)
+            pts.append((.5 + math.cos(a) * r * fold, -.5 + math.sin(a) * r * fold, z + sag))
+    for j in range(len(rings) - 1):
+        for i in range(n):
+            a = (i + .5) / n * math.tau
+            if j >= 4 and abs(math.atan2(math.sin(a + .72), math.cos(a + .72))) < .2:
+                continue                           # l'ingresso
+            k = (i + 1) % n
+            faces.append((j * n + i, (j + 1) * n + i, (j + 1) * n + k, j * n + k))
+    me = mesh_from('tenda', pts, faces)
+    for p in me.polygons:
+        p.use_smooth = True
+    link(me, canvas, (0, 0, 0))
+    for i in range(24):                            # frangia
+        a = i / 24 * math.tau
+        box(.5 + math.cos(a) * .715, -.5 + math.sin(a) * .715, .37, .012, .16, .085, trim if i % 2 else canvas, (0, 0, a), .004)
+    rod((.5, -.5, .9), (.5, -.5, 1.12), .014, wood(1))
+    for i in range(12):
+        a = i / 12 * math.tau + .13
+        rod((.5 + math.cos(a) * .72, -.5 + math.sin(a) * .72, .42), (.5 + math.cos(a) * .96, -.5 + math.sin(a) * .96, 0), .005, mat('corda', (150, 124, 82), noise=.5, scale=60))
+    barrel(1.34, -.3)
+    barrel(1.36, -.06)
+    box(.12, -1.36, 0, .2, .16, .13, wood(1))
+    sphere(-.2, -1.34, .06, .1, mat('sacco', (150, 130, 96), noise=.4, scale=40), .8)
+    sphere(-.05, -1.4, .055, .09, mat('sacco', (150, 130, 96), noise=.4, scale=40), .8)
+
 # ---------------------------------------------------------------- terreno
 GROUND = 12        # caselle prima che la lastra si ripeta
 # nome -> (scansione, tinta, contrasto, ciuffi per casella, modello dei ciuffi, sassi per casella)
@@ -1354,7 +1469,9 @@ def mare(coat, barding, pose, phase):
 
 def mounted(kind, pose, phase):
     k = .92
-    if kind == 'cavaliere':
+    if kind == 'arcierecavallo':
+        horse(('b', (120, 88, 58)), None, pose, phase)
+    elif kind == 'cavaliere':
         horse(('w', (122, 114, 104)), (34, 44, 88), pose, phase)
     else:
         horse(('b', (82, 56, 38)), None, pose, phase)
@@ -1390,6 +1507,24 @@ def m_balista(phase, attack):
         rod((-.2, 0, .285), (.34, 0, .285), .012, wood(2))
         rod((.34, 0, .285), (.44, 0, .285), .03, steel(), .001, 6)
     crewman(-.4, .1)
+
+def m_pavese(phase, attack):
+    """Riparo di assi su ruote, spinto da un uomo."""
+    wheels(phase, (.08,), .3, .11)
+    for i in range(9):
+        y = -.4 + i * .1
+        box(.2 + .012 * (i % 2), y, .06, .04, .096, .74 + .03 * math.sin(i * 1.7), wood(i % 3), (0, -.12, 0))
+    for z in (.16, .42, .68):
+        box(.17 - (z - .4) * .12, 0, z, .03, .9, .05, wood(1), (0, -.12, 0))
+    for z in (.2, .46, .72):                       # borchie
+        for i in range(5):
+            sphere(.235 - (z - .4) * .12, -.36 + i * .18, z, .014, iron())
+    box(.222, 0, .42, .02, .2, .02, dark(), bevel=0)
+    for s in (-.26, .26):
+        rod((.17, s, .62), (-.24, s, .08), .02, wood(2))
+        rod((.14, s, .3), (-.42, s * .8, .34), .016, wood(0))
+    rod((-.4, -.24, .34), (-.4, .24, .34), .015, wood(0))
+    crewman(-.5, 0)
 
 def m_carovana(phase, attack):
     wheels(phase, (-.3,), .22, .15)
@@ -1643,6 +1778,13 @@ def jobs():
     add('mulino', 480, 430, 116, 290, m_mulino)
     add('giardino', 290, 176, 90, 100, m_giardino)
     add('gogna', 290, 190, 90, 130, m_gogna)
+    for k in range(16):
+        add(f'palizzata{k}', 220, 170, 90, 112, lambda k=k: m_palizzata(k), margin=60)
+    add('pali', 220, 150, 90, 90, m_pali, margin=60)
+    add('trappola', 170, 110, 80, 60, m_trappola, margin=30)
+    add('braciere', 220, 170, 90, 110, m_braciere, margin=60)
+    add('stendardo', 240, 230, 90, 176, m_stendardo, margin=60)
+    add('tenda', 480, 340, 116, 200, m_tenda)
     for i in range(3):
         add(f'palma{i}', 320, 340, 130, 295, lambda i=i: m_palma(i))
     for k in range(16):
@@ -1657,16 +1799,16 @@ def jobs():
         add(f'roccia{i}', 240, 150, 82, 88, lambda i=i: m_roccia(i))
     # unità: 8 direzioni. d = angolo nel piano di gioco, 0 = +gx, 2 = +gy
     frames = [('i', 'idle', 0)] + [(f'w{i}', 'walk', i / 8) for i in range(8)] + [(f'a{i}', 'attack', v) for i, v in enumerate((0, .45, 1, .7))]
-    for kind in ('arciere', 'balestriere', 'lanciere', 'picchiere', 'spadaccino', 'predone', 'fromboliere', 'bruto', 'geniere', 'scalatore', 'signore'):
+    for kind in ('arciere', 'balestriere', 'lanciere', 'picchiere', 'spadaccino', 'predone', 'fromboliere', 'bruto', 'geniere', 'scalatore', 'signore', 'medico', 'sabotatore'):
         k = 1.18 if kind == 'bruto' else 1.1 if kind == 'signore' else 1.0
         for d in range(8):
-            for code, pose, ph in frames:
+            for code, pose, ph in frames[:9] if kind == 'medico' else frames:
                 add(f'{kind}_{d}_{code}', 230, 190, 100, 140,
                     lambda kind=kind, pose=pose, ph=ph, d=d, k=k: turned(d, lambda: scaled(lambda: person(kind, pose, ph), k)), margin=25, res=MAN)
         add(f'{kind}_dead', 200, 140, 100, 80, lambda kind=kind: lying(kind), margin=25, res=MAN)
         for i, v in enumerate((.3, .68)):
             add(f'{kind}_f{i}', 280, 220, 130, 150, lambda kind=kind, v=v: lying(kind, v), margin=25, res=MAN)
-    for kind in ('cavaliere', 'incursore'):
+    for kind in ('cavaliere', 'incursore', 'arcierecavallo'):
         for d in range(8):
             for code, pose, ph in frames:
                 add(f'{kind}_{d}_{code}', 280, 260, 130, 170,
@@ -1682,12 +1824,13 @@ def jobs():
         'trabucco': (m_trabucco, 440, 400, 200, 290),
         'torreassedio': (lambda p, a: m_torreassedio(p), 380, 390, 160, 300),
         'carovana': (m_carovana, 380, 300, 170, 200),
+        'pavese': (m_pavese, 300, 220, 130, 150),
     }
     for kind, (model, w, h, ox, oy) in engines.items():
         for d in range(8):
             for i in range(3):
                 add(f'{kind}_{d}_w{i}', w, h, ox, oy, lambda model=model, d=d, i=i: turned(d, lambda: model(i / 3, 0)), margin=30)
-            if kind not in ('torreassedio', 'carovana'):
+            if kind not in ('torreassedio', 'carovana', 'pavese'):
                 for i, v in enumerate((.5, 1)):
                     add(f'{kind}_{d}_a{i}', w, h, ox, oy, lambda model=model, d=d, v=v: turned(d, lambda: model(0, v)), margin=30)
     for carry in ('uomo', 'donna', 'legno', 'pietra', 'sacco', 'cesto', 'armi'):

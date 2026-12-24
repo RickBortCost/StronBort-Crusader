@@ -10,10 +10,12 @@ export type Cost = Partial<Record<Res, number>>
 export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'fossato' | 'ponte' | 'officina' | 'campo'
   | 'taverna' | 'cappella' | 'giardino' | 'gogna' | 'pece' | 'prigione' | 'granaio'
   | 'fattoria' | 'mulino' | 'forno' | 'miniera' | 'arcaio' | 'lanciaio' | 'fabbro' | 'mercato'
+  | 'palizzata' | 'pali' | 'trappola' | 'braciere' | 'stendardo' | 'tenda'
 export type UKind =
   | 'arciere' | 'balestriere' | 'lanciere' | 'picchiere' | 'spadaccino' | 'cavaliere'
   | 'balista' | 'catapulta' | 'trabucco'
   | 'predone' | 'fromboliere' | 'incursore' | 'bruto' | 'ariete' | 'torreassedio' | 'mangano' | 'geniere' | 'minatore' | 'scalatore' | 'carovana' | 'signore' | 'esploratore'
+  | 'pavese' | 'medico' | 'arcierecavallo' | 'sabotatore' | 'salmeria'
 
 export interface BDef {
   name: string; size: number; hp: number; cost: Cost
@@ -52,6 +54,12 @@ export const BUILDINGS: Record<BKind, BDef> = {
   torre: { name: 'Torre', size: 2, hp: 700, cost: { pietra: 25, legno: 10 } },
   fossato: { name: 'Fossato', size: 1, hp: 250, cost: { legno: 4 } },
   ponte: { name: 'Ponte levatoio', size: 1, hp: 300, cost: { legno: 12, pietra: 4 } },
+  palizzata: { name: 'Palizzata', size: 1, hp: 130, cost: { legno: 4 } },
+  pali: { name: 'Pali appuntiti', size: 1, hp: 90, cost: { legno: 3 } },
+  trappola: { name: 'Trappola', size: 1, hp: 40, cost: { legno: 8 } },
+  braciere: { name: 'Braciere', size: 1, hp: 80, cost: { legno: 12, oro: 5 } },
+  stendardo: { name: 'Stendardo', size: 1, hp: 90, cost: { legno: 8, oro: 25 } },
+  tenda: { name: 'Accampamento', size: 2, hp: 180, cost: { legno: 35, pane: 10 } },
 }
 
 export interface UDef {
@@ -81,7 +89,7 @@ export interface UDef {
 
 /** Edifici di legno: prendono fuoco sotto il tiro delle macchine e le fiamme si propagano. */
 export const FLAMMABLE: BKind[] = ['casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'taverna', 'arcaio', 'lanciaio',
-  'fabbro', 'miniera', 'fattoria', 'forno', 'mercato', 'mulino', 'orto']
+  'fabbro', 'miniera', 'fattoria', 'forno', 'mercato', 'mulino', 'orto', 'palizzata', 'pali', 'tenda']
 export const FIRE = { time: 12, dps: 7, spread: .05, ignite: .3 }
 
 /** Stagioni: quanto rendono campi e orti. */
@@ -97,6 +105,44 @@ export const RANK_BONUS = .2
 
 /** Olio bollente sulle porte. */
 export const OIL = { cost: { legno: 15, oro: 10 }, uses: 3, dmg: 45, radius: 1.8, gap: 6 }
+
+/** Massi ammucchiati su mura e porte. */
+export const ROCKS = { cost: { pietra: 8 }, uses: 4, dmg: 38, radius: 1.7, gap: 3 }
+
+/** Regole tattiche: notte, pioggia, rilievo, imboscate. */
+export const FIELD = { nightView: .4, nightRange: .2, rainShot: .3, hillRange: 1.5, hillView: 2, hillEdge: 1.1, mud: .6, wet: .85, hide: 3.5, ambush: 1.6, calm: 8 }
+/** Viveri e stanchezza: raggio in cui si è riforniti da casa, dal carro e dalla tenda; pane al secondo per uomo; secondi prima della fame. */
+export const SUPPLY = { home: 28, cart: 9, camp: 11, eat: .03, grace: 75, load: 60, floor: .4, weak: .75, tired: .3 }
+/** Braciere, pavese, stendardo, medico, trappola. */
+export const GEAR = { ember: 4.5, burn: .14, scorch: 2, shield: 1.9, cover: .35, wear: .3, banner: 7, nerve: 6, cure: 4, heal: 1, pit: 75, spikes: 20, scout: 6 }
+/** Mina: distanza dello scavo, secondi, raggio del crollo e della contromina. */
+export const MINE = { from: 7, time: 30, blast: 1.6, counter: 6, hurt: 45 }
+export type Ammo = 'pietra' | 'fuoco' | 'carogne'
+export const AMMO: Record<Ammo, { name: string; about: string; cost: Cost }> = {
+  pietra: { name: 'Pietre', about: 'contro le mura', cost: {} },
+  fuoco: { name: 'Giare di fuoco', about: 'incendiano il legno', cost: { legno: 3, oro: 2 } },
+  carogne: { name: 'Carogne', about: 'portano la peste', cost: { pane: 6 } },
+}
+export type Doctrine = 'assedio' | 'cavalleria' | 'fortezza'
+export const DOCTRINE = { after: 240, cost: { oro: 80 } as Cost, siege: 1.25, ride: 1.15, charge: 1.2, wall: .7 }
+export const DOCTRINES: Record<Doctrine, { name: string; about: string }> = {
+  assedio: { name: 'Assedio', about: 'le macchine colpiscono un quarto più forte' },
+  cavalleria: { name: 'Cavalleria', about: 'chi va a cavallo è più veloce e colpisce più forte' },
+  fortezza: { name: 'Fortezza', about: 'mura, porte e torri subiscono un terzo di danni in meno' },
+}
+/** Come si vince, oltre che abbattendo le rocche. */
+export type Aim = 'rocche' | 'oro' | 'prestigio' | 'luoghi'
+export const AIMS: Record<Aim, { name: string; about: string; need: number }> = {
+  rocche: { name: 'Rocche', about: 'abbattere le rocche avversarie', need: 0 },
+  oro: { name: 'Oro', about: 'accumulare 1500 oro, o abbattere le rocche', need: 1500 },
+  prestigio: { name: 'Prestigio', about: 'arrivare a 120 di prestigio, o abbattere le rocche', need: 120 },
+  luoghi: { name: 'Luoghi', about: 'tenere quasi tutti i luoghi contesi per 4 minuti, o abbattere le rocche', need: 240 },
+}
+/** Spie: oro, attesa, probabilità di essere scoperte per ogni taverna, durata delle notizie. */
+export const SPY = { spia: 40, sabota: 70, time: 20, risk: .2, news: 75, again: 60 }
+/** Soccorsi per chi è assediato. */
+export const RELIEF = { cost: 80, time: 40, men: 8, again: 300 }
+export const HEIRS = ['Aldo il Giovane', 'Bertrada', 'Corrado', 'Ermengarda', 'Folco', 'Ginevra', 'Lotario', 'Matilde', 'Oddone', 'Rosalba']
 
 /** Prigionieri: quanti per prigione, probabilità di prenderne uno in mischia, riscatto, pane per accoglierlo. */
 export const JAIL = { room: 8, chance: .35, ransom: 12, bread: 5, eat: .05, zeal: .02 }
@@ -122,6 +168,11 @@ export const UNITS: Record<UKind, UDef> = {
   geniere: { ...own, from: 'officina', name: 'Geniere', hp: 70, dmg: 6, range: 1.1, speed: 1.5, cooldown: 1.2, cost: { oro: 25, legno: 10 }, siege: 10, structures: true, digger: true },
   scalatore: { ...own, name: 'Scalatore', hp: 60, dmg: 5, range: 1.1, speed: 1.4, cooldown: 1.5, cost: { oro: 15, legno: 8 }, crew: 2, structures: true },
   esploratore: { ...own, name: 'Esploratore', hp: 60, dmg: 7, range: 1.1, speed: 3.4, cooldown: 1, cost: { oro: 10, pane: 8 }, mounted: true, view: 17 },
+  arcierecavallo: { ...own, name: 'Arciere a cavallo', hp: 70, dmg: 7, range: 5, speed: 2.9, cooldown: 1.5, cost: { oro: 28, pane: 12, archi: 1 }, mounted: true },
+  medico: { ...own, name: 'Medico', hp: 50, dmg: 0, range: 1.1, speed: 1.6, cooldown: 1, cost: { oro: 20, pane: 10 }, structures: true },
+  sabotatore: { ...own, name: 'Sabotatore', hp: 45, dmg: 6, range: 1.1, speed: 1.8, cooldown: 1, cost: { oro: 35, legno: 5 }, structures: true },
+  pavese: { ...engine, name: 'Pavese', hp: 190, dmg: 0, range: 0, speed: 1.4, cooldown: 1, cost: { oro: 12, legno: 25 }, crew: 1, structures: true },
+  salmeria: { ...engine, name: 'Salmeria', hp: 110, dmg: 0, range: 0, speed: 1.5, cooldown: 1, cost: { oro: 10, legno: 20 }, crew: 1, structures: true },
   signore: { name: 'Signore', hp: 240, dmg: 26, range: 1.1, speed: 1.6, cooldown: 1, cost: {}, siege: 1, enemy: false, crew: 0, armor: .4, view: 12 },
   carovana: { name: 'Carovana', hp: 120, dmg: 0, range: 0, speed: 1.1, cooldown: 1, cost: {}, siege: 0, enemy: false, crew: 0, machine: true, structures: true },
   predone: { ...foe, name: 'Predone', hp: 55, dmg: 9, range: 1.1, speed: 1.2, cooldown: 1 },
@@ -182,6 +233,8 @@ export interface Lord {
   level: Difficulty
   think: number; firstAttack: number; gap: number; army: number; income: number
   units: UKind[]
+  /** Quanto tradisce, per quanti secondi ricorda un torto, che strada prende. */
+  temper: { betray: number; memory: number; way: Doctrine }
   walls: 'nessuno' | 'fronte' | 'quadrato' | 'ottagono'
   /** Fosse di pece davanti alle porte. */
   pits: number
@@ -193,19 +246,19 @@ export interface Lord {
 /** Gli avversari comandati dal computer. */
 export const LORDS: Record<LordId, Lord> = {
   fango: { name: 'Barone Fango', about: 'facile · un fortino e poche lance', level: 'facile',
-    think: 6, firstAttack: 540, gap: 150, army: 8, income: 0, units: ['lanciere', 'arciere'], walls: 'fronte', pits: 0,
+    think: 6, firstAttack: 540, gap: 150, army: 8, income: 0, units: ['lanciere', 'arciere'], walls: 'fronte', pits: 0, temper: { betray: .01, memory: 200, way: 'fortezza' },
     says: { start: 'Questa terra è mia. Credo. Fatevi da parte!', attack: 'Avanti, miei valorosi! Qualcuno pensi ai cavalli.',
       threatened: 'Come sarebbe a dire che sono già qui?', winning: 'Visto? Ve l’avevo detto. Quasi.', losing: 'Parliamone da buoni vicini…' } },
   ferro: { name: 'Dama di Ferro', about: 'media · mura quadrate, torri e catapulte', level: 'normale',
-    think: 4, firstAttack: 420, gap: 130, army: 14, income: 0.5, units: ['balestriere', 'spadaccino', 'arciere', 'picchiere', 'catapulta', 'geniere'], walls: 'quadrato', pits: 2, siege: 70,
+    think: 4, firstAttack: 420, gap: 130, army: 14, income: 0.5, units: ['balestriere', 'spadaccino', 'arciere', 'picchiere', 'catapulta', 'geniere', 'pavese', 'medico'], walls: 'quadrato', pits: 2, siege: 70, temper: { betray: 0, memory: 1e9, way: 'fortezza' },
     says: { start: 'Le mie mura non sono mai cadute. Non cominceranno oggi.', attack: 'La mia colonna è in marcia. Contate i vostri giorni.',
       threatened: 'Alle torri! Balestre in posizione.', winning: 'La vostra rocca scricchiola.', losing: 'Ben combattuto. Non è finita.' } },
   corvo: { name: 'Conte Corvo', about: 'aggressivo · cavalleria e assalti continui, senza mura', level: 'normale',
-    think: 3, firstAttack: 240, gap: 70, army: 8, income: 0.5, units: ['cavaliere', 'lanciere', 'cavaliere', 'arciere'], walls: 'nessuno', pits: 0,
+    think: 3, firstAttack: 240, gap: 70, army: 8, income: 0.5, units: ['cavaliere', 'lanciere', 'arcierecavallo', 'arciere'], walls: 'nessuno', pits: 0, temper: { betray: .14, memory: 400, way: 'cavalleria' },
     says: { start: 'Non costruite troppo: brucerà tutto.', attack: 'I miei cavalieri hanno fame.',
       threatened: 'Osate venire da me? Bene.', winning: 'Sento odore di cenere. La vostra.', losing: 'Un corvo torna sempre.' } },
   visir: { name: 'Visir delle Sabbie', about: 'difficile · economia ricca, mura ottagonali, trabucchi e pece', level: 'difficile',
-    think: 2, firstAttack: 360, gap: 100, army: 18, income: 1.1, units: ['arciere', 'spadaccino', 'lanciere', 'balestriere', 'catapulta', 'cavaliere', 'trabucco', 'geniere', 'scalatore'], walls: 'ottagono', pits: 5, siege: 90,
+    think: 2, firstAttack: 360, gap: 100, army: 18, income: 1.1, units: ['arciere', 'spadaccino', 'lanciere', 'balestriere', 'catapulta', 'cavaliere', 'trabucco', 'geniere', 'scalatore', 'pavese', 'medico'], walls: 'ottagono', pits: 5, siege: 90, temper: { betray: .06, memory: 600, way: 'assedio' },
     says: { start: 'Il deserto ha pazienza. Anch’io.', attack: 'Le mie pietre vi porgono i saluti.',
       threatened: 'Accendete la pece.', winning: 'La sabbia coprirà il vostro nome.', losing: 'Una duna si sposta, non scompare.' } },
 }

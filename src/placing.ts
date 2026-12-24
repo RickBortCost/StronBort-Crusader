@@ -11,8 +11,8 @@ export type Draft =
   | { mode: 'demolisci'; ids: Set<number> }
 
 /** Questi si tracciano; gli altri si posano uno alla volta. */
-export const isLine = (k: BKind) => k === 'muro' || k === 'fossato' || k === 'pece'
-const joins = (b: Building | undefined, me: number) => !!b && b.owner === me && ['muro', 'torre', 'porta', 'fossato', 'ponte'].includes(b.kind)
+export const isLine = (k: BKind) => k === 'muro' || k === 'fossato' || k === 'pece' || k === 'palizzata' || k === 'pali'
+const joins = (b: Building | undefined, me: number) => !!b && b.owner === me && ['muro', 'torre', 'porta', 'fossato', 'ponte', 'palizzata', 'pali'].includes(b.kind)
 
 /** Caselle da un capo all'altro: dritte se quasi allineate, altrimenti ad angolo retto. */
 export function trace([x0, y0]: Spot, [x1, y1]: Spot, bend: boolean): Spot[] {

@@ -451,7 +451,7 @@ def fregio():
     bpy.context.scene.render.filepath = os.path.join(OUT, 'fregio.png')
     bpy.ops.render.render(write_still=True)
 
-MEN = 'arciere balestriere lanciere picchiere spadaccino cavaliere balista catapulta trabucco geniere scalatore predone fromboliere incursore bruto ariete torreassedio mangano signore'.split()
+MEN = 'arciere balestriere lanciere picchiere spadaccino cavaliere balista catapulta trabucco geniere scalatore predone fromboliere incursore bruto ariete torreassedio mangano signore pavese medico arcierecavallo sabotatore'.split()
 
 def ritratti():
     """Le truppe in grande, dagli stessi modelli del gioco: a schermo sono troppo piccole per ingrandirle. SHARD=0/2 divide il lavoro."""
@@ -479,8 +479,8 @@ def miniature():
     """Un foglio con edifici e truppe, senza l'ombra, per i pulsanti."""
     from PIL import Image, ImageEnhance
     src, big, cell, wide = os.environ['SPRITE_DIR'], os.environ['RENDER_DIR'], 160, 8
-    pick = {k: k for k in 'rocca casa boscaiolo cava orto caserma officina campo taverna cappella giardino gogna prigione granaio fattoria mulino forno miniera arcaio lanciaio fabbro mercato torre'.split()}
-    pick |= {'muro': 'muro10', 'porta': 'porta0', 'fossato': 'fossato0', 'ponte': 'ponte10', 'pece': 'fossato0', 'demolisci': 'macerie0'}
+    pick = {k: k for k in 'rocca casa boscaiolo cava orto caserma officina campo taverna cappella giardino gogna prigione granaio fattoria mulino forno miniera arcaio lanciaio fabbro mercato torre pali trappola braciere stendardo tenda'.split()}
+    pick |= {'muro': 'muro10', 'porta': 'porta0', 'fossato': 'fossato0', 'ponte': 'ponte10', 'pece': 'fossato0', 'palizzata': 'palizzata5', 'demolisci': 'macerie0'}
     names = [*pick, *MEN]
     sheet = Image.new('RGBA', (wide * cell, math.ceil(len(names) / wide) * cell))
     for i, k in enumerate(names):

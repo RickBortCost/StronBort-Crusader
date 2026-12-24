@@ -1,9 +1,10 @@
-import { BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
+import { BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
 import { idx, inside } from './path'
 import { decode } from './maps'
 import { chooseSites } from './world'
 import { decodePlan } from './plan'
-import { SKILL, SkillId } from './skills'
+import { SKILL, SkillId, skilled } from './skills'
+import { Sky, reliefOf, skyOf } from './climate'
 import type { QuickState } from './quick'
 import { castle } from './castle'
 import { Rules, Terrain, Building, Bot, KEEPS, Mode, Player, RAIDERS, State, layout, keepsOf, onGrid, corner, enlarge, makeTerrain } from './state'
@@ -21,6 +22,7 @@ export interface Options {
   /** Dalla mappa delle province. */
   army?: { kind: UKind; kills: number }[]; gold?: number; province?: string; waves?: number; skills?: SkillId[]
   quick?: QuickState; week?: number; seed?: number
+  aim?: Aim
   /** Il giocatore parte dentro il castello di quel signore. */
   stronghold?: LordId
 }
@@ -37,6 +39,10 @@ export class Realm {
   /** Per ogni regno accerchiato, dove si arriva ancora dalla rocca. */
   reach: (Uint8Array | null)[] = []
   s: State
+  /** Il cielo di questo momento, e colline e fango se le regole li prevedono. */
+  sky: Sky = { dark: 0, rain: 0, ice: false }
+  get relief(): Uint8Array | null { return this.s.rules?.tactics ? reliefOf(this.terrain) : null }
+  temper(bot: Bot) { return LORDS[bot.lord].temper }
 
   constructor(state?: State, difficulty: Difficulty = 'normale', mode: Mode = 'solo', opts: Options = {}) {
     const vsBot = mode === 'conquista' || mode === 'coop'
@@ -59,7 +65,7 @@ export class Realm {
       time: 0, lord: lords[0], desert: opts.desert, mission: opts.mission, map: opts.map,
       stats: keeps.map(() => ({ recruited: 0, lost: 0, razed: 0 })),
       buildings: [], units: [], wave: 0, timer: d.firstWave, nextId: 1, over: null, difficulty,
-      rules: opts.rules, province: opts.province, waves: opts.waves, quick: opts.quick && structuredClone(opts.quick), week: opts.week, seed: opts.seed,
+      rules: opts.rules, aim: opts.aim, province: opts.province, waves: opts.waves, quick: opts.quick && structuredClone(opts.quick), week: opts.week, seed: opts.seed,
       arrivals: opts.army?.length ? opts.army : undefined, fort: lords.length ? opts.fort : undefined,
     }
     if (!state && opts.gold) this.s.players[0].res.oro += opts.gold
@@ -137,6 +143,7 @@ export class Realm {
   /** Sostituisce lo stato con quello ricevuto dall'host. */
   apply(state: State) {
     this.s = state
+    this.sky = skyOf(state)
     this.reindex()
   }
 
@@ -186,6 +193,7 @@ export class Realm {
   }
 
   canAfford(c: Cost, p = 0) { return Object.entries(c).every(([r, n]) => this.s.players[p].res[r as Res] >= n) }
+  spend(c: Cost, p: number) { this.pay(c, p) }
   protected pay(c: Cost, p: number) { for (const [r, n] of Object.entries(c)) this.s.players[p].res[r as Res] -= n }
 
   /** Compra o vende un lotto al mercato. */
@@ -259,7 +267,7 @@ export class Realm {
     if (!list.length) return 'Niente da annullare'
     for (const r of list) {
       const b = this.s.buildings.find(b => b.id === r.id)!
-      if (b.hp < BUILDINGS[b.kind].hp || b.ballista || b.oil) continue
+      if (b.hp < BUILDINGS[b.kind].hp || b.ballista || b.oil || b.rocks) continue
       this.s.buildings = this.s.buildings.filter(o => o !== b)
       for (const [k, n] of Object.entries(r.cost)) me.res[k as Res] += n
       for (const w of r.walls ?? []) { this.add('muro', w.x, w.y, p); Object.assign(this.s.buildings[this.s.buildings.length - 1], { id: w.id, hp: w.hp }) }
@@ -412,7 +420,7 @@ export class Realm {
   repairCost(b: Building): Cost {
     const missing = 1 - b.hp / BUILDINGS[b.kind].hp
     const base = b.kind === 'rocca' ? { pietra: 200, legno: 100 } : BUILDINGS[b.kind].cost
-    const cheap = this.s.players[b.owner]?.skills?.includes('capomastro') ? SKILL.repair : 1
+    const cheap = (skilled(this.s.players[b.owner], 'capomastro') ? SKILL.repair : 1) * (this.s.players[b.owner]?.doctrine === 'fortezza' ? .7 : 1)
     return Object.fromEntries(Object.entries(base).map(([r, n]) => [r, Math.ceil(n * missing / 2 * cheap)]))
   }
 
@@ -421,7 +429,7 @@ export class Realm {
     if (this.s.over) return 'Partita finita'
     if (!b || b.owner !== p) return 'Niente da riparare'
     if (b.hp >= BUILDINGS[b.kind].hp && !b.fire) return 'È integro'
-    if (this.s.units.some(u => this.hostile(p, u.owner) && Math.hypot(u.x - b.x, u.y - b.y) < 6)) return 'Nemici troppo vicini'
+    if (this.s.units.some(u => this.hostile(p, u.owner) && Math.hypot(u.x - b.x, u.y - b.y) < (this.sky.dark > .4 ? 3 : 6))) return 'Nemici troppo vicini'
     if (!this.canAfford(this.repairCost(b), p)) return 'Risorse insufficienti'
     return null
   }
@@ -437,14 +445,15 @@ export class Realm {
   }
 
   ignite(b: Building) {
-    if (FLAMMABLE.includes(b.kind) && !b.fire) b.fire = FIRE.time
+    // sotto la pioggia non prende
+    if (FLAMMABLE.includes(b.kind) && !b.fire && this.sky.rain < .4) b.fire = FIRE.time
   }
 
   /** Le fiamme consumano l'edificio e saltano a quelli di legno accanto. */
   protected blaze(dt: number) {
     for (const b of this.s.buildings.filter(b => b.fire)) {
-      b.hp -= FIRE.dps * dt
-      if ((b.fire! -= dt) <= 0) delete b.fire
+      b.hp -= FIRE.dps * (1 - this.sky.rain * .7) * dt
+      if ((b.fire! -= dt * (1 + this.sky.rain * 3)) <= 0) delete b.fire
       const n = BUILDINGS[b.kind].size
       for (const o of this.s.buildings) {
         const m = BUILDINGS[o.kind].size
@@ -541,7 +550,7 @@ export class Realm {
       } else if (b.kind === 'taverna') s.res.pane -= 0.2 * dt
     }
     s.res.pane = Math.max(0, s.res.pane - s.pop * 0.08 * (shut ? 1 - this.granaries(p) * SIEGE.ration : 1) * dt)
-    s.res.oro = Math.max(0, s.res.oro + (s.pop * s.tax * 0.06 * (s.skills?.includes('esattore') ? SKILL.tax : 1) - this.crewUsed(p) * 0.04) * dt)
+    s.res.oro = Math.max(0, s.res.oro + (s.pop * s.tax * 0.06 * (skilled(s, 'esattore') ? SKILL.tax : 1) - this.crewUsed(p) * 0.04) * dt)
     const target = this.moraleTarget(p)
     s.morale += Math.sign(target - s.morale) * Math.min(Math.abs(target - s.morale), 2 * dt)
     if (s.morale >= 50 && s.pop < this.housing(p) && !shut) s.pop = Math.min(this.housing(p), s.pop + 0.25 * dt)

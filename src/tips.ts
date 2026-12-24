@@ -1,6 +1,7 @@
 /** Suggerimenti alla prima occasione: ognuno si legge una volta sola. */
 import type { Game } from './game'
 import { SIEGE, UNITS } from './data'
+import { doctrineError } from './tactics'
 
 const STORE = 'regni-di-brace-consigli'
 interface Tip { id: string; when: (g: Game, me: number) => boolean; text: string }
@@ -14,6 +15,11 @@ const TIPS: Tip[] = [
   { id: 'offerta', when: (g, me) => !!g.s.offers?.some(o => o.to === me), text: 'Un vicino fa un’offerta. Le trattative si aprono anche dal menu, quando volete voi.' },
   { id: 'luoghi', when: (g, me) => !!g.s.sites?.length && !g.s.quick && g.s.time > 100 && g.soldiers(me).filter(u => u.kind !== 'signore').length >= 4 && !g.s.sites.some(w => w.owner === me), text: 'I quadrati bianchi sulla minimappa sono villaggi, dogane e scavi. Mandateci tre uomini per dieci secondi: poi rendono ogni secondo.' },
   { id: 'cerchio', when: (g, me) => g.s.mode !== 'solo' && !!g.s.rules?.war && g.soldiers(me).filter(u => !UNITS[u.kind].machine).length >= SIEGE.full, text: 'Avete uomini a sufficienza per un assedio: selezionateli e scegliete “Accerchia”. Chi resta senza pane si arrende.' },
+  { id: 'notte', when: (g, me) => !!g.s.rules?.tactics && g.sky.dark > .3 && g.soldiers(me).length > 3, text: 'È notte: si vede e si tira meno lontano. Buon momento per sabotatori, riparazioni e sortite; un braciere fa luce.' },
+  { id: 'pioggia', when: g => !!g.s.rules?.tactics && g.sky.rain > .5 && !g.sky.ice, text: 'Piove: gli incendi si spengono, le frecce colpiscono meno, macchine e cavalli rallentano.' },
+  { id: 'gelo', when: g => g.sky.ice, text: 'L’inverno ha gelato i fossati: finché dura, ci si passa sopra.' },
+  { id: 'viveri', when: (g, me) => g.s.units.some(u => u.owner === me && u.hungry), text: 'Truppe senza viveri: segnate col punto rosso. Una salmeria dall’officina le raggiunge da sola; un accampamento le sfama sul posto.' },
+  { id: 'dottrina', when: (g, me) => !!g.s.rules?.tactics && !g.isBot(me) && !doctrineError(g, me), text: 'Potete scegliere una dottrina dal riquadro della rocca: una sola, per tutta la partita.' },
   { id: 'breccia', when: g => !!g.s.rubble?.length, text: 'Un muro è crollato: dalla breccia si passa, piano. Una Porta o una Torre si possono mettere anche sopra un muro già in piedi.' },
 ]
 let read: Set<string> | null = null

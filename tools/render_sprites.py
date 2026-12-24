@@ -18,6 +18,7 @@ VIEW = Vector((math.cos(ELEV) / math.sqrt(2), -math.cos(ELEV) / math.sqrt(2), ma
 RIGHT = Vector((1, 1, 0)).normalized()
 UP = VIEW.cross(RIGHT).normalized()
 SAMPLES = 28
+HERO = 1.5                        # i soldati hanno più pixel di tutto il resto
 
 # ---------------------------------------------------------------- materiali
 MATS = {}
@@ -887,6 +888,37 @@ def person(kind, pose, phase=0.0, mounted=False, carry=None):
         return
 
     strike = phase if pose == 'attack' else 0.0
+    gold = mat('gold', (212, 170, 70), rough=.35, metal=.9)
+    bright = mat('plate', (188, 194, 204), rough=.22, metal=.95, noise=.35, scale=55, bump=.45)
+    if armoured:
+        rod((lean + .098, 0, .4 + z), (lean + .083, 0, .5 + z), .006, gold)                  # costolatura
+        for k in (-1, 1):
+            for j in range(3):                                                             # spallacci a lame
+                y = k * (.108 + j * .019)
+                sphere(lean, y, .522 + z - j * .024, .052 - j * .007, bright, .55)
+                sphere(lean + .044 - j * .006, y, .522 + z - j * .024, .0075, gold)
+            for j in range(3):                                                             # scarselle d'arme
+                box(lean * .3 + .082 + j * .004, k * .04, .29 + z - j * .034, .012, .062, .036, bright, (0, -.2, k * .2), .005)
+        rod((lean, 0, .53 + z), (lean, 0, .555 + z), .058, bright, .048, 16)                 # gorgiera
+        for a in range(10):
+            ang = a * math.tau / 10
+            sphere(lean * .5 + math.cos(ang) * .079, math.sin(ang) * .079, .337 + z, .007, gold)
+    else:
+        rod((lean * .5 + .07, -.075, .34 + z), (lean + .06, .07, .52 + z), .011, leather)    # bandoliera
+        sphere(lean * .7 + .085, 0, .43 + z, .013, gold)
+        for k in (-1, 1):
+            sphere(lean, k * .112, .505 + z, .046, leather, .62)                             # spalline di cuoio
+            sphere(lean + .03, k * .12, .515 + z, .007, iron())
+        rod((lean, 0, .53 + z), (lean, 0, .552 + z), .045, leather, .038, 16)                # colletto
+    if kind == 'bruto':
+        for k in (-1, 1):
+            for j in range(3):
+                rod((lean + .03 - j * .035, k * .13, .53 + z), (lean + .03 - j * .05, k * .185, .6 + z), .016, iron(), .001, 6)
+    if kind == 'predone':
+        for a in range(14):
+            ang = a * math.tau / 14
+            sphere(lean + math.cos(ang) * .06, math.sin(ang) * .085, .525 + z, .024,
+                   mat('fur', (104, 82, 58), noise=.6, scale=55, bump=1), .8)
     if kind == 'arciere':
         sphere(head[0] - .012, 0, head[2] + .022, .075, cloth('hood', (48, 74, 46)), .85)
         hand = (.21, .03, .48 + z) if pose == 'attack' else (.1 - swing * .4, .15, .33 + z)
@@ -1265,6 +1297,13 @@ def setup():
     sc.collection.objects.link(o)
     # luce da sinistra in alto: ombre verso destra
     o.rotation_euler = Vector((-.45, -.62, 1.0)).to_track_quat('Z', 'Y').to_euler()
+    back = bpy.data.lights.new('rim', 'SUN')
+    back.energy = 0
+    back.color = (.72, .84, 1.0)
+    back.use_shadow = False
+    r = bpy.data.objects.new('rim', back)
+    sc.collection.objects.link(r)
+    r.rotation_euler = Vector((-.55, .75, .5)).to_track_quat('Z', 'Y').to_euler()
     cam = bpy.data.cameras.new('cam')
     cam.type = 'ORTHO'
     co = bpy.data.objects.new('cam', cam)
@@ -1280,13 +1319,15 @@ def clear():
         bpy.data.objects.remove(o)
     OBJS.clear()
 
-def render(path, w, h, ox, oy):
+def render(path, w, h, ox, oy, res=1.0):
     """Immagine w×h in cui l'origine del mondo cade nel pixel (ox, oy)."""
     sc = bpy.context.scene
     sc.render.resolution_x, sc.render.resolution_y = w, h
     cam = sc.camera
-    cam.data.ortho_scale = max(w, h) / PPU
-    centre = RIGHT * ((w / 2 - ox) / PPU) + UP * ((oy - h / 2) / PPU)
+    cam.data.ortho_scale = max(w, h) / (PPU * res)
+    centre = RIGHT * ((w / 2 - ox) / (PPU * res)) + UP * ((oy - h / 2) / (PPU * res))
+    # i soldati hanno un controluce che ne stacca il profilo dal terreno
+    bpy.data.objects['rim'].data.energy = 3.2 if res > 1 else 0.0
     cam.location = centre + VIEW * 12
     cam.rotation_euler = VIEW.to_track_quat('Z', 'Y').to_euler()
     sc.render.filepath = path
@@ -1295,9 +1336,10 @@ def render(path, w, h, ox, oy):
 def jobs():
     """(nome, larghezza, altezza, ox, oy, funzione)"""
     out = []
-    def add(n, w, h, ox, oy, f, margin=90):      # margine per le ombre
-        out.append((n, round((w + 2 * margin) * K), round((h + 2 * margin) * K),
-                    round((ox + margin) * K), round((oy + margin) * K), f))
+    def add(n, w, h, ox, oy, f, margin=90, res=1.0):      # margine per le ombre
+        k = K * res
+        out.append((n, round((w + 2 * margin) * k), round((h + 2 * margin) * k),
+                    round((ox + margin) * k), round((oy + margin) * k), f, res))
     add('rocca', 700, 500, 220, 260, m_rocca, margin=140)
     add('casa', 480, 320, 116, 180, m_casa)
     add('boscaiolo', 480, 300, 116, 160, m_boscaiolo)
@@ -1334,14 +1376,14 @@ def jobs():
         for d in range(8):
             for code, pose, ph in frames:
                 add(f'{kind}_{d}_{code}', 230, 190, 100, 140,
-                    lambda kind=kind, pose=pose, ph=ph, d=d, k=k: turned(d, lambda: scaled(lambda: person(kind, pose, ph), k)), margin=25)
-        add(f'{kind}_dead', 200, 140, 100, 80, lambda kind=kind: lying(kind), margin=25)
+                    lambda kind=kind, pose=pose, ph=ph, d=d, k=k: turned(d, lambda: scaled(lambda: person(kind, pose, ph), k)), margin=25, res=HERO)
+        add(f'{kind}_dead', 200, 140, 100, 80, lambda kind=kind: lying(kind), margin=25, res=HERO)
     for kind in ('cavaliere', 'incursore'):
         for d in range(8):
             for code, pose, ph in frames:
                 add(f'{kind}_{d}_{code}', 280, 230, 130, 170,
-                    lambda kind=kind, pose=pose, ph=ph, d=d: turned(d, lambda: mounted(kind, pose, ph)), margin=25)
-        add(f'{kind}_dead', 200, 140, 100, 80, lambda kind=kind: lying(kind), margin=25)
+                    lambda kind=kind, pose=pose, ph=ph, d=d: turned(d, lambda: mounted(kind, pose, ph)), margin=25, res=HERO)
+        add(f'{kind}_dead', 200, 140, 100, 80, lambda kind=kind: lying(kind), margin=25, res=HERO)
     engines = {
         'ariete': (m_ariete, 300, 220, 130, 150),
         'balista': (m_balista, 300, 220, 130, 150),
@@ -1402,7 +1444,7 @@ def main():
     os.makedirs(tmp, exist_ok=True)
     setup()
     todo = jobs()
-    for n, (name, w, h, ox, oy, make) in enumerate(todo):
+    for n, (name, w, h, ox, oy, make, res) in enumerate(todo):
         path = os.path.join(tmp, name + '.png')
         if only and name not in only:
             continue
@@ -1413,7 +1455,7 @@ def main():
         make()
         if name in GROUNDED:
             clutter(GROUNDED[name])
-        render(path, w, h, ox, oy)
+        render(path, w, h, ox, oy, res)
         clear()
         print(f'SPRITE {n + 1}/{len(todo)} {name}', flush=True)
     if not only:
@@ -1421,7 +1463,7 @@ def main():
 
 def pack(tmp, todo):
     items = []
-    for name, w, h, ox, oy, _ in todo:
+    for name, w, h, ox, oy, _, res in todo:
         im = Image.open(os.path.join(tmp, name + '.png')).convert('RGBA')
         # via il rumore quasi invisibile dell'ombra, poi ritaglio
         a = im.getchannel('A').point(lambda v: max(0, v - 14) * 255 // 241)
@@ -1429,22 +1471,22 @@ def pack(tmp, todo):
         bb = a.getbbox()
         if bb[0] == 0 or bb[1] == 0 or bb[2] == w or bb[3] == h:
             print('TAGLIATO', name, bb, (w, h))
-        items.append((name, im.crop(bb), ox - bb[0], oy - bb[1]))
+        items.append((name, im.crop(bb), ox - bb[0], oy - bb[1], res))
     items.sort(key=lambda i: -i[1].height)
     W, x, y, row, page, atlas, pages = 2048, 0, 0, 0, 0, {}, []
-    for name, im, ox, oy in items:
+    for name, im, ox, oy, res in items:
         if x + im.width > W:
             x, y, row = 0, y + row + 2, 0
         if y + im.height > 2048:            # foglio nuovo: limite sicuro per i telefoni
             pages.append(y)
             x, y, row, page = 0, 0, 0, page + 1
-        atlas[name] = [x, y, im.width, im.height, ox, oy, page]
+        atlas[name] = [x, y, im.width, im.height, ox, oy, page, res]
         x += im.width + 2
         row = max(row, im.height)
     pages.append(y + row)
     for i, height in enumerate(pages):
         sheet = Image.new('RGBA', (W, height), (0, 0, 0, 0))
-        for name, im, _, _ in items:
+        for name, im, _, _, _ in items:
             if atlas[name][6] == i:
                 sheet.paste(im, tuple(atlas[name][:2]))
         sheet.save(os.path.join(ROOT, 'public', f'sprites{i}.webp'), quality=86, method=6)

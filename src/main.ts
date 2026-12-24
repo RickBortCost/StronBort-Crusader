@@ -55,8 +55,7 @@ function load(): Game | null {
   try {
     const raw = localStorage.getItem(SAVE)
     const state = raw ? JSON.parse(raw) : null
-    // i salvataggi della mappa piccola non si possono più caricare
-    return state?.v === 2 ? new Game(state) : null
+    return state?.v === 2 || state?.v === 3 ? new Game(state) : null
   } catch { return null }
 }
 // --- multigiocatore ---

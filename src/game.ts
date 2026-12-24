@@ -25,7 +25,7 @@ export interface Player { res: Record<Res, number>; pop: number; morale: number;
 export const RAIDERS = -1
 export interface State {
   /** Versione del formato: la mappa di prima non è compatibile. */
-  v: 2
+  v: 3
   mode: Mode
   /** Indice del giocatore comandato dal computer. */
   bot?: number
@@ -58,7 +58,7 @@ export type Command =
 
 /** Angolo delle rocche; l'ultima, in conquista e coop, è del computer. */
 export const KEEPS: Record<Mode, [number, number][]> = {
-  solo: [[46, 46]], conquista: [[16, 46], [77, 46]], coop: [[16, 30], [16, 62], [77, 46]], sfida: [[16, 46], [77, 46]],
+  solo: [[62, 62]], conquista: [[32, 62], [93, 62]], coop: [[32, 46], [32, 78], [93, 62]], sfida: [[32, 62], [93, 62]],
 }
 
 /** Questi stanno solo su caselle intere; gli altri edifici anche a mezza casella. */
@@ -69,6 +69,18 @@ export const corner = (b: { x: number; y: number }): [number, number] => [Math.f
 /** Edifici a filo di terra: ci si cammina sopra. */
 export const isFlat = (k: BKind) => k === 'campo' || k === 'pece'
 
+/** I salvataggi della mappa da 96 si spostano al centro di quella nuova. */
+function enlarge(s: State) {
+  const tile = (i: number) => idx(i % 96 + 16, Math.floor(i / 96) + 16)
+  for (const b of s.buildings) { b.x += 16; b.y += 16 }
+  for (const u of s.units) {
+    u.x += 16; u.y += 16
+    u.tile = tile(u.tile); u.post = tile(u.post)
+    if (u.goal !== null) u.goal = tile(u.goal)
+  }
+  s.v = 3
+}
+
 export function makeTerrain(mode: Mode = 'solo', desert = false): Terrain[] {
   const t: Terrain[] = Array(MAP * MAP).fill('erba')
   const blob = (cx: number, cy: number, r: number, kind: Terrain) => {
@@ -76,16 +88,17 @@ export function makeTerrain(mode: Mode = 'solo', desert = false): Terrain[] {
       for (let x = 0; x < MAP; x++)
         if (Math.hypot(x - cx, y - cy) + ((x * 7 + y * 13) % 3) * 0.5 < r) t[idx(x, y)] = kind
   }
-  // boschi, rocce e laghi sparsi
-  for (const [x, y, r] of [[48, 8, 7], [30, 18, 4], [66, 80, 5], [48, 88, 7], [8, 8, 6], [88, 86, 6], [86, 10, 5], [10, 86, 5]]) blob(x, y, r, 'bosco')
-  for (const [x, y, r] of [[62, 16, 4], [34, 80, 4], [6, 48, 3], [90, 48, 3]]) blob(x, y, r, 'roccia')
-  for (const [x, y, r] of [[48, 24, 5], [48, 70, 5], [26, 6, 3], [70, 92, 3]]) blob(x, y, r, 'acqua')
-  // legno e pietra vicino a ogni rocca, speculari sui due lati
+  // boschi, rocce e laghi sparsi: quelli di mezzo e la corona esterna
+  for (const [x, y, r] of [[64, 24, 7], [46, 34, 4], [82, 96, 5], [64, 104, 7], [24, 24, 6], [104, 102, 6], [102, 26, 5], [26, 102, 5],
+    [20, 7, 5], [64, 6, 6], [110, 9, 5], [6, 66, 5], [122, 60, 5], [18, 120, 5], [62, 122, 6], [112, 118, 5]]) blob(x, y, r, 'bosco')
+  for (const [x, y, r] of [[78, 32, 4], [50, 96, 4], [10, 40, 3], [116, 88, 3], [92, 7, 3], [36, 120, 3]]) blob(x, y, r, 'roccia')
+  for (const [x, y, r] of [[64, 40, 5], [64, 86, 5], [42, 9, 3], [86, 116, 3]]) blob(x, y, r, 'acqua')
+  // legno e pietra di ogni rocca, speculari sui due lati e oltre lo spazio delle mura
   for (const [kx, ky] of KEEPS[mode]) {
     const s = kx > MAP / 2 ? -1 : 1
-    blob(kx + 1 - s * 9, ky - 6, 4.5, 'bosco')
-    blob(kx + 1 + s * 2, ky + 12, 3.5, 'bosco')
-    blob(kx + 1 + s * 4, ky - 10, 3.5, 'roccia')
+    blob(kx + 1 - s * 18, ky - 8, 4.5, 'bosco')
+    blob(kx + 1 + s * 3, ky + 21, 3.5, 'bosco')
+    blob(kx + 1 + s * 6, ky - 19, 3.5, 'roccia')
   }
   if (!desert) return t
   // oasi: il solo terreno dove crescono gli orti
@@ -96,10 +109,10 @@ export function makeTerrain(mode: Mode = 'solo', desert = false): Terrain[] {
   }
   for (const [kx, ky] of KEEPS[mode]) {
     const s = kx > MAP / 2 ? -1 : 1
-    blob(kx + 1 - s * 8, ky + 7, 2.2, 'acqua')
-    oasis(kx + 1 - s * 4, ky + 7, 7)
+    blob(kx + 1 - s * 19, ky + 11, 2.2, 'acqua')
+    oasis(kx + 1 - s * 15, ky + 11, 8)
   }
-  oasis(48, 30, 9); oasis(48, 64, 9)
+  oasis(64, 46, 9); oasis(64, 80, 9)
   return t
 }
 
@@ -125,11 +138,12 @@ export class Game {
       pop: 8, morale: 60, tax: 1,
     })
     this.s = state ?? {
-      v: 2, mode, players: KEEPS[mode].map(player), bot: vsBot ? KEEPS[mode].length - 1 : undefined,
+      v: 3, mode, players: KEEPS[mode].map(player), bot: vsBot ? KEEPS[mode].length - 1 : undefined,
       botThink: 0, botAttack: lord ? LORDS[lord].firstAttack : 0, time: 0, lord, desert: opts.desert, mission: opts.mission, map: opts.map,
       stats: KEEPS[mode].map(() => ({ recruited: 0, lost: 0, razed: 0 })),
       buildings: [], units: [], wave: 0, timer: d.firstWave, nextId: 1, over: null, difficulty,
     }
+    if ((this.s.v as number) === 2) enlarge(this.s)
     // salvataggi senza le risorse nuove
     for (const p of this.s.players) for (const r of RESOURCES) p.res[r] ??= 0
     this.s.stats ??= this.s.players.map(() => ({ recruited: 0, lost: 0, razed: 0 }))

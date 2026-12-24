@@ -11,11 +11,11 @@ const sheets = Array.from({ length: 1 + Math.max(...Object.values(frames).map(f 
   return img
 })
 
-/** Disegna lo sprite con l'origine in (x, y). Gli sprite sono renderizzati a 2×. */
+/** Disegna lo sprite con l'origine in (x, y). Gli sprite sono a 2×, i soldati a 3× (ultimo valore dell'atlante). */
 export function sprite(c: C, name: string, x: number, y: number, scale = 1) {
   const f = frames[name]
   if (!f) return
-  const [sx, sy, w, h, ox, oy, page = 0] = f, k = scale / 2
+  const [sx, sy, w, h, ox, oy, page = 0, res = 1] = f, k = scale / 2 / res
   const sheet = sheets[page]
   if (sheet.complete && sheet.naturalWidth) c.drawImage(sheet, sx, sy, w, h, x - ox * k, y - oy * k, w * k, h * k)
 }

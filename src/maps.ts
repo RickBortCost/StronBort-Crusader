@@ -13,8 +13,8 @@ export const isMap = (s: unknown): s is string => typeof s === 'string' && s.len
 /** Attorno a ogni rocca il terreno resta libero da acqua e ostacoli. */
 export function clearKeeps(t: Terrain[], mode: Mode) {
   for (const [kx, ky] of KEEPS[mode])
-    for (let y = ky - 6; y <= ky + 8; y++)
-      for (let x = kx - 8; x <= kx + 9; x++)
+    for (let y = ky - 12; y <= ky + 14; y++)
+      for (let x = kx - 12; x <= kx + 14; x++)
         if (inside(x, y)) t[idx(x, y)] = 'erba'
   return t
 }
@@ -22,7 +22,7 @@ export function clearKeeps(t: Terrain[], mode: Mode) {
 
 /** Aggiunge del terreno lontano dalle rocche. */
 function scatter(t: Terrain[], mode: Mode, kind: Terrain, where: (x: number, y: number) => boolean) {
-  const nearKeep = (x: number, y: number) => KEEPS[mode].some(([kx, ky]) => Math.hypot(x - kx - 1, y - ky - 1) < 15)
+  const nearKeep = (x: number, y: number) => KEEPS[mode].some(([kx, ky]) => Math.hypot(x - kx - 1, y - ky - 1) < 24)
   for (let y = 0; y < MAP; y++)
     for (let x = 0; x < MAP; x++)
       if (where(x, y) && !nearKeep(x, y)) t[idx(x, y)] = kind
@@ -32,13 +32,13 @@ const wobble = (v: number) => Math.sin(v / 7) * 3 + Math.sin(v / 3) * 1.2
 export const PRESETS: { id: string; name: string; about: string; shape?: (t: Terrain[], mode: Mode) => void }[] = [
   { id: 'pianura', name: 'Pianura', about: 'boschi e laghi sparsi' },
   { id: 'fiume', name: 'Il fiume', about: 'un corso d’acqua con due guadi', shape: (t, mode) =>
-    scatter(t, mode, 'acqua', (x, y) => Math.abs(x - 47 - wobble(y)) < 2.5 && Math.abs(y - 30) > 4 && Math.abs(y - 64) > 4) },
+    scatter(t, mode, 'acqua', (x, y) => Math.abs(x - 63 - wobble(y)) < 2.5 && Math.abs(y - 46) > 4 && Math.abs(y - 80) > 4) },
   { id: 'lago', name: 'Lago centrale', about: 'si passa da nord o da sud', shape: (t, mode) =>
-    scatter(t, mode, 'acqua', (x, y) => Math.hypot((x - 47) * 1.3, y - 47) < 17 + wobble(x + y)) },
+    scatter(t, mode, 'acqua', (x, y) => Math.hypot((x - 63) * 1.3, y - 63) < 19 + wobble(x + y)) },
   { id: 'gole', name: 'Le gole', about: 'due creste di roccia con pochi passi', shape: (t, mode) =>
-    scatter(t, mode, 'roccia', (x, y) => [36, 59].some(cx => Math.abs(x - cx - wobble(y)) < 2) && y % 26 > 6) },
+    scatter(t, mode, 'roccia', (x, y) => [52, 75].some(cx => Math.abs(x - cx - wobble(y)) < 2) && y % 26 > 6) },
   { id: 'selva', name: 'La selva', about: 'foreste fitte tra i due regni', shape: (t, mode) =>
-    scatter(t, mode, 'bosco', (x, y) => x > 28 && x < 66 && Math.sin(x / 4) + Math.cos(y / 5) > .5) },
+    scatter(t, mode, 'bosco', (x, y) => x > 44 && x < 82 && Math.sin(x / 4) + Math.cos(y / 5) > .5) },
 ]
 
 export function presetTerrain(id: string, mode: Mode, desert: boolean) {

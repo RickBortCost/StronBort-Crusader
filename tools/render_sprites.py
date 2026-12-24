@@ -3,12 +3,18 @@
     pip install bpy pillow        # Python 3.13
     python tools/render_sprites.py [--only nome,nome]
 
-Scrive public/sprites.webp e src/atlas.json.
+Scrive public/sprites*.webp, public/terra-*.webp e src/atlas.json. Materiali, cielo, alberi e
+rocce sono scansioni CC0 di Poly Haven (vedi assets.py); il resto è modellato qui.
+    --shard i/n   rende solo una parte, per lavorare in parallelo (SPRITE_DIR in comune)
+    --pack        impacchetta soltanto
 """
 import json, math, os, random, sys, tempfile
 import bpy
 from mathutils import Vector, Matrix
 from PIL import Image
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import assets
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 K = 1.0                           # una casella è larga 128*K px (2× a schermo)
@@ -17,53 +23,122 @@ ELEV = math.radians(30)
 VIEW = Vector((math.cos(ELEV) / math.sqrt(2), -math.cos(ELEV) / math.sqrt(2), math.sin(ELEV)))
 RIGHT = Vector((1, 1, 0)).normalized()
 UP = VIEW.cross(RIGHT).normalized()
-SAMPLES = 28
-HERO = 1.5                        # i soldati hanno più pixel di tutto il resto
+SAMPLES = 20
+HERO = 1.5                        # più pixel per casella, contro la sfocatura da vicino
 
 # ---------------------------------------------------------------- materiali
 MATS = {}
 
-def mat(name, color, rough=0.85, noise=0.25, scale=14.0, bump=0.3, metal=0.0, stretch=(1, 1, 1), emit=None):
+# materiale -> (scansione, ripetizioni per unità, contrasto, rilievo)
+PHOTO = {
+    'stone': ('rock_08', 1.1, .85, 1.0), 'keep': ('worn_rock_natural_01', 1.0, .9, 1.0), 'rock': ('rock_boulder_dry', .8, .8, 1.0),
+    'gravel': ('gravel_ground_01', 1.0, .9, 1.0), 'dirt': ('brown_mud_02', .9, .8, 1.0),
+    'wood': ('rough_wood', 1.0, .8, .9), 'cut': ('rough_wood', 1.6, .4, .4), 'bark': ('bark_brown_02', 1.6, .8, 1.0),
+    'plaster': ('white_rough_plaster', .7, .55, .6), 'thatch': ('reed_roof_03', 1.3, .9, 1.0),
+    'tile': ('worn_rock_natural_01', 1.4, .9, .8), 'cloth': ('rough_linen', 2.6, .8, .7), 'hides': ('brown_leather', 1.2, .9, .8),
+    'leather': ('brown_leather', 2.2, .8, .7), 'boot': ('brown_leather', 2.2, .8, .7), 'shield': ('rough_wood', 1.6, .5, .5),
+    'steel': ('rust_coarse_01', 1.5, .7, .25), 'plate': ('rust_coarse_01', 1.5, .7, .25), 'iron': ('rust_coarse_01', 1.5, .9, .4),
+}
+WORN = ('stone', 'keep', 'wood', 'tile', 'plaster', 'dirt', 'thatch', 'cloth', 'boot', 'hose')
+IMAGES = {}
+
+def picture(path, colour=True):
+    if path not in IMAGES:
+        im = bpy.data.images.load(path)
+        if not colour:
+            im.colorspace_settings.name = 'Non-Color'
+        im['mean'] = Image.open(path).convert('L').resize((1, 1), Image.BOX).getpixel((0, 0)) / 255
+        IMAGES[path] = im
+    return IMAGES[path]
+
+def mat(name, color, rough=0.85, noise=0.25, scale=14.0, bump=0.3, metal=0.0, stretch=(1, 1, 1), emit=None, turn=None):
     if name in MATS:
         return MATS[name]
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
+    new, join = nt.nodes.new, nt.links.new
     bsdf = nt.nodes['Principled BSDF']
-    bsdf.inputs['Roughness'].default_value = rough
     bsdf.inputs['Metallic'].default_value = metal
-    geo = nt.nodes.new('ShaderNodeNewGeometry')
-    mapping = nt.nodes.new('ShaderNodeMapping')
-    mapping.inputs['Scale'].default_value = stretch
-    nt.links.new(geo.outputs['Position'], mapping.inputs['Vector'])
-    tex = nt.nodes.new('ShaderNodeTexNoise')
-    tex.inputs['Scale'].default_value = scale
-    tex.inputs['Detail'].default_value = 8
-    tex.inputs['Roughness'].default_value = 0.65
-    nt.links.new(mapping.outputs['Vector'], tex.inputs['Vector'])
-    ramp = nt.nodes.new('ShaderNodeValToRGB')
+    # coordinate dell'oggetto: la trama lo segue quando si muove; il colore dell'oggetto la sposta da un concio all'altro
+    where, info, shift = new('ShaderNodeTexCoord'), new('ShaderNodeObjectInfo'), new('ShaderNodeVectorMath')
+    join(where.outputs['Object'], shift.inputs[0])
+    join(info.outputs['Color'], shift.inputs[1])
+    mapping = new('ShaderNodeMapping')
+    if turn:
+        mapping.inputs['Rotation'].default_value = turn
+    join(shift.outputs['Vector'], mapping.inputs['Vector'])
+    photo = next((v for k, v in PHOTO.items() if name.startswith(k)), None)
     lin = [srgb(c) for c in color]
-    ramp.color_ramp.elements[0].position = 0.3
-    ramp.color_ramp.elements[0].color = (*[c * (1 - noise) for c in lin], 1)
-    ramp.color_ramp.elements[1].position = 0.7
-    ramp.color_ramp.elements[1].color = (*[min(1, c * (1 + noise)) for c in lin], 1)
-    nt.links.new(tex.outputs['Fac'], ramp.inputs['Fac'])
-    colour = ramp.outputs['Color']
-    if name.startswith(('stone', 'keep', 'wood', 'tile', 'plaster', 'dirt', 'cap', 'brick')):
-        colour = weather(nt, geo, colour)
-    nt.links.new(colour, bsdf.inputs['Base Color'])
-    b = nt.nodes.new('ShaderNodeBump')
-    b.inputs['Strength'].default_value = bump
-    b.inputs['Distance'].default_value = 0.05
-    nt.links.new(tex.outputs['Fac'], b.inputs['Height'])
-    nt.links.new(b.outputs['Normal'], bsdf.inputs['Normal'])
+    if photo:
+        source, repeat, contrast, relief = photo
+        mapping.inputs['Scale'].default_value = (repeat,) * 3
+        diffuse, height = assets.texture(source)
+        def image(path, colour):
+            n = new('ShaderNodeTexImage')
+            n.image = picture(path, colour)
+            n.projection, n.projection_blend = 'BOX', .25
+            join(mapping.outputs['Vector'], n.inputs['Vector'])
+            return n.outputs['Color']
+        shot = image(diffuse, True)
+        # la scansione dà le variazioni, `color` la tinta media
+        grey = new('ShaderNodeRGBToBW')
+        join(shot, grey.inputs['Color'])
+        ratio = new('ShaderNodeMath')
+        ratio.operation = 'MULTIPLY_ADD'
+        join(grey.outputs['Val'], ratio.inputs[0])
+        ratio.inputs[1].default_value = contrast / srgb(picture(diffuse)['mean'] * 255)
+        ratio.inputs[2].default_value = 1 - contrast
+        tint = new('ShaderNodeVectorMath')
+        tint.operation = 'SCALE'
+        tint.inputs[0].default_value = lin
+        join(ratio.outputs['Value'], tint.inputs['Scale'])
+        colour, fac, strength = tint.outputs['Vector'], image(height or diffuse, False), relief
+    else:
+        mapping.inputs['Scale'].default_value = stretch
+        tex = new('ShaderNodeTexNoise')
+        tex.inputs['Scale'].default_value = scale
+        tex.inputs['Detail'].default_value = 8
+        tex.inputs['Roughness'].default_value = 0.65
+        join(mapping.outputs['Vector'], tex.inputs['Vector'])
+        ramp = new('ShaderNodeValToRGB')
+        ramp.color_ramp.elements[0].position = 0.3
+        ramp.color_ramp.elements[0].color = (*[c * (1 - noise) for c in lin], 1)
+        ramp.color_ramp.elements[1].position = 0.7
+        ramp.color_ramp.elements[1].color = (*[min(1, c * (1 + noise)) for c in lin], 1)
+        join(tex.outputs['Fac'], ramp.inputs['Fac'])
+        colour, fac, strength = ramp.outputs['Color'], tex.outputs['Fac'], bump
+    if name.startswith(WORN):
+        colour = weather(nt, new('ShaderNodeNewGeometry'), colour, name.startswith(('cloth', 'boot', 'hose')))
+    join(colour, bsdf.inputs['Base Color'])
+    if metal:                                  # graffi e ossido: non riflette tutto allo stesso modo
+        spread = new('ShaderNodeMapRange')
+        join(fac, spread.inputs['Value'])
+        spread.inputs['To Min'].default_value, spread.inputs['To Max'].default_value = rough - .12, min(1, rough + .3)
+        join(spread.outputs['Result'], bsdf.inputs['Roughness'])
+    else:
+        bsdf.inputs['Roughness'].default_value = rough
+    b = new('ShaderNodeBump')
+    b.inputs['Strength'].default_value = strength
+    b.inputs['Distance'].default_value = 0.03
+    join(fac, b.inputs['Height'])
+    if name.startswith('cloth'):               # pieghe verticali della stoffa
+        folds, fold = new('ShaderNodeTexNoise'), new('ShaderNodeBump')
+        squash = new('ShaderNodeMapping')
+        squash.inputs['Scale'].default_value = (26, 26, 5)
+        join(where.outputs['Object'], squash.inputs['Vector'])
+        join(squash.outputs['Vector'], folds.inputs['Vector'])
+        fold.inputs['Strength'].default_value, fold.inputs['Distance'].default_value = .8, .03
+        join(folds.outputs['Fac'], fold.inputs['Height'])
+        join(fold.outputs['Normal'], b.inputs['Normal'])
+    join(b.outputs['Normal'], bsdf.inputs['Normal'])
     if emit:
         bsdf.inputs['Emission Color'].default_value = (*[srgb(c) for c in emit], 1)
-        bsdf.inputs['Emission Strength'].default_value = 1.5
+        bsdf.inputs['Emission Strength'].default_value = 1.2 if name == 'brace' else .45
     MATS[name] = m
     return m
 
-def weather(nt, geo, colour):
+def weather(nt, geo, colour, worn=False):
     """Sporco a chiazze, più scuro e umido vicino a terra."""
     def remap(source, lo, hi, a, b):
         r = nt.nodes.new('ShaderNodeMapRange')
@@ -78,13 +153,50 @@ def weather(nt, geo, colour):
         nt.links.new(factor, m.inputs['Scale'])
         return m.outputs['Vector']
     grime = nt.nodes.new('ShaderNodeTexNoise')
-    grime.inputs['Scale'].default_value = 2.6
+    grime.inputs['Scale'].default_value = 12 if worn else 2.6
     grime.inputs['Detail'].default_value = 6
     nt.links.new(geo.outputs['Position'], grime.inputs['Vector'])
     split = nt.nodes.new('ShaderNodeSeparateXYZ')
     nt.links.new(geo.outputs['Position'], split.inputs['Vector'])
-    colour = times(colour, remap(grime.outputs['Fac'], .35, .68, .68, 1.12))
-    return times(colour, remap(split.outputs['Z'], 0.0, 0.34, .68, 1.0))
+    colour = times(colour, remap(grime.outputs['Fac'], .35, .68, .62, 1.12))
+    return times(colour, remap(split.outputs['Z'], 0.0, .2 if worn else .34, .55, 1.0))
+
+def water():
+    """Acqua scura e ferma, che riflette il cielo."""
+    if 'water' not in MATS:
+        m = MATS['water'] = bpy.data.materials.new('water')
+        m.use_nodes = True
+        nt = m.node_tree
+        bsdf = nt.nodes['Principled BSDF']
+        bsdf.inputs['Base Color'].default_value = (.012, .024, .022, 1)
+        bsdf.inputs['Roughness'].default_value = .09
+        where, tex, b = nt.nodes.new('ShaderNodeNewGeometry'), nt.nodes.new('ShaderNodeTexImage'), nt.nodes.new('ShaderNodeBump')
+        tex.image = ripples()
+        scale = nt.nodes.new('ShaderNodeMapping')
+        scale.inputs['Scale'].default_value = (1 / 4,) * 3
+        nt.links.new(where.outputs['Position'], scale.inputs['Vector'])
+        nt.links.new(scale.outputs['Vector'], tex.inputs['Vector'])
+        nt.links.new(tex.outputs['Color'], b.inputs['Height'])
+        b.inputs['Strength'].default_value, b.inputs['Distance'].default_value = .5, .05
+        nt.links.new(b.outputs['Normal'], bsdf.inputs['Normal'])
+    return MATS['water']
+
+def ripples(n=512):
+    """Onde che si ripetono senza giunture: somma di sinusoidi con periodo intero."""
+    import numpy as np
+    rng = np.random.default_rng(4)
+    y, x = np.mgrid[0:n, 0:n] / n * math.tau
+    h = np.zeros((n, n))
+    for _ in range(70):
+        kx, ky = rng.integers(-22, 23, 2)
+        k = math.hypot(kx, ky)
+        if k > 2:
+            h += np.sin(kx * x + ky * y + rng.uniform(0, math.tau)) / k ** 1.1
+    h = (h - h.min()) / (h.max() - h.min())
+    im = bpy.data.images.new('ripples', n, n, float_buffer=True)
+    im.colorspace_settings.name = 'Non-Color'
+    im.pixels.foreach_set(np.stack([h, h, h, np.ones_like(h)], -1).astype('f').ravel())
+    return im
 
 def srgb(c):
     c /= 255
@@ -92,45 +204,73 @@ def srgb(c):
 
 def stone(i=None):
     i = random.randrange(5) if i is None else i
-    cols = [(152, 142, 124), (136, 128, 112), (166, 155, 134), (125, 119, 107), (148, 136, 114)]
-    return mat(f'stone{i}', cols[i], noise=0.35, scale=11, bump=0.8)
+    cols = [(140, 132, 118), (120, 114, 103), (156, 147, 131), (108, 104, 96), (132, 122, 105)]
+    return mat(f'stone{i}', cols[i], rough=.92)
 
 def keepstone():
     i = random.randrange(4)
-    cols = [(184, 164, 128), (170, 150, 115), (196, 176, 140), (158, 140, 108)]
-    return mat(f'keep{i}', cols[i], noise=0.3, scale=11, bump=0.7)
+    cols = [(166, 150, 122), (150, 135, 109), (178, 162, 133), (138, 124, 100)]
+    return mat(f'keep{i}', cols[i], rough=.92)
 
+WOODS = [(100, 80, 60), (80, 63, 47), (116, 95, 72)]
 def wood(i=None):
     i = random.randrange(3) if i is None else i
-    cols = [(122, 84, 50), (102, 70, 42), (140, 100, 62)]
-    return mat(f'wood{i}', cols[i], noise=0.45, scale=6, bump=0.6, stretch=(6, 6, 0.6))
+    cols = WOODS
+    return mat(f'wood{i}', cols[i], rough=.82)
+
+def along(m, axis):
+    """Lo stesso legno con la venatura lungo x o y (di suo è lungo z)."""
+    if not m.name.startswith('wood') or axis == 'z' or m.name.endswith(('x', 'y')):
+        return m
+    i = int(m.name[4])
+    cols = WOODS
+    return mat(m.name[:5] + axis, cols[i], rough=.82, turn=(0, math.pi / 2, 0) if axis == 'x' else (math.pi / 2, 0, 0))
 
 def tile(base):
-    i = random.randrange(4)
-    k = [0.85, 1.0, 1.12, 0.94][i]
-    return mat(f'tile{base}{i}', tuple(min(255, c * k) for c in base), rough=0.75, noise=0.25, scale=20)
+    i = random.randrange(5)
+    k = [0.72, 1.0, 1.15, 0.88, 0.8][i]
+    kind = 'thatch' if base == THATCH else 'tile'
+    return mat(f'{kind}{base}{i}', tuple(min(255, c * k) for c in base), rough=0.9)
 
-TERRACOTTA, SLATE, THATCH = (158, 78, 52), (84, 72, 96), (168, 134, 72)
-def plaster(): return mat('plaster', (214, 196, 160), noise=0.15, scale=7, bump=0.4)
-def dark(): return mat('dark', (28, 21, 15), rough=1, noise=0.1)
-def iron(): return mat('iron', (130, 132, 136), rough=0.4, metal=0.9, noise=0.2)
-def steel(): return mat('steel', (200, 204, 210), rough=0.3, metal=0.9, noise=0.1)
-def skin(i=0): return mat(f'skin{i}', [(206, 154, 118), (188, 132, 96), (224, 174, 138)][i], rough=0.55, noise=0.14, scale=45, bump=0.2)
-def dirt(): return mat('dirt', (108, 82, 54), noise=0.4, scale=9, bump=0.8)
-def cloth(name, c): return mat('cloth' + name, c, rough=0.92, noise=0.3, scale=55, bump=0.6)
+TERRACOTTA, SLATE, THATCH = (118, 78, 58), (82, 82, 88), (138, 118, 82)
+def plaster(): return mat('plaster', (188, 176, 150), rough=.95)
+def dark(): return mat('dark', (22, 18, 14), rough=1, noise=0.1)
+def iron(): return mat('iron', (92, 90, 88), rough=0.5, metal=0.85)
+def steel(): return mat('steel', (118, 119, 121), rough=0.42, metal=1.0)
+def skin(i=0): return mat(f'skin{i}', [(160, 112, 84), (138, 92, 66), (172, 124, 96)][i], rough=0.6, noise=0.14, scale=45, bump=0.15)
+def dirt(): return mat('dirt', (96, 78, 58), rough=1)
+def cloth(name, c):
+    """Tinte vegetali: spente e un po' scure."""
+    grey = sum(c) / 3
+    return mat('cloth' + name, tuple((grey + (v - grey) * .72) * .86 for v in c), rough=0.95)
 
 # ---------------------------------------------------------------- forme
 MESHES = {}
 OBJS = []
+LOOSE = []                         # mesh usate da un solo sprite
+LIVE = False                       # sta rendendo un personaggio
+STATIC = True
 
 def link(mesh, m, loc, rot=(0, 0, 0), scale=(1, 1, 1)):
+    """Le misure finiscono nella mesh, non nell'oggetto: così la trama non si stira."""
+    if tuple(scale) != (1, 1, 1):
+        key = (mesh.name, *(round(v, 4) for v in scale))
+        if key not in MESHES:
+            sized = mesh.copy()
+            sized.transform(Matrix.Diagonal((*scale, 1)))
+            MESHES[key] = sized
+        mesh = MESHES[key]
     o = bpy.data.objects.new('o', mesh)
     bpy.context.collection.objects.link(o)
-    o.location, o.rotation_euler, o.scale = loc, rot, scale
+    o.location, o.rotation_euler = loc, rot
     if not mesh.materials:
         mesh.materials.append(m)
     o.material_slots[0].link = 'OBJECT'
     o.material_slots[0].material = m
+    if STATIC:                                 # da fermo ogni pezzo mostra un punto diverso della scansione
+        o.color = (random.random() * 5, random.random() * 5, random.random() * 5, 1)
+    else:
+        o.color = (0, 0, 0, 1)
     OBJS.append(o)
     return o
 
@@ -157,7 +297,8 @@ def box(x, y, z, sx, sy, sz, m, rot=(0, 0, 0), bevel=0.012):
             bm.to_mesh(me)
             bm.free()
         MESHES[key] = me
-    return link(MESHES[key], m, (x, y, z + sz / 2), rot)
+    longest = max((sx, 'x'), (sy, 'y'), (sz, 'z'))[1]
+    return link(MESHES[key], along(m, longest), (x, y, z + sz / 2), rot)
 
 def prim(kind, m, loc, scale=(1, 1, 1), rot=(0, 0, 0), smooth=True, **kw):
     key = (kind, tuple(sorted(kw.items())), smooth)
@@ -188,6 +329,30 @@ def poly3(pts, m, thick=0.0):
     return link(me, m, (0, 0, 0))
 
 # ---------------------------------------------------------------- elementi
+def pad(x, y, half, m, soft=.13):
+    """Piazzola di terra col bordo sfrangiato, che sfuma nel prato."""
+    nt = m.node_tree
+    if 'fade' not in nt.nodes:
+        new, join = nt.nodes.new, nt.links.new
+        fade, where, size, xyz, top = new('ShaderNodeMapRange'), new('ShaderNodeTexCoord'), new('ShaderNodeVectorMath'), new('ShaderNodeSeparateXYZ'), new('ShaderNodeMath')
+        rag, add = new('ShaderNodeTexNoise'), new('ShaderNodeMath')
+        fade.name = 'fade'
+        size.operation, top.operation = 'ABSOLUTE', 'MAXIMUM'
+        rag.inputs['Scale'].default_value, rag.inputs['Detail'].default_value = 4, 7
+        join(where.outputs['Object'], size.inputs[0])
+        join(where.outputs['Object'], rag.inputs['Vector'])
+        join(size.outputs['Vector'], xyz.inputs['Vector'])
+        join(xyz.outputs['X'], top.inputs[0])
+        join(xyz.outputs['Y'], top.inputs[1])
+        join(top.outputs['Value'], add.inputs[0])
+        join(rag.outputs['Fac'], add.inputs[1])
+        join(add.outputs['Value'], fade.inputs['Value'])
+        fade.inputs['From Min'].default_value, fade.inputs['From Max'].default_value = half + .5 - soft * 1.6, half + .5 + soft * .6
+        fade.inputs['To Min'].default_value, fade.inputs['To Max'].default_value = .95, 0
+        join(fade.outputs['Result'], nt.nodes['Principled BSDF'].inputs['Alpha'])
+    r = half + soft
+    return link(mesh_from('pad', [(-r, -r, 0), (r, -r, 0), (r, r, 0), (-r, r, 0)], [(0, 1, 2, 3)]), m, (x, y, .004))
+
 def wall(x0, y0, x1, y1, z0, z1, thick, stonef=None, course=0.11, length=0.22):
     """Muro di conci veri, con giunti sfalsati."""
     stonef = stonef or stone
@@ -255,6 +420,8 @@ def hiproof(x0, y0, x1, y1, z, h, base, rows=11):
                 o = box(c.x, c.y, c.z, width / cnt - 0.008, sl / rows * 1.15, 0.022, tile(base), bevel=0.006)
                 o.location = c
                 o.rotation_euler = rot
+                o.rotation_euler.rotate_axis('X', random.uniform(-.05, .05))
+                o.rotation_euler.rotate_axis('Z', random.uniform(-.05, .05))
         rod(tuple(a), tuple(apex), 0.028, tile(base))
     sphere(cx, cy, z + h + 0.01, 0.05, iron())
 
@@ -278,11 +445,8 @@ def door(x, y, z, w=0.26, h=0.38):
     for k in (0.08, h - 0.09):
         box(x, y - 0.022, z + k, w, 0.012, 0.03, iron())
 
-def tuft(x, y, h=0.12, col=(84, 118, 44)):
-    m = mat(f'leafg{col[0]}', col, noise=0.3)
-    for _ in range(5):
-        dx, dy = random.uniform(-.03, .03), random.uniform(-.03, .03)
-        rod((x, y, 0), (x + dx, y + dy, h * random.uniform(.6, 1)), 0.01, m, 0.001, 4)
+def tuft(x, y, h=0.12, col=None):
+    plant('grass_medium_01', random.randrange(8), x, y, h * 5, random.random() * 6)
 
 def rubble(x, y, r=0.05):
     o = prim('ico_sphere', stone(), (x, y, r * 0.5), (r, r * random.uniform(.7, 1.3), r * .7),
@@ -327,7 +491,7 @@ def m_cappella():
 def bottega(base):
     """Tettoia aperta sul davanti: la base delle officine dei mestieri."""
     cx, cy = .5, -.5
-    box(cx, cy, 0, 1.8, 1.8, .012, dirt(), bevel=0)
+    pad(cx, cy, .92, mat('dirtpad', (96, 78, 58), rough=1))
     shell(cx - .66, cy + .1, cx + .46, cy + .66, 0, .6, t=.09)
     for x in (-.66, .46):
         box(cx + x, cy - .42, 0, .08, .08, .6, wood(0))
@@ -371,7 +535,7 @@ def m_fabbro():
 
 def m_miniera():
     cx, cy = .5, -.5
-    box(cx, cy, 0, 1.8, 1.8, .012, dirt(), bevel=0)
+    pad(cx, cy, .92, mat('dirtpad', (96, 78, 58), rough=1))
     for i in range(46):
         a, r = random.random() * math.tau, random.random() * .55
         rubble(cx - .15 + math.cos(a) * r, cy + .3 + math.sin(a) * r * .7, random.uniform(.12, .26) * (1.2 - r))
@@ -387,7 +551,7 @@ def m_miniera():
 
 def m_fattoria():
     cx, cy = .5, -.5
-    box(cx, cy, 0, 1.8, 1.8, .02, dirt(), bevel=0)
+    pad(cx, cy, .92, mat('dirtpad', (96, 78, 58), rough=1))
     gold = [mat(f'wheat{i}', c, noise=.3, scale=30) for i, c in enumerate(((214, 176, 72), (196, 156, 56), (228, 196, 98)))]
     for i in range(11):
         for j in range(9):
@@ -423,7 +587,7 @@ def m_mulino():
 
 def m_forno():
     cx, cy = .5, -.5
-    box(cx, cy, 0, 1.8, 1.8, .012, dirt(), bevel=0)
+    pad(cx, cy, .92, mat('dirtpad', (96, 78, 58), rough=1))
     shell(cx - .66, cy - .1, cx + .1, cy + .66, 0, .52, t=.09)
     hiproof(cx - .76, cy - .2, cx + .2, cy + .76, .52, .44, TERRACOTTA, rows=7)
     sphere(cx + .3, cy - .34, .06, .36, mat('brick', (164, 92, 62), noise=.5, scale=18, bump=1), .9)
@@ -436,7 +600,7 @@ def m_forno():
 
 def m_mercato():
     cx, cy = .5, -.5
-    box(cx, cy, 0, 1.8, 1.8, .012, dirt(), bevel=0)
+    pad(cx, cy, .92, mat('dirtpad', (96, 78, 58), rough=1))
     stripes = [cloth('red', (172, 52, 44)), cloth('cream', (226, 208, 168)), cloth('blue', (52, 92, 144))]
     for n, (ox, oy) in enumerate(((-.42, .4), (.4, -.36))):
         x, y = cx + ox, cy + oy
@@ -453,16 +617,18 @@ def m_mercato():
     barrel(cx - .4, cy - .7)
 
 def m_giardino():
-    box(0, 0, 0, .94, .94, .03, mat('lawn', (78, 112, 44), noise=.35, scale=20), bevel=0)
-    hedge = mat('hedge', (46, 80, 34), noise=.6, scale=30, bump=1)
-    for x, y, sx, sy in ((0, .4, .9, .09), (0, -.4, .9, .09), (.4, 0, .09, .9), (-.4, 0, .09, .9)):
-        box(x, y, .02, sx, sy, .11, hedge, bevel=.04)
-    cols = [(196, 60, 70), (230, 200, 80), (220, 220, 232), (130, 90, 170)]
-    for i in range(34):
+    box(0, 0, 0, .94, .94, .012, dirt(), bevel=0)
+    for k in range(110):                       # siepe bassa, erba e fiori spontanei
+        edge = k < 80
+        a, b = random.uniform(-.43, .43), random.choice((-.4, .4))
+        x, y = ((a, b) if k % 2 else (b, a)) if edge else (random.uniform(-.32, .32), random.uniform(-.32, .32))
+        plant('grass_medium_02' if edge else 'grass_medium_01', random.randrange(5), x, y, random.uniform(.4, .5), random.random() * 6)
+    cols = [(150, 62, 62), (186, 164, 84), (190, 188, 184), (112, 84, 136)]
+    for i in range(60):
         x, y = random.uniform(-.3, .3), random.uniform(-.3, .3)
         c = cols[i % 4]
-        sphere(x, y, .06, .024, mat(f'fl{c[0]}', c, noise=.1))
-    sphere(0, 0, .2, .13, hedge, 1.2)
+        sphere(x, y, random.uniform(.05, .09), .011, mat(f'fl{c[0]}', c, noise=.1), .6)
+    plant('island_tree_02', 0, 0, 0, .15, 1)
 
 def m_gogna():
     box(0, 0, 0, .8, .8, .03, dirt(), bevel=0)
@@ -485,20 +651,20 @@ def m_palma(seed):
         p = (lean * f * f, lean * .4 * f * f, h * f)
         rod(prev, p, .062 - .022 * f, bark, .05 - .022 * f, 8)
         prev = p
-    greens = [mat(f'palm{i}', c, noise=.35, scale=20) for i, c in enumerate(((78, 112, 46), (96, 130, 52), (64, 96, 40)))]
-    for k in range(9):
-        a = k / 9 * math.tau + random.uniform(-.2, .2)
+    greens = [mat(f'palm{i}', c, noise=.35, scale=20) for i, c in enumerate(((86, 100, 54), (104, 114, 64), (70, 86, 46)))]
+    for k in range(13):
+        a = k / 13 * math.tau + random.uniform(-.2, .2)
         g = random.choice(greens)
         last = prev
-        for j in range(1, 8):
-            t = j / 7
+        for j in range(1, 19):
+            t = j / 18
             r = .5 * t
             q = (prev[0] + math.cos(a) * r, prev[1] + math.sin(a) * r, prev[2] + .2 * math.sin(t * 2.4) - .2 * t * t)
-            rod(last, q, .016, g, .008, 5)
+            rod(last, q, .009, g, .006, 5)
             for side in (-1, 1):
                 b = a + side * 1.05
                 tip = (q[0] + math.cos(b) * .15 * (1.1 - t), q[1] + math.sin(b) * .15 * (1.1 - t), q[2] - .06)
-                rod(q, tip, .022, g, .002, 4)
+                rod(q, (tip[0], tip[1], tip[2] + random.uniform(-.03, .03)), .009, g, .001, 4)
             last = q
     for i in range(4):
         sphere(prev[0] + random.uniform(-.05, .05), prev[1] + random.uniform(-.05, .05), prev[2] - .06, .034, mat('dates', (168, 100, 40)))
@@ -537,7 +703,7 @@ def m_porta(axis):
 
 def banner_pole(x, y, z, h=0.55):
     rod((x, y, z), (x, y, z + h), 0.017, wood(1))
-    sphere(x, y, z + h, 0.028, mat('gold', (212, 170, 70), rough=.35, metal=.9))
+    sphere(x, y, z + h, 0.028, mat('gold', (112, 88, 48), rough=.5, metal=.85))
 
 def m_torre():
     # impronta 2x2: più larga e più alta di una casa, con spazio per la balista
@@ -583,7 +749,7 @@ def m_casa():
 
 def m_boscaiolo():
     cx, cy = .5, -.5
-    box(cx, cy, 0, 1.8, 1.8, .012, dirt(), bevel=0)
+    pad(cx, cy, .92, mat('dirtpad', (96, 78, 58), rough=1))
     for k in range(6):                       # pareti di tronchi
         z = .06 + k * .095
         rod((cx - .76, cy - .25, z), (cx + .2, cy - .25, z), .05, wood(k % 3))
@@ -607,7 +773,7 @@ def m_boscaiolo():
 
 def m_cava():
     cx, cy = .5, -.5
-    box(cx, cy, 0, 1.86, 1.86, .015, mat('gravel', (142, 132, 112), noise=.45, scale=28, bump=1), bevel=0)
+    pad(cx, cy, .94, mat('gravel', (118, 110, 95), rough=1))
     for i in range(3):
         for j in range(3 - i):
             box(cx - .65 + j * .27 + i * .13, cy + .55, i * .19, .25, .34, .185, stone(), bevel=.02)
@@ -626,9 +792,9 @@ def m_cava():
 
 def m_orto():
     cx, cy = .5, -.5
-    box(cx, cy, 0, 1.82, 1.82, .02, dirt(), bevel=0)
-    grain = mat('grain', (214, 170, 66), noise=.3, scale=30)
-    stalk = mat('stalk', (170, 146, 62), noise=.3)
+    pad(cx, cy, .92, mat('dirtpad', (96, 78, 58), rough=1))
+    grain = mat('grain', (166, 136, 78), noise=.3, scale=30)
+    stalk = mat('stalk', (138, 122, 74), noise=.3)
     for i in range(7):
         y = cy - .7 + i * .233
         box(cx, y, .015, 1.62, .1, .03, dirt())
@@ -657,7 +823,7 @@ def m_caserma():
         box(cx - math.cos(a) * .24, cy - .77, .47 + math.sin(a) * .13, .09, .06, .08, stone(2), (0, a - math.pi / 2, 0))
     for s in (-.4, .4):
         window('x', cx + .77, cy + s, .34, .09, .22)
-    red = cloth('purple', (118, 66, 128))
+    red = cloth('purple', (84, 56, 92))
     for s in (-.5, .5):
         box(cx + s, cy - .775, .2, .2, .02, .38, red, bevel=0)
         rod((cx + s - .13, cy - .79, .59), (cx + s + .13, cy - .79, .59), .016, wood(1))
@@ -698,61 +864,194 @@ def m_rocca():
         box(cx - math.cos(a) * .29, cy - 1.19, .68 + math.sin(a) * .16, .1, .07, .09, stone(2), (0, a - math.pi / 2, 0))
     for i in range(3):
         box(cx, cy - 1.5 - i * .08 + .08, 0, .66, .09, .18 - i * .06, stone(2))
-    red = cloth('orange', (196, 82, 34))
+    red = cloth('orange', (124, 50, 36))
     for s in (-.34, .34):
         box(cx + s * 1.6, cy - 1.165, .36, .18, .015, .46, red, bevel=0)
     banner_pole(cx, cy, 2.42, .4)
 
 # ---------------------------------------------------------------- natura
+PLANTS = {}
+# scansione -> (saturazione, luminosità)
+GRADE = {'grass_medium_01': (.8, 2.8), 'grass_medium_02': (.8, 1.7), 'fir_sapling_medium': (.75, 1.5), 'island_tree_01': (.8, 1.35),
+         'island_tree_02': (.8, 1.35), 'rock_moss_set_01': (.45, 1.15), 'rock_moss_set_02': (.6, 1.2)}
+
+def grade(m, saturation, value):
+    if m.get('graded'):
+        return
+    m['graded'] = True
+    nt = m.node_tree
+    for n in list(nt.nodes):
+        if n.type == 'BSDF_PRINCIPLED' and n.inputs['Base Color'].links:
+            source = n.inputs['Base Color'].links[0].from_socket
+            fix = nt.nodes.new('ShaderNodeHueSaturation')
+            fix.inputs['Saturation'].default_value, fix.inputs['Value'].default_value = saturation, value
+            nt.links.new(source, fix.inputs['Color'])
+            nt.links.new(fix.outputs['Color'], n.inputs['Base Color'])
+
+def scan(name, part=0):
+    """Mesh scansionata, coi suoi materiali, appoggiata a terra e centrata."""
+    key = (name, part)
+    if key not in PLANTS:
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=assets.model(name))
+        new = [o for o in bpy.data.objects if o not in before]
+        meshes = sorted((o for o in new if o.type == 'MESH'), key=lambda o: o.name)
+        for i, o in enumerate(meshes):
+            me = o.data
+            me.transform(Matrix.LocRotScale(None, o.rotation_quaternion if o.rotation_mode == 'QUATERNION' else o.rotation_euler, o.scale))
+            PLANTS[name, i] = me
+            for m in me.materials:
+                grade(m, *(GRADE.get(name) or (1, 1)))
+        for o in new:
+            bpy.data.objects.remove(o)
+    return PLANTS[key]
+
+def plant(name, part, x, y, size, turn=0.0, z=0.0, squash=1.0):
+    """`size`: unità per metro."""
+    o = bpy.data.objects.new('o', scan(name, part))
+    bpy.context.collection.objects.link(o)
+    o.location, o.rotation_euler, o.scale = (x, y, z), (0, 0, turn), (size, size, size * squash)
+    OBJS.append(o)
+    return o
+
 def m_pino(seed):
     random.seed(100 + seed)
-    h = random.uniform(1.05, 1.4)
-    rod((0, 0, 0), (0, 0, h * .55), .055, mat('bark', (84, 60, 42), noise=.5, scale=9, stretch=(5, 5, .5), bump=1), .03)
-    greens = [mat(f'pine{i}', c, noise=.45, scale=25) for i, c in enumerate(((40, 72, 34), (52, 88, 40), (32, 60, 34)))]
-    tiers = 11
-    for t in range(tiers):
-        f = t / tiers
-        z = .24 + f * (h - .3)
-        r = .36 * (1 - f) + .05
-        n = int(13 * (1 - f)) + 6
-        for i in range(n):
-            a = i / n * math.tau + t * 1.3 + random.uniform(-.2, .2)
-            tip = (math.cos(a) * r * random.uniform(.8, 1.1), math.sin(a) * r * random.uniform(.8, 1.1), z - r * .28)
-            rod((0, 0, z + .1), tip, .065 * (1 - f) + .022, random.choice(greens), .002, 5)
-    rod((0, 0, h - .1), (0, 0, h + .08), .04, greens[1], .001, 6)
+    for k in range(3):                         # più esemplari sovrapposti: chioma fitta
+        plant('fir_sapling_medium', (seed + k) % 3 if k else seed % 3, 0, 0, (.2, .22, .26, .175)[seed] * (1 - k * .06), seed * 1.7 + k * 2.1)
+    undergrowth(6)
 
 def m_quercia(seed):
     random.seed(200 + seed)
-    bark = mat('bark', (84, 60, 42), noise=.5, scale=9, stretch=(5, 5, .5), bump=1)
-    rod((0, 0, 0), (0, 0, .5), .08, bark, .05)
-    greens = [mat(f'oak{i}', c, noise=.3) for i, c in enumerate(((74, 104, 38), (96, 124, 42), (58, 88, 34)))]
-    centres = [(0, 0, .78, .28)] + [(random.uniform(-.24, .24), random.uniform(-.24, .24), random.uniform(.55, .9), .18) for _ in range(5)]
-    for x, y, z, r in centres:
-        rod((0, 0, .35), (x, y, z), .03, bark, .01, 6)
-        for _ in range(int(r * 900)):
-            v = Vector((random.gauss(0, 1), random.gauss(0, 1), random.gauss(0, 1))).normalized() * r * random.uniform(.7, 1.05)
-            prim('ico_sphere', random.choice(greens), (x + v.x, y + v.y, z + v.z), (.045, .03, .014),
-                 (random.random() * 3, random.random() * 3, random.random() * 6), smooth=False, subdivisions=1, radius=1)
+    plant(('island_tree_01', 'island_tree_02')[seed], 0, 0, 0, (.29, .37)[seed], seed * 2.1 + .6)
+    undergrowth(6)
+
+def undergrowth(n, r=.38):
+    for _ in range(n):
+        plant('grass_medium_01', random.randrange(6), random.uniform(-r, r), random.uniform(-r, r), random.uniform(.45, .7), random.random() * 6)
 
 def m_roccia(seed):
     random.seed(300 + seed)
-    import mathutils.noise as N
-    m = mat('rock', (128, 122, 110), noise=.4, scale=6, bump=1)
-    for i in range(4):
-        r = random.uniform(.18, .34) if i else .42
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=1)
-        o = bpy.context.object
-        me = o.data
-        bpy.data.objects.remove(o)
-        off = Vector((seed * 7 + i * 3, i, seed))
-        for v in me.vertices:
-            v.co *= 1 + N.noise(v.co * 1.4 + off) * .55 + N.noise(v.co * 4 + off) * .18
-        ox, oy = (0, 0) if i == 0 else (random.uniform(-.38, .38), random.uniform(-.38, .38))
-        link(me, m, (ox, oy, r * .22), (0, 0, random.random() * 6), (r, r, r * random.uniform(.7, 1.15)))
-    for _ in range(14):
-        rubble(random.uniform(-.48, .48), random.uniform(-.48, .48), random.uniform(.02, .05))
-    for _ in range(5):
-        tuft(random.uniform(-.45, .45), random.uniform(-.45, .45))
+    for i in range(3):
+        x, y = (0, 0) if i == 0 else (random.uniform(-.34, .34), random.uniform(-.34, .34))
+        plant('rock_moss_set_02', (seed * 2 + i) % 7, x, y, random.uniform(.42, .5) if i == 0 else random.uniform(.2, .32),
+              random.random() * 6, -.02, 1.2)
+    for _ in range(16):
+        rubble(random.uniform(-.46, .46), random.uniform(-.46, .46), random.uniform(.012, .04))
+    undergrowth(4, .45)
+
+def m_cespuglio(seed):
+    random.seed(400 + seed)
+    for _ in range(9 + seed * 3):
+        plant('grass_medium_02', random.randrange(1, 5), random.gauss(0, .11), random.gauss(0, .11), random.uniform(.45, .75), random.random() * 6)
+
+def m_canna(seed):
+    random.seed(500 + seed)
+    for _ in range(16):
+        plant('grass_medium_02', random.randrange(2, 5), random.gauss(0, .1), random.gauss(0, .07), random.uniform(.7, 1.0), random.random() * 6, squash=1.5)
+
+# ---------------------------------------------------------------- fossati e campo
+def m_fossato(mask):
+    """Canale d'acqua fra argini di terra e sassi; i bit di `mask` dicono dove prosegue."""
+    random.seed(600 + mask)
+    poly3([(-.5, -.5, .004), (.5, -.5, .004), (.5, .5, .004), (-.5, .5, .004)], water())
+    sides = ((-1, 0), (0, 1), (1, 0), (0, -1))
+    for i, (dx, dy) in enumerate(sides):
+        if mask & (1 << i):
+            continue
+        for k in range(26):
+            along_, off = random.uniform(-.5, .5), random.uniform(.36, .5)
+            r = random.uniform(.03, .06)
+            x, y = (dx * off, along_) if dx else (along_, dy * off)
+            prim('ico_sphere', dirt() if k % 4 else stone(), (x, y, .0), (r * 1.3, r * 1.3, r * .75),
+                 (0, 0, random.random() * 6), subdivisions=2, radius=1)
+        for _ in range(3):
+            along_ = random.uniform(-.45, .45)
+            plant('grass_medium_01', random.randrange(6), dx * .46 if dx else along_, dy * .46 if dy else along_, random.uniform(.3, .5), random.random() * 6, .02)
+
+def m_ponte(mask):
+    """Tavolato sul canale; con il bit 16 è alzato. L'asse segue il canale."""
+    m_fossato(mask & 15)
+    across = bool(mask & 5)                    # il canale corre lungo x: si attraversa lungo y
+    def lay(o, p, z, l, w, h, m):              # o: lungo il passaggio, p: di traverso
+        return box(*((p, o) if across else (o, p)), z, *((w, l) if across else (l, w)), h, m, bevel=.006)
+    if mask & 16:
+        edge = .42 if across else -.42
+        for i in range(6):
+            lay(edge, -.35 + i * .14, .02, .05, .13, .72, wood(i % 3))
+        for z in (.12, .4, .66):
+            lay(edge - (.03 if across else -.03), 0, z, .02, .86, .04, iron())
+        for p in (-.46, .46):
+            lay(edge, p, 0, .1, .08, .9, wood(1))
+    else:
+        for p in (-.3, .3):
+            lay(0, p, .02, 1.02, .08, .05, wood(1))
+        for i in range(9):
+            lay(-.45 + i * .1125, 0, .07, .105, .86, .03, wood(i % 3))
+        for p in (-.38, .38):
+            lay(0, p, .1, 1.0, .02, .012, iron())
+
+def m_campo():
+    """Terra battuta e steccato intorno alle cinque caselle."""
+    pad(2, -2, 2.75, mat('dirtcampo', (118, 98, 72), rough=1), .2)
+    for i in range(11):
+        for x, y in ((-.5 + i * .5, .5), (-.5 + i * .5, -4.5), (-.5, .5 - i * .5), (4.5, .5 - i * .5)):
+            rod((x, y, 0), (x + random.uniform(-.02, .02), y, random.uniform(.2, .26)), .026, wood(i % 3))
+            if i < 10 and i not in (4, 5):
+                horizontal = y in (.5, -4.5)
+                rod((x, y, .15), (x + (.5 if horizontal else 0), y - (0 if horizontal else .5), .16), .014, wood((i + 1) % 3))
+    for _ in range(60):
+        rubble(random.uniform(-.3, 4.3), random.uniform(-4.3, .3), random.uniform(.008, .02))
+
+# ---------------------------------------------------------------- terreno
+GROUND = 12        # caselle prima che la lastra si ripeta
+# nome -> (scansione, tinta, contrasto, ciuffi per casella, modello dei ciuffi, sassi per casella)
+SOILS = {
+    'erba': ('grass_ground', (74, 78, 44), 1.0, 150, 'grass_medium_01', .4),
+    'secca': ('withered_grass', (134, 118, 82), .9, 34, 'grass_medium_02', .8),
+    'bosco': ('mud_forest', (76, 62, 44), .8, 12, 'grass_medium_01', .6),
+    'sabbia': ('sand_01', (166, 142, 106), .9, 0, None, .5),
+    'roccia': ('rocks_ground_02', (100, 94, 82), .9, 3, 'grass_medium_02', 7),
+    'acqua': None,
+}
+SHADE = {'secca': .78, 'bosco': .74, 'sabbia': .9}      # correzione della luce, in fase di impacchettamento
+def soil(name):
+    """Lastra di terreno ripetibile: tutto ciò che esce da un lato rientra dall'altro."""
+    random.seed(sum(map(ord, name)))
+    big = [(-20, -20, 0), (20, -20, 0), (20, 20, 0), (-20, 20, 0)]
+    if SOILS[name] is None:
+        poly3(big, water())
+        return
+    source, tint, contrast, tufts, blades, stones = SOILS[name]
+    PHOTO['soil' + name] = (source, 1 / 4, contrast, 1.0)
+    o = poly3(big, mat('soil' + name, tint, rough=1))
+    o.color = (0, 0, 0, 1)
+    def everywhere(make):
+        x, y, state = random.uniform(0, GROUND), random.uniform(0, GROUND), random.getstate()
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1):
+                px, py = x + i * GROUND - GROUND / 2, y + j * GROUND - GROUND / 2
+                # solo ciò che la camera può vedere
+                if abs((px + py) / 2) < GROUND * .54 and abs((px - py) / 2) < GROUND * .54:
+                    random.setstate(state)
+                    make(px, py)
+        random.seed(hash((state[1][0], x, y)))
+    for _ in range(int(tufts * GROUND ** 2)):
+        everywhere(lambda x, y: plant(blades, random.randrange(4 if blades.endswith('2') else 8), x, y, random.uniform(.3, .55), random.random() * 6))
+    for _ in range(int(stones * GROUND ** 2)):
+        everywhere(lambda x, y: rubble(x, y, random.uniform(.008, .03 if stones < 2 else .06)))
+
+def ground(name, path):
+    """Un periodo esatto della lastra vista dalla camera del gioco: due rombi in un rettangolo."""
+    global STATIC
+    STATIC = False
+    clear()
+    bpy.data.objects['ground'].hide_render = True
+    soil(name)
+    w, h = round(128 * GROUND), round(64 * GROUND)
+    render(path, w, h, w / 2, h / 2, 1.0)
+    bpy.data.objects['ground'].hide_render = False
+    clear()
+    STATIC = True
 
 # ---------------------------------------------------------------- persone
 def capsule(a, b, r, m, r2=None, verts=14):
@@ -766,6 +1065,23 @@ def capsule(a, b, r, m, r2=None, verts=14):
     sphere(*a, r, m)
     sphere(*b, r2, m)
 
+def skirt_mesh(top, low, r1, r2, m, drift=0.0, folds=8):
+    """Tessuto che cade dalla vita, con pieghe che si aprono verso l'orlo."""
+    n, rows = 48, 7
+    verts, faces = [], []
+    for j in range(rows):
+        f = j / (rows - 1)
+        for i in range(n):
+            a = i / n * math.tau
+            r = r1 + (r2 - r1) * f ** .8 + math.sin(a * folds + 1.3 * math.sin(a * 2)) * .017 * f
+            verts.append((math.cos(a) * r * .92 + drift * f, math.sin(a) * r, top + (low - top) * f + math.sin(a * 3) * .006 * f))
+    for j in range(rows - 1):
+        for i in range(n):
+            k = (i + 1) % n
+            faces.append((j * n + i, j * n + k, (j + 1) * n + k, (j + 1) * n + i))
+    faces += [tuple(range(n)), tuple(reversed(range((rows - 1) * n, rows * n)))]
+    return link(mesh_from('skirt', verts, faces), m, (0, 0, 0))
+
 def cloak(x, z, m, sway):
     """Mantello che scende dalle spalle, a pieghe."""
     top = [(x - .085, y, z + .52) for y in (-.09, -.045, 0, .045, .09)]
@@ -777,10 +1093,10 @@ def face(head, tone, beard=None, hair=None):
     x, y, z = head
     capsule((x - .004, y, z - .085), (x, y, z - .045), .026, skin(tone))          # collo
     sphere(x, y, z, .06, skin(tone), 1.12)
-    sphere(x + .06, y, z - .006, .012, skin(tone), 1.3)                           # naso
+    capsule((x + .05, y, z + .012), (x + .063, y, z - .01), .006, skin(tone), .0095)  # naso
     for s in (-.022, .022):
-        sphere(x + .053, y + s, z + .011, .0075, dark())
-        rod((x + .056, y + s - .014, z + .026), (x + .056, y + s + .014, z + .028), .0042, mat('brow', (70, 46, 30)))
+        sphere(x + .0535, y + s, z + .009, .0055, dark())
+        rod((x + .056, y + s - .014, z + .026), (x + .056, y + s + .014, z + .028), .003, mat('brow', (70, 46, 30)))
         sphere(x - .004, y + s * 2.75, z, .013, skin(tone), 1.4)                  # orecchie
     rod((x + .055, y - .016, z - .032), (x + .055, y + .016, z - .032), .0035, mat('lips', (140, 80, 68)))
     if hair:
@@ -790,10 +1106,88 @@ def face(head, tone, beard=None, hair=None):
         sphere(x + .028, y, z - .047, .034, m, 1.15)
         rod((x + .058, y - .022, z - .022), (x + .058, y + .022, z - .022), .007, m)
 
+SOFT = ('cloth', 'hose', 'skin', 'mail', 'leather', 'boot', 'hide', 'mane', 'fur', 'beard', 'hair')
+
+def creases():
+    if 'creases' not in bpy.data.textures:
+        t = bpy.data.textures.new('creases', 'CLOUDS')
+        t.noise_scale, t.noise_depth = .045, 2
+    return bpy.data.textures['creases']
+
+def sculpt(start, bend=None, voxel=.0075):
+    """Fonde i pezzi morbidi dello stesso materiale in una superficie continua, come scolpita.
+
+    `bend` sposta ogni vertice: serve a dare al corpo proporzioni vere."""
+    import numpy as np
+    parts, soft = OBJS[start:], {}
+    del OBJS[start:]
+    for o in parts:
+        m, me = o.material_slots[0].material, o.data.copy()
+        me.transform(o.matrix_basis)
+        if bend:
+            co = np.empty(len(me.vertices) * 3, 'f')
+            me.vertices.foreach_get('co', co)
+            me.vertices.foreach_set('co', bend(co.reshape(-1, 3), o).astype('f').ravel())
+        bpy.data.objects.remove(o)
+        n = bpy.data.objects.new('o', me)
+        n.color = (0, 0, 0, 1)
+        n.material_slots[0].link = 'OBJECT'
+        n.material_slots[0].material = m
+        bpy.context.collection.objects.link(n)
+        if m.name.startswith(SOFT) and len(me.polygons) > 8:
+            soft.setdefault(m.name, []).append(n)
+        else:
+            OBJS.append(n)
+            LOOSE.append(me)
+    import bmesh
+    for name, group in soft.items():
+        bm = bmesh.new()
+        for o in group:
+            bm.from_mesh(o.data)
+            LOOSE.append(o.data)
+            bpy.data.objects.remove(o)
+        # i tubi degli arti sono aperti: il volume ha bisogno di pezzi chiusi
+        bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary])
+        me = bpy.data.meshes.new('soft')
+        bm.to_mesh(me)
+        bm.free()
+        o = bpy.data.objects.new('o', me)
+        o.color = (0, 0, 0, 1)
+        me.materials.append(MATS[name])
+        bpy.context.collection.objects.link(o)
+        r = o.modifiers.new('r', 'REMESH')
+        r.mode, r.voxel_size, r.use_smooth_shade = 'VOXEL', voxel, True
+        k = o.modifiers.new('s', 'SMOOTH')
+        k.factor, k.iterations = .5, 3 if name.startswith(('skin', 'beard', 'hair')) else 5
+        if name.startswith(('cloth', 'hose', 'fur', 'beard', 'hair', 'mane')):
+            wrinkle = o.modifiers.new('d', 'DISPLACE')
+            wrinkle.texture, wrinkle.strength, wrinkle.mid_level = creases(), .022, .5
+        OBJS.append(o)
+        LOOSE.append(me)
+
+def anatomy(head, z):
+    """Da figurina a uomo: testa più piccola, gambe più lunghe, spalle più strette."""
+    import numpy as np
+    neck = .545 + z
+    def bend(co, o):
+        x, y, h = co[:, 0].copy(), co[:, 1].copy(), co[:, 2].copy()
+        near = np.clip((.17 - np.hypot(x - head[0], y)) / .05, 0, 1) * np.clip((h - neck + .03) / .03, 0, 1)
+        k = 1 - .27 * near
+        x, y, h2 = head[0] + (x - head[0]) * k, y * k, neck + (h - neck) * k
+        h = np.where(near > 0, h2, h)
+        h = np.where(h < .32, h * 1.34, h + .1088 + np.clip(h - .32, 0, .2) * .1)
+        return np.stack([x * .95, y * .87, h], -1) * .93
+    return bend
+
 def person(kind, pose, phase=0.0, mounted=False, carry=None):
+    start = len(OBJS)
+    head = figure(kind, pose, phase, mounted, carry)
+    sculpt(start, anatomy(head, head[2] - .605))
+
+def figure(kind, pose, phase=0.0, mounted=False, carry=None):
     """Figura rivolta verso +x. pose: idle | walk | attack | work."""
     tunic = {'arciere': (58, 98, 60), 'lanciere': (52, 76, 132), 'predone': (142, 44, 32), 'operaio': (130, 100, 70),
-             'balestriere': (104, 112, 54), 'picchiere': (40, 108, 124), 'spadaccino': (74, 78, 96), 'cavaliere': (44, 62, 150),
+             'balestriere': (104, 112, 54), 'picchiere': (40, 108, 124), 'spadaccino': (168, 158, 136), 'cavaliere': (46, 58, 112),
              'fromboliere': (150, 92, 44), 'incursore': (128, 36, 40), 'bruto': (92, 48, 36),
              'uomo': (142, 108, 66), 'donna': (132, 66, 58), 'geniere': (96, 88, 74), 'scalatore': (70, 104, 96)}[kind]
     civil = kind in ('uomo', 'donna', 'operaio')
@@ -803,7 +1197,7 @@ def person(kind, pose, phase=0.0, mounted=False, carry=None):
     hose = cloth('hose', (74, 58, 44))
     leather = mat('leather', (86, 56, 34), rough=.6, noise=.4, scale=40, bump=.7)
     boot = mat('boot', (52, 36, 24), rough=.55, noise=.35, scale=30, bump=.6)
-    mail = mat('mail', (126, 130, 136), rough=.42, metal=.75, noise=.7, scale=95, bump=1)
+    mail = mat('mail', (84, 85, 88), rough=.45, metal=.8, noise=.85, scale=95, bump=1, stretch=(1, 1, 1.6))
     tone = random.randrange(3) if civil else 0
     swing = math.sin(phase * math.tau) * .13 if pose == 'walk' else 0.0
     lift = abs(math.cos(phase * math.tau)) * .018 if pose == 'walk' else 0.0
@@ -818,19 +1212,11 @@ def person(kind, pose, phase=0.0, mounted=False, carry=None):
             sphere(knee[0] + .012, side, knee[2], .03, steel())
     z = lift
     skirt = .16 if kind == 'donna' else .105
-    capsule((0, 0, .325 + z), (lean * .2, 0, (.1 if kind == 'donna' else .225) + z), .07, t, skirt)
-    for k in range(9):                                                            # pieghe e orlo
-        a = k * math.tau / 9 + .3
-        low = .1 if kind == 'donna' else .225
-        rod((math.cos(a) * .072, math.sin(a) * .072, .32 + z),
-            (lean * .2 + math.cos(a) * skirt, math.sin(a) * skirt, low + z), .006, t, .014)
-        a2 = a + math.tau / 9
-        rod((lean * .2 + math.cos(a) * skirt, math.sin(a) * skirt, low + z),
-            (lean * .2 + math.cos(a2) * skirt, math.sin(a2) * skirt, low + z), .0065, trim)
+    skirt_mesh(.335 + z, (.06 if kind == 'donna' else .2) + z, .068, skirt * 1.02, t, lean * .2 - swing * .12)
     capsule((lean * .5, 0, .33 + z), (lean, 0, .45 + z), .068, t, .083)           # vita e torace
-    capsule((lean, -.062, .485 + z), (lean, .062, .485 + z), .05, mail if armoured else t)
+    capsule((lean, -.062, .485 + z), (lean, .062, .485 + z), .05, t)
     rod((lean * .5, 0, .322 + z), (lean * .5, 0, .352 + z), .077, leather, .079, 18)
-    box(lean * .5 + .076, 0, .324 + z, .012, .03, .028, mat('gold', (212, 170, 70), rough=.35, metal=.9))
+    box(lean * .5 + .076, 0, .324 + z, .012, .03, .028, mat('gold', (112, 88, 48), rough=.5, metal=.85))
     sphere(lean * .5 + .02, .085, .3 + z, .027, leather, 1.2)                     # scarsella
     if not civil and not armoured and kind not in ('bruto', 'predone'):
         box(lean * .7 + .082, 0, .27 + z, .008, .062, .215, trim, bevel=.004)     # tabarro
@@ -846,18 +1232,17 @@ def person(kind, pose, phase=0.0, mounted=False, carry=None):
 
     def arm(sh, elbow, hand):
         capsule(sh, elbow, .038, mail if armoured else t, .027)
-        capsule(elbow, hand, .027, steel() if armoured else (t if civil else leather), .018)
+        capsule(elbow, hand, .027, mail if armoured else (t if civil else leather), .018)
         sphere(*hand, .022, skin(tone) if not armoured else leather, 1.1)
         sphere(hand[0] + .016, hand[1], hand[2] + .006, .011, skin(tone))
         if armoured:
-            sphere(sh[0], sh[1] * 1.08, sh[2] + .012, .05, steel(), .85)
-            sphere(*elbow, .032, steel())
+            sphere(*elbow, .029, steel())
 
     if kind in ('uomo', 'donna'):
         if kind == 'donna':
-            sphere(head[0] - .016, 0, head[2] + .016, .07, cloth('scarf', (214, 202, 176)), 1.05)
-            capsule((head[0] - .05, 0, head[2] - .02), (head[0] - .07, 0, head[2] - .09), .04, cloth('scarf', (214, 202, 176)), .012)
-            box(.085, 0, .14 + z, .01, .09, .18, cloth('apron', (206, 196, 172)))
+            sphere(head[0] - .016, 0, head[2] + .016, .07, cloth('scarf', (150, 128, 92)), 1.05)
+            capsule((head[0] - .05, 0, head[2] - .02), (head[0] - .07, 0, head[2] - .09), .04, cloth('scarf', (150, 128, 92)), .012)
+            box(.085, 0, .14 + z, .01, .09, .18, cloth('apron', (170, 158, 132)))
         elif hair[0] != 'gr':
             sphere(head[0] - .008, 0, head[2] + .042, .056, cloth('cap', (96, 74, 52)), .65)
         if carry == 'legno':
@@ -889,24 +1274,19 @@ def person(kind, pose, phase=0.0, mounted=False, carry=None):
         else:
             arm(sh_r, (-.02 - swing * .4, -.15, .38 + z), (.01 - swing * .7, -.14, .28 + z))
             arm(sh_l, (-.02 + swing * .4, .15, .38 + z), (.01 + swing * .7, .14, .28 + z))
-        return
+        return head
 
     strike = phase if pose == 'attack' else 0.0
-    gold = mat('gold', (212, 170, 70), rough=.35, metal=.9)
-    bright = mat('plate', (188, 194, 204), rough=.22, metal=.95, noise=.35, scale=55, bump=.45)
+    gold = mat('gold', (112, 88, 48), rough=.5, metal=.85)
+    bright = mat('plate', (116, 118, 121), rough=.4, metal=1.0)
     if armoured:
-        rod((lean + .098, 0, .4 + z), (lean + .083, 0, .5 + z), .006, gold)                  # costolatura
-        for k in (-1, 1):
-            for j in range(3):                                                             # spallacci a lame
-                y = k * (.108 + j * .019)
-                sphere(lean, y, .522 + z - j * .024, .052 - j * .007, bright, .55)
-                sphere(lean + .044 - j * .006, y, .522 + z - j * .024, .0075, gold)
-            for j in range(3):                                                             # scarselle d'arme
-                box(lean * .3 + .082 + j * .004, k * .04, .29 + z - j * .034, .012, .062, .036, bright, (0, -.2, k * .2), .005)
-        rod((lean, 0, .53 + z), (lean, 0, .555 + z), .058, bright, .048, 16)                 # gorgiera
-        for a in range(10):
-            ang = a * math.tau / 10
-            sphere(lean * .5 + math.cos(ang) * .079, math.sin(ang) * .079, .337 + z, .007, gold)
+        for k in (-1, 1):                                                                  # spallacci piccoli, sotto la sopravveste
+            sphere(lean, k * .112, .5 + z, .04, bright, .7)
+            sphere(lean, k * .125, .482 + z, .034, bright, .7)
+        cross = cloth('emblem' + kind, (170, 138, 66) if kind == 'cavaliere' else (120, 36, 32))
+        box(lean + .083, 0, .385 + z, .012, .022, .12, cross, (0, .06, 0), .003)
+        box(lean + .085, 0, .45 + z, .012, .075, .022, cross, (0, .06, 0), .003)
+        capsule((lean, 0, .52 + z), (lean, 0, .56 + z), .05, mail, .044)                    # camaglio
     else:
         rod((lean * .5 + .07, -.075, .34 + z), (lean + .06, .07, .52 + z), .011, leather)    # bandoliera
         sphere(lean * .7 + .085, 0, .43 + z, .013, gold)
@@ -983,7 +1363,7 @@ def person(kind, pose, phase=0.0, mounted=False, carry=None):
         rod(a, b, .013, wood(0))
         rod(b, b + (b - a).normalized() * .11, .03, steel(), .001, 6)
         arm(sh_l, (.04, .17, .39 + z), (.12, .13, .37 + z))
-        rod((.14, .14, .37 + z), (.165, .15, .37 + z), .14, mat('shieldb', (60, 82, 140), noise=.2), .14, 20)
+        rod((.14, .14, .37 + z), (.165, .15, .37 + z), .14, mat('shieldb', (56, 66, 92)), .14, 20)
         sphere(.17, .153, .37 + z, .035, steel())
     elif kind == 'predone':
         sphere(head[0] - .006, 0, head[2] + .028, .07, leather, .8)
@@ -1029,12 +1409,14 @@ def person(kind, pose, phase=0.0, mounted=False, carry=None):
         arm(sh_r, (-.02, -.17, .36 + z), hand)
         arm(sh_l, (.1, .08, .36 + z), tuple(Vector(hand) + direction * .16))
     elif kind in ('spadaccino', 'cavaliere'):
-        sphere(head[0], 0, head[2] + .008, .078, steel(), 1.05)
-        box(head[0] + .072, 0, head[2] + .004, .012, .09, .014, dark())
-        box(head[0] + .077, 0, head[2] - .035, .012, .016, .07, steel())
-        sphere(lean + .012, 0, .455 + z, .098, steel(), 1.05)
-        for s in (-.11, .11):
-            sphere(lean, s, .5 + z, .045, steel())
+        rod((head[0], 0, head[2] - .075), (head[0], 0, head[2] + .045), .07, bright, .074, 20)   # elmo a staio
+        rod((head[0], 0, head[2] + .045), (head[0], 0, head[2] + .08), .074, bright, .046, 20)
+        box(head[0] + .068, 0, head[2] + .008, .014, .1, .011, dark(), bevel=0)
+        box(head[0] + .073, 0, head[2] - .07, .008, .013, .13, iron(), bevel=.002)
+        rod((head[0], 0, head[2] + .04), (head[0], 0, head[2] + .05), .0755, iron(), .0755, 20)
+        for j in range(3):
+            for k in (-1, 1):
+                sphere(head[0] + .069, k * .026, head[2] - .02 - j * .015, .004, dark())
         if pose == 'attack':
             hand = (-.03, -.16, .67 + z) if strike < .5 else (.23, -.12, .4 + z)
             blade = Vector((-.22, 0, .16)) if strike < .5 else Vector((.24, 0, -.1))
@@ -1044,12 +1426,12 @@ def person(kind, pose, phase=0.0, mounted=False, carry=None):
         arm(sh_r, ((hand[0] + sh_r[0]) / 2 - .04, -.18, (hand[2] + sh_r[2]) / 2 - .03), hand)
         h = Vector(hand)
         rod(h, h + blade, .017, steel(), .003, 6)
-        rod(h + Vector((0, -.045, .005)), h + Vector((0, .045, .005)), .012, mat('gold', (212, 170, 70), rough=.35, metal=.9))
+        rod(h + Vector((0, -.045, .005)), h + Vector((0, .045, .005)), .012, mat('gold', (112, 88, 48), rough=.5, metal=.85))
         arm(sh_l, (.03, .17, .39 + z), (.11, .14, .38 + z))
-        shield = mat('shieldk', (52, 70, 150) if kind == 'cavaliere' else (168, 164, 150), noise=.15)
+        shield = mat('shieldk' + kind, (44, 54, 92) if kind == 'cavaliere' else (150, 142, 124))
         box(.14, .165, .26 + z, .03, .17, .22, shield, (0, 0, .15), .012)
         prim('cone', shield, (.14, .165, .215 + z), (.085, .016, .09), (math.pi, 0, math.pi / 2), smooth=False, vertices=3, radius1=1, depth=1)
-        emblem = cloth('emblem' + kind, (214, 176, 72) if kind == 'cavaliere' else (150, 38, 34))
+        emblem = cloth('emblem' + kind, (170, 138, 66) if kind == 'cavaliere' else (150, 38, 34))
         box(.158, .1655, .28 + z, .008, .03, .18, emblem, (0, 0, .15), .003)
         box(.158, .1655, .385 + z, .008, .14, .03, emblem, (0, 0, .15), .003)
         sphere(.162, .168, .37 + z, .028, steel())
@@ -1081,7 +1463,9 @@ def person(kind, pose, phase=0.0, mounted=False, carry=None):
         rod(h + blade * .6, h + blade + Vector((.02, 0, .03)), .02, steel(), .002, 6)
         arm(sh_l, (.04, .17, .39 + z), (.12, .1, .36 + z))
     elif kind == 'bruto':
-        sphere(lean - .01, 0, .48 + z, .125, mat('fur', (104, 82, 58), noise=.6, scale=55, bump=1), .9)
+        for a in range(12):
+            ang = a * math.tau / 12
+            sphere(lean - .01 + math.cos(ang) * .055, math.sin(ang) * .1, .5 + z, .042, mat('fur', (104, 82, 58), noise=.6, scale=55, bump=1), .9)
         if pose == 'attack' and strike >= .5:
             a, b = Vector((.06, 0, .42 + z)), Vector((.36, 0, .2 + z))
         elif pose == 'attack':
@@ -1093,8 +1477,8 @@ def person(kind, pose, phase=0.0, mounted=False, carry=None):
         arm(sh_r, (a.x * .4, -.19, (a.z + sh_r[2]) / 2 - .03), tuple(a))
         arm(sh_l, (a.x * .5 + .04, .16, (a.z + sh_l[2]) / 2 - .05), tuple(a.lerp(b, .25)))
     else:   # operaio
-        sphere(head[0] - .008, 0, head[2] + .025, .068, mat('straw', (180, 146, 80), noise=.4, scale=50), .7)
-        rod((head[0], 0, head[2] + .025), (head[0], 0, head[2] + .037), .1, mat('straw', (180, 146, 80)), .095, 16)
+        sphere(head[0] - .008, 0, head[2] + .025, .068, mat('straw', (136, 114, 74), noise=.4, scale=50), .7)
+        rod((head[0], 0, head[2] + .025), (head[0], 0, head[2] + .037), .1, mat('straw', (136, 114, 74)), .095, 16)
         hand = [(-.03, -.1, .72), (.16, -.08, .56), (.23, -.06, .25)][int(phase)]
         arm(sh_r, ((hand[0]) * .4, -.16, hand[2] - .08), hand)
         arm(sh_l, (hand[0] * .4, .14, hand[2] - .08), (hand[0], -.02, hand[2]))
@@ -1102,6 +1486,7 @@ def person(kind, pose, phase=0.0, mounted=False, carry=None):
         h = Vector(hand)
         rod(h, h + d, .012, wood(2))
         box((h + d).x, (h + d).y, (h + d).z - .035, .09, .025, .07, iron(), (0, math.atan2(d.x, d.z), 0))
+    return head
 
 def m_ariete(phase, attack):
     for x in (-.3, .3):
@@ -1139,38 +1524,79 @@ def scaled(f, k, offset=(0, 0, 0)):
         o.matrix_world = t @ o.matrix_world
 
 def horse(coat, barding, pose, phase):
-    hide = mat('hide' + coat[0], coat[1], rough=.6, noise=.2, scale=20)
-    mane = mat('mane', (40, 28, 20), noise=.3, scale=50)
-    prim('uv_sphere', hide, (0, 0, .42), (.27, .12, .14), segments=20, ring_count=12, radius=1)
-    sphere(.17, 0, .43, .12, hide)
-    sphere(-.18, 0, .43, .125, hide)
-    for i, (x, y) in enumerate(((.18, .075), (.18, -.075), (-.18, .075), (-.18, -.075))):
+    start = len(OBJS)
+    mare(coat, barding, pose, phase)
+    sculpt(start, voxel=.009)
+
+def mare(coat, barding, pose, phase):
+    hide = mat('hide' + coat[0], coat[1], rough=.55, noise=.35, scale=9)
+    mane = mat('mane', (34, 26, 20), noise=.5, scale=60)
+    nod = math.sin(phase * math.tau) * .015 if pose == 'walk' else 0
+    prim('uv_sphere', hide, (0, 0, .43), (.25, .108, .125), segments=20, ring_count=12, radius=1)
+    sphere(.17, 0, .435, .115, hide, 1.1)                                          # petto
+    sphere(-.19, 0, .45, .12, hide, 1.02)                                          # groppa
+    for i, (x, y) in enumerate(((.18, .062), (.18, -.062), (-.2, .066), (-.2, -.066))):
         off = (0, .5, .5, 0)[i]
         a = math.sin((phase + off) * math.tau) * .11 if pose == 'walk' else 0
         up = max(0, math.cos((phase + off) * math.tau)) * .07 if pose == 'walk' else 0
-        knee, foot = (x + a * .5, y, .22 + up * .5), (x + a, y, .02 + up)
-        rod((x, y, .38), knee, .045, hide, .027)
-        rod(knee, foot, .027, hide, .02)
-        box(foot[0] + .008, y, foot[2] - .02, .055, .045, .04, dark())
-    rod((.23, 0, .46), (.38, 0, .66), .085, hide, .05)
-    rod((.36, 0, .68), (.5, 0, .57), .058, hide, .03)
-    for s in (-.028, .028):
-        rod((.37, s, .7), (.36, s, .77), .018, hide, .001, 5)
-        sphere(.42, s * 1.7, .66, .009, dark())
-    rod((.21, 0, .53), (.35, 0, .72), .028, mane, .016)
-    rod((-.28, 0, .47), (-.4, 0, .2), .045, mane, .008)
+        back = 0 if i < 2 else .03                                                 # il garretto piega all'indietro
+        knee = (x + a * .5 - back, y, .215 + up * .5)
+        fetlock, foot = (x + a - back * .4, y, .055 + up), (x + a + .012, y, .02 + up)
+        capsule((x, y * .9, .4), knee, .068 if i > 1 else .055, hide, .028)
+        sphere(*knee, .031, hide, 1.15)
+        capsule(knee, fetlock, .023, hide, .019)
+        sphere(*fetlock, .025, hide)
+        rod((foot[0] + .006, y, foot[2] - .02), (foot[0], y, foot[2] + .018), .032, dark(), .024, 12)
+    capsule((.2, 0, .47), (.3, 0, .6), .09, hide, .068)                            # collo arcuato
+    capsule((.3, 0, .6), (.35, 0, .7 + nod), .068, hide, .05)
+    capsule((.36, 0, .705 + nod), (.43, 0, .645 + nod), .05, hide, .038)           # testa
+    capsule((.43, 0, .645 + nod), (.5, 0, .575 + nod), .037, hide, .029)
+    sphere(.385, 0, .665 + nod, .044, hide)
+    for s in (-.026, .026):
+        rod((.35, s, .735 + nod), (.348, s * 1.15, .795 + nod), .016, hide, .003, 8)
+        sphere(.415, s * 1.45, .685 + nod, .0075, dark())
+        sphere(.515, s * .5, .572 + nod, .005, dark())
+    for i in range(7):                                                             # criniera
+        f = i / 6
+        x, h = .17 + f * .17, .56 + f * .2 + nod * f
+        capsule((x, 0, h), (x - .02, .045, h - .075), .02, mane, .01)
+    capsule((-.29, 0, .5), (-.34, 0, .38), .03, mane, .036)
+    capsule((-.34, 0, .38), (-.36, 0, .16), .036, mane, .012)
+    strap = mat('leather', (86, 56, 34))
+    rod((.45, -.036, .625 + nod), (.45, .036, .625 + nod), .012, strap)
+    for s in (-1, 1):
+        rod((.45, s * .036, .625 + nod), (.36, s * .05, .74 + nod), .006, strap)
+        rod((.46, s * .036, .61 + nod), (.1, s * .07, .6), .005, strap)            # redini
     if barding:
-        box(-.01, 0, .34, .34, .26, .19, cloth('barding', barding), bevel=.05)
-    box(-.02, 0, .535, .17, .17, .045, mat('leather', (86, 56, 34)), bevel=.015)
+        blue = cloth('barding', barding)
+        n, rows = 60, 6
+        verts, faces = [], []
+        for j in range(rows):                                                      # gualdrappa
+            f = j / (rows - 1)
+            for i in range(n):
+                a = i / n * math.tau
+                ripple = 1 + math.sin(a * 13) * .05 * f
+                swell = min(1, .72 + f * 1.4)
+                verts.append((-.01 + math.cos(a) * (.335 + .02 * f) * ripple * swell, math.sin(a) * (.148 + .02 * f) * ripple * swell, .59 - f * .36 - abs(math.cos(a)) * .02))
+        for j in range(rows - 1):
+            for i in range(n):
+                k = (i + 1) % n
+                faces.append((j * n + i, j * n + k, (j + 1) * n + k, (j + 1) * n + i))
+        faces += [tuple(range(n)), tuple(reversed(range((rows - 1) * n, rows * n)))]
+        link(mesh_from('barding', verts, faces), blue, (0, 0, 0))
+        capsule((.2, 0, .5), (.31, 0, .63), .12, blue, .088)
+    box(-.02, 0, .55, .19, .17, .04, strap, bevel=.015)
     for s in (-.14, .14):
-        rod((0, s * .7, .54), (.06, s, .33), .035, cloth('hose', (74, 58, 44)), .028)
+        rod((0, s * .7, .55), (.05, s, .4), .042, cloth('hose', (74, 58, 44)), .034)
+        rod((.05, s, .4), (.02, s, .28), .034, mat('boot', (52, 36, 24)), .024)
+        capsule((.02, s, .275), (.075, s, .265), .02, mat('boot', (52, 36, 24)), .016)
 
 def mounted(kind, pose, phase):
     k = .92
     if kind == 'cavaliere':
-        horse(('w', (170, 162, 150)), (44, 62, 150), pose, phase)
+        horse(('w', (122, 114, 104)), (46, 58, 112), pose, phase)
     else:
-        horse(('b', (104, 68, 42)), None, pose, phase)
+        horse(('b', (82, 56, 38)), None, pose, phase)
     bob = abs(math.cos(phase * math.tau)) * .025 if pose == 'walk' else 0
     scaled(lambda: person(kind, 'attack' if pose == 'attack' else 'idle', phase if pose == 'attack' else 0, mounted=True),
            k, (-.02, 0, .3 + bob))
@@ -1217,7 +1643,7 @@ def m_carovana(phase, attack):
     scaled(lambda: horse(('b', (104, 68, 42)), None, 'walk' if phase else 'idle', phase), .78, (.34, 0, 0))
     crewman(-.05, .36, 'uomo')
 
-def m_catapulta(phase, attack, colour=(196, 82, 34)):
+def m_catapulta(phase, attack, colour=(124, 50, 36)):
     wheels(phase, (-.27, .27), .23, .11)
     for s in (-.17, .17):
         box(0, s, .11, .78, .07, .08, wood(0))
@@ -1291,7 +1717,7 @@ def m_rampa():
 
 def m_officina():
     cx, cy = .5, -.5
-    box(cx, cy, 0, 1.82, 1.82, .012, dirt(), bevel=0)
+    pad(cx, cy, .92, mat('dirtpad', (96, 78, 58), rough=1))
     for x in (-.75, .15):
         for y in (-.2, .72):
             rod((cx + x, cy + y, 0), (cx + x, cy + y, .72), .05, wood(1))
@@ -1311,7 +1737,7 @@ def m_officina():
     barrel(cx - .72, cy - .66)
     barrel(cx - .52, cy - .72)
     banner_pole(cx + .66, cy + .7, 0, .9)
-    box(cx + .76, cy + .7, .68, .18, .012, .14, cloth('flag196', (196, 82, 34)), bevel=0)
+    box(cx + .76, cy + .7, .68, .18, .012, .14, cloth('flag196', (124, 50, 36)), bevel=0)
 
 # ---------------------------------------------------------------- scena e render
 def setup():
@@ -1321,24 +1747,32 @@ def setup():
     sc.cycles.device = 'CPU'
     sc.cycles.samples = SAMPLES
     sc.cycles.use_denoising = True
-    sc.cycles.max_bounces = 6
+    sc.cycles.denoising_prefilter, sc.cycles.denoising_quality = 'FAST', 'BALANCED'
+    sc.cycles.max_bounces = 5
     sc.render.film_transparent = True
     sc.render.image_settings.file_format = 'PNG'
     sc.render.image_settings.color_mode = 'RGBA'
-    sc.view_settings.view_transform = 'Standard'
-    sc.view_settings.look = 'None'
-    sc.view_settings.gamma = 0.96
+    sc.view_settings.view_transform = 'AgX'
+    sc.view_settings.look = 'AgX - Medium High Contrast'
+    sc.view_settings.exposure = .55
     sc.render.use_persistent_data = True
     w = bpy.data.worlds.new('w')
     sc.world = w
     w.use_nodes = True
     bg = w.node_tree.nodes['Background']
-    bg.inputs['Color'].default_value = (0.42, 0.55, 0.78, 1)
-    bg.inputs['Strength'].default_value = 0.62
+    # cielo vero, senza il disco del sole: quello lo fa la luce qui sotto, sempre dalla stessa parte
+    nt = w.node_tree
+    sky, cap = nt.nodes.new('ShaderNodeTexEnvironment'), nt.nodes.new('ShaderNodeVectorMath')
+    sky.image = bpy.data.images.load(assets.hdri('kloofendal_48d_partly_cloudy_puresky'))
+    cap.operation = 'MINIMUM'
+    cap.inputs[1].default_value = (1.6, 1.6, 1.6)
+    nt.links.new(sky.outputs['Color'], cap.inputs[0])
+    nt.links.new(cap.outputs['Vector'], bg.inputs['Color'])
+    bg.inputs['Strength'].default_value = .75
     sun = bpy.data.lights.new('sun', 'SUN')
-    sun.energy = 4.5
-    sun.color = (1.0, 0.9, 0.74)
-    sun.angle = math.radians(2)
+    sun.energy = 4.2
+    sun.color = (1.0, 0.92, 0.8)
+    sun.angle = math.radians(1.5)
     o = bpy.data.objects.new('sun', sun)
     sc.collection.objects.link(o)
     # luce da sinistra in alto: ombre verso destra
@@ -1364,6 +1798,9 @@ def clear():
     for o in OBJS:
         bpy.data.objects.remove(o)
     OBJS.clear()
+    for me in LOOSE:
+        bpy.data.meshes.remove(me)
+    LOOSE.clear()
 
 def render(path, w, h, ox, oy, res=1.0):
     """Immagine w×h in cui l'origine del mondo cade nel pixel (ox, oy)."""
@@ -1373,7 +1810,7 @@ def render(path, w, h, ox, oy, res=1.0):
     cam.data.ortho_scale = max(w, h) / (PPU * res)
     centre = RIGHT * ((w / 2 - ox) / (PPU * res)) + UP * ((oy - h / 2) / (PPU * res))
     # i soldati hanno un controluce che ne stacca il profilo dal terreno
-    bpy.data.objects['rim'].data.energy = 3.2 if res > 1 else 0.0
+    bpy.data.objects['rim'].data.energy = .7 if LIVE else 0.0
     cam.location = centre + VIEW * 12
     cam.rotation_euler = VIEW.to_track_quat('Z', 'Y').to_euler()
     sc.render.filepath = path
@@ -1382,7 +1819,7 @@ def render(path, w, h, ox, oy, res=1.0):
 def jobs():
     """(nome, larghezza, altezza, ox, oy, funzione)"""
     out = []
-    def add(n, w, h, ox, oy, f, margin=90, res=1.0):      # margine per le ombre
+    def add(n, w, h, ox, oy, f, margin=90, res=HERO):      # margine per le ombre
         k = K * res
         out.append((n, round((w + 2 * margin) * k), round((h + 2 * margin) * k),
                     round((ox + margin) * k), round((oy + margin) * k), f, res))
@@ -1400,6 +1837,15 @@ def jobs():
     for n, f in (('arcaio', m_arcaio), ('lanciaio', m_lanciaio), ('fabbro', m_fabbro), ('miniera', m_miniera),
                  ('fattoria', m_fattoria), ('forno', m_forno), ('mercato', m_mercato)):
         add(n, 480, 340, 116, 200, f)
+    add('campo', 780, 480, 330, 110, m_campo, margin=30, res=1.0)
+    for k in range(16):
+        add(f'fossato{k}', 150, 100, 75, 60, lambda k=k: m_fossato(k), margin=20)
+    for k in (5, 10, 15, 0):
+        add(f'ponte{k}', 150, 100, 75, 60, lambda k=k: m_ponte(k), margin=20)
+        add(f'ponte{k}su', 170, 200, 85, 160, lambda k=k: m_ponte(k | 16), margin=40)
+    for i in range(3):
+        add(f'cespuglio{i}', 110, 90, 45, 62, lambda i=i: m_cespuglio(i), margin=25)
+        add(f'canna{i}', 110, 120, 45, 92, lambda i=i: m_canna(i), margin=25)
     add('mulino', 480, 430, 116, 290, m_mulino)
     add('giardino', 290, 176, 90, 100, m_giardino)
     add('gogna', 290, 190, 90, 130, m_gogna)
@@ -1410,9 +1856,9 @@ def jobs():
     for a in (0, 1):
         add(f'porta{a}', 330, 200, 100, 130, lambda a=a: m_porta(a))
     for i in range(4):
-        add(f'pino{i}', 260, 200, 66, 160, lambda i=i: m_pino(i))
+        add(f'pino{i}', 280, 250, 86, 200, lambda i=i: m_pino(i))
     for i in range(2):
-        add(f'quercia{i}', 280, 180, 76, 130, lambda i=i: m_quercia(i))
+        add(f'quercia{i}', 320, 230, 106, 170, lambda i=i: m_quercia(i))
     for i in range(3):
         add(f'roccia{i}', 240, 150, 82, 88, lambda i=i: m_roccia(i))
     # unità: 8 direzioni. d = angolo nel piano di gioco, 0 = +gx, 2 = +gy
@@ -1495,18 +1941,31 @@ def clutter(size):
             rubble(x, y, random.uniform(.015, .035))
 
 def main():
-    only = sys.argv[sys.argv.index('--only') + 1].split(',') if '--only' in sys.argv else None
+    global STATIC, LIVE
+    def option(name):
+        return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else None
+    only = option('--only') and option('--only').split(',')
+    part, parts = map(int, (option('--shard') or '0/1').split('/'))
     tmp = os.environ.get('SPRITE_DIR') or tempfile.mkdtemp()
     os.makedirs(tmp, exist_ok=True)
-    setup()
     todo = jobs()
+    if '--pack' in sys.argv:
+        return pack(tmp, todo)
+    setup()
+    if parts > 1:
+        bpy.context.scene.render.threads_mode, bpy.context.scene.render.threads = 'FIXED', max(1, os.cpu_count() // parts)
+    for n, name in enumerate(SOILS):
+        path = os.path.join(tmp, f'terra-{name}.png')
+        if (f'terra-{name}' in only if only else n % parts == part and not os.path.exists(path)):
+            bpy.context.scene.cycles.samples = 32
+            ground(name, path)
     for n, (name, w, h, ox, oy, make, res) in enumerate(todo):
         path = os.path.join(tmp, name + '.png')
-        if only and name not in only:
+        if (name not in only) if only else (n % parts != part or os.path.exists(path)):
             continue
-        if os.path.exists(path) and not only:
-            continue
-        bpy.context.scene.cycles.samples = 20 if '_' in name else SAMPLES
+        LIVE = '_' in name
+        STATIC = not LIVE
+        bpy.context.scene.cycles.samples = 14 if LIVE else SAMPLES
         random.seed(sum(map(ord, name.split('_')[0])))
         make()
         if name.startswith(('muro', 'porta', 'rampa')):
@@ -1516,10 +1975,15 @@ def main():
         render(path, w, h, ox, oy, res)
         clear()
         print(f'SPRITE {n + 1}/{len(todo)} {name}', flush=True)
-    if not only:
+    if not only and parts == 1:
         pack(tmp, todo)
 
 def pack(tmp, todo):
+    for name in SOILS:
+        im = Image.open(os.path.join(tmp, f'terra-{name}.png')).convert('RGB')
+        im = im.point(lambda v, k=SHADE.get(name, 1): int(v * k))
+        im.save(os.path.join(ROOT, 'public', f'terra-{name}.webp'), quality=80, method=6)
+        im.resize((im.width // 2, im.height // 2), Image.LANCZOS).save(os.path.join(ROOT, 'public', f'terra-{name}-lo.webp'), quality=76, method=6)
     items = []
     for name, w, h, ox, oy, _, res in todo:
         im = Image.open(os.path.join(tmp, name + '.png')).convert('RGBA')
@@ -1553,7 +2017,6 @@ def pack(tmp, todo):
     with open(os.path.join(ROOT, 'src', 'atlas.json'), 'w') as f:
         json.dump(dict(sorted(atlas.items())), f, separators=(',', ':'))
     print('ATLAS', len(pages), 'fogli', len(atlas), 'sprite')
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from shrink_sprites import shrink
     shrink()
 

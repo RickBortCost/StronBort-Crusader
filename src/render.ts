@@ -58,13 +58,13 @@ function decorate(c: C, b: Building, t: number, duo: boolean) {
   const team = duo ? OWNER_COLOR[b.owner] : null
   switch (b.kind) {
     case 'rocca':
-      flag(c, ...at(b.x + 1, b.y + 1, 110), t, team ?? '#c65a24')
+      flag(c, ...at(b.x + 1, b.y + 1, 110), t, team ?? '#8c3b22')
       break
     case 'caserma':
-      flag(c, ...at(b.x + .5, b.y + .5, 74), t + seed * 9, team ?? '#7d468c')
+      flag(c, ...at(b.x + .5, b.y + .5, 74), t + seed * 9, team ?? '#5d3f66')
       break
     case 'torre':
-      flag(c, ...at(b.x - .28, b.y - .28, 92), t + seed * 9, team ?? '#c65a24')
+      flag(c, ...at(b.x - .28, b.y - .28, 92), t + seed * 9, team ?? '#8c3b22')
       break
     case 'casa':
       smoke(c, ...at(b.x + .19, b.y + .37, 60), t, seed)
@@ -195,34 +195,22 @@ function bubble(c: C, x: number, y: number, text: string) {
   c.fillText(text, x, y + 4)
 }
 
+/** Da che parte proseguono fossati e ponti vicini. */
+const canal = (g: Game, b: Building) => [[-1, 0], [0, -1], [1, 0], [0, 1]].reduce((m, [dx, dy], i) =>
+  m | (['fossato', 'ponte'].includes(g.occ.get(idx(b.x + dx, b.y + dy))?.kind ?? '') ? 1 << i : 0), 0)
+
 /** Fossato: un canale d'acqua scura, continuo tra caselle vicine. */
 function moat(c: C, g: Game, b: Building) {
+  sprite(c, 'fossato' + canal(g, b), ...toWorld(b.x, b.y))
   const x0 = b.x - .5, y0 = b.y - .5
-  const open = [[-1, 0], [0, -1], [1, 0], [0, 1]].map(([dx, dy]) => ['fossato', 'ponte'].includes(g.occ.get(idx(b.x + dx, b.y + dy))?.kind ?? ''))
-  // verso un altro tratto di fossato la sponda non c'è
-  const band = (m: number, color: string) => {
-    const [w, n, e, s] = open.map(on => on ? 0 : m)
-    poly(c, [at(x0 + w, y0 + n), at(x0 + 1 - e, y0 + n), at(x0 + 1 - e, y0 + 1 - s), at(x0 + w, y0 + 1 - s)], color)
-  }
-  band(0, '#5b4630')
-  band(.12, '#22343a')
-  band(.3, b.hp < BUILDINGS.fossato.hp / 2 ? '#4a3a28' : '#2d4a52')
+  // mezzo riempito
+  if (b.hp < BUILDINGS.fossato.hp / 2) poly(c, [at(x0 + .12, y0 + .12), at(x0 + .88, y0 + .12), at(x0 + .88, y0 + .88), at(x0 + .12, y0 + .88)], '#4a3d2ccc')
 }
 
-/** Ponte levatoio: tavole sul canale, o in piedi quando è alzato. */
+/** Ponte levatoio: di traverso al canale; alzato sta tra le cose alte. */
 function drawbridge(c: C, g: Game, b: Building) {
-  moat(c, g, b)
-  const x0 = b.x - .5, y0 = b.y - .5
-  if (b.raised) {
-    const [ax, ay] = at(x0 + .15, y0 + .15), [bx, by] = at(x0 + .85, y0 + .15)
-    poly(c, [[ax, ay], [bx, by], [bx, by - 34], [ax, ay - 34]], '#6b4a2a')
-    for (const h of [8, 20, 30]) line(c, [ax, ay - h], [bx, by - h], '#2a2622', 2)
-    return
-  }
-  for (let i = 0; i < 6; i++) {
-    const a = x0 + .08 + i * .14
-    poly(c, [at(a, y0), at(a + .12, y0), at(a + .12, y0 + 1), at(a, y0 + 1)], i % 2 ? '#7a5632' : '#69482a')
-  }
+  const m = canal(g, b)
+  sprite(c, `ponte${m === 15 ? 15 : m & 5 ? 5 : m & 10 ? 10 : 0}${b.raised ? 'su' : ''}`, ...toWorld(b.x, b.y))
 }
 
 function pit(c: C, b: Building, burning: boolean, t: number) {
@@ -236,14 +224,9 @@ function pit(c: C, b: Building, burning: boolean, t: number) {
 /** Il campo di Marte: terra battuta, staccionata e stendardi. */
 function field(c: C, b: Building, t: number, color: string) {
   const n = BUILDINGS.campo.size, x0 = b.x - .5, y0 = b.y - .5
-  const corners = [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)]
-  poly(c, corners, '#8f784caa')
-  corners.forEach((p, i) => line(c, p, corners[(i + 1) % 4], '#d9c08c99', 1.5))
-  for (let i = 0; i <= n; i++)
-    for (const [px, py] of [at(x0 + i, y0), at(x0, y0 + i), at(x0 + n, y0 + i), at(x0 + i, y0 + n)])
-      line(c, [px, py], [px, py - 7], '#4d3620', 3)
+  sprite(c, 'campo', ...toWorld(b.x, b.y))
   for (const [px, py] of [at(x0, y0 + n), at(x0 + n, y0)]) {
-    line(c, [px, py], [px, py - 34], '#4d3620', 3)
+    line(c, [px, py], [px, py - 34], '#3e2f20', 2)
     flag(c, px, py - 34, t, color)
   }
 }
@@ -310,9 +293,9 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   c.setTransform(dpr, 0, 0, dpr, 0, 0)
   c.fillStyle = '#17130f'; c.fillRect(0, 0, w, h)
   c.translate(w / 2, h / 2); c.scale(cam.zoom, cam.zoom); c.translate(-cam.x, -cam.y)
-  drawGround(c, g.terrain, cam.x - w / 2 / cam.zoom, cam.y - h / 2 / cam.zoom, w / cam.zoom, h / cam.zoom, g.s.desert)
+  drawGround(c, g.terrain, cam.x - w / 2 / cam.zoom, cam.y - h / 2 / cam.zoom, w / cam.zoom, h / cam.zoom, g.s.desert, cam.zoom)
   for (const b of g.s.buildings)
-    if (b.kind === 'campo') field(c, b, t, g.s.mode !== 'solo' ? colorOf(b.owner) : '#c65a24')
+    if (b.kind === 'campo') field(c, b, t, g.s.mode !== 'solo' ? colorOf(b.owner) : '#8c3b22')
     // le fosse nemiche si scoprono solo quando bruciano
     else if (b.kind === 'pece' && (b.burn !== undefined || !g.hostile(viewer, b.owner))) pit(c, b, b.burn !== undefined, t)
     else if (b.kind === 'fossato') moat(c, g, b)
@@ -349,7 +332,17 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   for (let y = 0; y < MAP; y++)
     for (let x = 0; x < MAP; x++) {
       const k = g.terrain[idx(x, y)]
-      if (k === 'erba' || k === 'oasi' || !visible(x, y)) continue
+      if (!visible(x, y)) continue
+      if (k === 'erba' || k === 'oasi') {
+        // cespugli e canne, dove non si è costruito
+        const h = hash(x, y, 21)
+        if (g.occ.has(idx(x, y)) || (g.s.desert && k === 'erba')) continue
+        const shore = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([dx, dy]) => inside(x + dx, y + dy) && g.terrain[idx(x + dx, y + dy)] === 'acqua')
+        if (h > (shore ? .6 : .045)) continue
+        const gx = x + (shore ? shore[0] * .4 : hash(x, y, 22) - .5), gy = y + (shore ? shore[1] * .4 : hash(x, y, 23) - .5)
+        items.push([gx + gy, () => sprite(c, (shore ? 'canna' : 'cespuglio') + Math.floor(hash(x, y, 24) * 3), ...toWorld(gx, gy), .8 + hash(x, y, 25) * .4)])
+        continue
+      }
       if (k === 'bosco') items.push([x + y, () => tree(c, x, y, t, g.s.desert)])
       else if (k === 'roccia') items.push([x + y, () => {
         const [wx, wy] = toWorld(x + (hash(x, y, 5) - .5) * .3, y + (hash(x, y, 6) - .5) * .3)
@@ -360,7 +353,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
         const f = Math.sin(t * 1.5 + hash(x, y) * 7)
         if (f > 0) {
           const [wx, wy] = toWorld(x, y), ox = hash(x, y, 8) * 24 - 12 + f * 4
-          line(c, [wx + ox - 7 * f, wy], [wx + ox + 7 * f, wy], `rgba(210,235,255,${f * .55})`, 1.5)
+          line(c, [wx + ox - 7 * f, wy], [wx + ox + 7 * f, wy], `rgba(200,215,225,${f * .22})`, 1)
         }
       }
     }

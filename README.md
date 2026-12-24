@@ -43,11 +43,13 @@ Le reclute si schierano al **campo di Marte**. I soldati a piedi salgono su **mu
 
 ## Grafica
 
-Gli sprite sono modelli 3D originali, pre-renderizzati con Blender. Per rigenerarli (Python 3.13):
+Edifici, personaggi e macchine sono modelli 3D originali, pre-renderizzati con Blender. Materiali, cielo, alberi, rocce ed erba sono scansioni di [Poly Haven](https://polyhaven.com) con licenza CC0, scaricate dallo script. Anche il terreno è reso in 3D, in lastre che si ripetono senza giunture. Per rigenerare tutto (Python 3.13; circa un'ora e mezza con 4 core):
 
 ```bash
 pip install bpy pillow
-python tools/render_sprites.py
+export SPRITE_DIR=/tmp/sprite
+for i in 0 1 2 3; do python tools/render_sprites.py --shard $i/4 & done; wait
+python tools/render_sprites.py --pack
 ```
 
 ## Multigiocatore (2 giocatori)

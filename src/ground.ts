@@ -1,7 +1,7 @@
 /** Terreno continuo, calcolato pixel per pixel una sola volta. */
 import { MAP } from './data'
 import type { Terrain } from './game'
-import { idx } from './path'
+import { idx, inside } from './path'
 import { C, ellipse, hash, TH, TW, toWorld } from './draw'
 
 export const GROUND_LEFT = -MAP * TW / 2, GROUND_TOP = -TH / 2
@@ -69,6 +69,10 @@ function paintBase(terrain: Terrain[], left: number, top: number, w: number, h: 
         const green = weight('oasi', x, y)
         if (green > 0) blend(col, lerp(88, 130, n2), lerp(112, 140, n2), lerp(46, 66, n2), step(.15, .75, green))
       }
+      // rilievo: i pendii rivolti a sinistra prendono il sole, gli altri restano in ombra
+      const slope = noise(x * .16 + 3, y * .16) - noise((x + 1.1) * .16 + 3, (y - .5) * .16) +
+        (noise(x * .45, y * .45 + 7) - noise((x + .5) * .45, (y - .2) * .45 + 7)) * .4
+      light *= 1 + slope * 1.1
       col[0] *= light; col[1] *= light; col[2] *= light
 
       const wood = weight('bosco', x, y) * (desert ? .5 : 1)
@@ -152,6 +156,17 @@ const tuftStamp = (variant: number, bare: boolean) => stamp(`t${variant}${bare}`
   }
 })
 
+const reedStamp = (variant: number) => stamp('c' + variant, 22, 26, c => {
+  ellipse(c, 2, 8, 7, 2.4, '#1d2a1855')
+  for (let k = -3; k <= 3; k++) {
+    const lean = k * 1.3 + (hash(variant, k, 5) - .5) * 4, tall = 9 + hash(variant, k, 6) * 9
+    c.lineWidth = 1
+    c.strokeStyle = k < 0 ? '#9aa453' : '#50632a'
+    c.beginPath(); c.moveTo(k * 1.2, 8); c.quadraticCurveTo(k * 1.2, 8 - tall * .7, lean * 1.6, 8 - tall); c.stroke()
+    if (hash(variant, k, 7) < .3) ellipse(c, lean * 1.6, 8 - tall, 1.1, 2.6, '#6b4222')
+  }
+})
+
 const rippleStamp = () => stamp('r', 20, 8, c => {
   c.lineWidth = .7
   c.strokeStyle = '#7a582c3d'
@@ -176,6 +191,12 @@ function details(c: C, terrain: Terrain[], left: number, top: number, desert: bo
       if (kind === 'acqua') continue
       const spot = (i: number) => toWorld(x + hash(x, y, i) - .5, y + hash(y, x, i + 30) - .5)
       const bare = desert && kind !== 'oasi'
+      // canne sulle rive
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (!inside(x + dx, y + dy) || terrain[idx(x + dx, y + dy)] !== 'acqua' || hash(x + dx, y + dy, 33) > .45) continue
+        const along = hash(x, y, 34 + dx) - .5
+        put(c, reedStamp(Math.floor(hash(x, y, 35 + dy) * 4)), ...toWorld(x + dx * .42 + (dy ? along : 0), y + dy * .42 + (dx ? along : 0)))
+      }
       if (kind === 'roccia') {
         for (let i = 0; i < 14; i++) pebble(...spot(i), 1 + hash(x + i, y, 61) * 3, hash(x, y + i, 62) * 50 - 20)
         continue

@@ -1,0 +1,61 @@
+/** Mappe: quelle predefinite, quelle disegnate nell'editor e la loro forma compatta. */
+import { MAP } from './data'
+import { KEEPS, makeTerrain, Mode, Terrain } from './game'
+import { idx, inside } from './path'
+
+const CODE: Record<Terrain, string> = { erba: '.', oasi: 'o', acqua: '~', bosco: 'b', roccia: 'r' }
+const KIND = Object.fromEntries(Object.entries(CODE).map(([k, v]) => [v, k as Terrain]))
+
+export const encode = (t: Terrain[]) => t.map(k => CODE[k]).join('')
+export const decode = (s: string): Terrain[] => Array.from(s, c => KIND[c] ?? 'erba')
+export const isMap = (s: unknown): s is string => typeof s === 'string' && s.length === MAP * MAP && /^[.o~br]+$/.test(s)
+
+/** Attorno a ogni rocca il terreno resta libero da acqua e ostacoli. */
+export function clearKeeps(t: Terrain[], mode: Mode) {
+  for (const [kx, ky] of KEEPS[mode])
+    for (let y = ky - 6; y <= ky + 8; y++)
+      for (let x = kx - 8; x <= kx + 9; x++)
+        if (inside(x, y)) t[idx(x, y)] = 'erba'
+  return t
+}
+
+
+/** Aggiunge del terreno lontano dalle rocche. */
+function scatter(t: Terrain[], mode: Mode, kind: Terrain, where: (x: number, y: number) => boolean) {
+  const nearKeep = (x: number, y: number) => KEEPS[mode].some(([kx, ky]) => Math.hypot(x - kx - 1, y - ky - 1) < 15)
+  for (let y = 0; y < MAP; y++)
+    for (let x = 0; x < MAP; x++)
+      if (where(x, y) && !nearKeep(x, y)) t[idx(x, y)] = kind
+}
+const wobble = (v: number) => Math.sin(v / 7) * 3 + Math.sin(v / 3) * 1.2
+
+export const PRESETS: { id: string; name: string; about: string; shape?: (t: Terrain[], mode: Mode) => void }[] = [
+  { id: 'pianura', name: 'Pianura', about: 'boschi e laghi sparsi' },
+  { id: 'fiume', name: 'Il fiume', about: 'un corso d’acqua con due guadi', shape: (t, mode) =>
+    scatter(t, mode, 'acqua', (x, y) => Math.abs(x - 47 - wobble(y)) < 2.5 && Math.abs(y - 30) > 4 && Math.abs(y - 64) > 4) },
+  { id: 'lago', name: 'Lago centrale', about: 'si passa da nord o da sud', shape: (t, mode) =>
+    scatter(t, mode, 'acqua', (x, y) => Math.hypot((x - 47) * 1.3, y - 47) < 17 + wobble(x + y)) },
+  { id: 'gole', name: 'Le gole', about: 'due creste di roccia con pochi passi', shape: (t, mode) =>
+    scatter(t, mode, 'roccia', (x, y) => [36, 59].some(cx => Math.abs(x - cx - wobble(y)) < 2) && y % 26 > 6) },
+  { id: 'selva', name: 'La selva', about: 'foreste fitte tra i due regni', shape: (t, mode) =>
+    scatter(t, mode, 'bosco', (x, y) => x > 28 && x < 66 && Math.sin(x / 4) + Math.cos(y / 5) > .5) },
+]
+
+export function presetTerrain(id: string, mode: Mode, desert: boolean) {
+  const t = makeTerrain(mode, desert)
+  PRESETS.find(p => p.id === id)?.shape?.(t, mode)
+  return t
+}
+
+// --- mappe dell'editor ---
+const STORE = 'regni-di-brace-mappe'
+export interface CustomMap { name: string; data: string }
+export function customMaps(): CustomMap[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(STORE) ?? '[]')
+    return Array.isArray(list) ? list.filter(m => typeof m?.name === 'string' && isMap(m.data)) : []
+  } catch { return [] }
+}
+export function storeMaps(list: CustomMap[]) {
+  try { localStorage.setItem(STORE, JSON.stringify(list)); return true } catch { return false }
+}

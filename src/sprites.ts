@@ -2,10 +2,12 @@
 import atlas from './atlas.json'
 import { C } from './draw'
 
+// l'impronta dell'atlante nell'indirizzo: la cache non serve mai fogli superati
+declare const __ASSETS__: string
 const frames = atlas as unknown as Record<string, number[]>
 const sheets = Array.from({ length: 1 + Math.max(...Object.values(frames).map(f => f[6] ?? 0)) }, (_, i) => {
   const img = new Image()
-  img.src = `./sprites${i}.webp`
+  img.src = `./sprites${i}.webp?v=${__ASSETS__}`
   return img
 })
 

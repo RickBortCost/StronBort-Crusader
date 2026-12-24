@@ -32,7 +32,7 @@ describe('due giocatori', () => {
   it('rifiuta comandi malformati', () => {
     const g = duel()
     const bad: any[] = [null, {}, { k: 'build', kind: 'rocca', x: 1, y: 1 }, { k: 'build', kind: 'toString', x: 1, y: 1 },
-      { k: 'build', kind: 'casa', x: 1.5, y: 1 }, { k: 'recruit', kind: 'ariete' }, { k: 'order', ids: 'x', x: 1, y: 1 }, { k: 'tax', v: 9 }]
+      { k: 'build', kind: 'casa', x: 1.25, y: 1 }, { k: 'build', kind: 'muro', x: 1.5, y: 1 }, { k: 'recruit', kind: 'ariete' }, { k: 'order', ids: 'x', x: 1, y: 1 }, { k: 'tax', v: 9 }]
     for (const c of bad) expect(g.command(1, c)).toBe('Comando non valido')
     expect(g.command(7, { k: 'tax', v: 1 })).toBe('Comando non valido')
   })

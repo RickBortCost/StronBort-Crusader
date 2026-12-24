@@ -1,6 +1,7 @@
 import { BUILDINGS, UNITS, MAP, WAVES, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, Difficulty, WAVE_PLAN, sight, LORDS, LordId, MOOD, FEAR, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
 import { distanceField, findPath, nextStep, idx, inside, DIRS } from './path'
 import { think } from './bot'
+import { decode } from './maps'
 
 export const SHOT_TIME = 0.3
 export type Terrain = 'erba' | 'oasi' | 'acqua' | 'bosco' | 'roccia'
@@ -29,6 +30,8 @@ export interface State {
   /** Indice del giocatore comandato dal computer. */
   bot?: number
   lord?: LordId
+  /** Terreno scelto o disegnato, in forma compatta (vedi maps.ts). */
+  map?: string
   /** Indice della missione della campagna. */
   mission?: number
   desert?: boolean
@@ -57,6 +60,11 @@ export type Command =
 export const KEEPS: Record<Mode, [number, number][]> = {
   solo: [[46, 46]], conquista: [[16, 46], [77, 46]], coop: [[16, 30], [16, 62], [77, 46]], sfida: [[16, 46], [77, 46]],
 }
+
+/** Questi stanno solo su caselle intere; gli altri edifici anche a mezza casella. */
+export const onGrid = (k: BKind) => k === 'muro' || k === 'porta' || k === 'torre' || k === 'pece' || k === 'rocca'
+/** Casella d'angolo occupata da un edificio. */
+export const corner = (b: { x: number; y: number }): [number, number] => [Math.floor(b.x), Math.floor(b.y)]
 
 /** Edifici a filo di terra: ci si cammina sopra. */
 export const isFlat = (k: BKind) => k === 'campo' || k === 'pece'
@@ -106,7 +114,7 @@ export class Game {
   private enemyField: Float64Array | null = null
   s: State
 
-  constructor(state?: State, difficulty: Difficulty = 'normale', mode: Mode = 'solo', opts: { lord?: LordId; desert?: boolean; mission?: number } = {}) {
+  constructor(state?: State, difficulty: Difficulty = 'normale', mode: Mode = 'solo', opts: { lord?: LordId; desert?: boolean; mission?: number; map?: string } = {}) {
     const vsBot = mode === 'conquista' || mode === 'coop'
     const lord = vsBot ? opts.lord ?? (Object.keys(LORDS) as LordId[]).find(k => LORDS[k].level === difficulty)! : undefined
     if (lord) difficulty = LORDS[lord].level
@@ -118,14 +126,14 @@ export class Game {
     })
     this.s = state ?? {
       v: 2, mode, players: KEEPS[mode].map(player), bot: vsBot ? KEEPS[mode].length - 1 : undefined,
-      botThink: 0, botAttack: lord ? LORDS[lord].firstAttack : 0, time: 0, lord, desert: opts.desert, mission: opts.mission,
+      botThink: 0, botAttack: lord ? LORDS[lord].firstAttack : 0, time: 0, lord, desert: opts.desert, mission: opts.mission, map: opts.map,
       stats: KEEPS[mode].map(() => ({ recruited: 0, lost: 0, razed: 0 })),
       buildings: [], units: [], wave: 0, timer: d.firstWave, nextId: 1, over: null, difficulty,
     }
     // salvataggi senza le risorse nuove
     for (const p of this.s.players) for (const r of RESOURCES) p.res[r] ??= 0
     this.s.stats ??= this.s.players.map(() => ({ recruited: 0, lost: 0, razed: 0 }))
-    this.terrain = makeTerrain(this.s.mode, this.s.desert)
+    this.terrain = this.s.map ? decode(this.s.map) : makeTerrain(this.s.mode, this.s.desert)
     if (!state) KEEPS[mode].forEach(([x, y], p) => {
       this.add('rocca', x, y, p)
       // il campo di Marte è subito fuori dalla rocca, verso il centro
@@ -158,10 +166,11 @@ export class Game {
   command(p: number, c: Command): string | null {
     // i comandi possono arrivare dalla rete: si controlla tutto
     const tile = (x: unknown, y: unknown) => Number.isInteger(x) && Number.isInteger(y) && inside(x as number, y as number)
+    const half = (x: unknown, y: unknown) => Number.isInteger((x as number) * 2) && Number.isInteger((y as number) * 2) && inside(x as number, y as number)
     if (!this.s.players[p] || this.s.over || !c) return 'Comando non valido'
     switch (c.k) {
       case 'build':
-        if (!Object.hasOwn(BUILDINGS, c.kind) || c.kind === 'rocca' || !tile(c.x, c.y)) break
+        if (!Object.hasOwn(BUILDINGS, c.kind) || c.kind === 'rocca' || !(onGrid(c.kind) ? tile : half)(c.x, c.y)) break
         return this.buildError(c.kind, c.x, c.y, p) ?? (this.build(c.kind, c.x, c.y, p) ? null : 'Impossibile')
       case 'demolish':
         if (!tile(c.x, c.y)) break
@@ -186,8 +195,8 @@ export class Game {
   private reindex() {
     this.occ.clear()
     for (const b of this.s.buildings) {
-      const n = BUILDINGS[b.kind].size
-      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) this.occ.set(idx(b.x + x, b.y + y), b)
+      const n = BUILDINGS[b.kind].size, [bx, by] = corner(b)
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) this.occ.set(idx(bx + x, by + y), b)
     }
     this.enemyField = null
   }
@@ -230,18 +239,26 @@ export class Game {
   /** null se si può costruire, altrimenti il motivo. */
   buildError(kind: BKind, x: number, y: number, p = 0): string | null {
     const d = BUILDINGS[kind]
-    for (let j = 0; j < d.size; j++)
-      for (let i = 0; i < d.size; i++) {
-        const cx = x + i, cy = y + j
+    if (onGrid(kind) && (x % 1 || y % 1)) return 'Solo su caselle intere'
+    // a mezza casella il terreno sotto è quello di una fila in più
+    for (let cy = Math.floor(y); cy < Math.ceil(y) + d.size; cy++)
+      for (let cx = Math.floor(x); cx < Math.ceil(x) + d.size; cx++) {
         const ground = inside(cx, cy) ? this.terrain[idx(cx, cy)] : null
-        if ((ground !== 'erba' && ground !== 'oasi') || this.occ.has(idx(cx, cy))) return 'Spazio occupato'
+        if (ground !== 'erba' && ground !== 'oasi') return 'Spazio occupato'
         if (kind === 'orto' && this.s.desert && ground !== 'oasi') return 'Nel deserto gli orti vanno nelle oasi'
         if (kind !== 'campo' && this.s.units.some(u => u.tile === idx(cx, cy) || idx(Math.round(u.x), Math.round(u.y)) === idx(cx, cy)))
           return 'Spazio occupato'
       }
+    for (let j = 0; j < d.size; j++)
+      for (let i = 0; i < d.size; i++)
+        if (this.occ.has(idx(Math.floor(x) + i, Math.floor(y) + j))) return 'Spazio occupato'
+    if (this.s.buildings.some(o => {
+      const n = BUILDINGS[o.kind].size
+      return x < o.x + n && o.x < x + d.size && y < o.y + n && o.y < y + d.size
+    })) return 'Spazio occupato'
     if (this.s.buildings.some(b => this.hostile(p, b.owner) &&
       Math.max(Math.abs(b.x - x), Math.abs(b.y - y)) < 6)) return 'Troppo vicino al nemico'
-    if (d.near && !this.touches(x, y, d.size, d.near)) return `Serve vicino a: ${d.near}`
+    if (d.near && !this.touches(Math.floor(x), Math.floor(y), d.size, d.near)) return `Serve vicino a: ${d.near}`
     if (!this.canAfford(d.cost, p)) return 'Risorse insufficienti'
     return null
   }
@@ -302,17 +319,17 @@ export class Game {
     this.s.stats[p].recruited++
     // le reclute vanno a schierarsi al campo di Marte
     const field = this.owned(p).find(b => b.kind === 'campo')
-    if (field) this.order([u.id], field.x + 2, field.y + 2, p)
+    if (field) this.order([u.id], Math.floor(field.x) + 2, Math.floor(field.y) + 2, p)
     return null
   }
 
   private freeAround(b: Building): number | null {
-    const n = BUILDINGS[b.kind].size
+    const n = BUILDINGS[b.kind].size, [bx, by] = corner(b)
     const used = new Set(this.s.units.map(u => u.tile))
     for (let r = 1; r < 6; r++)
       for (let j = -r; j < n + r; j++)
         for (let i = -r; i < n + r; i++) {
-          const x = b.x + i, y = b.y + j
+          const x = bx + i, y = by + j
           if (inside(x, y) && !used.has(idx(x, y)) && this.walkCost(idx(x, y)) === 1) return idx(x, y)
         }
     return null

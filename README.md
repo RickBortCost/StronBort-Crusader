@@ -34,6 +34,10 @@ Le reclute si schierano al **campo di Marte**. I soldati a piedi salgono su **mu
 
 **Campagna:** 9 missioni in sequenza, di raccolta, difesa e conquista; i progressi restano nel browser.
 
+**Mappe:** cinque predefinite e un editor (esporta/importa). **Salvataggi:** tre caselle e file. La prima missione ha una guida passo passo.
+
+**Qualità grafica** (Opzioni): *alta* usa WebGL, popolani in giro, giorno/notte e meteo (questi due solo su computer); *bassa* è più leggera. La versione pubblicata si può installare come app e funziona senza rete.
+
 ## Grafica
 
 Gli sprite sono modelli 3D originali, pre-renderizzati con Blender. Per rigenerarli (Python 3.13):

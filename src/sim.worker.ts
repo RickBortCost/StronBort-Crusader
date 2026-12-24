@@ -1,0 +1,34 @@
+/** La simulazione in solitaria gira qui, lontano dal disegno. */
+import { Command, Game, State } from './game'
+
+export type ToSim =
+  | { t: 'init'; gen: number; s: State }
+  | { t: 'run'; running: boolean; speed: number }
+  | { t: 'cmd'; p: number; cmd: Command; quiet: boolean }
+export type FromSim =
+  | { t: 'state'; gen: number; s: State; shots: Game['shots'] }
+  | { t: 'msg'; text: string }
+
+let game: Game | null = null
+let gen = 0, running = false, speed = 1, last = performance.now(), acc = 0, dirty = false
+const post = (m: FromSim) => (self as unknown as Worker).postMessage(m)
+
+onmessage = (e: MessageEvent<ToSim>) => {
+  const m = e.data
+  if (m.t === 'init') { game = new Game(m.s); gen = m.gen; acc = 0 }
+  else if (m.t === 'run') { running = m.running; speed = m.speed }
+  else if (game) {
+    const err = game.command(m.p, m.cmd)
+    if (err && !m.quiet) post({ t: 'msg', text: err })
+    dirty = true
+  }
+}
+
+setInterval(() => {
+  const now = performance.now(), dt = Math.min(.25, (now - last) / 1000)
+  last = now
+  if (!game) return
+  if (running) for (acc += dt * speed; acc >= 0.05; acc -= 0.05) { game.tick(0.05); dirty = true }
+  if (dirty) post({ t: 'state', gen, s: game.s, shots: game.shots })
+  dirty = false
+}, 33)

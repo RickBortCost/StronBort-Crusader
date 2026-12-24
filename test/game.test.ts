@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { Game } from '../src/game'
+import { PRESETS, presetTerrain, encode } from '../src/maps'
+import { idx } from '../src/path'
 import { FIRST_WAVE, WAVES, RESOURCES, MISSIONS } from '../src/data'
 
 const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds * 20; i++) g.tick(0.05) }
@@ -178,6 +180,23 @@ describe('gioco', () => {
     expect(g.s.over).toBe('vittoria')
     const raid = new Game(undefined, 'facile', 'solo', { mission: 2 })
     expect(raid.waveCount).toBe(MISSIONS[2].goal.waves)
+  })
+
+  it('si costruisce anche a mezza casella, senza sovrapposizioni', () => {
+    const g = new Game()
+    expect(g.build('casa', 52.5, 52.5)).toBe(true)
+    expect(g.buildError('casa', 54, 52.5)).toBe('Spazio occupato')
+    expect(g.buildError('casa', 54.5, 52.5)).toBeNull()
+    expect(g.buildError('muro', 60.5, 52)).toMatch(/intere/)
+    expect(g.occ.get(idx(52, 52))?.kind).toBe('casa')
+  })
+
+  it('le mappe predefinite lasciano libere le rocche e si salvano nello stato', () => {
+    for (const { id } of PRESETS) {
+      const g = new Game(undefined, 'normale', 'conquista', { map: encode(presetTerrain(id, 'conquista', false)) })
+      expect(new Game(structuredClone(g.s)).terrain).toEqual(g.terrain)
+      for (const b of g.s.buildings) expect(g.terrain[idx(b.x, b.y)]).toBe('erba')
+    }
   })
 
   it('lo stato salvato si ricarica', () => {

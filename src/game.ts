@@ -1,6 +1,7 @@
 import { BUILDINGS, UNITS, MAP, WAVES, FIRST_WAVE, WAVE_GAP, TOWER_BONUS, BKind, UKind, Cost, Res } from './data'
 import { distanceField, nextStep, idx, inside } from './path'
 
+export const SHOT_TIME = 0.3
 export type Terrain = 'erba' | 'acqua' | 'bosco' | 'roccia'
 export interface Building { id: number; kind: BKind; x: number; y: number; hp: number; active: boolean }
 export interface Unit { id: number; kind: UKind; x: number; y: number; hp: number; cd: number; goal: number | null }
@@ -238,7 +239,7 @@ export class Game {
       if (u.cd === 0) {
         foe.hp -= d.dmg
         u.cd = d.cooldown
-        if (d.range > 2) this.shots.push({ x1: u.x, y1: u.y, x2: foe.x, y2: foe.y, t: 0.15 })
+        if (d.range > 2) this.shots.push({ x1: u.x, y1: u.y, x2: foe.x, y2: foe.y, t: SHOT_TIME })
       }
       return
     }

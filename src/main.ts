@@ -1,6 +1,6 @@
 import { BUILDINGS, UNITS, MAP, WAVES, BKind, UKind, Cost } from './data'
 import { Game } from './game'
-import { Camera, draw, toTile, toWorld } from './render'
+import { Camera, draw, toTile, toWorld, unitSpot } from './render'
 
 const SAVE = 'regni-di-brace'
 const canvas = document.querySelector('canvas')!
@@ -87,7 +87,7 @@ function tap(e: PointerEvent) {
   const wx = (e.clientX - innerWidth / 2) / cam.zoom + cam.x
   const wy = (e.clientY - innerHeight / 2) / cam.zoom + cam.y
   const hit = game.soldiers().find(u => {
-    const [ux, uy] = toWorld(u.x, u.y)
+    const { x: ux, y: uy } = unitSpot(game, u)
     return Math.abs(wx - ux) < 16 && wy > uy - 30 && wy < uy + 8
   })
   if (hit) {
@@ -173,7 +173,7 @@ function hud() {
   $('endtext').textContent = s.over === 'vittoria' ? 'Vittoria: il regno resiste.' : 'La rocca è caduta.'
 }
 
-let last = performance.now(), acc = 0, saveIn = 0
+let last = performance.now(), acc = 0, saveIn = 0, clock = 0
 function frame(now: number) {
   const dt = Math.min(0.25, (now - last) / 1000)
   last = now
@@ -186,6 +186,7 @@ function frame(now: number) {
   cam.y = Math.max(0, Math.min(MAP * 32, cam.y))
 
   if (!paused) {
+    clock += dt
     for (acc += dt; acc >= 0.05; acc -= 0.05) game.tick(0.05)
     if ((saveIn -= dt) <= 0) { save(); saveIn = 5 }
   }
@@ -194,7 +195,7 @@ function frame(now: number) {
     const [x, y] = anchor(tool, hover)
     ghost = { kind: tool, x, y, ok: !game.buildError(tool, x, y) }
   }
-  draw(ctx, game, cam, innerWidth, innerHeight, canvas.width / innerWidth, selected, ghost)
+  draw(ctx, game, cam, innerWidth, innerHeight, canvas.width / innerWidth, selected, ghost, clock)
   hud()
   requestAnimationFrame(frame)
 }

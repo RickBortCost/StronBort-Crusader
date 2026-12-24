@@ -1,12 +1,12 @@
-import { BUILDINGS, UNITS, MAP, BKind } from './data'
-import { Game, Building, Unit } from './game'
-import { idx } from './path'
+import { BUILDINGS, UNITS, MAP, BKind, UKind } from './data'
+import { Game, Building, Unit, Terrain, SHOT_TIME } from './game'
+import { idx, inside } from './path'
+import { at, box, C, ellipse, hash, line, poly, TH, TW, toWorld } from './draw'
+import { building, HEIGHT, Pose, rock, ruin, soldier, tree, unitHeight } from './sprites'
 
-export const TW = 64, TH = 32
+export { toWorld }
 export interface Camera { x: number; y: number; zoom: number }
 export interface Ghost { kind: BKind; x: number; y: number; ok: boolean }
-
-export const toWorld = (x: number, y: number): [number, number] => [(x - y) * TW / 2, (x + y) * TH / 2]
 
 /** Da pixel dello schermo a casella. */
 export function toTile(cam: Camera, w: number, h: number, sx: number, sy: number): [number, number] {
@@ -14,138 +14,260 @@ export function toTile(cam: Camera, w: number, h: number, sx: number, sy: number
   return [Math.round(wx / TW + wy / TH), Math.round(wy / TH - wx / TW)]
 }
 
-const GROUND = { erba: '#5d7f3a', acqua: '#2f6690', bosco: '#48662f', roccia: '#77746c' }
+// --- terreno: disegnato una volta sola ---
+const GROUND: Record<Terrain, [number, number, number]> = {
+  erba: [95, 40, 35], acqua: [205, 52, 37], bosco: [100, 38, 27], roccia: [45, 9, 45],
+}
+const SCALE = 1.5, LEFT = -MAP * TW / 2, TOP = -TH
 
-type C = CanvasRenderingContext2D
-function poly(c: C, pts: [number, number][], fill: string) {
-  c.beginPath()
-  pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y))
-  c.closePath()
-  c.fillStyle = fill
-  c.fill()
+function paintGround(terrain: Terrain[]) {
+  const cv = document.createElement('canvas')
+  cv.width = MAP * TW * SCALE; cv.height = (MAP + 2) * TH * SCALE
+  const c = cv.getContext('2d')!
+  c.scale(SCALE, SCALE); c.translate(-LEFT, -TOP)
+  const diamond = (wx: number, wy: number, g: number): [number, number][] =>
+    [[wx, wy - TH / 2 - g], [wx + TW / 2 + g * 2, wy], [wx, wy + TH / 2 + g], [wx - TW / 2 - g * 2, wy]]
+  for (let y = 0; y < MAP; y++)
+    for (let x = 0; x < MAP; x++) {
+      const k = terrain[idx(x, y)], [h, s, l] = GROUND[k], [wx, wy] = toWorld(x, y)
+      const wave = Math.sin(x * .45) * Math.cos(y * .37) * 3
+      poly(c, diamond(wx, wy, .6), `hsl(${h},${s}%,${l + wave + hash(x, y) * 3}%)`)
+      // sponde
+      if (k === 'acqua')
+        for (const [dx, dy, a, b] of [[-1, 0, 3, 0], [0, -1, 0, 1], [1, 0, 1, 2], [0, 1, 2, 3]] as const) {
+          if (!inside(x + dx, y + dy) || terrain[idx(x + dx, y + dy)] === 'acqua') continue
+          const d = diamond(wx, wy, 0)
+          line(c, d[a], d[b], '#c8b27a', 5)
+        }
+      else for (let i = 0; i < 9; i++) {
+        const [px, py] = toWorld(x + hash(x, y, i) - .5, y + hash(y, x, i + 20) - .5)
+        if (k === 'roccia') ellipse(c, px, py, 2, 1.2, '#0002')
+        else {
+          line(c, [px, py], [px - 1.5, py - 4], `hsl(${h},${s}%,${l + 12}%)`)
+          line(c, [px, py], [px + 2, py - 3], `hsl(${h},${s}%,${l - 8}%)`)
+        }
+      }
+      if (k === 'erba' && hash(x, y, 40) < .08) {
+        const color = hash(x, y, 41) < .5 ? '#f2e27a' : '#e9e6f4'
+        for (let i = 0; i < 4; i++) ellipse(c, wx + hash(x, i, 42) * 20 - 10, wy + hash(y, i, 43) * 10 - 5, 1.6, 1.6, color)
+      }
+    }
+  return cv
 }
 
-/** Prisma isometrico che copre n×n caselle, alto h. */
-function block(c: C, x: number, y: number, n: number, h: number, top: string, left: string, right: string, inset = 0) {
-  const a = -0.5 + inset, b = n - 0.5 - inset
-  const N = toWorld(x + a, y + a), E = toWorld(x + b, y + a), S = toWorld(x + b, y + b), W = toWorld(x + a, y + b)
-  const up = ([px, py]: [number, number]): [number, number] => [px, py - h]
-  poly(c, [W, S, up(S), up(W)], left)
-  poly(c, [S, E, up(E), up(S)], right)
-  poly(c, [up(N), up(E), up(S), up(W)], top)
-}
+// --- effetti visivi, dedotti dai cambiamenti di stato ---
+interface Track { kind: UKind; x: number; y: number; walk: number; face: 1 | -1 }
+interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; color: string }
+interface Corpse { kind: UKind; x: number; y: number; face: 1 | -1; age: number }
 
-const STYLE: Record<BKind, [number, string, string, string]> = {
-  rocca: [56, '#b9aa8c', '#8d7f66', '#726651'],
-  casa: [22, '#a4503a', '#c9b08a', '#a89070'],
-  boscaiolo: [18, '#6d4a2b', '#9a7446', '#7d5d37'],
-  cava: [14, '#a8a49a', '#85817a', '#6b6862'],
-  orto: [4, '#c9a227', '#7a5a2a', '#654a22'],
-  caserma: [28, '#5b3b63', '#a89a84', '#8a7d6a'],
-  muro: [24, '#c4bfb2', '#928d82', '#77736a'],
-  porta: [20, '#8a6134', '#6e4b27', '#573b1f'],
-  torre: [52, '#c4bfb2', '#928d82', '#77736a'],
-}
+let ground: HTMLCanvasElement | null = null
+let owner: Game | null = null
+let lastT = 0
+const tracks = new Map<number, Track>()
+const known = new Map<number, Building>()
+let particles: Particle[] = []
+let corpses: Corpse[] = []
 
-function building(c: C, b: Building) {
-  const d = BUILDINGS[b.kind], [h, top, l, r] = STYLE[b.kind]
-  block(c, b.x, b.y, d.size, h, top, l, r, d.size > 1 ? 0.08 : 0)
-  const [cx, cy] = toWorld(b.x + (d.size - 1) / 2, b.y + (d.size - 1) / 2)
-  if (b.kind === 'rocca') {
-    block(c, b.x + 1, b.y + 1, 1, h + 30, '#c9bb9c', '#97886d', '#7a6d56')
-    c.fillStyle = '#e8672c'
-    c.fillRect(cx + 2, cy - h - 52, 18, 11)
-    c.fillStyle = '#333'
-    c.fillRect(cx, cy - h - 54, 2, 30)
+function burst(x: number, y: number, n: number, spread: number, z: number, color: string) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, v = Math.random() * spread
+    particles.push({
+      x: x + Math.random() - .5, y: y + Math.random() - .5, z: Math.random() * z,
+      vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: 20 + Math.random() * 60,
+      age: 0, life: .5 + Math.random() * .7, size: 2 + Math.random() * 3, color,
+    })
   }
-  if (!b.active) label(c, 'zz', cx, cy - h - 8)
-  if (b.hp < d.hp) bar(c, cx, cy - h - 12, b.hp / d.hp)
 }
 
-function unit(c: C, u: Unit, selected: boolean, onTower: boolean) {
-  const [x, y0] = toWorld(u.x, u.y)
-  const y = y0 - (onTower ? 52 : 0)
+function update(g: Game, dt: number) {
+  const alive = new Set<number>()
+  for (const u of g.s.units) {
+    alive.add(u.id)
+    const p = tracks.get(u.id) ?? { kind: u.kind, x: u.x, y: u.y, walk: 0, face: 1 as const }
+    const dx = u.x - p.x, dy = u.y - p.y, moved = Math.hypot(dx, dy)
+    if (moved > 1e-4) {
+      p.walk += moved * 9
+      if (Math.abs(dx - dy) > 1e-4) p.face = dx > dy ? 1 : -1
+    } else if (dt > 0) p.walk = 0
+    p.x = u.x; p.y = u.y
+    tracks.set(u.id, p)
+  }
+  for (const [id, p] of tracks) {
+    if (alive.has(id)) continue
+    tracks.delete(id)
+    corpses.push({ kind: p.kind, x: p.x, y: p.y, face: p.face, age: 0 })
+    burst(p.x, p.y, 8, .8, 20, p.kind === 'ariete' ? '#8b6238' : '#8c1f18')
+  }
+  const standing = new Set<number>()
+  for (const b of g.s.buildings) {
+    standing.add(b.id)
+    if (!known.has(b.id)) {
+      const n = BUILDINGS[b.kind].size
+      if (owner === g && lastT > 0) burst(b.x + (n - 1) / 2, b.y + (n - 1) / 2, 6 * n, 1.2, 6, '#c2ab80')
+    }
+    known.set(b.id, b)
+  }
+  for (const [id, b] of known) {
+    if (standing.has(id)) continue
+    known.delete(id)
+    const n = BUILDINGS[b.kind].size, cx = b.x + (n - 1) / 2, cy = b.y + (n - 1) / 2
+    burst(cx, cy, 14 * n, 1.6, HEIGHT[b.kind], '#8d877b')
+    burst(cx, cy, 10 * n, 1, 10, '#c2ab80')
+  }
+  for (const p of particles) {
+    p.age += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.vz -= 160 * dt
+    if (p.z < 0) { p.z = 0; p.vx = p.vy = p.vz = 0 }
+  }
+  particles = particles.filter(p => p.age < p.life).slice(-400)
+  for (const k of corpses) k.age += dt
+  corpses = corpses.filter(k => k.age < 4)
+}
+
+const still: Pose = { walk: 0, face: 1, attack: 0 }
+
+const TOWER_TOP = 53
+
+const towerOf = (g: Game, x: number, y: number) =>
+  g.s.buildings.find(b => b.kind === 'torre' && Math.hypot(b.x - x, b.y - y) <= 1.5)
+
+/** Dove appare l'unità (piedi): gli arcieri vicini a una torre stanno in cima. */
+export function unitSpot(g: Game, u: Unit): { x: number; y: number; lift: number; tower?: Building } {
+  const tower = u.kind === 'arciere' ? towerOf(g, u.x, u.y) : undefined
+  if (!tower) { const [x, y] = toWorld(u.x, u.y); return { x, y, lift: 0 } }
+  const [x, y] = toWorld(tower.x, tower.y)
+  return { x: x + (u.id % 3 - 1) * 9, y: y - TOWER_TOP, lift: TOWER_TOP, tower }
+}
+
+function unit(c: C, g: Game, u: Unit, t: number, selected: boolean) {
+  const { x, y } = unitSpot(g, u)
+  const p = tracks.get(u.id), d = UNITS[u.kind]
   if (selected) {
     c.strokeStyle = '#ffe66d'; c.lineWidth = 2
-    c.beginPath(); c.ellipse(x, y0, 12, 6, 0, 0, 7); c.stroke()
+    const r = 13 + Math.sin(t * 6) * 1.5
+    c.beginPath(); c.ellipse(x, y, r, r / 2, 0, 0, Math.PI * 2); c.stroke()
+    if (u.goal !== null) {
+      const [gx, gy] = toWorld(u.goal % MAP, (u.goal / MAP) | 0)
+      c.beginPath(); c.ellipse(gx, gy, 8 + (t * 12 % 8), 4 + (t * 6 % 4), 0, 0, Math.PI * 2); c.stroke()
+    }
   }
-  if (u.kind === 'ariete') {
-    c.fillStyle = '#4a321c'; c.fillRect(x - 16, y - 14, 32, 10)
-    c.fillStyle = '#222'; c.fillRect(x - 13, y - 5, 7, 7); c.fillRect(x + 6, y - 5, 7, 7)
-  } else {
-    c.fillStyle = { arciere: '#3f8f5f', lanciere: '#3a63b8', predone: '#b23a2e' }[u.kind]
-    c.fillRect(x - 5, y - 16, 10, 14)
-    c.fillStyle = '#e0b48a'
-    c.beginPath(); c.arc(x, y - 20, 5, 0, 7); c.fill()
-    c.strokeStyle = '#2b2118'; c.lineWidth = 2; c.beginPath()
-    if (u.kind === 'arciere') c.arc(x + 6, y - 11, 7, -1.3, 1.3)
-    else { c.moveTo(x + 7, y - 2); c.lineTo(x + 7, y - 28) }
-    c.stroke()
-  }
-  if (u.hp < UNITS[u.kind].hp) bar(c, x, y - 32, u.hp / UNITS[u.kind].hp)
+  const attack = Math.max(0, 1 - (d.cooldown - u.cd) / .35)
+  soldier(c, u.kind, x, y, p ? { walk: p.walk, face: p.face, attack } : still, t)
+  if (u.hp < d.hp) bar(c, x, y - unitHeight(u.kind), u.hp / d.hp)
 }
 
 function bar(c: C, x: number, y: number, f: number) {
-  c.fillStyle = '#000a'; c.fillRect(x - 12, y, 24, 4)
-  c.fillStyle = f > 0.5 ? '#7bd14f' : '#e8572c'; c.fillRect(x - 12, y, 24 * Math.max(0, f), 4)
+  c.fillStyle = '#000a'; c.fillRect(x - 13, y - 1, 26, 5)
+  c.fillStyle = f > .5 ? '#7bd14f' : '#e8572c'; c.fillRect(x - 12, y, 24 * Math.max(0, f), 3)
 }
 
-function label(c: C, t: string, x: number, y: number) {
-  c.fillStyle = '#fff'; c.font = 'bold 14px sans-serif'; c.textAlign = 'center'; c.fillText(t, x, y)
-}
+export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghost: Ghost | null, t: number) {
+  if (owner !== g) { tracks.clear(); known.clear(); particles = []; corpses = []; lastT = 0 }
+  const dt = Math.max(0, Math.min(.1, t - lastT))
+  update(g, dt)
+  owner = g; lastT = t
+  ground ??= paintGround(g.terrain)
 
-export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghost: Ghost | null) {
   c.setTransform(dpr, 0, 0, dpr, 0, 0)
   c.fillStyle = '#17130f'; c.fillRect(0, 0, w, h)
   c.translate(w / 2, h / 2); c.scale(cam.zoom, cam.zoom); c.translate(-cam.x, -cam.y)
+  c.drawImage(ground, LEFT, TOP, ground.width / SCALE, ground.height / SCALE)
 
   const visible = (x: number, y: number) => {
     const [wx, wy] = toWorld(x, y)
     return Math.abs(wx - cam.x) < w / 2 / cam.zoom + TW * 2 && Math.abs(wy - cam.y) < h / 2 / cam.zoom + TW * 3
   }
-  for (let y = 0; y < MAP; y++)
-    for (let x = 0; x < MAP; x++) {
-      if (!visible(x, y)) continue
-      const [wx, wy] = toWorld(x, y), t = g.terrain[idx(x, y)]
-      poly(c, [[wx, wy - TH / 2 - .5], [wx + TW / 2 + .5, wy], [wx, wy + TH / 2 + .5], [wx - TW / 2 - .5, wy]], GROUND[t])
-      if ((x + y) % 2) poly(c, [[wx, wy - TH / 2], [wx + TW / 2, wy], [wx, wy + TH / 2], [wx - TW / 2, wy]], '#0000000d')
-    }
 
-  // ordine di profondità: dal fondo verso il fronte
   const items: [number, () => void][] = []
   for (let y = 0; y < MAP; y++)
     for (let x = 0; x < MAP; x++) {
-      const t = g.terrain[idx(x, y)]
-      if (!visible(x, y) || (t !== 'bosco' && t !== 'roccia')) continue
-      items.push([x + y, () => {
-        const [wx, wy] = toWorld(x, y)
-        if (t === 'bosco') {
-          c.fillStyle = '#4a321c'; c.fillRect(wx - 2, wy - 8, 4, 8)
-          poly(c, [[wx - 13, wy - 6], [wx, wy - 36], [wx + 13, wy - 6]], '#24461f')
-        } else poly(c, [[wx - 18, wy + 3], [wx - 6, wy - 16], [wx + 9, wy - 11], [wx + 19, wy + 3]], '#9b978d')
-      }])
+      const k = g.terrain[idx(x, y)]
+      if (k === 'erba' || !visible(x, y)) continue
+      if (k === 'bosco') items.push([x + y, () => tree(c, x, y, t)])
+      else if (k === 'roccia') items.push([x + y, () => rock(c, x, y)])
+      else {
+        // riflessi sull'acqua
+        const f = Math.sin(t * 1.5 + hash(x, y) * 7)
+        if (f > 0) {
+          const [wx, wy] = toWorld(x, y), ox = hash(x, y, 8) * 24 - 12 + f * 4
+          line(c, [wx + ox - 7 * f, wy], [wx + ox + 7 * f, wy], `rgba(210,235,255,${f * .55})`, 1.5)
+        }
+      }
     }
+
+  const wallish = (x: number, y: number) => {
+    const k = g.occ.get(idx(x, y))?.kind
+    return inside(x, y) && (k === 'muro' || k === 'porta' || k === 'torre')
+  }
+  const enemies = g.s.units.filter(u => UNITS[u.kind].enemy)
   for (const b of g.s.buildings) {
-    const n = BUILDINGS[b.kind].size
-    items.push([b.x + b.y + (n - 1), () => building(c, b)])
+    const d = BUILDINGS[b.kind], n = d.size
+    if (!visible(b.x, b.y)) continue
+    items.push([b.x + b.y + (n - 1), () => {
+      const links = [wallish(b.x - 1, b.y), wallish(b.x, b.y - 1), wallish(b.x + 1, b.y), wallish(b.x, b.y + 1)]
+      const hit = enemies.some(u => u.cd > UNITS[u.kind].cooldown - .2 &&
+        u.x > b.x - 1.2 && u.x < b.x + n + .2 && u.y > b.y - 1.2 && u.y < b.y + n + .2)
+      building(c, b, t, links, hit)
+      ruin(c, b, n, d.hp, t)
+      const [cx, cy] = toWorld(b.x + (n - 1) / 2, b.y + (n - 1) / 2)
+      if (!b.active) {
+        c.fillStyle = '#fff'; c.font = 'bold 14px sans-serif'; c.textAlign = 'center'
+        c.fillText('z', cx, cy - HEIGHT[b.kind] - 6 - (t * 8 % 8))
+        c.fillText('z', cx + 8, cy - HEIGHT[b.kind] - 14 - (t * 8 % 8))
+      }
+      if (b.hp < d.hp) bar(c, cx, cy - HEIGHT[b.kind] - 8, b.hp / d.hp)
+    }])
   }
-  const towers = g.s.buildings.filter(b => b.kind === 'torre')
+
   for (const u of g.s.units) {
-    const tower = u.kind === 'arciere' ? towers.find(b => Math.hypot(b.x - u.x, b.y - u.y) <= 1.5) : undefined
-    const depth = tower ? Math.max(u.x + u.y, tower.x + tower.y + .1) : u.x + u.y + .1
-    items.push([depth, () => unit(c, u, selected.has(u.id), !!tower)])
+    const { tower } = unitSpot(g, u)
+    const depth = tower ? tower.x + tower.y + .1 : u.x + u.y + .1
+    items.push([depth, () => unit(c, g, u, t, selected.has(u.id))])
   }
+  for (const k of corpses)
+    items.push([k.x + k.y - .2, () => {
+      const [x, y] = toWorld(k.x, k.y)
+      c.save()
+      c.globalAlpha = Math.min(1, (4 - k.age) / 1.5)
+      c.translate(x, y)
+      c.rotate(-k.face * Math.min(1, k.age * 4) * Math.PI / 2)
+      soldier(c, k.kind, 0, 0, { walk: 0, face: k.face, attack: 0 }, 0)
+      c.restore()
+    }])
   items.sort((a, b) => a[0] - b[0]).forEach(([, f]) => f())
 
-  c.strokeStyle = '#f4e7c3'; c.lineWidth = 1.5
-  for (const s of g.shots) {
-    const [ax, ay] = toWorld(s.x1, s.y1), [bx, by] = toWorld(s.x2, s.y2)
-    c.beginPath(); c.moveTo(ax, ay - 20); c.lineTo(bx, by - 14); c.stroke()
+  for (const p of particles) {
+    const [px, py] = at(p.x, p.y, p.z)
+    c.globalAlpha = 1 - p.age / p.life
+    ellipse(c, px, py, p.size, p.size * .8, p.color)
   }
+  c.globalAlpha = 1
+
+  // frecce in volo, con parabola
+  for (const s of g.shots) {
+    const f = 1 - s.t / SHOT_TIME
+    const point = (k: number): [number, number] => {
+      let [ax, ay] = toWorld(s.x1, s.y1)
+      const tower = towerOf(g, s.x1, s.y1)
+      if (tower) { [ax, ay] = toWorld(tower.x, tower.y); ay -= TOWER_TOP }
+      const [bx, by] = toWorld(s.x2, s.y2)
+      return [ax + (bx - ax) * k, ay - 20 + (by - ay + 6) * k - Math.sin(k * Math.PI) * 26]
+    }
+    const tail = point(Math.max(0, f - .18)), head = point(f)
+    line(c, tail, head, '#f4e7c3', 1.8)
+    ellipse(c, head[0], head[1], 1.8, 1.8, '#444')
+  }
+
+  // ombre di nuvole in movimento
+  for (let i = 0; i < 4; i++) {
+    const span = MAP * TW
+    const x = ((t * (9 + i * 2) + hash(i, 1) * span) % (span + 600)) - span / 2 - 300
+    ellipse(c, x, hash(i, 2) * MAP * TH, 220 + i * 30, 90 + i * 12, '#00000012')
+  }
+
   if (ghost) {
-    c.globalAlpha = .55
-    const col = ghost.ok ? '#8fe36a' : '#e8572c'
-    block(c, ghost.x, ghost.y, BUILDINGS[ghost.kind].size, STYLE[ghost.kind][0], col, col, col)
+    const n = BUILDINGS[ghost.kind].size, col = ghost.ok ? '#8fe36a' : '#e8572c'
+    c.globalAlpha = .5
+    box(c, ghost.x - .5, ghost.y - .5, ghost.x + n - .5, ghost.y + n - .5, 0, HEIGHT[ghost.kind] * .6, { top: col, left: col, right: col })
     c.globalAlpha = 1
   }
 }

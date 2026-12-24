@@ -35,7 +35,7 @@ async function main() {
     const open = async (opts = {}, state, options) => {
       const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, ...opts })).newPage()
       page.errors = []
-      page.setDefaultTimeout(15000)
+      page.setDefaultTimeout(process.env.CI ? 45000 : 15000)
       page.on('pageerror', e => page.errors.push(e.message))
       await page.addInitScript(([s, o]) => {
         if (s) localStorage.setItem('regni-di-brace', s)
@@ -177,7 +177,8 @@ async function main() {
           await page.locator('#placing').waitFor()
         }
         await tool('Castello', 'Muro')
-        assert.ok(await page.locator('#build').isHidden(), 'i pannelli devono farsi da parte')
+        // i pannelli devono farsi da parte
+        await page.locator('#build').waitFor({ state: 'hidden' })
         // un pizzico non lascia mura per strada
         await send('touchStart', [150, 560]); await send('touchMove', [170, 560]); await send('touchStart', [170, 560], [260, 560])
         await send('touchMove', [150, 560], [290, 560]); await send('touchEnd'); await page.waitForTimeout(150)
@@ -193,7 +194,7 @@ async function main() {
         await page.locator('#placeyes').tap(); await page.waitForTimeout(300)
         assert.equal(await count('muro'), longer)
         await page.locator('#placeno').tap()
-        assert.ok(await page.locator('#build').isVisible())
+        await page.locator('#build').waitFor()
         // la casa compare in vista su un posto valido; confermata, l'anteprima passa al posto accanto
         await tool('Castello', 'Casa')
         assert.ok(!(await page.locator('#placeyes').getAttribute('class') ?? '').includes('poor'), await text())
@@ -243,7 +244,9 @@ async function main() {
         other.on('dialog', d => d.accept())
         await press(other, /^Opzioni/); await press(other, /^Altro dispositivo/)
         await other.getByLabel('Codice ricevuto:').fill(code)
-        await Promise.all([other.waitForEvent('load'), press(other, /^Usate il codice/)])
+        await other.evaluate(() => { window.prima = true })
+        await press(other, /^Usate il codice/)
+        await other.waitForFunction(() => !window.prima && document.querySelector('#card button'))
         await press(other, /^Gioca/)
         await other.locator('#card').getByText('5/18 missioni').waitFor()
         await press(other, /^Sfida della settimana/)
@@ -259,7 +262,7 @@ async function main() {
         await page.locator('#rows button').filter({ hasText: 'Tutti' }).first().tap()
         const bar = page.locator('#army.bar')
         await bar.waitFor()
-        assert.ok(await page.locator('#build').isHidden())
+        await page.locator('#build').waitFor({ state: 'hidden' })
         const box = await bar.boundingBox()
         assert.ok(box.y > 844 * .7 && box.x >= 0 && box.x + box.width <= 390, JSON.stringify(box))
         for (const b of await bar.locator('.orders button').all()) assert.ok((await b.boundingBox()).height >= 44)
@@ -318,7 +321,7 @@ async function main() {
     // pagine separate, quattro alla volta: tutte insieme si rubano il processore. ONLY=testo ne sceglie alcune, SHARD=0/3 un terzo
     const queue = Object.entries(tests).filter(([name]) => name.includes(process.env.ONLY ?? ''))
       .filter((_, i) => { const [k, n] = (process.env.SHARD ?? '0/1').split('/').map(Number); return i % n === k })
-    await Promise.all(Array.from({ length: 4 }, async () => { for (let t; (t = queue.shift());) {
+    await Promise.all(Array.from({ length: process.env.CI ? 2 : 4 }, async () => { for (let t; (t = queue.shift());) {
       const [name, run] = t
       try {
         const page = await run()

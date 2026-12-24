@@ -1,10 +1,11 @@
 /**
- * Popolani: portano le merci dai luoghi di lavoro ai depositi e passeggiano attorno alla rocca.
- * Solo scena: non stanno nello stato della partita e non pesano sulla simulazione.
+ * Popolani: portano le merci dai luoghi di lavoro ai depositi e ogni casa ne ha due che girano per il borgo.
+ * I portatori sono solo scena; i popolani delle case stanno in folk.ts.
  */
-import { BUILDINGS, BKind, MAP } from './data'
-import { Building, Game, corner, isFlat } from './game'
-import { findPath, idx, inside } from './path'
+import { BKind, MAP } from './data'
+import { Game, isFlat } from './game'
+import { doorstep } from './folk'
+import { findPath } from './path'
 import { hash, P, toWorld } from './draw'
 
 /** Chi lavora dove: cosa porta e a chi. */
@@ -23,20 +24,7 @@ const ROUTES: Partial<Record<BKind, { load: string; to: BKind[] }>> = {
 }
 
 export interface Route { points: P[]; length: number; load: string; seed: number }
-export interface Walker { x: number; y: number; name: string }
-
-/** La casella libera più vicina alla porta di un edificio. */
-function doorstep(g: Game, b: Building) {
-  const n = BUILDINGS[b.kind].size, [x, y] = corner(b)
-  for (let r = 1; r < 3; r++)
-    for (let j = n - 1 + r; j >= -r; j--)
-      for (let i = -r; i < n + r; i++) {
-        const cx = x + i, cy = y + j
-        if (inside(cx, cy) && !g.occ.has(idx(cx, cy)) && g.terrain[idx(cx, cy)] !== 'acqua' && g.terrain[idx(cx, cy)] !== 'roccia')
-          return idx(cx, cy)
-      }
-  return null
-}
+export interface Walker { x: number; y: number; name: string; say?: string }
 
 let known = ''
 const routes = new Map<number, Route | null>()
@@ -87,20 +75,17 @@ export function walkerOn(r: Route, t: number): Walker {
   const load = back ? (r.seed > .65 ? 'donna' : 'uomo') : r.load
   return {
     x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f,
-    name: `popolo_${load}_${facing((b[0] - a[0]) * (back ? -1 : 1), (b[1] - a[1]) * (back ? -1 : 1))}_w${Math.floor(t * 6 + r.seed * 4) % 4}`,
+    name: `popolo_${load}_${facing((b[0] - a[0]) * (back ? -1 : 1), (b[1] - a[1]) * (back ? -1 : 1))}_w${Math.floor(t * 12 + r.seed * 8) % 8}`,
   }
 }
 
-/** Sfaccendati che girano attorno alla rocca: di più se il borgo è popoloso. */
-export function idlers(g: Game, keep: Building, pop: number, t: number): Walker[] {
-  const [kx, ky] = corner(keep)
-  return Array.from({ length: Math.min(8, Math.floor(pop / 5)) }, (_, i) => {
-    const seed = hash(keep.id, i, 9)
-    const r = 3 + seed * 3, a = t * (.09 + seed * .06) * (i % 2 ? 1 : -1) + i * 2.4
-    const gx = kx + 1 + Math.cos(a) * r, gy = ky + 1 + Math.sin(a) * r
-    const [x, y] = toWorld(gx, gy)
-    const tx = -Math.sin(a) * (i % 2 ? 1 : -1), ty = Math.cos(a) * (i % 2 ? 1 : -1)
-    const dir = (Math.round(Math.atan2(ty, tx) / (Math.PI / 4)) + 8) % 8
-    return { x, y, name: `popolo_${i % 2 ? 'donna' : 'uomo'}_${dir}_w${Math.floor(t * 5 + i) % 4}`, gx, gy }
-  }).filter(w => !g.occ.has(idx(Math.round(w.gx), Math.round(w.gy))))
+/** I popolani delle case, come li vede chi gioca: la loro vita è nella simulazione. */
+export function folkWalkers(g: Game, t: number): Walker[] {
+  return (g.s.folk ?? []).filter(p => p.back === undefined && p.mode !== 'riparo').map((p, i) => {
+    const [x, y] = toWorld(p.x, p.y)
+    const code = p.path.length && p.chat <= 0 ? `w${Math.floor(t * (p.mode === 'fuga' ? 20 : 10) + i) % 8}` : 'i'
+    // parlano a turno
+    const talking = p.chat > 0 && (Math.floor(p.chat * 1.5) % 2 === 0) === p.woman
+    return { x, y, name: `popolo_${p.woman ? 'donna' : 'uomo'}_${p.dir}_${code}`, say: talking ? p.say : undefined }
+  })
 }

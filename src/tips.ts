@@ -1,0 +1,39 @@
+/** Suggerimenti alla prima occasione: ognuno si legge una volta sola. */
+import type { Game } from './game'
+import { SIEGE, UNITS } from './data'
+
+const STORE = 'regni-di-brace-consigli'
+interface Tip { id: string; when: (g: Game, me: number) => boolean; text: string }
+const TIPS: Tip[] = [
+  { id: 'assedio', when: (g, me) => g.s.players[me].siege !== undefined, text: 'Siete accerchiati: raccolti e carovane sono fermi. Una sortita rompe il cerchio, un granaio fa durare il pane; altrimenti si tratta.' },
+  { id: 'signore', when: (g, me) => g.s.players[me].lordBack !== undefined, text: 'Il vostro signore è caduto. Torna fra due minuti: tenete gli uomini al riparo, ora hanno paura.' },
+  { id: 'rotta', when: (g, me) => g.s.units.some(u => u.owner === me && u.rout !== undefined), text: 'Qualcuno fugge: era in minoranza e circondato. Combattete vicino al signore, sulle mura, o in più di loro.' },
+  { id: 'fame', when: (g, me) => g.s.time > 60 && g.s.players[me].res.pane < 15, text: 'Il pane sta finendo. Orti (Cibo) subito; il mercato ne vende. Senza pane la gente se ne va.' },
+  { id: 'animo', when: (g, me) => g.s.time > 60 && g.s.players[me].morale < 42, text: 'Animo basso: non arriva nessuno. Abbassate le tasse dalla rocca, o costruite una taverna o una cappella.' },
+  { id: 'evento', when: (g, me) => !!g.s.players[me].event, text: 'Il riquadro a sinistra chiede una decisione. Se non rispondete vale l’ultima scelta, quella gratuita.' },
+  { id: 'offerta', when: (g, me) => !!g.s.offers?.some(o => o.to === me), text: 'Un vicino fa un’offerta. Le trattative si aprono anche dal menu, quando volete voi.' },
+  { id: 'luoghi', when: (g, me) => !!g.s.sites?.length && !g.s.quick && g.s.time > 100 && g.soldiers(me).filter(u => u.kind !== 'signore').length >= 4 && !g.s.sites.some(w => w.owner === me), text: 'I quadrati bianchi sulla minimappa sono villaggi, dogane e scavi. Mandateci tre uomini per dieci secondi: poi rendono ogni secondo.' },
+  { id: 'cerchio', when: (g, me) => g.s.mode !== 'solo' && !!g.s.rules?.war && g.soldiers(me).filter(u => !UNITS[u.kind].machine).length >= SIEGE.full, text: 'Avete uomini a sufficienza per un assedio: selezionateli e scegliete “Accerchia”. Chi resta senza pane si arrende.' },
+  { id: 'breccia', when: g => !!g.s.rubble?.length, text: 'Un muro è crollato: dalla breccia si passa, piano. Una Porta o una Torre si possono mettere anche sopra un muro già in piedi.' },
+]
+let read: Set<string> | null = null
+const known = () => {
+  if (read) return read
+  try { read = new Set(JSON.parse(localStorage.getItem(STORE) ?? '[]')) } catch { read = new Set() }
+  return read
+}
+let open: Tip | null = null, owner: Game | null = null, next = 0
+/** Il suggerimento da mostrare adesso, uno alla volta e mai di seguito. */
+export function tip(g: Game, me: number): string | null {
+  if (owner !== g) { owner = g; open = null; next = g.s.time + 5 }
+  if (g.s.over) return null
+  if (!open && g.s.time >= next) open = TIPS.find(t => !known().has(t.id) && t.when(g, me)) ?? null
+  return open?.text ?? null
+}
+export function closeTip(g: Game) {
+  if (!open) return
+  known().add(open.id)
+  open = null
+  next = g.s.time + 15
+  try { localStorage.setItem(STORE, JSON.stringify([...known()])) } catch { /* archivio non disponibile */ }
+}

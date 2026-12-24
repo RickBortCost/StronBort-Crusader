@@ -9,9 +9,10 @@ npm install
 npm run dev     # sviluppo
 npm test
 npm run build   # dist/
+npm run test:ui # prove dell'interfaccia (dopo la build; serve `npx playwright install chromium`)
 ```
 
-**Obiettivo:** abbattere la rocca avversaria (*Conquista*, contro il computer, o in due). *Assedio a ondate*: resistere a 8 ondate.
+**Obiettivo:** abbattere la rocca avversaria (*Conquista*, contro uno, due o tre signori, o in rete fino a quattro). *Assedio a ondate*: resistere a 8 ondate.
 
 | Azione | PC | Mobile |
 |---|---|---|
@@ -24,32 +25,56 @@ npm run build   # dist/
 | Menu / pausa | Esc, P | pulsanti in alto |
 | Categorie / rocca | 1-5 / spazio | schede / minimappa |
 
-Le reclute si schierano al **campo di Marte**. I soldati a piedi salgono su **mura e torri**: lassù tirano più lontano e sono riparati. Senza pane o con tasse alte la gente se ne va.
+Le reclute si schierano al **campo di Marte**. I soldati a piedi salgono su **mura e torri**: lassù tirano più lontano e sono riparati. Le **torri** (2×2) possono montare una **balista** che tira da sola (serve l'officina). Ogni casa ha due popolani: girano per il borgo, scappano in casa davanti al nemico e possono morire. Il **fossato** va riempito per passare, le **porte** possono rovesciare olio bollente, i **genieri** passano il fossato e abbattono le mura, gli **scalatori** aprono un varco con la scala. Il **ponte levatoio** si alza e si abbassa dal suo riquadro. Le macchine possono incendiare gli edifici e il fuoco si propaga: **Ripara** lo spegne.
+
+**Comandi militari:** riquadro a destra con i selezionati; doppio clic per tutti quelli di un tipo; `Ctrl+1…5` salva un gruppo, `1…5` lo richiama; `T` avanza attaccando, `G` pattuglia, `X` ferma; formazioni a blocco, linea o larga; `V` porta dove siete attaccati. Da caserma, officina e campo si fissa il **punto di raduno**. Chi abbatte 3 e poi 7 nemici diventa veterano (★) e colpisce più forte. In LAN, se cade il collegamento si ritenta da soli e l'host può riprendere l'ultima partita. Senza pane o con tasse alte la gente se ne va.
 
 **Avversari:** Barone Fango (facile), Dama di Ferro (mura e catapulte), Conte Corvo (cavalleria, assalti continui), Visir delle Sabbie (difficile, ricco, trabucchi e pece).
 
+**Assedi:** le mura abbattute feriscono chi è sotto e lasciano una **breccia** che si attraversa piano finché restano le macerie; ricostruirci sopra la chiude. Una **macchina nemica** sotto il 40% di resistenza, colpita in mischia, passa a voi se avete abitanti liberi. Con una **prigione** la mischia può fare **prigionieri**: aumentano la produzione, oppure si riscattano o si accolgono tra gli abitanti.
+
+**Guerra:** ogni regno ha un **signore** in campo che dà forza e coraggio a chi gli sta vicino; se cade, l'animo crolla per due minuti. I soldati circondati e in minoranza **fuggono**; veterani e uomini sulle mura resistono. Una dozzina di uomini in cerchio **accerchia** un castello: niente carovane, raccolti quasi fermi. Chi è dentro resiste col **granaio**, tenta una **sortita** o tratta; i signori affamati offrono la resa.
+
+**Mondo:** villaggi, dogane e scavi rendono a chi li tiene. Ogni pochi minuti un **evento** chiede una scelta. Dal menu di pausa si **tratta**: tregue, tributi, aiuto di un signore contro un altro, tradimenti. Dalla rocca si assoldano **mercenari**, pagati in oro e subito pronti. La **nebbia di guerra** è facoltativa; l'esploratore vede lontano.
+
+**Al tocco:** scelto un edificio compare un'anteprima da spostare col dito e confermare. Mura, fossati e pece si tracciano trascinando: la linea si aggancia alle difese vicine, i capi si correggono, *Gira l'angolo* cambia il lato della curva. Con due dita si sposta la vista. Anche demolire chiede conferma.
+
+**Partite rapide:** tenere il guado, scortare una carovana, abbattere il signore nemico in dieci minuti, reggere in un castello già in piedi. **Sfida della settimana:** mappa, castello e caso uguali per tutti; i tempi si confrontano con un codice, senza server.
+
+**Conquista a mappa:** il proprio signore guadagna esperienza e sceglie una dote per livello.
+
+**Comodità:** porte e torri si mettono sopra i muri; ogni costruzione si annulla per dodici secondi (Ctrl+Z); *Accerchia* dispone gli uomini in cerchio; a fine partita mappa animata e grafici; *Opzioni → Altro dispositivo* porta i progressi altrove con un codice o un file.
+
+**Piante:** il proprio castello si salva come codice, si ricostruisce in un'altra partita o si condivide perché altri lo espugnino.
+
+**Le dodici province:** conquista a mappa. I superstiti e l'oro avanzato passano alla battaglia dopo; i signori contrattaccano le province di confine.
+
 **Popolo:** taverne e cappelle alzano l'animo; giardini (+animo, −lavoro) e gogne (il contrario) sono il fattore paura. La **fossa di pece** è invisibile al nemico e si incendia se hai un arciere a tiro. Nel **deserto** gli orti crescono solo nelle oasi.
 
-**Economia:** il pane viene dagli orti o dalla catena fattoria → mulino → forno. Le truppe chiedono armi: arcaio (archi), lanciaio (lance), miniera e fabbro (spade). Il **mercato** compra e vende a lotti.
+**Economia:** il pane viene dagli orti o dalla catena fattoria → mulino → forno. Le truppe chiedono armi: arcaio (archi), lanciaio (lance), miniera e fabbro (spade). Il **mercato** compra e vende a lotti e attira **carovane** cariche d'oro, da difendere lungo la strada. Le **stagioni** cambiano i raccolti; in autunno può arrivare una carestia.
 
-**Campagna:** 9 missioni in sequenza, di raccolta, difesa e conquista; i progressi restano nel browser.
+**Campagna:** 18 missioni in sequenza, di raccolta, difesa e conquista, ognuna con un obiettivo secondario che dà il 4% di scorte in più nelle missioni. I progressi restano nel browser, con medaglia e tempo migliore.
 
-**Mappe:** cinque predefinite e un editor (esporta/importa). **Salvataggi:** tre caselle e file. La prima missione ha una guida passo passo.
+**Per cominciare:** *Addestramento* è una guida completa contro un avversario che non attacca; il grado *Contadino* e l'opzione *molto facile* rallentano gli avversari.
 
-**Qualità grafica** (Opzioni): *alta* usa WebGL, popolani in giro, giorno/notte e meteo (questi due solo su computer); *bassa* è più leggera. La versione pubblicata si può installare come app e funziona senza rete.
+**Mappe:** cinque predefinite e un editor (esporta/importa). **Salvataggi:** tre caselle e file. 
+
+**Qualità grafica** (Opzioni): *alta* usa WebGL, popolani in giro, giorno/notte e meteo (questi due solo su computer); *bassa* è più leggera e carica immagini a metà risoluzione. La versione pubblicata si può installare come app e funziona senza rete.
 
 ## Grafica
 
-Gli sprite sono modelli 3D originali, pre-renderizzati con Blender. Per rigenerarli (Python 3.13):
+Edifici, personaggi e macchine sono modelli 3D originali, pre-renderizzati con Blender. Materiali, cielo, alberi, rocce ed erba sono scansioni di [Poly Haven](https://polyhaven.com) con licenza CC0, scaricate dallo script. Anche il terreno è reso in 3D, in lastre che si ripetono senza giunture. Per rigenerare tutto (Python 3.13; circa tre ore con 4 core):
 
 ```bash
 pip install bpy pillow
-python tools/render_sprites.py
+export SPRITE_DIR=/tmp/sprite
+for i in 0 1 2 3; do python tools/render_sprites.py --shard $i/4 & done; wait
+python tools/render_sprites.py --pack
 ```
 
-## Multigiocatore (2 giocatori)
+## Multigiocatore (2-4 giocatori)
 
-Modalità **cooperativa** (insieme contro il computer) o **sfida** (abbatti la rocca avversaria). L'host esegue la partita; l'ospite invia i comandi. Se l'ospite si scollega la partita si ferma e può riprendere. Le partite in rete non vengono salvate.
+Modalità **cooperativa** (alleati contro uno o più signori) o **sfida** (tutti contro tutti). Chi perde la rocca esce; vince l'ultima squadra rimasta. L'host esegue la partita; gli ospiti inviano i comandi. Se un ospite si scollega la partita si ferma: può rientrare al suo posto, oppure l'host prosegue senza di lui. L'host può riprendere l'ultima partita.
 
 ### LAN / Wi-Fi
 
@@ -58,10 +83,12 @@ npm install
 npm run lan        # porta 8080, o PORT=9000 npm run lan
 ```
 
-Il terminale mostra l'indirizzo di rete. Entrambi lo aprono; uno sceglie *Multigiocatore › Ospita*, l'altro *Partecipa* e scrive il codice di 4 caratteri. Il firewall deve consentire la porta. Il traffico non è cifrato e chiunque sulla rete con il codice può entrare.
+Il terminale mostra l'indirizzo di rete. Tutti lo aprono; uno sceglie *Multigiocatore › Ospita*, gli altri *Partecipa* e scrivono il codice di 4 caratteri. Il firewall deve consentire la porta. Il traffico non è cifrato e chiunque sulla rete con il codice può entrare.
 
 ### WebRTC
 
-Collegamento diretto, anche senza server LAN (basta che entrambi aprano il gioco): l'host invia un codice, l'ospite risponde con un altro. Di base funziona sulla stessa rete. *Anche via Internet* usa un server STUN di Google, che vede gli indirizzi IP; senza un server TURN alcune reti non si collegano.
+Collegamento diretto, anche senza server LAN (basta che tutti aprano il gioco): l'host invia un codice e l'ospite risponde con un altro, una coppia di codici per ogni ospite. Di base funziona sulla stessa rete. *Anche via Internet* usa un server STUN di Google, che vede gli indirizzi IP; senza un server TURN alcune reti non si collegano.
 
 La scheda dell'host deve restare aperta: in secondo piano il browser la rallenta.
+
+I suoni in `public/suoni` sono registrazioni CC0: autori in `public/suoni/CREDITI.txt`.

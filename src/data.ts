@@ -7,13 +7,13 @@ export const PRICES: Partial<Record<Res, [buy: number, sell: number]>> = {
   ferro: [35, 17], archi: [50, 25], lance: [40, 20], spade: [90, 45],
 }
 export type Cost = Partial<Record<Res, number>>
-export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'officina' | 'campo'
-  | 'taverna' | 'cappella' | 'giardino' | 'gogna' | 'pece'
+export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'fossato' | 'ponte' | 'officina' | 'campo'
+  | 'taverna' | 'cappella' | 'giardino' | 'gogna' | 'pece' | 'prigione' | 'granaio'
   | 'fattoria' | 'mulino' | 'forno' | 'miniera' | 'arcaio' | 'lanciaio' | 'fabbro' | 'mercato'
 export type UKind =
   | 'arciere' | 'balestriere' | 'lanciere' | 'picchiere' | 'spadaccino' | 'cavaliere'
   | 'balista' | 'catapulta' | 'trabucco'
-  | 'predone' | 'fromboliere' | 'incursore' | 'bruto' | 'ariete' | 'torreassedio' | 'mangano'
+  | 'predone' | 'fromboliere' | 'incursore' | 'bruto' | 'ariete' | 'torreassedio' | 'mangano' | 'geniere' | 'minatore' | 'scalatore' | 'carovana' | 'signore' | 'esploratore'
 
 export interface BDef {
   name: string; size: number; hp: number; cost: Cost
@@ -38,6 +38,8 @@ export const BUILDINGS: Record<BKind, BDef> = {
   cappella: { name: 'Cappella', size: 2, hp: 250, cost: { legno: 20, pietra: 25 } },
   giardino: { name: 'Giardino', size: 1, hp: 60, cost: { legno: 6 } },
   gogna: { name: 'Gogna', size: 1, hp: 80, cost: { legno: 8 } },
+  prigione: { name: 'Prigione', size: 2, hp: 350, cost: { legno: 15, pietra: 30 } },
+  granaio: { name: 'Granaio', size: 2, hp: 250, cost: { legno: 30, pietra: 15 } },
   pece: { name: 'Fossa di pece', size: 1, hp: 50, cost: { legno: 6 } },
   fattoria: { name: 'Fattoria', size: 2, hp: 100, cost: { legno: 15 }, workers: 1, produces: 'grano', rate: 0.8 },
   mulino: { name: 'Mulino', size: 2, hp: 180, cost: { legno: 25, pietra: 10 }, workers: 2, produces: 'farina', rate: 1.2, needs: { res: 'grano', per: 1 } },
@@ -47,7 +49,9 @@ export const BUILDINGS: Record<BKind, BDef> = {
   lanciaio: { name: 'Lanciaio', size: 2, hp: 150, cost: { legno: 20 }, workers: 1, produces: 'lance', rate: 0.1, needs: { res: 'legno', per: 3 } },
   fabbro: { name: 'Fabbro', size: 2, hp: 200, cost: { legno: 25, pietra: 15 }, workers: 2, produces: 'spade', rate: 0.07, needs: { res: 'ferro', per: 3 } },
   mercato: { name: 'Mercato', size: 2, hp: 150, cost: { legno: 30 }, workers: 1 },
-  torre: { name: 'Torre', size: 1, hp: 500, cost: { pietra: 25, legno: 10 } },
+  torre: { name: 'Torre', size: 2, hp: 700, cost: { pietra: 25, legno: 10 } },
+  fossato: { name: 'Fossato', size: 1, hp: 250, cost: { legno: 4 } },
+  ponte: { name: 'Ponte levatoio', size: 1, hp: 300, cost: { legno: 12, pietra: 4 } },
 }
 
 export interface UDef {
@@ -69,7 +73,37 @@ export interface UDef {
   machine?: boolean
   /** Ignora i soldati e punta solo alle strutture. */
   structures?: boolean
+  /** Passa i fossati senza riempirli. */
+  digger?: boolean
+  /** Quanto lontano vede nella nebbia (9 se assente). */
+  view?: number
 }
+
+/** Edifici di legno: prendono fuoco sotto il tiro delle macchine e le fiamme si propagano. */
+export const FLAMMABLE: BKind[] = ['casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'taverna', 'arcaio', 'lanciaio',
+  'fabbro', 'miniera', 'fattoria', 'forno', 'mercato', 'mulino', 'orto']
+export const FIRE = { time: 12, dps: 7, spread: .05, ignite: .3 }
+
+/** Stagioni: quanto rendono campi e orti. */
+export const SEASON_TIME = 150
+export const SEASONS = [['Primavera', 1], ['Estate', 1.1], ['Autunno', 1.25], ['Inverno', .5]] as const
+
+/** Carovane: ogni tanto, a chi ha un mercato. */
+export const CARAVAN = { every: 150, gold: 80 }
+
+/** Uccisioni per salire di grado, e danno in più per grado. */
+export const RANKS = [3, 7]
+export const RANK_BONUS = .2
+
+/** Olio bollente sulle porte. */
+export const OIL = { cost: { legno: 15, oro: 10 }, uses: 3, dmg: 45, radius: 1.8, gap: 6 }
+
+/** Prigionieri: quanti per prigione, probabilità di prenderne uno in mischia, riscatto, pane per accoglierlo. */
+export const JAIL = { room: 8, chance: .35, ransom: 12, bread: 5, eat: .05, zeal: .02 }
+/** Sotto questa quota di resistenza una macchina presa in mischia cambia padrone. */
+export const SEIZE = .4
+/** Macerie delle mura abbattute: durata, danno a chi è sotto, lentezza nell'attraversarle. */
+export const RUBBLE = { time: 90, dmg: 12, slow: .5 }
 
 const own = { siege: 1, enemy: false, from: 'caserma' as BKind }
 const engine = { siege: 1, enemy: false, from: 'officina' as BKind, machine: true }
@@ -85,12 +119,18 @@ export const UNITS: Record<UKind, UDef> = {
   balista: { ...engine, name: 'Balista', hp: 90, dmg: 45, range: 8, speed: 0.8, cooldown: 3, cost: { oro: 35, legno: 30 }, crew: 2, pierce: true },
   catapulta: { ...engine, name: 'Catapulta', hp: 120, dmg: 30, range: 8.5, speed: 0.7, cooldown: 4, cost: { oro: 45, legno: 50, pietra: 10 }, crew: 3, splash: 1.2, minRange: 2 },
   trabucco: { ...engine, name: 'Trabucco', hp: 160, dmg: 70, range: 12, speed: 0.4, cooldown: 7, cost: { oro: 80, legno: 80, pietra: 30 }, crew: 4, splash: 1.6, minRange: 3 },
+  geniere: { ...own, from: 'officina', name: 'Geniere', hp: 70, dmg: 6, range: 1.1, speed: 1.5, cooldown: 1.2, cost: { oro: 25, legno: 10 }, siege: 10, structures: true, digger: true },
+  scalatore: { ...own, name: 'Scalatore', hp: 60, dmg: 5, range: 1.1, speed: 1.4, cooldown: 1.5, cost: { oro: 15, legno: 8 }, crew: 2, structures: true },
+  esploratore: { ...own, name: 'Esploratore', hp: 60, dmg: 7, range: 1.1, speed: 3.4, cooldown: 1, cost: { oro: 10, pane: 8 }, mounted: true, view: 17 },
+  signore: { name: 'Signore', hp: 240, dmg: 26, range: 1.1, speed: 1.6, cooldown: 1, cost: {}, siege: 1, enemy: false, crew: 0, armor: .4, view: 12 },
+  carovana: { name: 'Carovana', hp: 120, dmg: 0, range: 0, speed: 1.1, cooldown: 1, cost: {}, siege: 0, enemy: false, crew: 0, machine: true, structures: true },
   predone: { ...foe, name: 'Predone', hp: 55, dmg: 9, range: 1.1, speed: 1.2, cooldown: 1 },
   fromboliere: { ...foe, name: 'Fromboliere', hp: 35, dmg: 6, range: 4.5, speed: 1.3, cooldown: 1.5 },
   incursore: { ...foe, name: 'Incursore', hp: 80, dmg: 11, range: 1.1, speed: 2.6, cooldown: 1, mounted: true },
   bruto: { ...foe, name: 'Bruto', hp: 150, dmg: 20, range: 1.1, speed: 1, cooldown: 1.4, armor: 0.3 },
   ariete: { ...foe, name: 'Ariete', hp: 260, dmg: 20, range: 1.1, speed: 0.7, cooldown: 2, siege: 5, machine: true, structures: true },
   torreassedio: { ...foe, name: "Torre d'assedio", hp: 420, dmg: 10, range: 1.1, speed: 0.6, cooldown: 2, machine: true, structures: true },
+  minatore: { ...foe, name: 'Minatore', hp: 70, dmg: 6, range: 1.1, speed: 1.2, cooldown: 1.4, siege: 9, structures: true, digger: true },
   mangano: { ...foe, name: 'Mangano', hp: 130, dmg: 40, range: 8, speed: 0.6, cooldown: 4.5, siege: 2, machine: true, structures: true },
 }
 
@@ -103,6 +143,7 @@ export const WAVE_PLAN: [UKind, (n: number) => number][] = [
   ['ariete', n => n >= 2 ? n / 3 + 0.4 : 0],
   ['torreassedio', n => n >= 5 ? (n - 3) / 3 : 0],
   ['mangano', n => n >= 6 ? (n - 4) / 3 : 0],
+  ['minatore', n => n >= 4 ? (n - 2) / 4 : 0],
 ]
 
 /** Raggio entro cui un soldato fermo avvista il nemico e gli va incontro. */
@@ -116,7 +157,7 @@ export const TOWER_BONUS = 2
 /** Gittata in più per chi tira da una torre (dalle mura: TOWER_BONUS). */
 export const KEEP_BONUS = 3
 
-export type Difficulty = 'facile' | 'normale' | 'difficile'
+export type Difficulty = 'facilissimo' | 'facile' | 'normale' | 'difficile'
 export const DIFFICULTY: Record<Difficulty, {
   name: string; about: string; enemies: number; firstWave: number; gap: number; res: number
   /** Tipi di nemico schierati. */
@@ -124,12 +165,14 @@ export const DIFFICULTY: Record<Difficulty, {
   /** Di quante ondate sono anticipati i tipi oltre al predone. */
   early: number
 }> = {
-  facile: { name: 'Scudiero', about: 'avversario lento, truppe leggere', enemies: 0.6, firstWave: 180, gap: 105, res: 1.5,
+  facilissimo: { name: 'Contadino', about: 'poche ondate leggere, scorte abbondanti', enemies: 0.35, firstWave: 360, gap: 150, res: 2.2,
+    foes: ['predone', 'fromboliere'], early: 0 },
+  facile: { name: 'Scudiero', about: 'avversario lento, truppe leggere', enemies: 0.6, firstWave: 240, gap: 105, res: 1.5,
     foes: ['predone', 'fromboliere', 'incursore', 'ariete'], early: 0 },
-  normale: { name: 'Cavaliere', about: 'avversario regolare, anche macchine', enemies: 1, firstWave: FIRST_WAVE, gap: WAVE_GAP, res: 1,
-    foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio'], early: 0 },
+  normale: { name: 'Cavaliere', about: 'avversario regolare, anche macchine', enemies: 1, firstWave: 150, gap: WAVE_GAP, res: 1,
+    foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio', 'minatore'], early: 0 },
   difficile: { name: 'Signore della guerra', about: 'avversario aggressivo, tutto l\'esercito', enemies: 1.2, firstWave: 90, gap: 55, res: 0.8,
-    foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio', 'mangano'], early: 2 },
+    foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio', 'mangano', 'minatore'], early: 2 },
 }
 
 export type LordId = 'fango' | 'ferro' | 'corvo' | 'visir'
@@ -142,6 +185,8 @@ export interface Lord {
   walls: 'nessuno' | 'fronte' | 'quadrato' | 'ottagono'
   /** Fosse di pece davanti alle porte. */
   pits: number
+  /** Se accerchia prima di assalire, per quanti secondi. */
+  siege?: number
   says: { start: string; attack: string; threatened: string; winning: string; losing: string }
 }
 
@@ -152,7 +197,7 @@ export const LORDS: Record<LordId, Lord> = {
     says: { start: 'Questa terra è mia. Credo. Fatevi da parte!', attack: 'Avanti, miei valorosi! Qualcuno pensi ai cavalli.',
       threatened: 'Come sarebbe a dire che sono già qui?', winning: 'Visto? Ve l’avevo detto. Quasi.', losing: 'Parliamone da buoni vicini…' } },
   ferro: { name: 'Dama di Ferro', about: 'media · mura quadrate, torri e catapulte', level: 'normale',
-    think: 4, firstAttack: 420, gap: 130, army: 14, income: 0.5, units: ['balestriere', 'spadaccino', 'arciere', 'picchiere', 'catapulta'], walls: 'quadrato', pits: 2,
+    think: 4, firstAttack: 420, gap: 130, army: 14, income: 0.5, units: ['balestriere', 'spadaccino', 'arciere', 'picchiere', 'catapulta', 'geniere'], walls: 'quadrato', pits: 2, siege: 70,
     says: { start: 'Le mie mura non sono mai cadute. Non cominceranno oggi.', attack: 'La mia colonna è in marcia. Contate i vostri giorni.',
       threatened: 'Alle torri! Balestre in posizione.', winning: 'La vostra rocca scricchiola.', losing: 'Ben combattuto. Non è finita.' } },
   corvo: { name: 'Conte Corvo', about: 'aggressivo · cavalleria e assalti continui, senza mura', level: 'normale',
@@ -160,7 +205,7 @@ export const LORDS: Record<LordId, Lord> = {
     says: { start: 'Non costruite troppo: brucerà tutto.', attack: 'I miei cavalieri hanno fame.',
       threatened: 'Osate venire da me? Bene.', winning: 'Sento odore di cenere. La vostra.', losing: 'Un corvo torna sempre.' } },
   visir: { name: 'Visir delle Sabbie', about: 'difficile · economia ricca, mura ottagonali, trabucchi e pece', level: 'difficile',
-    think: 2, firstAttack: 360, gap: 100, army: 18, income: 1.1, units: ['arciere', 'spadaccino', 'lanciere', 'balestriere', 'catapulta', 'cavaliere', 'trabucco'], walls: 'ottagono', pits: 5,
+    think: 2, firstAttack: 360, gap: 100, army: 18, income: 1.1, units: ['arciere', 'spadaccino', 'lanciere', 'balestriere', 'catapulta', 'cavaliere', 'trabucco', 'geniere', 'scalatore'], walls: 'ottagono', pits: 5, siege: 90,
     says: { start: 'Il deserto ha pazienza. Anch’io.', attack: 'Le mie pietre vi porgono i saluti.',
       threatened: 'Accendete la pece.', winning: 'La sabbia coprirà il vostro nome.', losing: 'Una duna si sposta, non scompare.' } },
 }
@@ -170,18 +215,105 @@ export const MOOD = { taverna: { each: 8, max: 2 }, cappella: { each: 8, max: 2 
 /** Fattore paura: variazione della produzione per ogni giardino o gogna. */
 export const FEAR = { giardino: -0.05, gogna: 0.08 }
 
+/** Accerchiamento: uomini minimi, raggio che ognuno controlla, distanza a cui si è liberi, attesa della resa. */
+export const SIEGE = { /** Raggio del cerchio, e quanti uomini servono a chiuderlo. */ ring: 17, wide: 22, full: 13, least: 6, zone: 5, far: 24, grip: 10, mood: -22, granary: 8, ration: .35, harvest: .3,
+  hunger: 40, yield: 240, sortie: 25, again: 90, edge: 1.3 }
+/** Il signore: raggio e forza della sua presenza, cura alla rocca, ritorno dopo una caduta. */
+export const LORD = { aura: 7, edge: 1.1, heal: 5, back: 120, mood: -25, shock: 45 }
+/** Per quanti secondi si può annullare una costruzione. */
+export const UNDO = 12
+/** Coraggio: la paura sale da 0 a 100 quando i nemici vicini superano di troppo i compagni. */
+export const NERVE = { near: 5, odds: 1.4, each: 4, most: 16, flank: 4, hurt: 4, calm: 8, lord: 7, vet: 4, wall: 8, time: 7 }
+/** Mercenari: subito e senza abitanti, ma a paga doppia. */
+export const HIRE = { most: 12, wage: .1, patience: 8,
+  cost: { predone: 16, fromboliere: 18, incursore: 38, bruto: 55, ariete: 90, mangano: 150 } as Partial<Record<UKind, number>> }
+/** Trattative: oro, durate e rapporti di forza. */
+export const PACT = { gift: 100, help: 150, time: 200, ally: 300, respect: .7, fear: 1.8, shame: -12 }
+
+/** Luoghi contesi: chi li tiene ne riceve i frutti ogni secondo. */
+export type SiteKind = 'villaggio' | 'dogana' | 'scavo'
+export const SITES: Record<SiteKind, { name: string; gives: Cost }> = {
+  villaggio: { name: 'Villaggio', gives: { pane: .6, oro: .25 } },
+  dogana: { name: 'Dogana', gives: { oro: .7 } },
+  scavo: { name: 'Scavo', gives: { ferro: .12, pietra: .5 } },
+}
+
+export type ChoiceId = 'peste' | 'incendio' | 'festa' | 'banditi' | 'mercante' | 'profughi' | 'disertori' | 'raccolto'
+export interface Option { label: string; about: string; cost?: Cost; gain?: Cost; /** Abitanti: tra -1 e 0 è una quota. */ pop?: number; mood?: number; fire?: boolean; bandits?: number; men?: number }
+/** Eventi del regno. L'ultima scelta è gratuita e vale anche per chi non risponde. */
+export const CHOICES: Record<ChoiceId, { title: string; text: string; options: Option[] }> = {
+  peste: { title: 'Febbre nel borgo', text: 'I primi malati sono nelle case vicino al pozzo.', options: [
+    { label: 'Isolateli e sfamateli', about: 'nessuna perdita', cost: { pane: 50, oro: 25 } },
+    { label: 'Lasciate fare al tempo', about: 'muore un abitante su sette', pop: -.15, mood: -6 }] },
+  incendio: { title: 'Fumo tra i tetti', text: 'Un magazzino ha preso fuoco e il vento è forte.', options: [
+    { label: 'Abbattete le travi', about: 'il fuoco si spegne', cost: { legno: 35 } },
+    { label: 'Ognuno salvi il suo', about: 'un edificio in fiamme', fire: true }] },
+  festa: { title: 'Giorno del patrono', text: 'La gente chiede una festa come si deve.', options: [
+    { label: 'Tavole in piazza', about: 'animo +15', cost: { pane: 50, oro: 20 }, mood: 15 },
+    { label: 'Si lavora', about: 'animo −6', mood: -6 }] },
+  banditi: { title: 'Banditi sulla strada', text: 'Vogliono un pedaggio, o verranno a prenderselo.', options: [
+    { label: 'Pagate', about: 'se ne vanno', cost: { oro: 60 } },
+    { label: 'Che vengano', about: 'cinque predoni in arrivo', bandits: 5 }] },
+  mercante: { title: 'Un mercante straniero', text: 'Ha ferro buono e poca voglia di trattare.', options: [
+    { label: 'Comprate', about: '+18 ferro', cost: { oro: 50 }, gain: { ferro: 18 } },
+    { label: 'Buon viaggio', about: 'nessun effetto' }] },
+  profughi: { title: 'Profughi alle porte', text: 'Fuggono da una guerra che non è la loro.', options: [
+    { label: 'Accoglieteli', about: '+5 abitanti', cost: { pane: 30 }, pop: 5 },
+    { label: 'Porte chiuse', about: 'animo −4', mood: -4 }] },
+  disertori: { title: 'Disertori', text: 'Tre lancieri senza bandiera cercano un padrone.', options: [
+    { label: 'Arruolateli', about: '3 lancieri a paga', cost: { oro: 25 }, men: 3 },
+    { label: 'Mandateli via', about: 'nessun effetto' }] },
+  raccolto: { title: 'Granai colmi', text: 'I campi hanno dato più del previsto.', options: [
+    { label: 'Vendete il di più', about: '+45 oro', gain: { oro: 45 } },
+    { label: 'Dividetelo', about: '+50 pane, animo +5', gain: { pane: 50 }, mood: 5 }] },
+}
+
+/** Quanto si indeboliscono i signori con l'aiuto “molto facile”. */
+export const EASE = { think: 1.8, army: .5, wait: 1.7 }
+
 /** Traguardi di una missione; le ondate vanno superate tutte. */
-export interface Goal { pop?: number; pane?: number; oro?: number; spade?: number; waves?: number; conquest?: boolean }
-export interface Mission { name: string; brief: string; goal: Goal; lord?: LordId; difficulty?: Difficulty; desert?: boolean }
+export interface Goal { pop?: number; pane?: number; oro?: number; spade?: number; catture?: number; prigionieri?: number; waves?: number; conquest?: boolean }
+/** Obiettivo secondario: tutte le condizioni date vanno rispettate alla vittoria. */
+export interface Bonus { text: string; time?: number; lost?: number; razed?: number; catture?: number; prigionieri?: number; oro?: number; pop?: number }
+export interface Mission { name: string; brief: string; goal: Goal; bonus: Bonus; lords?: LordId[]; difficulty?: Difficulty; desert?: boolean; map?: string }
+/** Risorse di partenza in più per ogni obiettivo secondario già raggiunto. */
+export const TREASURE = .04
 
 export const MISSIONS: Mission[] = [
-  { name: 'Le prime pietre', brief: 'Fate crescere il borgo: case, boscaioli e orti.', goal: { pop: 20, pane: 120 }, difficulty: 'facile' },
-  { name: 'Grano e farina', brief: 'Fattoria, mulino e forno: il pane abbonda solo così.', goal: { pop: 26, pane: 220 }, difficulty: 'facile' },
-  { name: 'I razziatori', brief: 'Reclutate soldati e respingete tre ondate.', goal: { waves: 3 }, difficulty: 'facile' },
-  { name: 'Il fortino nel fango', brief: 'Abbattete la rocca del Barone Fango.', goal: { conquest: true }, lord: 'fango' },
-  { name: 'Lame per il re', brief: 'Miniera e fabbro: forgiate dieci spade.', goal: { spade: 10 }, difficulty: 'normale' },
-  { name: 'Il prezzo del deserto', brief: 'Accumulate oro: tasse e mercato.', goal: { oro: 500 }, difficulty: 'normale', desert: true },
-  { name: 'La Dama di Ferro', brief: 'Portate le macchine sotto le sue mura.', goal: { conquest: true }, lord: 'ferro' },
-  { name: 'L’ombra del Corvo', brief: 'Resistete ai suoi cavalieri e colpite la sua rocca.', goal: { conquest: true }, lord: 'corvo' },
-  { name: 'Le sabbie del Visir', brief: 'L’ultimo assedio.', goal: { conquest: true }, lord: 'visir', desert: true },
+  { name: 'Le prime pietre', brief: 'Fate crescere il borgo: case, boscaioli e orti.', goal: { pop: 20, pane: 120 }, difficulty: 'facile',
+    bonus: { text: 'finite in meno di 5 minuti', time: 300 } },
+  { name: 'Grano e farina', brief: 'Fattoria, mulino e forno: il pane abbonda solo così.', goal: { pop: 26, pane: 220 }, difficulty: 'facile',
+    bonus: { text: 'mettete da parte 100 monete', oro: 100 } },
+  { name: 'I razziatori', brief: 'Reclutate soldati e respingete tre ondate.', goal: { waves: 3 }, difficulty: 'facile',
+    bonus: { text: 'non perdete edifici', razed: 0 } },
+  { name: 'Il fortino nel fango', brief: 'Abbattete la rocca del Barone Fango.', goal: { conquest: true }, lords: ['fango'],
+    bonus: { text: 'perdete al massimo 15 soldati', lost: 15 } },
+  { name: 'Lame per il re', brief: 'Miniera e fabbro: forgiate dieci spade.', goal: { spade: 10 }, difficulty: 'normale',
+    bonus: { text: 'arrivate a 30 abitanti', pop: 30 } },
+  { name: 'Il prezzo del deserto', brief: 'Accumulate oro: tasse e mercato.', goal: { oro: 500 }, difficulty: 'normale', desert: true,
+    bonus: { text: 'finite in meno di 12 minuti', time: 720 } },
+  { name: 'La Dama di Ferro', brief: 'Portate le macchine sotto le sue mura.', goal: { conquest: true }, lords: ['ferro'],
+    bonus: { text: 'catturate una sua macchina', catture: 1 } },
+  { name: 'L’ombra del Corvo', brief: 'Resistete ai suoi cavalieri e colpite la sua rocca.', goal: { conquest: true }, lords: ['corvo'],
+    bonus: { text: 'perdete al massimo 5 edifici', razed: 5 } },
+  { name: 'Le sabbie del Visir', brief: 'Il primo grande assedio.', goal: { conquest: true }, lords: ['visir'], desert: true,
+    bonus: { text: 'finite in meno di 30 minuti', time: 1800 } },
+  { name: 'Le celle vuote', brief: 'Costruite una prigione e fate dieci prigionieri: si prendono solo in mischia.', goal: { waves: 3, prigionieri: 10 }, difficulty: 'normale',
+    bonus: { text: 'non perdete edifici', razed: 0 } },
+  { name: 'Il fiume conteso', brief: 'Due guadi soltanto: difendeteli, poi passate.', goal: { conquest: true }, lords: ['ferro'], map: 'fiume',
+    bonus: { text: 'prendete cinque prigionieri', prigionieri: 5 } },
+  { name: 'Macchine altrui', brief: 'Danneggiate le macchine d’assedio in mischia: sotto il 40% passano a voi.', goal: { waves: 5, catture: 3 }, difficulty: 'normale',
+    bonus: { text: 'catturatene sei', catture: 6 } },
+  { name: 'Due baroni', brief: 'Fango e Corvo si sono alleati. Non aspettateli insieme.', goal: { conquest: true }, lords: ['fango', 'corvo'],
+    bonus: { text: 'finite in meno di 35 minuti', time: 2100 } },
+  { name: 'Inverno di fame', brief: 'Quaranta abitanti e quattrocento pani, mentre i razziatori premono.', goal: { pop: 40, pane: 400, waves: 6 }, difficulty: 'normale',
+    bonus: { text: 'perdete al massimo 20 soldati', lost: 20 } },
+  { name: 'Le gole', brief: 'Pochi passi tra le rocce: chi li tiene comanda.', goal: { conquest: true }, lords: ['corvo', 'ferro'], map: 'gole',
+    bonus: { text: 'prendete dieci prigionieri', prigionieri: 10 } },
+  { name: 'Oro e sabbia', brief: 'Mille monete sotto assedio.', goal: { oro: 1000, waves: 7 }, difficulty: 'difficile', desert: true,
+    bonus: { text: 'perdete al massimo 10 edifici', razed: 10 } },
+  { name: 'La selva nera', brief: 'Il Visir si nasconde oltre la foresta.', goal: { conquest: true }, lords: ['visir'], map: 'selva',
+    bonus: { text: 'catturate due macchine', catture: 2 } },
+  { name: 'Tre corone', brief: 'Ferro, Corvo e Visir insieme. L’ultimo assedio.', goal: { conquest: true }, lords: ['ferro', 'corvo', 'visir'],
+    bonus: { text: 'finite in meno di un’ora', time: 3600 } },
 ]

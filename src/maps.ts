@@ -1,6 +1,6 @@
 /** Mappe: quelle predefinite, quelle disegnate nell'editor e la loro forma compatta. */
 import { MAP } from './data'
-import { KEEPS, makeTerrain, Mode, Terrain } from './game'
+import { KEEPS, makeTerrain, Mode, Spot, Terrain } from './game'
 import { idx, inside } from './path'
 
 const CODE: Record<Terrain, string> = { erba: '.', oasi: 'o', acqua: '~', bosco: 'b', roccia: 'r' }
@@ -10,9 +10,12 @@ export const encode = (t: Terrain[]) => t.map(k => CODE[k]).join('')
 export const decode = (s: string): Terrain[] => Array.from(s, c => KIND[c] ?? 'erba')
 export const isMap = (s: unknown): s is string => typeof s === 'string' && s.length === MAP * MAP && /^[.o~br]+$/.test(s)
 
+type Where = Mode | Spot[]
+const spots = (w: Where) => typeof w === 'string' ? KEEPS[w] : w
+
 /** Attorno a ogni rocca il terreno resta libero da acqua e ostacoli. */
-export function clearKeeps(t: Terrain[], mode: Mode) {
-  for (const [kx, ky] of KEEPS[mode])
+export function clearKeeps(t: Terrain[], mode: Where) {
+  for (const [kx, ky] of spots(mode))
     for (let y = ky - 12; y <= ky + 14; y++)
       for (let x = kx - 12; x <= kx + 14; x++)
         if (inside(x, y)) t[idx(x, y)] = 'erba'
@@ -21,15 +24,15 @@ export function clearKeeps(t: Terrain[], mode: Mode) {
 
 
 /** Aggiunge del terreno lontano dalle rocche. */
-function scatter(t: Terrain[], mode: Mode, kind: Terrain, where: (x: number, y: number) => boolean) {
-  const nearKeep = (x: number, y: number) => KEEPS[mode].some(([kx, ky]) => Math.hypot(x - kx - 1, y - ky - 1) < 24)
+function scatter(t: Terrain[], mode: Where, kind: Terrain, where: (x: number, y: number) => boolean) {
+  const nearKeep = (x: number, y: number) => spots(mode).some(([kx, ky]) => Math.hypot(x - kx - 1, y - ky - 1) < 24)
   for (let y = 0; y < MAP; y++)
     for (let x = 0; x < MAP; x++)
       if (where(x, y) && !nearKeep(x, y)) t[idx(x, y)] = kind
 }
 const wobble = (v: number) => Math.sin(v / 7) * 3 + Math.sin(v / 3) * 1.2
 
-export const PRESETS: { id: string; name: string; about: string; shape?: (t: Terrain[], mode: Mode) => void }[] = [
+export const PRESETS: { id: string; name: string; about: string; shape?: (t: Terrain[], mode: Where) => void }[] = [
   { id: 'pianura', name: 'Pianura', about: 'boschi e laghi sparsi' },
   { id: 'fiume', name: 'Il fiume', about: 'un corso d’acqua con due guadi', shape: (t, mode) =>
     scatter(t, mode, 'acqua', (x, y) => Math.abs(x - 63 - wobble(y)) < 2.5 && Math.abs(y - 46) > 4 && Math.abs(y - 80) > 4) },
@@ -41,7 +44,7 @@ export const PRESETS: { id: string; name: string; about: string; shape?: (t: Ter
     scatter(t, mode, 'bosco', (x, y) => x > 44 && x < 82 && Math.sin(x / 4) + Math.cos(y / 5) > .5) },
 ]
 
-export function presetTerrain(id: string, mode: Mode, desert: boolean) {
+export function presetTerrain(id: string, mode: Where, desert: boolean) {
   const t = makeTerrain(mode, desert)
   PRESETS.find(p => p.id === id)?.shape?.(t, mode)
   return t

@@ -4,7 +4,7 @@
  */
 import type { C } from './draw'
 
-const UNITS = 8, STRIDE = 9, MAX = 6 * 12000
+const UNITS = 16, STRIDE = 9, MAX = 6 * 12000
 type Colour = [number, number, number, number]
 type Source = HTMLImageElement | HTMLCanvasElement
 
@@ -279,6 +279,14 @@ export function createGL(canvas: HTMLCanvasElement): C | null {
     },
     /** Da chiamare a fine fotogramma. */
     flush,
+    /** Libera la memoria grafica di un'immagine che non serve più. */
+    release(img: Source) {
+      const t = textures.get(img)
+      if (!t) return
+      flush()
+      gl!.deleteTexture(t)
+      textures.delete(img)
+    },
     set fillStyle(v: string | Gradient) { s.fill = v },
     set strokeStyle(v: string) { s.stroke = v },
     set lineWidth(v: number) { s.width = v },

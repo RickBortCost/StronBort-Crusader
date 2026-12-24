@@ -1,0 +1,49 @@
+/** Il consiglio: eventi con una scelta, offerte dei vicini e stato dell'assedio. */
+import { CHOICES, LORDS, SIEGE } from './data'
+import type { Command, Game } from './game'
+import { price } from './icons'
+
+export const realmName = (g: Game, p: number) => {
+  const bot = g.s.bots?.find(b => b.p === p)
+  return bot ? LORDS[bot.lord].name : `Giocatore ${p + 1}`
+}
+
+let shown = ''
+/** Ogni pulsante porta con sé il comando da eseguire. */
+export function council(el: HTMLElement, g: Game, me: number, hidden: boolean) {
+  const s = g.s, mine = s.players[me], out: string[] = []
+  const left = (t: number) => Math.max(0, Math.ceil(t - s.time))
+  // i secondi si aggiornano a parte: rifare i pulsanti ogni volta farebbe perdere i clic
+  const clock = (t: number) => `<i data-until="${t}"></i>`
+  const button = (c: Command, label: string, about = '', ok = true) =>
+    `<button data-cmd='${JSON.stringify(c)}'${ok ? '' : ' class="poor"'}>${label}<small>${about}</small></button>`
+  if (mine.siege !== undefined) {
+    const wait = left((mine.sortie ?? -1e9) + SIEGE.again)
+    out.push(`<section><h2>Accerchiati</h2><p>Niente carovane né nuovi abitanti; i raccolti quasi si fermano. Il granaio fa durare il pane.</p>` +
+      button({ k: 'sortie' }, 'Sortita', wait ? `tra ${clock(mine.sortie! + SIEGE.again)}` : 'colpiscono più forte per 25 s', !wait) +
+      (s.mode === 'solo' ? '' : foes(g, me).slice(0, 1).map(p => button({ k: 'talk', to: p, v: 'resa' }, 'Trattate', 'metà del vostro oro per una tregua')).join('')) + '</section>')
+  }
+  if (mine.event) {
+    const e = CHOICES[mine.event.id]
+    out.push(`<section><h2>${e.title}</h2><p>${e.text} ${clock(mine.event.until)}</p>` + e.options.map((o, v) =>
+      button({ k: 'choice', v }, o.label, (o.cost ? price(o.cost) + ' · ' : '') + o.about, !o.cost || g.canAfford(o.cost, me))).join('') + '</section>')
+  }
+  for (const o of s.offers ?? []) if (o.to === me)
+    out.push(`<section><h2>${realmName(g, o.from)}</h2><p>${o.kind === 'resa' ? 'Offre la resa: lascia la rocca, le scorte e' : 'Chiede una tregua' + (o.oro ? ' e offre' : '')}${o.oro ? ` ${o.oro} monete` : ''}. ${clock(o.until)}</p>` +
+      button({ k: 'reply', id: o.id, yes: true }, 'Accettate') + button({ k: 'reply', id: o.id, yes: false }, 'Rifiutate') + '</section>')
+  el.hidden = hidden || !out.length
+  const html = out.join('')
+  if (html !== shown) el.innerHTML = shown = html
+  for (const i of el.querySelectorAll<HTMLElement>('[data-until]')) {
+    const text = `${left(Number(i.dataset.until))} s`
+    if (i.textContent !== text) i.textContent = text
+  }
+}
+
+/** Chi ci è ostile, il più vicino per primo. */
+export function foes(g: Game, me: number) {
+  const keep = (p: number) => g.s.buildings.find(b => b.kind === 'rocca' && b.owner === p)
+  const home = keep(me)
+  const away = (p: number) => { const k = keep(p); return home && k ? Math.hypot(k.x - home.x, k.y - home.y) : Infinity }
+  return g.s.players.map((_, p) => p).filter(p => !g.s.players[p].out && g.foes(me, p)).sort((a, b) => away(a) - away(b))
+}

@@ -1,9 +1,13 @@
-/** Collegamento a due: via server LAN (WebSocket) o diretto (WebRTC). */
+/**
+ * Collegamento a stella, fino a quattro giocatori: via server LAN (WebSocket) o diretto (WebRTC).
+ * L'host parla con ogni ospite per numero di posto (1-3); per l'ospite il posto non conta.
+ */
 export interface Link {
-  send(msg: unknown): void
+  /** Senza posto, a tutti. */
+  send(msg: unknown, seat?: number): void
   close(): void
-  onMessage: (msg: unknown) => void
-  onPeer: (connected: boolean) => void
+  onMessage: (msg: unknown, seat: number) => void
+  onPeer: (connected: boolean, seat: number) => void
   onClose: (reason: string) => void
 }
 
@@ -22,20 +26,25 @@ function blank(send: Link['send'], close: Link['close']): Link {
   return { send, close, onMessage: () => {}, onPeer: () => {}, onClose: () => {} }
 }
 
-export function lanLink(role: 'host' | 'client', room: string): Promise<Link> {
-  const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?role=${role}&room=${encodeURIComponent(room)}`
+/** `seat`: per l'host quanti ospiti attende, per l'ospite il posto che aveva prima. */
+export function lanLink(role: 'host' | 'client', room: string, seat = 1): Promise<Link> {
+  const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?role=${role}&room=${encodeURIComponent(room)}&seat=${seat}`
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url)
     let open = false, closed = false
     const link = blank(
-      msg => { if (ws.readyState === WebSocket.OPEN && !skip(msg, ws.bufferedAmount)) ws.send(JSON.stringify(msg)) },
+      (msg, to) => {
+        if (ws.readyState === WebSocket.OPEN && !skip(msg, ws.bufferedAmount)) ws.send((to ? `@${to} ` : '') + JSON.stringify(msg))
+      },
       () => { closed = true; ws.close() },
     )
     ws.onopen = () => { open = true; resolve(link) }
     ws.onmessage = e => {
-      const msg = parse(e.data)
-      if (msg?.t === 'peer') link.onPeer(!!msg.on)
-      else link.onMessage(msg)
+      // all'host il server antepone il posto di chi scrive
+      const [, from, text] = /^(?:@(\d) )?(.*)$/s.exec(String(e.data))!
+      const msg = parse(text)
+      if (msg?.t === 'peer') link.onPeer(!!msg.on, msg.seat ?? 0)
+      else link.onMessage(msg, Number(from ?? 0))
     }
     ws.onclose = e => {
       const reason = e.reason || 'Server LAN non raggiungibile: avvia il gioco con “npm run lan”.'
@@ -64,12 +73,12 @@ function peer(stun: boolean) {
     () => { closed = true; pc.close() },
   )
   let lost = false
-  const drop = () => { if (!closed && !lost) { lost = true; link.onPeer(false) } }
+  const drop = () => { if (!closed && !lost) { lost = true; link.onPeer(false, 0) } }
   const use = (ch: RTCDataChannel) => {
     channel = ch
-    ch.onopen = () => { lost = false; link.onPeer(true) }
+    ch.onopen = () => { lost = false; link.onPeer(true, 0) }
     ch.onclose = drop
-    ch.onmessage = e => link.onMessage(parse(e.data))
+    ch.onmessage = e => link.onMessage(parse(e.data), 0)
   }
   pc.onconnectionstatechange = () => {
     if (pc.connectionState === 'failed' && !closed)
@@ -89,11 +98,31 @@ async function localCode(pc: RTCPeerConnection) {
   return encode(pc.localDescription!)
 }
 
-export async function rtcHost(stun: boolean) {
-  const { pc, link, use } = peer(stun)
-  use(pc.createDataChannel('gioco'))
-  await pc.setLocalDescription(await pc.createOffer())
-  return { link, code: await localCode(pc), accept: async (code: string) => pc.setRemoteDescription(decode(code, 'answer')) }
+/** L'host: un collegamento per ospite, ognuno col suo invito. */
+export function rtcHost(stun: boolean) {
+  const seats = new Map<number, { link: Link; on: boolean }>()
+  const hub = blank(
+    (msg, to) => { for (const [seat, s] of seats) if (!to || seat === to) s.link.send(msg) },
+    () => { for (const s of seats.values()) s.link.close() },
+  )
+  /** Codice per il primo posto libero. */
+  async function invite() {
+    let seat = 1
+    while (seats.get(seat)?.on) seat++
+    seats.get(seat)?.link.close()
+    const { pc, link, use } = peer(stun), entry = { link, on: false }
+    seats.set(seat, entry)
+    link.onMessage = msg => hub.onMessage(msg, seat)
+    link.onPeer = on => { entry.on = on; hub.onPeer(on, seat) }
+    link.onClose = reason => {
+      // se non era ancora entrato nessuno si può riprovare; altrimenti è un ospite perso
+      if (entry.on) { entry.on = false; hub.onPeer(false, seat) } else hub.onClose(reason)
+    }
+    use(pc.createDataChannel('gioco'))
+    await pc.setLocalDescription(await pc.createOffer())
+    return { code: await localCode(pc), accept: async (code: string) => pc.setRemoteDescription(decode(code, 'answer')) }
+  }
+  return { link: hub, invite }
 }
 
 export async function rtcJoin(offer: string, stun: boolean) {

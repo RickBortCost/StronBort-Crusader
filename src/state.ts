@@ -1,0 +1,228 @@
+import { Folk } from './folk'
+import { RANKS, MAP, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind } from './data'
+import type { PlanItem } from './plan'
+import type { Talk } from './world'
+import type { SkillId } from './skills'
+import type { QuickState } from './quick'
+import { idx } from './path'
+
+export const SHOT_TIME = 0.3
+export type Terrain = 'erba' | 'oasi' | 'acqua' | 'bosco' | 'roccia'
+export interface Building { id: number; kind: BKind; x: number; y: number; hp: number; active: boolean; ramp?: boolean; /** Balista montata sulla torre: ricarica e direzione. */ ballista?: { cd: number; aim: number }; /** Calderoni d'olio bollente sulla porta. */ oil?: { left: number; cd: number }; /** Ponte alzato. */ raised?: boolean; /** Secondi di incendio rimasti. */ fire?: number; owner: number; /** Secondi di fuoco rimasti (fosse di pece). */ burn?: number }
+export interface Unit {
+  id: number; kind: UKind; x: number; y: number; hp: number; cd: number; goal: number | null; owner: number
+  /** Casella occupata: mai due unità sulla stessa. */
+  tile: number
+  /** Dove torna quando non ha più nemici in vista. */
+  post: number
+  /** Da quanto è bloccata. */
+  wait: number
+  /** Nemici abbattuti: fanno i veterani. */
+  kills?: number
+  /** Avanza attaccando chi avvista. */
+  amove?: boolean
+  /** Le due caselle tra cui fa la ronda: prima quella a cui tornare. */
+  patrol?: [number, number]
+  /** Paura, da 0 a 100; oltre si fugge fino a `rout`. */
+  fear?: number
+  rout?: number
+  /** Razziatore che dà la caccia a chi vede, invece di puntare alla rocca. */
+  hunt?: boolean
+  /** Tappe di un accerchiamento, l'ultima è il suo posto. */
+  route?: number[]
+  /** La tappa in corso. */
+  leg?: number
+  /** Mercenario: vuole oro, non abitanti. */
+  hired?: boolean
+}
+/** Le parti che si possono spegnere: guerra (signori, coraggio, accerchiamenti), mondo (luoghi ed eventi), nebbia. */
+export interface Rules { war?: boolean; world?: boolean; fog?: boolean }
+export interface Site { x: number; y: number; kind: SiteKind; /** -2: di nessuno. */ owner: number; by: number; grip: number }
+export interface Offer { id: number; from: number; to: number; kind: 'tregua' | 'resa'; oro: number; until: number }
+export interface Shot { x1: number; y1: number; x2: number; y2: number; t: number; max: number; kind: UKind }
+
+/** solo: assedio a ondate. conquista: contro uno o più signori. coop: alleati contro il computer. sfida: tutti contro tutti. */
+export type Stance = 'attacca' | 'pattuglia'
+export type Formation = 'blocco' | 'linea' | 'largo'
+export type Mode = 'solo' | 'conquista' | 'coop' | 'sfida'
+export interface Stats { recruited: number; lost: number; razed: number; /** Macchine catturate e prigionieri presi. */ seized?: number; jailed?: number }
+/** Un avversario comandato dal computer: `said` è l'ultima battuta. */
+export interface Bot { p: number; lord: LordId; think: number; attack: number; said?: string; /** Quando l'accerchiamento diventa assalto, e quanti erano a partire. */ ring?: number; sent?: number; prey?: number }
+export type Spot = [number, number]
+export interface Player { res: Record<Res, number>; pop: number; morale: number; tax: number; /** Rocca caduta: è fuori dalla partita. */ out?: boolean; prisoners?: number; /** Dove vanno le reclute; altrimenti al campo di Marte. */ rally?: [number, number]
+  /** Secondi di accerchiamento, fine dell'ultima sortita. */
+  siege?: number; sortie?: number
+  /** Quando torna il signore caduto. */
+  lordBack?: number
+  moods?: { name: string; v: number; until: number }[]
+  event?: { id: ChoiceId; until: number }; eventAt?: number; lastEvent?: ChoiceId
+  /** Avviso solo per questo giocatore. */
+  note?: { n: number; text: string }
+  /** Prima di quando non si tratta ancora; chi ci ha traditi. */
+  talk?: number; grudge?: number[]
+  unpaid?: number
+  /** Doti del signore. */
+  skills?: SkillId[]
+  /** Costruzioni ancora annullabili: `g` è il gesto che le ha fatte. */
+  recent?: Recent[]
+  /** Pianta in costruzione. */
+  plan?: PlanItem[]
+}
+export interface Recent { id: number; g: number; until: number; cost: Partial<Record<Res, number>>; /** Pezzi di muro che c'erano prima. */ walls?: { id: number; x: number; y: number; hp: number }[] }
+/** Proprietario delle unità dei razziatori. */
+export const RAIDERS = -1
+export interface State {
+  /** Versione del formato: la mappa di prima non è compatibile. */
+  v: 4
+  mode: Mode
+  /** I signori comandati dal computer vengono dopo i giocatori. */
+  bots?: Bot[]
+  humans?: number
+  /** Angoli delle rocche, se non sono quelli soliti della modalità. */
+  keeps?: Spot[]
+  /** Partita di addestramento: l'avversario non attacca. */
+  training?: boolean
+  /** Macerie delle mura: casella e scadenza. */
+  rubble?: { i: number; t: number }[]
+  rules?: Rules
+  sites?: Site[]
+  /** Tregue, offerte e signori passati per un po' dall'altra parte. */
+  pacts?: { a: number; b: number; until: number }[]
+  offers?: Offer[]
+  sides?: Record<number, { team: number; until: number }>
+  /** Pianta del castello del primo signore. */
+  fort?: string
+  /** Soldati portati da fuori, provincia in palio e ondate da reggere. */
+  arrivals?: { kind: UKind; kills: number }[]
+  province?: string
+  waves?: number
+  /** Partita rapida, e settimana della sfida. */
+  quick?: QuickState
+  week?: number
+  /** Con un seme il caso è uguale per tutti. */
+  seed?: number
+  /** Il signore principale, per i primati. */
+  lord?: LordId
+  /** Terreno scelto o disegnato, in forma compatta (vedi maps.ts). */
+  map?: string
+  /** Indice della missione della campagna. */
+  mission?: number
+  desert?: boolean
+  /** L'ultimo messaggio del signore avversario. */
+  say?: { n: number; text: string; lord?: LordId }
+  stats: Stats[]
+  time: number
+  players: Player[]
+  buildings: Building[]; units: Unit[]
+  wave: number; timer: number; nextId: number
+  over: 'vittoria' | 'sconfitta' | null
+  /** La squadra che ha abbattuto la rocca avversaria. */
+  winner?: number
+  difficulty?: Difficulty
+  folk?: Folk[]
+  /** Fine della carestia, e prossima carovana. */
+  famine?: number
+  caravan?: number
+}
+
+export type Command =
+  | { k: 'build'; kind: BKind; x: number; y: number; /** Numero del gesto: si annullano insieme. */ g?: number }
+  | { k: 'undo' }
+  | { k: 'surround'; ids: number[]; to: number }
+  | { k: 'arm'; x: number; y: number }
+  | { k: 'oil'; x: number; y: number }
+  | { k: 'lift'; x: number; y: number }
+  | { k: 'repair'; x: number; y: number }
+  | { k: 'rally'; x: number; y: number }
+  | { k: 'demolish'; x: number; y: number }
+  | { k: 'prisoners'; v: 'riscatto' | 'accogli' }
+  | { k: 'recruit'; kind: UKind }
+  | { k: 'hire'; kind: UKind }
+  | { k: 'choice'; v: number }
+  | { k: 'talk'; to: number; v: Talk }
+  | { k: 'reply'; id: number; yes: boolean }
+  | { k: 'sortie' }
+  | { k: 'plan'; code: string }
+  | { k: 'order'; ids: number[]; x: number; y: number; stance?: Stance; form?: Formation }
+  | { k: 'stop'; ids: number[] }
+  | { k: 'tax'; v: number }
+  | { k: 'trade'; res: Res; sell: boolean }
+
+/** Angolo delle rocche; l'ultima, in conquista e coop, è del computer. */
+export const KEEPS: Record<Mode, Spot[]> = {
+  solo: [[62, 62]], conquista: [[32, 62], [93, 62]], coop: [[32, 46], [32, 78], [93, 62]], sfida: [[32, 62], [93, 62]],
+}
+
+/** Quanti regni al massimo in una partita. */
+export const MAX_REALMS = 6
+/** Le rocche per `n` regni: gli alleati, che vengono prima, stanno a sinistra. */
+export function layout(mode: Mode, n: number): Spot[] {
+  if (n === KEEPS[mode].length) return KEEPS[mode]
+  const grid: Spot[] = n <= 4 ? [[32, 32], [32, 93], [93, 32], [93, 93]] : [[24, 32], [24, 93], [63, 32], [63, 93], [102, 32], [102, 93]]
+  return grid.slice(0, n)
+}
+export const keepsOf = (s: State) => s.keeps ?? KEEPS[s.mode]
+
+/** Questi stanno solo su caselle intere; gli altri edifici anche a mezza casella. */
+export const onGrid = (k: BKind) => k === 'fossato' || k === 'ponte' || k === 'muro' || k === 'porta' || k === 'torre' || k === 'pece' || k === 'rocca'
+/** Casella d'angolo occupata da un edificio. */
+export const corner = (b: { x: number; y: number }): [number, number] => [Math.floor(b.x), Math.floor(b.y)]
+
+/** Edifici a filo di terra: ci si cammina sopra. */
+export const rankOf = (u: Unit) => RANKS.filter(n => (u.kills ?? 0) >= n).length
+
+export const isFlat = (k: BKind) => k === 'campo' || k === 'pece'
+/** Ci si passa sopra: gli edifici a filo di terra e i ponti abbassati. */
+export const isOpen = (b: Building) => isFlat(b.kind) || (b.kind === 'ponte' && !b.raised)
+
+/** I salvataggi della mappa da 96 si spostano al centro di quella nuova. */
+export function enlarge(s: State) {
+  const tile = (i: number) => idx(i % 96 + 16, Math.floor(i / 96) + 16)
+  for (const b of s.buildings) { b.x += 16; b.y += 16 }
+  for (const u of s.units) {
+    u.x += 16; u.y += 16
+    u.tile = tile(u.tile); u.post = tile(u.post)
+    if (u.goal !== null) u.goal = tile(u.goal)
+  }
+  ;(s as { v: number }).v = 3
+}
+
+export function makeTerrain(where: Mode | Spot[] = 'solo', desert = false): Terrain[] {
+  const keeps = typeof where === 'string' ? KEEPS[where] : where
+  const t: Terrain[] = Array(MAP * MAP).fill('erba')
+  const blob = (cx: number, cy: number, r: number, kind: Terrain) => {
+    for (let y = 0; y < MAP; y++)
+      for (let x = 0; x < MAP; x++)
+        if (Math.hypot(x - cx, y - cy) + ((x * 7 + y * 13) % 3) * 0.5 < r) t[idx(x, y)] = kind
+  }
+  // boschi, rocce e laghi sparsi: quelli di mezzo e la corona esterna
+  for (const [x, y, r] of [[64, 24, 7], [46, 34, 4], [82, 96, 5], [64, 104, 7], [24, 24, 6], [104, 102, 6], [102, 26, 5], [26, 102, 5],
+    [20, 7, 5], [64, 6, 6], [110, 9, 5], [6, 66, 5], [122, 60, 5], [18, 120, 5], [62, 122, 6], [112, 118, 5]]) blob(x, y, r, 'bosco')
+  for (const [x, y, r] of [[78, 32, 4], [50, 96, 4], [10, 40, 3], [116, 88, 3], [92, 7, 3], [36, 120, 3]]) blob(x, y, r, 'roccia')
+  for (const [x, y, r] of [[64, 40, 5], [64, 86, 5], [42, 9, 3], [86, 116, 3]]) blob(x, y, r, 'acqua')
+  // con più regni del solito boschi e laghi possono cadere sulle rocche
+  if (typeof where !== 'string')
+    for (const [kx, ky] of keeps)
+      for (let y = ky - 13; y <= ky + 15; y++) for (let x = kx - 13; x <= kx + 15; x++) t[idx(x, y)] = 'erba'
+  // legno e pietra di ogni rocca, speculari sui due lati e oltre lo spazio delle mura
+  for (const [kx, ky] of keeps) {
+    const s = kx > MAP / 2 ? -1 : 1
+    blob(kx + 1 - s * 18, ky - 8, 4.5, 'bosco')
+    blob(kx + 1 + s * 3, ky + 21, 3.5, 'bosco')
+    blob(kx + 1 + s * 6, ky - 19, 3.5, 'roccia')
+  }
+  if (!desert) return t
+  // oasi: il solo terreno dove crescono gli orti
+  const oasis = (cx: number, cy: number, r: number) => {
+    for (let y = 0; y < MAP; y++)
+      for (let x = 0; x < MAP; x++)
+        if (t[idx(x, y)] === 'erba' && Math.hypot(x - cx, y - cy) + ((x * 5 + y * 3) % 4) * 0.4 < r) t[idx(x, y)] = 'oasi'
+  }
+  for (const [kx, ky] of keeps) {
+    const s = kx > MAP / 2 ? -1 : 1
+    blob(kx + 1 - s * 19, ky + 11, 2.2, 'acqua')
+    oasis(kx + 1 - s * 15, ky + 11, 8)
+  }
+  oasis(64, 46, 9); oasis(64, 80, 9)
+  return t
+}

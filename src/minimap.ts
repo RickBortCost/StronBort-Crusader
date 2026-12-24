@@ -4,12 +4,13 @@ import type { Game } from './game'
 import { idx } from './path'
 import { C, TH, TW } from './draw'
 import { Camera, colorOf } from './render'
+import { unknown, unseen, veilMap } from './fog'
 
 const COLOR = { erba: '#5d7f3a', oasi: '#5d7f3a', acqua: '#2f6690', bosco: '#2c5222', roccia: '#8a867c' }
 
 /** Il terreno non cambia: si disegna una volta sola. */
 const layers = new WeakMap<Terrain[], HTMLCanvasElement>()
-function terrainLayer(terrain: Terrain[], desert?: boolean) {
+export function terrainLayer(terrain: Terrain[], desert?: boolean) {
   let cv = layers.get(terrain)
   if (cv) return cv
   cv = document.createElement('canvas')
@@ -26,7 +27,7 @@ function terrainLayer(terrain: Terrain[], desert?: boolean) {
 }
 
 /** Minimappa a rombo, orientata come la vista principale. */
-export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: number) {
+export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: number, ping: { x: number; y: number } | null = null, me = 0) {
   const { width: w, height: h } = c.canvas
   c.setTransform(1, 0, 0, 1, 0, 0)
   c.clearRect(0, 0, w, h)
@@ -34,14 +35,26 @@ export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: nu
   c.drawImage(terrainLayer(g.terrain, g.s.desert), 0, 0)
   for (const b of g.s.buildings) {
     // le fosse di pece nemiche non si vedono
-    if (b.kind === 'pece') continue
+    if (b.kind === 'pece' || (g.foes(me, b.owner) && unknown(b.x, b.y))) continue
     const n = BUILDINGS[b.kind].size
     c.fillStyle = g.s.mode !== 'solo' ? colorOf(b.owner) : b.kind === 'muro' || b.kind === 'torre' || b.kind === 'porta' ? '#eee6d0' : '#e8a04c'
     c.fillRect(b.x, b.y, n, n)
   }
+  for (const w of g.s.sites ?? []) {
+    c.fillStyle = '#17130f'; c.fillRect(w.x - 1.5, w.y - 1.5, 5, 5)
+    c.fillStyle = w.owner >= 0 && !unseen(w.x, w.y) ? colorOf(w.owner) : '#f4efe2'; c.fillRect(w.x - .7, w.y - .7, 3.4, 3.4)
+  }
   for (const u of g.s.units) {
+    if (g.foes(me, u.owner) && unseen(u.x, u.y)) continue
     c.fillStyle = colorOf(u.owner)
     c.fillRect(u.x - .3, u.y - .3, 1.6, 1.6)
+  }
+  veilMap(c)
+  // dove stanno attaccando: un cerchio che pulsa
+  if (ping) {
+    const r = 4 + (performance.now() / 60 % 8)
+    c.strokeStyle = '#ff3b2f'; c.lineWidth = 2
+    c.beginPath(); c.arc(ping.x + .5, ping.y + .5, r, 0, Math.PI * 2); c.stroke()
   }
   // riquadro della visuale
   const sx = w / (MAP * TW), sy = h / (MAP * TH)

@@ -1,4 +1,4 @@
-/** Musica, effetti e voci, tutti sintetizzati nel browser: nessun file da scaricare. */
+/** Musica, effetti e voci. Le registrazioni (public/suoni) si scaricano al primo tocco; finché mancano suona la versione sintetizzata. */
 import { settings } from './settings'
 
 let ac: AudioContext | null = null
@@ -16,7 +16,9 @@ export function unlock() {
   noiseBuffer = ac.createBuffer(1, ac.sampleRate, ac.sampleRate)
   const d = noiseBuffer.getChannelData(0)
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
+  void loadSamples()
   setInterval(schedule, 250)
+  setInterval(band, 100)
   document.addEventListener('visibilitychange', () => void (document.hidden ? ac!.suspend() : ac!.resume()))
 }
 
@@ -44,6 +46,31 @@ function noise(at: number, length: number, volume: number, freq: number, q = 1, 
   src.start(at, Math.random() * .3); src.stop(at + length)
 }
 
+// --- registrazioni ---
+const TAKES: Partial<Record<Sound, string[]>> = {
+  click: ['clic'], build: ['legno1', 'legno2', 'legno3'], arrow: ['freccia1', 'freccia2', 'freccia3'], sword: ['spada1', 'spada2', 'spada3', 'spada4', 'spada5'],
+  stone: ['pietra1', 'pietra2'], crumble: ['crollo'], horn: ['corno'], coin: ['moneta1', 'moneta2', 'moneta3'], recruit: ['recluta', 'recluta2'], win: ['vittoria'], lose: ['sconfitta'],
+}
+const GAIN: Partial<Record<Sound, number>> = { click: .35, arrow: .4, sword: .5, build: .8, stone: .9, recruit: .7, win: .8 }
+const samples = new Map<string, AudioBuffer>()
+async function loadSamples() {
+  for (const name of Object.values(TAKES).flat()) {
+    try { samples.set(name, await ac!.decodeAudioData(await (await fetch(`./suoni/${name}.mp3`)).arrayBuffer())) } catch { /* resta la versione sintetizzata */ }
+  }
+}
+function recorded(name: Sound): boolean {
+  const ready = (TAKES[name] ?? []).filter(k => samples.has(k))
+  if (!ready.length) return false
+  const src = ac!.createBufferSource(), g = ac!.createGain()
+  src.buffer = samples.get(ready[Math.floor(Math.random() * ready.length)])!
+  // mai due colpi identici
+  if (name !== 'win' && name !== 'lose' && name !== 'horn') src.playbackRate.value = .92 + Math.random() * .16
+  g.gain.value = (GAIN[name] ?? 1) * 1.6
+  src.connect(g).connect(sfxOut)
+  src.start()
+  return true
+}
+
 export type Sound = 'click' | 'build' | 'arrow' | 'sword' | 'stone' | 'crumble' | 'horn' | 'coin' | 'recruit' | 'win' | 'lose'
 const last: Partial<Record<Sound, number>> = {}
 
@@ -53,6 +80,7 @@ export function play(name: Sound) {
   // in battaglia gli stessi suoni non si accavallano all'infinito
   if (t - (last[name] ?? -1) < (name === 'sword' || name === 'arrow' ? .12 : .06)) return
   last[name] = t
+  if (recorded(name)) return
   const v = () => .9 + Math.random() * .2
   switch (name) {
     case 'click': tone(sfxOut, 660, t, .05, .15, 'square'); break
@@ -74,15 +102,51 @@ const SCALE = [0, 2, 3, 5, 7, 9, 10, 12, 14, 15, 17]
 const CHORDS = [0, 0, 3, -2, 0, 4, 3, -2]
 const hz = (semi: number) => 146.83 * 2 ** (semi / 12)
 let next = 0, bar = 0, degree = 4
+let battle = false
+/** In battaglia entrano i tamburi e il bordone si incupisce. */
+export function setBattle(on: boolean) { battle = on }
+
+/** I brani registrati, in continuo: dal tema di pace a quello di guerra si passa sfumando. */
+const TRACKS = { pace: ['pace1', 'pace2'], guerra: ['guerra'] }
+const players: Partial<Record<keyof typeof TRACKS, HTMLAudioElement>> = {}
+let broken = false, calm = 0
+function band() {
+  if (broken) return
+  // qualche secondo di quiete prima di tornare alla musica di pace
+  calm = battle ? 0 : calm + .1
+  const wanted = !settings.music || ac!.state !== 'running' || document.hidden ? null : battle || (calm < 6 && players.guerra && !players.guerra.paused) ? 'guerra' : 'pace'
+  for (const k of ['pace', 'guerra'] as const) {
+    let p = players[k]
+    if (k === wanted && !p) {
+      let n = Math.floor(Math.random() * TRACKS[k].length)
+      p = players[k] = new Audio(`./suoni/${TRACKS[k][n]}.mp3`)
+      p.volume = 0
+      p.onended = () => { n = (n + 1) % TRACKS[k].length; p!.src = `./suoni/${TRACKS[k][n]}.mp3`; void p!.play().catch(() => {}) }
+      // senza rete torna il liuto sintetizzato
+      p.onerror = () => { broken = true; for (const o of Object.values(players)) o.pause() }
+    }
+    if (!p) continue
+    if (k === wanted && p.paused && !p.ended) void p.play().catch(() => {})
+    p.volume = Math.max(0, Math.min(k === 'guerra' ? .3 : .24, p.volume + (k === wanted ? .012 : -.012)))
+    if (k !== wanted && p.volume <= 0 && !p.paused) p.pause()
+  }
+}
 
 function schedule() {
-  if (!ac || !settings.music || ac.state !== 'running') return
+  if (!ac || !broken || !settings.music || ac.state !== 'running') return
   next = Math.max(next, ac.currentTime + .1)
   while (next < ac.currentTime + 1) {
     const root = CHORDS[bar % CHORDS.length]
     // bordone
     tone(musicOut, hz(root - 12), next, 2.4, .16, 'sine', 1, .5)
     tone(musicOut, hz(root - 5), next, 2.4, .09, 'sine', 1, .6)
+    if (battle) {
+      for (let i = 0; i < 12; i++) {
+        const at = next + i * .2
+        if (i % 3 !== 1) tone(musicOut, i % 6 ? 95 : 62, at, .22, i % 6 ? .35 : .7, 'sine', .5)
+      }
+      tone(musicOut, hz(root - 24), next, 2.4, .22, 'sawtooth', 1, .3)
+    }
     for (let i = 0; i < 6; i++) {
       const at = next + i * .4
       if (i % 3 === 0) tone(musicOut, hz(root), at, .9, .22)

@@ -1,4 +1,4 @@
-// Server per giocare in LAN: distribuisce il gioco e inoltra i messaggi tra i due giocatori.
+// Server per giocare in LAN: distribuisce il gioco e inoltra i messaggi tra l'host e gli ospiti (al massimo tre).
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { networkInterfaces } from 'node:os'
@@ -27,35 +27,54 @@ export function startServer(port = 8080, root = DIST) {
     let origin
     try { origin = req.headers.origin && new URL(req.headers.origin).host } catch { origin = '' }
     if (url.pathname !== '/ws' || (origin !== undefined && origin !== req.headers.host)) return socket.destroy()
-    wss.handleUpgrade(req, socket, head, ws => join_(ws, url.searchParams.get('role'), url.searchParams.get('room') ?? ''))
+    wss.handleUpgrade(req, socket, head, ws => join_(ws, url.searchParams.get('role'), url.searchParams.get('room') ?? '', Number(url.searchParams.get('seat')) || 1))
   })
 
-  function join_(ws, role, code) {
+  const BACKLOG = 256 * 1024
+  /** `seat`: quanti ospiti vuole l'host, o il posto che l'ospite aveva prima. */
+  function join_(ws, role, code, seat) {
     ws.on('error', () => {})
     if (!/^[A-Z0-9]{4}$/.test(code) || (role !== 'host' && role !== 'client')) return ws.close(4000, 'Codice non valido')
     let room = rooms.get(code)
     if (role === 'host') {
       if (room?.host) return ws.close(4001, 'Codice gia in uso')
-      if (!room) rooms.set(code, room = {})
+      if (!room) rooms.set(code, room = { guests: new Map() })
+      room.size = Math.max(1, Math.min(3, seat))
     } else {
       if (!room?.host) return ws.close(4002, 'Stanza inesistente: controlla il codice')
-      if (room.client) return ws.close(4003, 'Stanza piena')
+      if (room.guests.size >= room.size) return ws.close(4003, 'Stanza piena')
     }
-    room[role] = ws
-    const other = () => room[role === 'host' ? 'client' : 'host']
-    const tell = (to, msg) => to?.readyState === 1 && to.send(msg)
-    if (other()) for (const s of [ws, other()]) tell(s, '{"t":"peer","on":true}')
+    // chi resta indietro salta gli aggiornamenti di stato, che si rinnovano da soli
+    const tell = (to, msg) => to?.readyState === 1 && !(to.bufferedAmount > BACKLOG && msg.startsWith('{"t":"state"')) && to.send(msg)
+    if (role === 'host') {
+      room.host = ws
+      for (const [n, guest] of room.guests) { tell(ws, `{"t":"peer","on":true,"seat":${n}}`); tell(guest, '{"t":"peer","on":true}') }
+    } else {
+      if (!(seat >= 1 && seat <= room.size) || room.guests.has(seat)) seat = [1, 2, 3].find(n => !room.guests.has(n))
+      room.guests.set(seat, ws)
+      tell(room.host, `{"t":"peer","on":true,"seat":${seat}}`)
+      tell(ws, '{"t":"peer","on":true}')
+    }
     ws.alive = true
     ws.on('pong', () => ws.alive = true)
     ws.on('message', (data, binary) => {
       const text = String(data)
       // i messaggi "peer" li manda solo il server
-      if (!binary && !text.startsWith('{"t":"peer"')) tell(other(), text)
+      if (binary) return
+      if (role === 'client') { if (!text.startsWith('{"t":"peer"')) tell(room.host, `@${seat} ${text}`); return }
+      const to = /^@([1-3]) /.exec(text)
+      if (to) tell(room.guests.get(Number(to[1])), text.slice(3))
+      else for (const guest of room.guests.values()) tell(guest, text)
     })
     ws.on('close', () => {
-      delete room[role]
-      tell(other(), '{"t":"peer","on":false}')
-      if (!room.host && !room.client) rooms.delete(code)
+      if (role === 'host') {
+        delete room.host
+        for (const guest of room.guests.values()) tell(guest, '{"t":"peer","on":false}')
+      } else {
+        room.guests.delete(seat)
+        tell(room.host, `{"t":"peer","on":false,"seat":${seat}}`)
+      }
+      if (!room.host && !room.guests.size) rooms.delete(code)
     })
   }
 

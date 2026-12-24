@@ -6,6 +6,8 @@ self.addEventListener('fetch', e => {
   const { request } = e
   const url = new URL(request.url)
   if (request.method !== 'GET' || url.origin !== location.origin) return
+  // la musica arriva a pezzi: non si conserva
+  if (request.headers.has('range')) return
   const fresh = request.mode === 'navigate' || url.pathname.endsWith('.webmanifest')
   e.respondWith(caches.open(CACHE).then(async cache => {
     const stored = await cache.match(request)

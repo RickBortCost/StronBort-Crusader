@@ -1,0 +1,34 @@
+import { LORDS, LordId, MAP, BKind } from './data'
+import type { Building } from './state'
+
+/** Mura, porte e torri attorno alla rocca, nella forma voluta dal signore. */
+export function castle(lord: LordId, keep: Pick<Building, 'x' | 'y'>): { kind: BKind; x: number; y: number }[] {
+  const shape = LORDS[lord].walls
+  if (shape === 'nessuno') return []
+  const cx = keep.x + 1, cy = keep.y + 1, front = keep.x > MAP / 2 ? -1 : 1
+  const out: { kind: BKind; x: number; y: number }[] = []
+  const add = (kind: BKind, dx: number, dy: number) => out.push({ kind, x: cx + dx, y: cy + dy })
+  // le torri occupano 2×2 verso l'interno, vanno alzate per prime e coprono il muro accanto
+  const finish = () => {
+    for (const t of out) if (t.kind === 'torre') { if (t.x > cx) t.x--; if (t.y > cy) t.y-- }
+    const towers = out.filter(t => t.kind === 'torre')
+    return [...towers, ...out.filter(w => w.kind !== 'torre' &&
+      !towers.some(t => w.x >= t.x && w.x <= t.x + 1 && w.y >= t.y && w.y <= t.y + 1))]
+  }
+  if (shape === 'fronte') {
+    for (let dy = -7; dy <= 7; dy++) add(Math.abs(dy) === 7 ? 'torre' : dy === 0 ? 'porta' : 'muro', front * 11, dy)
+    return finish()
+  }
+  const R = 12
+  const within = (x: number, y: number) =>
+    Math.max(Math.abs(x), Math.abs(y)) <= R && (shape === 'quadrato' || Math.abs(x) + Math.abs(y) <= 18)
+  for (let dy = -R; dy <= R; dy++)
+    for (let dx = -R; dx <= R; dx++) {
+      if (!within(dx, dy) || (within(dx - 1, dy) && within(dx + 1, dy) && within(dx, dy - 1) && within(dx, dy + 1))) continue
+      // agli spigoli le torri, a metà dei lati est e ovest le porte
+      const corner = shape === 'quadrato' ? Math.abs(dx) === R && Math.abs(dy) === R
+        : (Math.abs(dx) === R && Math.abs(dy) === 18 - R) || (Math.abs(dy) === R && Math.abs(dx) === 18 - R)
+      add(corner ? 'torre' : Math.abs(dx) === R && dy === 0 ? 'porta' : 'muro', dx, dy)
+    }
+  return finish()
+}

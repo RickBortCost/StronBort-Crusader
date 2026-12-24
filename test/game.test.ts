@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { Game } from '../src/game'
+import { Game, rankOf } from '../src/game'
 import { PRESETS, presetTerrain, encode } from '../src/maps'
 import { idx } from '../src/path'
 import { FIRST_WAVE, WAVES, RESOURCES, MISSIONS } from '../src/data'
@@ -205,7 +205,32 @@ describe('gioco', () => {
     for (const b of old.buildings) { b.x -= 16; b.y -= 16 }
     old.units = [{ id: 99, kind: 'lanciere', x: 40, y: 40, hp: 90, cd: 0, goal: null, owner: 0, tile: 40 * 96 + 40, post: 40 * 96 + 40, wait: 0 }]
     const g = new Game(old)
-    expect([g.s.v, g.s.buildings[0].x, g.s.units[0].x, g.s.units[0].tile]).toEqual([3, 62, 56, 56 * 128 + 56])
+    expect([g.s.v, g.s.buildings[0].x, g.s.units[0].x, g.s.units[0].tile]).toEqual([4, 62, 56, 56 * 128 + 56])
+  })
+
+  it('la torre con balista colpisce da sola e occupa braccia', () => {
+    const g = new Game()
+    expect(g.build('torre', 68, 68)).toBe(true)
+    expect(g.arm(68, 68)).toMatch(/Officina/)
+    g.s.players[0].res.legno = g.s.players[0].res.oro = 500
+    g.s.players[0].res.pietra = 100
+    g.build('officina', 72, 68)
+    const used = g.crewUsed()
+    expect(g.arm(69, 69)).toBeNull()
+    expect(g.crewUsed()).toBe(used + 2)
+    const foe = g.spawn('predone', 75, 75)
+    const hp = foe.hp
+    g.tick(.05)
+    expect(foe.hp).toBeLessThan(hp)
+  })
+
+  it('una torre vecchia senza spazio diventa muro', () => {
+    const s = structuredClone(new Game().s) as any
+    s.v = 3
+    s.buildings.push({ id: 90, kind: 'torre', x: 80, y: 80, hp: 500, active: true, owner: 0 },
+      { id: 91, kind: 'muro', x: 81, y: 80, hp: 300, active: true, owner: 0 })
+    const g = new Game(s)
+    expect(g.s.buildings.find(b => b.id === 90)!.kind).toBe('muro')
   })
 
   it('lo stato salvato si ricarica', () => {
@@ -271,7 +296,7 @@ describe('esercito', () => {
     g.s.wave = 7
     g.s.timer = 0
     g.tick(0.05)
-    expect(new Set(g.s.units.map(u => u.kind)).size).toBe(7)
+    expect(new Set(g.s.units.map(u => u.kind)).size).toBe(8)
   })
 
   it('il grado decide intervallo e tipi di nemico', () => {
@@ -287,5 +312,191 @@ describe('esercito', () => {
     expect(easy.gap).toBeGreaterThan(hard.gap)
     expect(easy.kinds.has('mangano')).toBe(false)
     expect(easy.kinds.has('torreassedio')).toBe(false)
+  })
+})
+
+describe('ordini militari', () => {
+  const squad = () => {
+    const g = new Game()
+    g.s.timer = 9999
+    const ids = [0, 1, 2, 3, 4].map(i => g.spawn('lanciere', 70 + i, 72).id)
+    return { g, ids }
+  }
+  const run = (g: Game, s: number) => { for (let t = 0; t < s; t += .05) g.tick(.05) }
+
+  it('la linea dispone i soldati di traverso', () => {
+    const { g, ids } = squad()
+    g.order(ids, 72, 85, 0, undefined, 'linea')
+    expect(new Set(g.s.units.map(u => (u.goal! / 128) | 0))).toEqual(new Set([85]))
+  })
+
+  it('la pattuglia va e torna finché non la si ferma', () => {
+    const { g, ids } = squad()
+    g.order(ids, 72, 80, 0, 'pattuglia')
+    const seen = new Set<number>()
+    for (let i = 0; i < 30; i++) { run(g, 1); seen.add(Math.round(g.s.units[2].y)) }
+    expect(Math.max(...seen)).toBeGreaterThanOrEqual(79)
+    expect(Math.min(...seen)).toBeLessThanOrEqual(73)
+    g.stop(ids)
+    run(g, 2)
+    expect(g.s.units.every(u => u.goal === null)).toBe(true)
+  })
+
+  it('avanzando attaccando si inseguono i nemici avvistati', () => {
+    const { g, ids } = squad()
+    const foe = g.spawn('predone', 79, 82)
+    foe.cd = 999
+    g.order(ids, 72, 90, 0, 'attacca')
+    run(g, 9)
+    expect(g.s.units.some(u => u.id === foe.id)).toBe(false)
+  })
+})
+
+describe('popolani e difese', () => {
+  const town = () => {
+    const g = new Game()
+    g.s.timer = 9999
+    g.s.players[0].res.legno = g.s.players[0].res.pietra = g.s.players[0].res.oro = 500
+    return g
+  }
+  const run = (g: Game, s: number) => { for (let t = 0; t < s; t += .05) g.tick(.05) }
+
+  it('ogni casa ha due popolani, che spariscono con lei', () => {
+    const g = town()
+    g.build('casa', 68, 68)
+    run(g, 1)
+    expect(g.s.folk!.length).toBe(2)
+    g.demolish(68, 68)
+    run(g, .1)
+    expect(g.s.folk!.length).toBe(0)
+  })
+
+  it('i popolani scappano in casa e, raggiunti, muoiono', () => {
+    const g = town()
+    g.build('casa', 68, 68)
+    run(g, .1)
+    const [a, b] = g.s.folk!
+    a.x = 80; a.y = 80
+    const foe = g.spawn('predone', Math.round(a.x) + 4, Math.round(a.y))
+    foe.cd = 999
+    run(g, .1)
+    expect(a.mode).toBe('fuga')
+    const pop = g.s.players[0].pop
+    b.x = foe.x; b.y = foe.y; b.hp = .1
+    run(g, .1)
+    expect(b.back).toBeDefined()
+    expect(g.s.players[0].pop).toBeLessThan(pop)
+  })
+
+  it('l’olio della porta colpisce chi ci arriva sotto, tre volte', () => {
+    const g = town()
+    g.build('porta', 76, 76)
+    expect(g.boil(76, 76)).toBeNull()
+    const foe = g.spawn('bruto', 77, 76)
+    foe.cd = 999
+    g.tick(.05)
+    expect(foe.hp).toBeLessThan(150)
+    expect(g.occ.get(idx(76, 76))!.oil!.left).toBe(2)
+  })
+
+  it('il fossato ferma i soldati ma non i genieri', () => {
+    const g = town()
+    for (let i = 60; i <= 92; i++) g.build('fossato', i, 76)
+    const a = g.spawn('lanciere', 76, 73), b = g.spawn('geniere', 80, 73)
+    g.order([a.id], 76, 80)
+    g.order([b.id], 80, 80)
+    run(g, 6)
+    expect(Math.round(b.y)).toBe(80)
+    expect(g.s.buildings.filter(o => o.kind === 'fossato').every(o => o.owner === 0)).toBe(true)
+    expect(Math.round(a.y)).toBeLessThan(76)
+  })
+})
+
+describe('assedio, economia e veterani', () => {
+  const town = () => {
+    const g = new Game()
+    g.s.timer = 9999
+    g.random = () => .9
+    Object.assign(g.s.players[0].res, { legno: 500, pietra: 500, oro: 500, pane: 500 })
+    return g
+  }
+  const run = (g: Game, s: number) => { for (let t = 0; t < s; t += .05) g.tick(.05) }
+
+  it('il ponte alzato ferma, abbassato lascia passare', () => {
+    const g = town()
+    g.build('ponte', 76, 76)
+    const u = g.spawn('lanciere', 76, 73)
+    expect(g.lift(76, 76)).toBeNull()
+    expect(g.occ.get(idx(76, 76))!.raised).toBe(true)
+    g.lift(76, 76)
+    g.order([u.id], 76, 76)
+    run(g, 4)
+    expect([Math.round(u.x), Math.round(u.y)]).toEqual([76, 76])
+    expect(g.lift(76, 76)).toMatch(/sul ponte/)
+  })
+
+  it('la scala apre un passaggio sul muro nemico', () => {
+    const g = town()
+    g.build('muro', 76, 76)
+    g.occ.get(idx(76, 76))!.owner = -1
+    const u = g.spawn('scalatore', 76, 74)
+    g.order([u.id], 76, 76)
+    run(g, 6)
+    expect(g.occ.get(idx(76, 76))!.ramp).toBe(true)
+    expect(g.s.units.length).toBe(0)
+  })
+
+  it('il fuoco consuma e la riparazione lo spegne', () => {
+    const g = town()
+    g.build('casa', 76, 76)
+    const b = g.occ.get(idx(76, 76))!
+    b.fire = 12
+    run(g, 2)
+    expect(b.hp).toBeLessThan(150)
+    const legno = g.s.players[0].res.legno
+    expect(g.repair(76, 76)).toBeNull()
+    expect([b.hp, b.fire]).toEqual([150, undefined])
+    expect(g.s.players[0].res.legno).toBeLessThan(legno)
+  })
+
+  it('le reclute vanno al punto di raduno', () => {
+    const g = town()
+    g.build('caserma', 68, 68)
+    g.s.players[0].pop = 20
+    g.command(0, { k: 'rally', x: 76, y: 76 })
+    g.recruit('lanciere')
+    expect(g.s.units[0].goal).toBe(idx(76, 76))
+  })
+
+  it('d’inverno gli orti rendono meno', () => {
+    const g = town()
+    expect(g.season()[0]).toBe('Primavera')
+    g.s.time = 460
+    expect(g.season()).toEqual(['Inverno', .5])
+  })
+
+  it('la carovana arriva al mercato e lascia l’oro', () => {
+    const g = town()
+    g.build('mercato', 68, 68)
+    g.s.caravan = .01
+    g.tick(.05)
+    expect(g.s.units.some(u => u.kind === 'carovana')).toBe(true)
+    expect(g.soldiers().length).toBe(0)
+    const oro = g.s.players[0].res.oro
+    run(g, 90)
+    expect(g.s.units.some(u => u.kind === 'carovana')).toBe(false)
+    expect(g.s.players[0].res.oro).toBeGreaterThan(oro + 60)
+  })
+
+  it('chi abbatte diventa veterano', () => {
+    const g = town()
+    const u = g.spawn('spadaccino', 76, 76)
+    for (let i = 0; i < 3; i++) {
+      const foe = g.spawn('predone', 77, 76)
+      foe.hp = 1
+      foe.cd = 999
+      run(g, 1.5)
+    }
+    expect(rankOf(u)).toBe(1)
   })
 })

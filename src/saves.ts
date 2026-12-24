@@ -18,7 +18,7 @@ export function writeSlot(n: number, state: State, label: string) {
 /** Una partita ricostruita da uno stato salvato, o null se non è valido. */
 export function restore(state: unknown): Game | null {
   const s = state as State | null
-  if (((s?.v as number) !== 2 && s?.v !== 3) || !s || !Array.isArray(s.players) || !Array.isArray(s.buildings) || !Array.isArray(s.units)) return null
+  if (!s || ![2, 3, 4].includes(s.v as number) || !Array.isArray(s.players) || !Array.isArray(s.buildings) || !Array.isArray(s.units)) return null
   try { return new Game(structuredClone(s)) } catch { return null }
 }
 
@@ -30,14 +30,14 @@ export function download(name: string, data: unknown) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
-export function upload(): Promise<unknown> {
+export function upload(most = 2_000_000): Promise<unknown> {
   return new Promise(resolve => {
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = '.json,application/json'
     input.onchange = async () => {
       const file = input.files?.[0]
-      if (!file || file.size > 2_000_000) return resolve(null)
+      if (!file || file.size > most) return resolve(null)
       try { resolve(JSON.parse(await file.text())) } catch { resolve(null) }
     }
     input.click()

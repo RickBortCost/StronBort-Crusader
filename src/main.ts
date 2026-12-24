@@ -360,7 +360,8 @@ function renderMenu() {
   if (screen === 'titolo') {
     if (hasGame) menuButton('Continua', () => show(null))
     menuButton('Nuovo assedio', () => show('difficolta'))
-    menuButton('Multigiocatore', () => show('multi'))
+    // data-solo: pagine che bloccano rete e WebRTC
+    if (!('solo' in document.documentElement.dataset)) menuButton('Multigiocatore', () => show('multi'))
     menuButton('Come si gioca', () => show('aiuto'))
     menuButton('Opzioni', () => show('opzioni'))
   } else if (screen === 'difficolta') {

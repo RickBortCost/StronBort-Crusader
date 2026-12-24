@@ -956,7 +956,7 @@ def jobs():
     out = []
     def add(n, w, h, ox, oy, f, margin=90):      # margine per le ombre
         out.append((n, w + 2 * margin, h + 2 * margin, ox + margin, oy + margin, f))
-    add('rocca', 700, 500, 220, 260, m_rocca)
+    add('rocca', 700, 500, 220, 260, m_rocca, margin=140)
     add('casa', 480, 320, 116, 180, m_casa)
     add('boscaiolo', 480, 300, 116, 160, m_boscaiolo)
     add('cava', 480, 300, 116, 160, m_cava)
@@ -993,8 +993,8 @@ def jobs():
     engines = {
         'ariete': (m_ariete, 300, 220, 130, 150),
         'balista': (m_balista, 300, 220, 130, 150),
-        'catapulta': (m_catapulta, 340, 270, 150, 190),
-        'mangano': (lambda p, a: m_catapulta(p, a, (150, 40, 34)), 340, 270, 150, 190),
+        'catapulta': (m_catapulta, 340, 500, 150, 420),
+        'mangano': (lambda p, a: m_catapulta(p, a, (150, 40, 34)), 340, 500, 150, 420),
         'trabucco': (m_trabucco, 440, 400, 200, 290),
         'torreassedio': (lambda p, a: m_torreassedio(p), 380, 390, 160, 300),
     }

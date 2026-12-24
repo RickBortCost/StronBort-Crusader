@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { Game } from '../src/game'
-import { FIRST_WAVE, WAVES } from '../src/data'
+import { FIRST_WAVE, WAVES, RESOURCES, MISSIONS } from '../src/data'
 
 const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds * 20; i++) g.tick(0.05) }
 
@@ -143,6 +143,43 @@ describe('gioco', () => {
     expect(g.s.say?.text).toMatch(/^Dama di Ferro/)
   }, 60000)
 
+  it('grano, farina, pane: senza materia prima la catena si ferma', () => {
+    const g = new Game()
+    g.s.timer = 1e9
+    const res = g.s.players[0].res
+    res.legno = res.pietra = 200
+    g.build('mulino', 52, 52)
+    run(g, 5)
+    expect(res.farina).toBe(0)
+    g.build('fattoria', 55, 52); g.build('forno', 58, 52)
+    g.s.players[0].pop = 30
+    run(g, 20)
+    expect(res.grano).toBeLessThan(1)
+    expect(res.pane).toBeGreaterThan(55)
+  })
+
+  it('al mercato si compra e si vende a lotti', () => {
+    const g = new Game()
+    const res = g.s.players[0].res
+    expect(g.command(0, { k: 'trade', res: 'spade', sell: false })).toMatch(/mercato/)
+    g.build('mercato', 52, 52)
+    res.oro = 100
+    expect(g.command(0, { k: 'trade', res: 'spade', sell: false })).toBeNull()
+    expect([res.spade, res.oro]).toEqual([7, 10])
+    expect(g.command(0, { k: 'trade', res: 'oro', sell: true })).toBe('Comando non valido')
+  })
+
+  it('le missioni si vincono raggiungendo i traguardi', () => {
+    const g = new Game(undefined, 'facile', 'solo', { mission: 0 })
+    g.tick(0.05)
+    expect(g.s.over).toBeNull()
+    g.s.players[0].pop = 25; g.s.players[0].res.pane = 500
+    g.tick(0.05)
+    expect(g.s.over).toBe('vittoria')
+    const raid = new Game(undefined, 'facile', 'solo', { mission: 2 })
+    expect(raid.waveCount).toBe(MISSIONS[2].goal.waves)
+  })
+
   it('lo stato salvato si ricarica', () => {
     const g = new Game()
     g.build('casa', 52, 52)
@@ -154,7 +191,7 @@ describe('gioco', () => {
 describe('esercito', () => {
   const rich = () => {
     const g = new Game()
-    g.s.players[0].res = { legno: 999, pietra: 999, pane: 999, oro: 999 }
+    for (const r of RESOURCES) g.s.players[0].res[r] = 999
     g.s.timer = 1e9
     g.s.players[0].pop = 40
     return g

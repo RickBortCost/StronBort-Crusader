@@ -1,13 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import { WebSocket } from 'ws'
 import { Game, KEEPS } from '../src/game'
-import { MAP } from '../src/data'
+import { MAP, RESOURCES } from '../src/data'
 import { startServer } from '../server/lan.mjs'
 
 const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds * 20; i++) g.tick(0.05) }
 const duel = () => {
   const g = new Game(undefined, 'normale', 'sfida')
-  for (const p of g.s.players) { p.res = { legno: 999, pietra: 999, pane: 999, oro: 999 }; p.pop = 40 }
+  for (const p of g.s.players) { for (const r of RESOURCES) p.res[r] = 999; p.pop = 40 }
   return g
 }
 

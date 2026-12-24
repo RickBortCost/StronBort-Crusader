@@ -5,8 +5,8 @@ import { idx, inside } from './path'
 
 /** Ordine di costruzione: quanti edifici di ogni tipo, un passo alla volta. */
 const PLAN: [BKind, number][] = [
-  ['boscaiolo', 1], ['orto', 1], ['casa', 1], ['cava', 1], ['caserma', 1], ['orto', 2], ['casa', 2], ['boscaiolo', 2],
-  ['casa', 3], ['cappella', 1], ['casa', 4], ['orto', 3], ['officina', 1], ['taverna', 1], ['orto', 4], ['casa', 6], ['cava', 2], ['orto', 6], ['casa', 8], ['orto', 8],
+  ['boscaiolo', 1], ['orto', 1], ['casa', 1], ['cava', 1], ['caserma', 1], ['lanciaio', 1], ['arcaio', 1], ['orto', 2], ['casa', 2], ['boscaiolo', 2],
+  ['casa', 3], ['cappella', 1], ['casa', 4], ['orto', 3], ['officina', 1], ['miniera', 1], ['fabbro', 1], ['taverna', 1], ['orto', 4], ['casa', 6], ['cava', 2], ['orto', 6], ['casa', 8], ['orto', 8], ['casa', 10], ['orto', 10], ['casa', 12],
 ]
 
 /** Mura, porte e torri attorno alla rocca, nella forma voluta dal signore. */
@@ -69,8 +69,11 @@ export function think(g: Game, dt: number) {
 
   const army = g.soldiers(p)
   const wanted = level.units[army.length % level.units.length]
-  // se la voce di turno costa troppo si ripiega sulla prima
-  if (army.length < level.army * 2 && g.recruit(wanted, p)) g.recruit(level.units[0], p)
+  // se la voce di turno costa troppo si ripiega sulle altre
+  // prima chi lavora: senza braccia nei campi l'esercito muore di fame
+  const demand = own.reduce((n, b) => n + (BUILDINGS[b.kind].workers ?? 0), 0)
+  const spare = s.players[p].pop - g.crewUsed(p) - demand
+  if (army.length < level.army * 2 && (spare >= 1 || army.length < 6)) [wanted, ...level.units].some(k => g.recruit(k, p) === null)
 
   // arcieri di guardia sulle torri
   const guards = new Set<number>()

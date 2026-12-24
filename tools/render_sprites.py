@@ -296,6 +296,134 @@ def m_cappella():
     box(cx, cy - .54, 1.82, .03, .03, .26, iron())
     box(cx, cy - .54, 1.97, .14, .03, .03, iron())
 
+def bottega(base):
+    """Tettoia aperta sul davanti: la base delle officine dei mestieri."""
+    cx, cy = .5, -.5
+    box(cx, cy, 0, 1.8, 1.8, .012, dirt(), bevel=0)
+    shell(cx - .66, cy + .1, cx + .46, cy + .66, 0, .6, t=.09)
+    for x in (-.66, .46):
+        box(cx + x, cy - .42, 0, .08, .08, .6, wood(0))
+    box(cx - .1, cy - .42, .56, 1.22, .07, .07, wood(1))
+    hiproof(cx - .82, cy - .56, cx + .62, cy + .8, .6, .46, base, rows=8)
+    return cx, cy
+
+def m_arcaio():
+    cx, cy = bottega(THATCH)
+    for i in range(3):
+        x = cx + .56 + i * .1
+        last = (x, cy - .72, .06)
+        for j in range(1, 9):
+            t = j / 8
+            p = (x + .09 * math.sin(t * math.pi), cy - .72, .06 + t * .5)
+            rod(last, p, .016, wood(2)); last = p
+        rod((x, cy - .72, .06), (x, cy - .72, .56), .004, iron())
+    box(cx - .2, cy - .2, 0, .5, .22, .2, wood(1))
+    for i in range(5):
+        rod((cx - .42 + i * .05, cy - .2, .22), (cx - .05 + i * .05, cy - .24, .23), .007, wood(2))
+
+def m_lanciaio():
+    cx, cy = bottega(TERRACOTTA)
+    box(cx + .7, cy - .6, .3, .34, .05, .05, wood(1))
+    for i in range(5):
+        x = cx + .55 + i * .08
+        rod((x, cy - .72, .02), (x, cy - .6, .78), .013, wood(2))
+        rod((x, cy - .6, .78), (x, cy - .58, .9), .026, steel(), .001)
+    for i in range(4):
+        rod((cx - .6, cy - .3 - i * .07, .04), (cx + .1, cy - .3 - i * .07, .04), .022, wood(i % 3))
+
+def m_fabbro():
+    cx, cy = bottega(SLATE)
+    shell(cx - .6, cy + .2, cx - .3, cy + .5, .6, 1.3, t=.08, course=.08, length=.12)
+    box(cx - .2, cy + .06, 0, .34, .1, .26, stone(3))
+    box(cx - .2, cy + .01, .08, .2, .04, .12, mat('brace', (255, 120, 30), emit=(255, 110, 20)))
+    rod((cx + .2, cy - .2, 0), (cx + .2, cy - .2, .2), .09, wood(0))
+    box(cx + .2, cy - .2, .2, .24, .11, .07, iron())
+    box(cx + .34, cy - .2, .22, .08, .06, .04, iron())
+    barrel(cx + .72, cy - .66)
+
+def m_miniera():
+    cx, cy = .5, -.5
+    box(cx, cy, 0, 1.8, 1.8, .012, dirt(), bevel=0)
+    for i in range(46):
+        a, r = random.random() * math.tau, random.random() * .55
+        rubble(cx - .15 + math.cos(a) * r, cy + .3 + math.sin(a) * r * .7, random.uniform(.12, .26) * (1.2 - r))
+    box(cx - .15, cy - .1, 0, .36, .1, .44, dark())
+    for x in (-.36, .06):
+        box(cx + x, cy - .16, 0, .08, .08, .48, wood(0))
+    box(cx - .15, cy - .16, .46, .54, .1, .08, wood(1))
+    for x in (-.24, -.06):
+        rod((cx + x, cy - .2, .02), (cx + x, cy - .82, .02), .01, iron())
+    box(cx - .15, cy - .6, .07, .3, .26, .16, wood(2))
+    for i in range(7):
+        sphere(cx - .15 + random.uniform(-.1, .1), cy - .6 + random.uniform(-.08, .08), .25, .045, iron())
+
+def m_fattoria():
+    cx, cy = .5, -.5
+    box(cx, cy, 0, 1.8, 1.8, .02, dirt(), bevel=0)
+    gold = [mat(f'wheat{i}', c, noise=.3, scale=30) for i, c in enumerate(((214, 176, 72), (196, 156, 56), (228, 196, 98)))]
+    for i in range(11):
+        for j in range(9):
+            x, y = cx - .78 + i * .155, cy - .8 + j * .12
+            for _ in range(5):
+                dx, dy = random.uniform(-.05, .05), random.uniform(-.04, .04)
+                rod((x, y, 0), (x + dx, y + dy, random.uniform(.16, .24)), .006, random.choice(gold), .016, 4)
+    shell(cx - .7, cy + .42, cx - .1, cy + .82, 0, .34, t=.07)
+    hiproof(cx - .8, cy + .34, cx, cy + .9, .34, .34, THATCH, rows=6)
+
+def m_mulino():
+    cx, cy = .5, -.5
+    box(cx, cy, 0, 1.6, 1.6, .012, dirt(), bevel=0)
+    for k in range(9):
+        rod((cx, cy, k * .12), (cx, cy, k * .12 + .115), .46 - k * .018, stone(k % 3), .45 - k * .018, 18)
+    rod((cx, cy, 1.08), (cx, cy, 1.55), .4, mat('cap', THATCH, noise=.4, scale=30), .02, 18)
+    door(cx, cy - .47, .02, .24, .36)
+    hub = (cx + .06, cy - .47, .98)
+    rod((cx + .06, cy - .3, .98), hub, .04, wood(0))
+    for k in range(4):
+        a = k * math.pi / 2 + .5
+        d = (math.cos(a), math.sin(a))
+        tip = (hub[0] + d[0] * .72, hub[1], hub[2] + d[1] * .72)
+        rod(hub, tip, .018, wood(1))
+        for j in range(3, 8):
+            f = j / 8
+            px, pz = hub[0] + d[0] * .72 * f, hub[2] + d[1] * .72 * f
+            rod((px, hub[1] - .01, pz), (px - d[1] * .17, hub[1] - .01, pz + d[0] * .17), .008, plaster())
+        rod((hub[0] + d[0] * .27 - d[1] * .17, hub[1] - .01, hub[2] + d[1] * .27 + d[0] * .17),
+            (tip[0] - d[1] * .17, hub[1] - .01, tip[2] + d[0] * .17), .01, wood(1))
+    for i in range(3):
+        sphere(cx + .55 + i * .12, cy - .62 + i * .05, .1, .1, plaster(), 1.3)
+
+def m_forno():
+    cx, cy = .5, -.5
+    box(cx, cy, 0, 1.8, 1.8, .012, dirt(), bevel=0)
+    shell(cx - .66, cy - .1, cx + .1, cy + .66, 0, .52, t=.09)
+    hiproof(cx - .76, cy - .2, cx + .2, cy + .76, .52, .44, TERRACOTTA, rows=7)
+    sphere(cx + .3, cy - .34, .06, .36, mat('brick', (164, 92, 62), noise=.5, scale=18, bump=1), .9)
+    box(cx + .3, cy - .68, .04, .2, .08, .2, dark())
+    box(cx + .3, cy - .7, .05, .12, .04, .08, mat('brace', (255, 120, 30), emit=(255, 110, 20)))
+    shell(cx + .2, cy - .2, cx + .4, cy, .3, .9, t=.06, course=.08, length=.1)
+    box(cx - .4, cy - .5, 0, .44, .26, .2, wood(1))
+    for i in range(4):
+        sphere(cx - .55 + i * .11, cy - .5, .23, .055, mat('bread', (196, 134, 66), noise=.3), .7)
+
+def m_mercato():
+    cx, cy = .5, -.5
+    box(cx, cy, 0, 1.8, 1.8, .012, dirt(), bevel=0)
+    stripes = [cloth('red', (172, 52, 44)), cloth('cream', (226, 208, 168)), cloth('blue', (52, 92, 144))]
+    for n, (ox, oy) in enumerate(((-.42, .4), (.4, -.36))):
+        x, y = cx + ox, cy + oy
+        for dx in (-.34, .34):
+            for dy in (-.22, .22):
+                box(x + dx, y + dy, 0, .05, .05, .5 if dy < 0 else .62, wood(0))
+        for i in range(6):
+            box(x - .3 + i * .12, y, .55, .118, .56, .03, stripes[0 if (i + n) % 2 == 0 and n == 0 else 2 if (i % 2 == 0) else 1], rot=(.27, 0, 0))
+        box(x, y - .12, 0, .66, .24, .24, wood(1))
+        for i in range(9):
+            sphere(x - .26 + i * .065, y - .12 + random.uniform(-.06, .06), .27, .034,
+                   mat(f'goods{i % 3}', ((196, 60, 50), (214, 168, 60), (104, 140, 60))[i % 3]))
+    barrel(cx - .6, cy - .6)
+    barrel(cx - .4, cy - .7)
+
 def m_giardino():
     box(0, 0, 0, .94, .94, .03, mat('lawn', (78, 112, 44), noise=.35, scale=20), bevel=0)
     hedge = mat('hedge', (46, 80, 34), noise=.6, scale=30, bump=1)
@@ -1047,6 +1175,10 @@ def jobs():
     add('rampa', 290, 176, 90, 112, m_rampa)
     add('taverna', 480, 320, 116, 180, m_taverna)
     add('cappella', 480, 380, 116, 260, m_cappella)
+    for n, f in (('arcaio', m_arcaio), ('lanciaio', m_lanciaio), ('fabbro', m_fabbro), ('miniera', m_miniera),
+                 ('fattoria', m_fattoria), ('forno', m_forno), ('mercato', m_mercato)):
+        add(n, 480, 340, 116, 200, f)
+    add('mulino', 480, 430, 116, 290, m_mulino)
     add('giardino', 290, 176, 90, 100, m_giardino)
     add('gogna', 290, 190, 90, 130, m_gogna)
     for i in range(3):

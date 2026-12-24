@@ -1,6 +1,6 @@
 /** Riquadro a destra: chi è selezionato, ordini e gruppi. */
 import { UNITS, UKind } from './data'
-import type { Game, Formation, Stance } from './game'
+import { rankOf, Game, Formation, Stance } from './game'
 
 export const GROUPS = 5
 export interface Army {
@@ -22,9 +22,10 @@ export function armyPanel(el: HTMLElement, a: Army, g: Game, me: number) {
   el.hidden = !picked.length && !a.groups.some(s => s.size)
   if (el.hidden) { shown = ''; return }
 
-  const kinds = new Map<UKind, { n: number; hp: number }>()
+  const kinds = new Map<UKind, { n: number; hp: number; vets: number }>()
   for (const u of picked) {
-    const k = kinds.get(u.kind) ?? { n: 0, hp: 0 }
+    const k = kinds.get(u.kind) ?? { n: 0, hp: 0, vets: 0 }
+    if (rankOf(u)) k.vets++
     k.n++; k.hp += u.hp / UNITS[u.kind].hp
     kinds.set(u.kind, k)
   }
@@ -32,7 +33,7 @@ export function armyPanel(el: HTMLElement, a: Army, g: Game, me: number) {
     const rows = [...kinds].filter(([k]) => !!UNITS[k].machine === machine)
     if (!rows.length) return ''
     return `<h3>${title} · ${rows.reduce((n, [, v]) => n + v.n, 0)}</h3>` + rows.map(([k, v]) =>
-      `<button data-kind="${k}" title="Tieni selezionati solo questi"><span>${UNITS[k].name}</span><b>×${v.n}</b>` +
+      `<button data-kind="${k}" title="Tieni selezionati solo questi"><span>${UNITS[k].name}${v.vets ? ` ★${v.vets}` : ''}</span><b>×${v.n}</b>` +
       `<i style="width:${Math.max(4, Math.round(v.hp / v.n * 100))}%"></i></button>`).join('')
   }
   const on = (yes: boolean) => yes ? ' class="on"' : ''

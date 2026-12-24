@@ -74,6 +74,9 @@ const SCALE = [0, 2, 3, 5, 7, 9, 10, 12, 14, 15, 17]
 const CHORDS = [0, 0, 3, -2, 0, 4, 3, -2]
 const hz = (semi: number) => 146.83 * 2 ** (semi / 12)
 let next = 0, bar = 0, degree = 4
+let battle = false
+/** In battaglia entrano i tamburi e il bordone si incupisce. */
+export function setBattle(on: boolean) { battle = on }
 
 function schedule() {
   if (!ac || !settings.music || ac.state !== 'running') return
@@ -83,6 +86,13 @@ function schedule() {
     // bordone
     tone(musicOut, hz(root - 12), next, 2.4, .16, 'sine', 1, .5)
     tone(musicOut, hz(root - 5), next, 2.4, .09, 'sine', 1, .6)
+    if (battle) {
+      for (let i = 0; i < 12; i++) {
+        const at = next + i * .2
+        if (i % 3 !== 1) tone(musicOut, i % 6 ? 95 : 62, at, .22, i % 6 ? .35 : .7, 'sine', .5)
+      }
+      tone(musicOut, hz(root - 24), next, 2.4, .22, 'sawtooth', 1, .3)
+    }
     for (let i = 0; i < 6; i++) {
       const at = next + i * .4
       if (i % 3 === 0) tone(musicOut, hz(root), at, .9, .22)

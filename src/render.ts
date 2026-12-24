@@ -1,8 +1,8 @@
 import { BUILDINGS, UNITS, MAP, BKind, UKind, UDef } from './data'
-import { Game, Building, Unit, SHOT_TIME, isFlat, onGrid } from './game'
+import { Game, Building, Unit, SHOT_TIME, isFlat, onGrid, rankOf } from './game'
 import { idx, inside } from './path'
 import { at, C, ellipse, hash, line, poly, TH, TW, toWorld } from './draw'
-import { sprite } from './sprites'
+import { sprite, spriteSlice } from './sprites'
 import { damage, fire, flag, smoke } from './fx'
 import { drawGround } from './ground'
 import { carriers, folkWalkers, walkerOn } from './citizens'
@@ -31,11 +31,11 @@ export const colorOf = (owner: number) => OWNER_COLOR[owner] ?? '#ff4a3a'
 export const HEIGHT: Record<BKind, number> = {
   campo: 6, taverna: 64, cappella: 92, giardino: 16, gogna: 40, pece: 4,
   fattoria: 40, mulino: 100, forno: 56, miniera: 48, arcaio: 56, lanciaio: 56, fabbro: 60, mercato: 46,
-  rocca: 112, casa: 64, boscaiolo: 48, cava: 46, orto: 16, caserma: 82, officina: 64, muro: 43, porta: 54, torre: 96, fossato: 2,
+  rocca: 112, casa: 64, boscaiolo: 48, cava: 46, orto: 16, caserma: 82, officina: 64, muro: 43, porta: 54, torre: 96, fossato: 2, ponte: 6,
 }
 const UNIT_SCALE = 1.35
 /** I minatori nemici hanno l'aspetto dei genieri. */
-const look = (k: UKind) => k === 'minatore' ? 'geniere' : k
+const look = (k: string) => k === 'minatore' ? 'geniere' : k
 const CITIZEN_SCALE = 1.1
 /** Quanti effetti disegnare: lo decide la qualità grafica e il tipo di dispositivo. */
 export const effects = { citizens: true, ambience: true, weather: true }
@@ -81,7 +81,7 @@ function decorate(c: C, b: Building, t: number, duo: boolean) {
 // --- effetti visivi, dedotti dai cambiamenti di stato ---
 interface Track { kind: UKind; x: number; y: number; walk: number; dir: number; idle: number }
 interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; color: string }
-interface Corpse { kind: UKind; x: number; y: number; age: number }
+interface Corpse { kind: string; x: number; y: number; age: number }
 
 let owner: Game | null = null
 let lastT = 0
@@ -89,6 +89,7 @@ const tracks = new Map<number, Track>()
 const known = new Map<number, Building>()
 let particles: Particle[] = []
 let corpses: Corpse[] = []
+const fallen = new Set<string>()
 /** Macerie che restano dove un edificio è andato giù, finché non si ricostruisce. */
 interface Ruin { x: number; y: number; n: number; age: number; name: string }
 let ruins: Ruin[] = []
@@ -126,6 +127,14 @@ function update(g: Game, dt: number) {
     play(UNITS[p.kind].machine ? 'crumble' : 'sword')
     if (!UNITS[p.kind].machine) corpses.push({ kind: p.kind, x: p.x, y: p.y, age: 0 })
     burst(p.x, p.y, UNITS[p.kind].machine ? 30 : 8, .9, 30, UNITS[p.kind].machine ? '#8b6238' : '#8c1f18')
+  }
+  for (const p of g.s.folk ?? []) {
+    const dead = p.back !== undefined, was = fallen.has(p.key)
+    if (dead && !was) {
+      fallen.add(p.key)
+      // alla prima occhiata chi era già caduto non ricompare
+      if (lastT > 0) corpses.push({ kind: `popolo_${p.woman ? 'donna' : 'uomo'}`, x: p.x, y: p.y, age: 0 })
+    } else if (!dead && was) fallen.delete(p.key)
   }
   const standing = new Set<number>()
   for (const b of g.s.buildings) {
@@ -189,7 +198,7 @@ function bubble(c: C, x: number, y: number, text: string) {
 /** Fossato: un canale d'acqua scura, continuo tra caselle vicine. */
 function moat(c: C, g: Game, b: Building) {
   const x0 = b.x - .5, y0 = b.y - .5
-  const open = [[-1, 0], [0, -1], [1, 0], [0, 1]].map(([dx, dy]) => g.occ.get(idx(b.x + dx, b.y + dy))?.kind === 'fossato')
+  const open = [[-1, 0], [0, -1], [1, 0], [0, 1]].map(([dx, dy]) => ['fossato', 'ponte'].includes(g.occ.get(idx(b.x + dx, b.y + dy))?.kind ?? ''))
   // verso un altro tratto di fossato la sponda non c'è
   const band = (m: number, color: string) => {
     const [w, n, e, s] = open.map(on => on ? 0 : m)
@@ -198,6 +207,22 @@ function moat(c: C, g: Game, b: Building) {
   band(0, '#5b4630')
   band(.12, '#22343a')
   band(.3, b.hp < BUILDINGS.fossato.hp / 2 ? '#4a3a28' : '#2d4a52')
+}
+
+/** Ponte levatoio: tavole sul canale, o in piedi quando è alzato. */
+function drawbridge(c: C, g: Game, b: Building) {
+  moat(c, g, b)
+  const x0 = b.x - .5, y0 = b.y - .5
+  if (b.raised) {
+    const [ax, ay] = at(x0 + .15, y0 + .15), [bx, by] = at(x0 + .85, y0 + .15)
+    poly(c, [[ax, ay], [bx, by], [bx, by - 34], [ax, ay - 34]], '#6b4a2a')
+    for (const h of [8, 20, 30]) line(c, [ax, ay - h], [bx, by - h], '#2a2622', 2)
+    return
+  }
+  for (let i = 0; i < 6; i++) {
+    const a = x0 + .08 + i * .14
+    poly(c, [at(a, y0), at(a + .12, y0), at(a + .12, y0 + 1), at(a, y0 + 1)], i % 2 ? '#7a5632' : '#69482a')
+  }
 }
 
 function pit(c: C, b: Building, burning: boolean, t: number) {
@@ -263,6 +288,11 @@ function unit(c: C, g: Game, u: Unit, t: number, selected: boolean) {
   if (d.range > 2 && !d.machine && attacking) frame = swing < .2 ? 'a1' : 'a0'
   sprite(c, `${look(u.kind)}_${dir}_${frame}`, x, y, UNIT_SCALE)
   if (u.hp < d.hp) bar(c, x, y - barHeight(u.kind, d), u.hp / d.hp)
+  const rank = rankOf(u)
+  if (rank) {
+    c.fillStyle = '#ffd75e'; c.font = 'bold 10px sans-serif'; c.textAlign = 'center'
+    c.fillText('★'.repeat(rank), x, y - barHeight(u.kind, d) - 3)
+  }
 }
 
 function bar(c: C, x: number, y: number, f: number) {
@@ -272,7 +302,7 @@ function bar(c: C, x: number, y: number, f: number) {
 
 export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghost: Ghost | null, t: number,
   focus: Building | null = null, viewer = 0) {
-  if (owner !== g) { tracks.clear(); known.clear(); particles = []; corpses = []; ruins = []; heardShots = new WeakSet(); lastT = 0 }
+  if (owner !== g) { tracks.clear(); known.clear(); particles = []; corpses = []; ruins = []; fallen.clear(); heardShots = new WeakSet(); lastT = 0 }
   const dt = Math.max(0, Math.min(.1, t - lastT))
   update(g, dt)
   owner = g; lastT = t
@@ -286,6 +316,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     // le fosse nemiche si scoprono solo quando bruciano
     else if (b.kind === 'pece' && (b.burn !== undefined || !g.hostile(viewer, b.owner))) pit(c, b, b.burn !== undefined, t)
     else if (b.kind === 'fossato') moat(c, g, b)
+    else if (b.kind === 'ponte') drawbridge(c, g, b)
   if (focus) {
     const n = BUILDINGS[focus.kind].size, x0 = focus.x - .5, y0 = focus.y - .5
     poly(c, [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)], '#ffe66d55')
@@ -340,7 +371,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   }
   for (const b of g.s.buildings) {
     const d = BUILDINGS[b.kind], n = d.size
-    if (isFlat(b.kind) || b.kind === 'fossato' || !visible(b.x, b.y)) continue
+    if (isFlat(b.kind) || b.kind === 'fossato' || b.kind === 'ponte' || !visible(b.x, b.y)) continue
     items.push([b.x + b.y + (n - 1), () => {
       const links = [wallish(b.x - 1, b.y), wallish(b.x, b.y - 1), wallish(b.x + 1, b.y), wallish(b.x, b.y + 1)]
       const hit = g.s.units.some(u => u.cd > UNITS[u.kind].cooldown - .2 && g.hostile(u.owner, b.owner) &&
@@ -368,6 +399,10 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
       }
       if (b.ramp) sprite(c, 'rampa', ox, oy)
       damage(c, b, n, HEIGHT[b.kind], d.hp, t)
+      if (b.fire) for (let i = 0; i < n + 1; i++) {
+        const [px, py] = at(b.x + hash(b.id, i, 1) * (n - 1), b.y + hash(b.id, i, 2) * (n - 1), HEIGHT[b.kind] * (.25 + hash(b.id, i, 3) * .4))
+        fire(c, px, py, t, hash(b.id, i, 4))
+      }
       if (hit) for (const k of [.2, .8]) {
         const [px, py] = at(b.x + k, b.y + 1 - k, HEIGHT[b.kind] * .4)
         ellipse(c, px, py, 2, 2, '#ffd34d')
@@ -382,15 +417,19 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     }])
   }
 
-  // l'edificio che crolla sprofonda nella polvere
+  // l'edificio crolla a pezzi: ogni spicchio cade per conto suo
   for (const r of ruins)
     if (r.age < 1.2) items.push([r.x + r.y + r.n - 1, () => {
       const f = r.age / 1.2
       const [x, y] = toWorld(r.x, r.y)
-      c.globalAlpha = 1 - f
-      sprite(c, r.name, x + Math.sin(r.age * 40) * 3 * (1 - f), y + f * f * 40)
+      c.globalAlpha = 1 - f * f
+      for (let i = 0; i < 6; i++) {
+        const late = hash(r.x, r.y, i) * .35, k = Math.max(0, f - late) / (1 - late)
+        spriteSlice(c, r.name, x + (i - 2.5) * k * 9, y + k * k * (34 + 30 * hash(r.y, i)), i, 6)
+      }
       c.globalAlpha = 1
     }])
+
   const people = effects.citizens ? routes.map(r => walkerOn(r, t)) : []
   people.push(...folkWalkers(g, t))
   for (const p of people) {

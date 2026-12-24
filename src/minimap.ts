@@ -26,7 +26,7 @@ function terrainLayer(terrain: Terrain[], desert?: boolean) {
 }
 
 /** Minimappa a rombo, orientata come la vista principale. */
-export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: number) {
+export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: number, ping: { x: number; y: number } | null = null) {
   const { width: w, height: h } = c.canvas
   c.setTransform(1, 0, 0, 1, 0, 0)
   c.clearRect(0, 0, w, h)
@@ -42,6 +42,12 @@ export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: nu
   for (const u of g.s.units) {
     c.fillStyle = colorOf(u.owner)
     c.fillRect(u.x - .3, u.y - .3, 1.6, 1.6)
+  }
+  // dove stanno attaccando: un cerchio che pulsa
+  if (ping) {
+    const r = 4 + (performance.now() / 60 % 8)
+    c.strokeStyle = '#ff3b2f'; c.lineWidth = 2
+    c.beginPath(); c.arc(ping.x + .5, ping.y + .5, r, 0, Math.PI * 2); c.stroke()
   }
   // riquadro della visuale
   const sx = w / (MAP * TW), sy = h / (MAP * TH)

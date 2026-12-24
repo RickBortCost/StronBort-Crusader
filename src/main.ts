@@ -2,7 +2,7 @@ import { OIL, BUILDINGS, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, LORDS, LordI
 import { Building, Command, Game, KEEPS, Mode, State, Terrain, onGrid } from './game'
 import { createGL } from './glcanvas'
 import { settings, saveSettings } from './settings'
-import { play, speak, unlock } from './audio'
+import { play, speak, unlock, setBattle } from './audio'
 import { PRESETS, presetTerrain, encode, decode as decodeMap, customMaps, storeMaps, clearKeeps, isMap } from './maps'
 import { startTutorial, stopTutorial, tutorial, tutorialMoved } from './tutorial'
 import { SLOTS, readSlot, writeSlot, restore, download, upload } from './saves'
@@ -303,7 +303,7 @@ function setTool(t: typeof tool) {
 }
 
 const CATEGORIES = [
-  { id: 'castello', name: 'Castello', tools: ['muro', 'porta', 'torre', 'fossato', 'pece', 'casa'] },
+  { id: 'castello', name: 'Castello', tools: ['muro', 'porta', 'torre', 'fossato', 'ponte', 'pece', 'casa'] },
   { id: 'industria', name: 'Industria', tools: ['boscaiolo', 'cava', 'miniera', 'mercato'] },
   { id: 'cibo', name: 'Cibo', tools: ['orto', 'fattoria', 'mulino', 'forno'] },
   { id: 'armi', name: 'Armi', tools: ['arcaio', 'lanciaio', 'fabbro'] },
@@ -457,6 +457,16 @@ function fillPopup(b: Building) {
         act({ k: 'order', ids: [...selected], x: bx, y: by })
       }, () => selected.size > 0)
       break
+  }
+  if (mine) {
+    if (b.kind === 'ponte') {
+      text(() => cur().raised ? 'Alzato: di qui non si passa.' : 'Abbassato: passa chiunque.')
+      add(grid, 'Alza o abbassa', () => act({ k: 'lift', x: bx, y: by }))
+    }
+    if (b.kind === 'caserma' || b.kind === 'officina' || b.kind === 'campo')
+      add(grid, 'Punto di raduno<small>poi clicca sulla mappa</small>', () => { rallying = true; focus = null; toast('Scegli dove si raduneranno le reclute') })
+    add(grid, 'Ripara', () => act({ k: 'repair', x: bx, y: by }), () => !game.repairError(bx, by, me()))
+    text(() => cur().fire ? 'In fiamme! Ripara per spegnere.' : cur().hp < BUILDINGS[cur().kind].hp ? `Riparazione: ${price(game.repairCost(cur())) || 'gratis'}` : '')
   }
   if (b.kind !== 'rocca') add(grid, 'Demolisci', () => { act({ k: 'demolish', x: bx, y: by }); focus = null })
   popup.append(grid)
@@ -653,7 +663,8 @@ function renderMenu() {
     renderSaves()
   } else if (screen === 'campagna') {
     MISSIONS.forEach((m, i) => {
-      if (i <= unlocked()) menuButton(`${i + 1}. ${m.name}`, () => startMission(i), m.brief)
+      const best = records()[`m${i}`]
+      if (i <= unlocked()) menuButton(`${i + 1}. ${m.name}`, () => startMission(i), best ? `${m.brief} — ${medal(i, best)}, ${clockText(best)}` : m.brief)
       else menuButton(`${i + 1}. Bloccata`, () => toast('Vinci la missione precedente'))
     })
     menuButton('Indietro', () => show('titolo'))
@@ -934,8 +945,16 @@ function command(e: PointerEvent) {
 }
 
 let lastHit = 0, lastHitAt = 0
+/** Il prossimo clic sulla mappa fissa il punto di raduno. */
+let rallying = false
 function tap(e: PointerEvent) {
   if (tool) return place(mapAt(e))
+  if (rallying) {
+    rallying = false
+    const [x, y] = tileAt(e)
+    act({ k: 'rally', x, y })
+    return toast('Punto di raduno fissato')
+  }
   const hit = unitAt(e)
   if (hit) {
     // doppio tocco: tutti quelli dello stesso tipo sullo schermo
@@ -975,7 +994,7 @@ function boxSelect(x0: number, y0: number, x1: number, y1: number, add: boolean)
 // --- puntatore: mouse e tocco ---
 const pointers = new Map<number, { x: number; y: number; sx: number; sy: number; button: number; mouse: boolean }>()
 let dragged = false
-const painting = () => tool === 'fossato' || tool === 'muro' || tool === 'pece' || tool === 'demolisci'
+const painting = () => tool === 'ponte' || tool === 'fossato' || tool === 'muro' || tool === 'pece' || tool === 'demolisci'
 const boxing = (p: { button: number; mouse: boolean }) => p.button === 0 && !tool && (p.mouse || boxMode)
 
 canvas.onpointerdown = e => {
@@ -1058,6 +1077,7 @@ onkeydown = e => {
   // Ctrl + numero salva il gruppo; il numero lo richiama, se c'è, altrimenti apre la scheda
   if (n >= 1 && n <= GROUPS && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (selected.size) saveGroup(army, n - 1) }
   else if (n >= 1 && n <= 7 && !(n <= GROUPS && recallGroup(army, n - 1))) openTab(n - 1)
+  if (e.key === 'v') goToAlarm()
   if (e.key === 't' && selected.size) army.stance = army.stance === 'attacca' ? null : 'attacca'
   if (e.key === 'g' && selected.size) army.stance = army.stance === 'pattuglia' ? null : 'pattuglia'
   if (e.key === 'x' && selected.size) act({ k: 'stop', ids: [...selected] })
@@ -1106,6 +1126,56 @@ addEventListener('pointerdown', e => {
 }, true)
 
 let shownStats = ''
+/** Salute di ciò che è nostro al giro precedente: se cala, ci stanno attaccando. */
+const health = new Map<number, number>()
+let watched: Game | null = null, alarmAt = 0, hitAt = -1e9, ping: { x: number; y: number } | null = null
+let famineSeen = 0, caravanSeen = 0
+function watch() {
+  if (watched !== game) {
+    watched = game; health.clear(); ping = null; hitAt = -1e9
+    famineSeen = game.s.famine ?? 0
+    caravanSeen = game.s.units.find(u => u.kind === 'carovana' && u.owner === me())?.id ?? 0
+  }
+  const now = performance.now()
+  for (const o of [...game.s.buildings, ...game.s.units]) {
+    if (o.owner !== me()) continue
+    const before = health.get(o.id)
+    health.set(o.id, o.hp)
+    if (before === undefined || o.hp >= before - .01) continue
+    hitAt = now
+    ping = { x: o.x, y: o.y }
+    if (now > alarmAt) {
+      alarmAt = now + 20000
+      toast('Sotto attacco!')
+      play('horn')
+    }
+  }
+  if (now - hitAt > 8000) ping = null
+  setBattle(now - hitAt < 8000)
+  $('alarm').hidden = !ping || !!screen
+  const s = game.s
+  if (s.famine && s.famine !== famineSeen) { famineSeen = s.famine; toast('Carestia: i raccolti si dimezzano') }
+  const cart = s.units.find(u => u.kind === 'carovana' && u.owner === me())
+  if (cart && cart.id !== caravanSeen) { caravanSeen = cart.id; toast('Una carovana è in arrivo: difendetela') }
+}
+function goToAlarm() { if (ping) [cam.x, cam.y] = toWorld(ping.x, ping.y) }
+$('alarm').onclick = goToAlarm
+
+/** Medaglia e tempo migliore di ogni missione e di ogni signore. */
+const RECORDS = 'regni-di-brace-primati'
+/** Secondi entro cui vale l'oro; fino al doppio l'argento. */
+const PAR = [240, 360, 420, 600, 600, 540, 900, 900, 1200]
+function records(): Record<string, number> {
+  try { return JSON.parse(localStorage.getItem(RECORDS) ?? '{}') } catch { return {} }
+}
+function keepRecord(key: string, time: number) {
+  const all = records()
+  if (all[key] <= time) return
+  all[key] = time
+  try { localStorage.setItem(RECORDS, JSON.stringify(all)) } catch { /* archivio non disponibile */ }
+}
+const clockText = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
+const medal = (i: number, t: number) => t <= PAR[i] ? 'oro' : t <= PAR[i] * 2 ? 'argento' : 'bronzo'
 for (const el of document.querySelectorAll<HTMLElement>('[data-ico]'))
   el.insertAdjacentHTML('afterbegin', icon(el.dataset.ico as Icon) + ' ')
 function hud() {
@@ -1115,7 +1185,8 @@ function hud() {
   const aims = game.progress(me()).map(([name, have, need]) => `${name} ${f(Math.min(have, need))}/${need}`)
   if (s.mode === 'solo' && waves) aims.push(s.wave >= waves ? `ultima ondata: ${raiders} nemici` : `ondate ${s.wave}/${waves}`)
   const next = (s.mission === undefined ? '' : `${MISSIONS[s.mission].name}: `) +
-    (s.mode !== 'solo' ? 'abbatti la rocca avversaria' : aims.join(' · '))
+    (s.mode !== 'solo' ? 'abbatti la rocca avversaria' : aims.join(' · ')) +
+    ` · ${game.season()[0]}${(s.famine ?? 0) > s.time ? ' (carestia)' : ''}`
   const stats = RESOURCES.map((r, i) => `<span class="qty${i > 3 ? ' small' : ''}">${icon(r)}${f(mine.res[r])}</span>`).join('') + `<span>${next}</span>`
   if (stats !== shownStats) $('stats').innerHTML = shownStats = stats
   $('morale').textContent = String(f(mine.morale))
@@ -1128,6 +1199,11 @@ function hud() {
     ? (s.winner === game.team(me()) ? 'Vittoria: la rocca avversaria è caduta.' : 'Sconfitta: la rocca è caduta.')
     : s.over === 'vittoria' ? 'Vittoria: il regno resiste.' : 'La rocca è caduta.'
   const won = s.mission !== undefined && s.over === 'vittoria' && (s.winner === undefined || s.winner === game.team(me()))
+  const beaten = s.over && s.mode !== 'solo' ? s.winner === game.team(me()) : s.over === 'vittoria'
+  if (beaten && !ended) {
+    if (s.mission !== undefined) keepRecord(`m${s.mission}`, s.time)
+    else if (s.lord) keepRecord(s.lord, s.time)
+  }
   if (won && unlocked() <= s.mission!) {
     try { localStorage.setItem(CAMPAIGN, String(s.mission! + 1)) } catch { /* archivio non disponibile */ }
   }
@@ -1204,8 +1280,9 @@ function frame(now: number) {
     ghost = { kind: tool, x, y, ok: !game.buildError(tool, x, y, me()) }
   }
   draw(ctx, game, cam, innerWidth, innerHeight, canvas.width / innerWidth, selected, ghost, clock, focused(), me())
-  if (showMap) drawMinimap(miniCtx, game, cam, innerWidth, innerHeight)
+  if (showMap) drawMinimap(miniCtx, game, cam, innerWidth, innerHeight, ping)
   hud()
+  watch()
   armyPanel($('army'), army, game, me())
   $('army').classList.toggle('away', !!screen || !!editor)
   $('boxmode').hidden = !coarse || !!screen || !!editor

@@ -795,7 +795,7 @@ def person(kind, pose, phase=0.0, mounted=False, carry=None):
     tunic = {'arciere': (58, 98, 60), 'lanciere': (52, 76, 132), 'predone': (142, 44, 32), 'operaio': (130, 100, 70),
              'balestriere': (104, 112, 54), 'picchiere': (40, 108, 124), 'spadaccino': (74, 78, 96), 'cavaliere': (44, 62, 150),
              'fromboliere': (150, 92, 44), 'incursore': (128, 36, 40), 'bruto': (92, 48, 36),
-             'uomo': (142, 108, 66), 'donna': (132, 66, 58), 'geniere': (96, 88, 74)}[kind]
+             'uomo': (142, 108, 66), 'donna': (132, 66, 58), 'geniere': (96, 88, 74), 'scalatore': (70, 104, 96)}[kind]
     civil = kind in ('uomo', 'donna', 'operaio')
     armoured = kind in ('spadaccino', 'cavaliere')
     t = cloth(kind, tunic)
@@ -957,6 +957,19 @@ def person(kind, pose, phase=0.0, mounted=False, carry=None):
         rod(tip, tip - side, .02, iron(), .006, 8)
         arm(sh_l, (.02, .17, .38 + z), (.08, .13, .32 + z))
         box(lean - .09, 0, .36 + z, .07, .14, .15, leather, bevel=.02)            # zaino
+    elif kind == 'scalatore':
+        sphere(head[0] - .006, 0, head[2] + .024, .07, leather, .8)
+        up = strike >= .5
+        foot_, top = (Vector((.3, 0, .02)), Vector((.12, 0, 1.0))) if up else (Vector((-.38, 0, .5 + z)), Vector((.42, 0, .74 + z)))
+        side = Vector((0, .085, 0))
+        for k in (-1, 1):
+            rod(foot_ + side * k, top + side * k, .016, wood(1))
+        for j in range(1, 8):
+            c = foot_.lerp(top, j / 8)
+            rod(c - side, c + side, .01, wood(2))
+        mid = foot_.lerp(top, .55)
+        arm(sh_r, (mid.x * .4, -.18, (mid.z + sh_r[2]) / 2), (mid.x, -.09, mid.z))
+        arm(sh_l, (mid.x * .4, .18, (mid.z + sh_l[2]) / 2), (mid.x, .09, mid.z))
     elif kind == 'lanciere':
         sphere(head[0] - .004, 0, head[2] + .024, .073, steel(), .85)
         rod((head[0], 0, head[2] + .018), (head[0], 0, head[2] + .03), .095, steel(), .09, 16)
@@ -1191,6 +1204,19 @@ def m_balista(phase, attack):
         rod((.34, 0, .285), (.44, 0, .285), .03, steel(), .001, 6)
     crewman(-.4, .1)
 
+def m_carovana(phase, attack):
+    wheels(phase, (-.3,), .22, .15)
+    box(-.3, 0, .2, .56, .34, .06, wood(1))
+    for s in (-.16, .16):
+        box(-.3, s, .25, .58, .035, .13, wood(0))
+        rod((-.05, s * .7, .2), (.36, s * .55, .3), .016, wood(2))                # stanghe
+    canvas = cloth('telone', (196, 180, 142))
+    for x, y, r in ((-.43, .06, .11), (-.3, -.07, .12), (-.17, .05, .1)):
+        sphere(x, y, .36, r, canvas, .85)
+    barrel(-.47, -.08)
+    scaled(lambda: horse(('b', (104, 68, 42)), None, 'walk' if phase else 'idle', phase), .78, (.34, 0, 0))
+    crewman(-.05, .36, 'uomo')
+
 def m_catapulta(phase, attack, colour=(196, 82, 34)):
     wheels(phase, (-.27, .27), .23, .11)
     for s in (-.17, .17):
@@ -1391,7 +1417,7 @@ def jobs():
         add(f'roccia{i}', 240, 150, 82, 88, lambda i=i: m_roccia(i))
     # unità: 8 direzioni. d = angolo nel piano di gioco, 0 = +gx, 2 = +gy
     frames = [('i', 'idle', 0)] + [(f'w{i}', 'walk', i / 4) for i in range(4)] + [('a0', 'attack', 0), ('a1', 'attack', 1)]
-    for kind in ('arciere', 'balestriere', 'lanciere', 'picchiere', 'spadaccino', 'predone', 'fromboliere', 'bruto', 'geniere'):
+    for kind in ('arciere', 'balestriere', 'lanciere', 'picchiere', 'spadaccino', 'predone', 'fromboliere', 'bruto', 'geniere', 'scalatore'):
         k = 1.18 if kind == 'bruto' else 1.0
         for d in range(8):
             for code, pose, ph in frames:
@@ -1411,12 +1437,13 @@ def jobs():
         'mangano': (lambda p, a: m_catapulta(p, a, (150, 40, 34)), 340, 500, 150, 420),
         'trabucco': (m_trabucco, 440, 400, 200, 290),
         'torreassedio': (lambda p, a: m_torreassedio(p), 380, 390, 160, 300),
+        'carovana': (m_carovana, 380, 300, 170, 200),
     }
     for kind, (model, w, h, ox, oy) in engines.items():
         for d in range(8):
             for i in range(3):
                 add(f'{kind}_{d}_w{i}', w, h, ox, oy, lambda model=model, d=d, i=i: turned(d, lambda: model(i / 3, 0)), margin=30)
-            if kind != 'torreassedio':
+            if kind not in ('torreassedio', 'carovana'):
                 add(f'{kind}_{d}_a1', w, h, ox, oy, lambda model=model, d=d: turned(d, lambda: model(0, 1)), margin=30)
     for carry in ('uomo', 'donna', 'legno', 'pietra', 'sacco', 'cesto', 'armi'):
         who = 'donna' if carry == 'donna' else 'uomo'
@@ -1424,6 +1451,8 @@ def jobs():
             for code, pose, ph in frames[:5]:
                 add(f'popolo_{carry}_{d}_{code}', 180, 160, 90, 118,
                     lambda who=who, pose=pose, ph=ph, d=d, carry=carry: turned(d, lambda: person(who, pose, ph, carry=carry)), margin=25)
+    for who in ('uomo', 'donna'):
+        add(f'popolo_{who}_dead', 200, 140, 100, 80, lambda who=who: lying(who), margin=25)
     for i in range(3):
         add(f'operaio_{i}', 200, 140, 70, 104, lambda i=i: turned(1, lambda: person('operaio', 'work', i)))
     return out
@@ -1524,5 +1553,8 @@ def pack(tmp, todo):
     with open(os.path.join(ROOT, 'src', 'atlas.json'), 'w') as f:
         json.dump(dict(sorted(atlas.items())), f, separators=(',', ':'))
     print('ATLAS', len(pages), 'fogli', len(atlas), 'sprite')
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from shrink_sprites import shrink
+    shrink()
 
 main()

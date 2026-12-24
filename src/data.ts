@@ -7,13 +7,13 @@ export const PRICES: Partial<Record<Res, [buy: number, sell: number]>> = {
   ferro: [35, 17], archi: [50, 25], lance: [40, 20], spade: [90, 45],
 }
 export type Cost = Partial<Record<Res, number>>
-export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'fossato' | 'officina' | 'campo'
+export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'fossato' | 'ponte' | 'officina' | 'campo'
   | 'taverna' | 'cappella' | 'giardino' | 'gogna' | 'pece'
   | 'fattoria' | 'mulino' | 'forno' | 'miniera' | 'arcaio' | 'lanciaio' | 'fabbro' | 'mercato'
 export type UKind =
   | 'arciere' | 'balestriere' | 'lanciere' | 'picchiere' | 'spadaccino' | 'cavaliere'
   | 'balista' | 'catapulta' | 'trabucco'
-  | 'predone' | 'fromboliere' | 'incursore' | 'bruto' | 'ariete' | 'torreassedio' | 'mangano' | 'geniere' | 'minatore'
+  | 'predone' | 'fromboliere' | 'incursore' | 'bruto' | 'ariete' | 'torreassedio' | 'mangano' | 'geniere' | 'minatore' | 'scalatore' | 'carovana'
 
 export interface BDef {
   name: string; size: number; hp: number; cost: Cost
@@ -49,6 +49,7 @@ export const BUILDINGS: Record<BKind, BDef> = {
   mercato: { name: 'Mercato', size: 2, hp: 150, cost: { legno: 30 }, workers: 1 },
   torre: { name: 'Torre', size: 2, hp: 700, cost: { pietra: 25, legno: 10 } },
   fossato: { name: 'Fossato', size: 1, hp: 250, cost: { legno: 4 } },
+  ponte: { name: 'Ponte levatoio', size: 1, hp: 300, cost: { legno: 12, pietra: 4 } },
 }
 
 export interface UDef {
@@ -74,6 +75,22 @@ export interface UDef {
   digger?: boolean
 }
 
+/** Edifici di legno: prendono fuoco sotto il tiro delle macchine e le fiamme si propagano. */
+export const FLAMMABLE: BKind[] = ['casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'taverna', 'arcaio', 'lanciaio',
+  'fabbro', 'miniera', 'fattoria', 'forno', 'mercato', 'mulino', 'orto']
+export const FIRE = { time: 12, dps: 7, spread: .05, ignite: .3 }
+
+/** Stagioni: quanto rendono campi e orti. */
+export const SEASON_TIME = 150
+export const SEASONS = [['Primavera', 1], ['Estate', 1.1], ['Autunno', 1.25], ['Inverno', .5]] as const
+
+/** Carovane: ogni tanto, a chi ha un mercato. */
+export const CARAVAN = { every: 150, gold: 80 }
+
+/** Uccisioni per salire di grado, e danno in più per grado. */
+export const RANKS = [3, 7]
+export const RANK_BONUS = .2
+
 /** Olio bollente sulle porte. */
 export const OIL = { cost: { legno: 15, oro: 10 }, uses: 3, dmg: 45, radius: 1.8, gap: 6 }
 
@@ -92,6 +109,8 @@ export const UNITS: Record<UKind, UDef> = {
   catapulta: { ...engine, name: 'Catapulta', hp: 120, dmg: 30, range: 8.5, speed: 0.7, cooldown: 4, cost: { oro: 45, legno: 50, pietra: 10 }, crew: 3, splash: 1.2, minRange: 2 },
   trabucco: { ...engine, name: 'Trabucco', hp: 160, dmg: 70, range: 12, speed: 0.4, cooldown: 7, cost: { oro: 80, legno: 80, pietra: 30 }, crew: 4, splash: 1.6, minRange: 3 },
   geniere: { ...own, from: 'officina', name: 'Geniere', hp: 70, dmg: 6, range: 1.1, speed: 1.5, cooldown: 1.2, cost: { oro: 25, legno: 10 }, siege: 10, structures: true, digger: true },
+  scalatore: { ...own, name: 'Scalatore', hp: 60, dmg: 5, range: 1.1, speed: 1.4, cooldown: 1.5, cost: { oro: 15, legno: 8 }, crew: 2, structures: true },
+  carovana: { name: 'Carovana', hp: 120, dmg: 0, range: 0, speed: 1.1, cooldown: 1, cost: {}, siege: 0, enemy: false, crew: 0, machine: true, structures: true },
   predone: { ...foe, name: 'Predone', hp: 55, dmg: 9, range: 1.1, speed: 1.2, cooldown: 1 },
   fromboliere: { ...foe, name: 'Fromboliere', hp: 35, dmg: 6, range: 4.5, speed: 1.3, cooldown: 1.5 },
   incursore: { ...foe, name: 'Incursore', hp: 80, dmg: 11, range: 1.1, speed: 2.6, cooldown: 1, mounted: true },
@@ -133,9 +152,9 @@ export const DIFFICULTY: Record<Difficulty, {
   /** Di quante ondate sono anticipati i tipi oltre al predone. */
   early: number
 }> = {
-  facile: { name: 'Scudiero', about: 'avversario lento, truppe leggere', enemies: 0.6, firstWave: 180, gap: 105, res: 1.5,
+  facile: { name: 'Scudiero', about: 'avversario lento, truppe leggere', enemies: 0.6, firstWave: 240, gap: 105, res: 1.5,
     foes: ['predone', 'fromboliere', 'incursore', 'ariete'], early: 0 },
-  normale: { name: 'Cavaliere', about: 'avversario regolare, anche macchine', enemies: 1, firstWave: FIRST_WAVE, gap: WAVE_GAP, res: 1,
+  normale: { name: 'Cavaliere', about: 'avversario regolare, anche macchine', enemies: 1, firstWave: 150, gap: WAVE_GAP, res: 1,
     foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio', 'minatore'], early: 0 },
   difficile: { name: 'Signore della guerra', about: 'avversario aggressivo, tutto l\'esercito', enemies: 1.2, firstWave: 90, gap: 55, res: 0.8,
     foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio', 'mangano', 'minatore'], early: 2 },
@@ -161,7 +180,7 @@ export const LORDS: Record<LordId, Lord> = {
     says: { start: 'Questa terra è mia. Credo. Fatevi da parte!', attack: 'Avanti, miei valorosi! Qualcuno pensi ai cavalli.',
       threatened: 'Come sarebbe a dire che sono già qui?', winning: 'Visto? Ve l’avevo detto. Quasi.', losing: 'Parliamone da buoni vicini…' } },
   ferro: { name: 'Dama di Ferro', about: 'media · mura quadrate, torri e catapulte', level: 'normale',
-    think: 4, firstAttack: 420, gap: 130, army: 14, income: 0.5, units: ['balestriere', 'spadaccino', 'arciere', 'picchiere', 'catapulta'], walls: 'quadrato', pits: 2,
+    think: 4, firstAttack: 420, gap: 130, army: 14, income: 0.5, units: ['balestriere', 'spadaccino', 'arciere', 'picchiere', 'catapulta', 'geniere'], walls: 'quadrato', pits: 2,
     says: { start: 'Le mie mura non sono mai cadute. Non cominceranno oggi.', attack: 'La mia colonna è in marcia. Contate i vostri giorni.',
       threatened: 'Alle torri! Balestre in posizione.', winning: 'La vostra rocca scricchiola.', losing: 'Ben combattuto. Non è finita.' } },
   corvo: { name: 'Conte Corvo', about: 'aggressivo · cavalleria e assalti continui, senza mura', level: 'normale',
@@ -169,7 +188,7 @@ export const LORDS: Record<LordId, Lord> = {
     says: { start: 'Non costruite troppo: brucerà tutto.', attack: 'I miei cavalieri hanno fame.',
       threatened: 'Osate venire da me? Bene.', winning: 'Sento odore di cenere. La vostra.', losing: 'Un corvo torna sempre.' } },
   visir: { name: 'Visir delle Sabbie', about: 'difficile · economia ricca, mura ottagonali, trabucchi e pece', level: 'difficile',
-    think: 2, firstAttack: 360, gap: 100, army: 18, income: 1.1, units: ['arciere', 'spadaccino', 'lanciere', 'balestriere', 'catapulta', 'cavaliere', 'trabucco'], walls: 'ottagono', pits: 5,
+    think: 2, firstAttack: 360, gap: 100, army: 18, income: 1.1, units: ['arciere', 'spadaccino', 'lanciere', 'balestriere', 'catapulta', 'cavaliere', 'trabucco', 'geniere', 'scalatore'], walls: 'ottagono', pits: 5,
     says: { start: 'Il deserto ha pazienza. Anch’io.', attack: 'Le mie pietre vi porgono i saluti.',
       threatened: 'Accendete la pece.', winning: 'La sabbia coprirà il vostro nome.', losing: 'Una duna si sposta, non scompare.' } },
 }

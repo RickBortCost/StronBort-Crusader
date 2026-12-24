@@ -96,11 +96,22 @@ export function think(g: Game, dt: number) {
   }
   const free = army.filter(u => !guards.has(u.id))
 
+  // difese d'assedio: fossato davanti al lato rivolto al nemico, olio sulle porte, riparazioni
+  if (count('caserma') && count('officina') && wallet.legno > 60) {
+    const front = keep.x > MAP / 2 ? -1 : 1
+    let dug = 0
+    for (let dy = 3; dy <= 7 && dug < 2; dy++)
+      for (const side of [-dy, dy + 1])
+        if (dug < 2 && LORDS[s.lord!].walls !== 'nessuno' && g.build('fossato', keep.x + 1 + front * 14, keep.y + 1 + side, p)) dug++
+    for (const gate of own) if (gate.kind === 'porta') g.boil(gate.x, gate.y, p)
+  }
+  for (const b of own) if (b.hp < BUILDINGS[b.kind].hp * .6 || b.fire) g.repair(Math.floor(b.x), Math.floor(b.y), p)
+
   if (keep.hp < BUILDINGS.rocca.hp / 2 && s.say?.text.includes(level.says.losing) !== true) g.say('losing')
   const near = s.units.find(u => g.hostile(p, u.owner) && Math.hypot(u.x - keep.x, u.y - keep.y) < 16)
   if (near) {
     if (s.say?.text.includes(level.says.threatened) !== true && s.say?.text.includes(level.says.losing) !== true) g.say('threatened')
-    g.order(free.filter(u => u.goal === null).map(u => u.id), near.tile % MAP, (near.tile / MAP) | 0, p)
+    g.order(free.filter(u => u.goal === null).map(u => u.id), near.tile % MAP, (near.tile / MAP) | 0, p, 'attacca', 'linea')
     return
   }
   const prey = s.buildings.find(b => b.kind === 'rocca' && g.hostile(p, b.owner))
@@ -109,13 +120,13 @@ export function think(g: Game, dt: number) {
   const target = idx(prey.x + 1, prey.y + 1)
   const marching = free.filter(u => u.goal === target)
   if (s.botAttack <= 0 && free.length >= level.army) {
-    g.order(free.map(u => u.id), prey.x + 1, prey.y + 1, p)
+    g.order(free.map(u => u.id), prey.x + 1, prey.y + 1, p, 'attacca')
     s.botAttack = level.gap
     g.say('attack')
   } else if (marching.length) {
     // chi si è fermato per combattere riprende la marcia
     const idle = free.filter(u => u.goal === null && Math.hypot(u.x - keep.x, u.y - keep.y) > 16 && UNITS[u.kind])
-    if (idle.length) g.order(idle.map(u => u.id), prey.x + 1, prey.y + 1, p)
+    if (idle.length) g.order(idle.map(u => u.id), prey.x + 1, prey.y + 1, p, 'attacca')
   }
 }
 

@@ -24,7 +24,7 @@ const facing = (dx: number, dy: number) => (Math.round(Math.atan2(dy, dx) / (Mat
 
 function passable(g: Game, i: number) {
   const t = g.terrain[i], o = g.occ.get(i)
-  return t !== 'acqua' && t !== 'roccia' && (!o || o.kind === 'porta' || o.kind === 'campo' || o.kind === 'pece')
+  return t !== 'acqua' && t !== 'roccia' && (!o || o.kind === 'porta' || o.kind === 'campo' || o.kind === 'pece' || (o.kind === 'ponte' && !o.raised))
 }
 
 /** La casella libera più vicina alla porta di un edificio. */

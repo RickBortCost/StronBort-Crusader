@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { Game } from '../src/game'
+import { Game, rankOf } from '../src/game'
 import { PRESETS, presetTerrain, encode } from '../src/maps'
 import { idx } from '../src/path'
 import { FIRST_WAVE, WAVES, RESOURCES, MISSIONS } from '../src/data'
@@ -409,5 +409,94 @@ describe('popolani e difese', () => {
     expect(Math.round(b.y)).toBe(80)
     expect(g.s.buildings.filter(o => o.kind === 'fossato').every(o => o.owner === 0)).toBe(true)
     expect(Math.round(a.y)).toBeLessThan(76)
+  })
+})
+
+describe('assedio, economia e veterani', () => {
+  const town = () => {
+    const g = new Game()
+    g.s.timer = 9999
+    g.random = () => .9
+    Object.assign(g.s.players[0].res, { legno: 500, pietra: 500, oro: 500, pane: 500 })
+    return g
+  }
+  const run = (g: Game, s: number) => { for (let t = 0; t < s; t += .05) g.tick(.05) }
+
+  it('il ponte alzato ferma, abbassato lascia passare', () => {
+    const g = town()
+    g.build('ponte', 76, 76)
+    const u = g.spawn('lanciere', 76, 73)
+    expect(g.lift(76, 76)).toBeNull()
+    expect(g.occ.get(idx(76, 76))!.raised).toBe(true)
+    g.lift(76, 76)
+    g.order([u.id], 76, 76)
+    run(g, 4)
+    expect([Math.round(u.x), Math.round(u.y)]).toEqual([76, 76])
+    expect(g.lift(76, 76)).toMatch(/sul ponte/)
+  })
+
+  it('la scala apre un passaggio sul muro nemico', () => {
+    const g = town()
+    g.build('muro', 76, 76)
+    g.occ.get(idx(76, 76))!.owner = -1
+    const u = g.spawn('scalatore', 76, 74)
+    g.order([u.id], 76, 76)
+    run(g, 6)
+    expect(g.occ.get(idx(76, 76))!.ramp).toBe(true)
+    expect(g.s.units.length).toBe(0)
+  })
+
+  it('il fuoco consuma e la riparazione lo spegne', () => {
+    const g = town()
+    g.build('casa', 76, 76)
+    const b = g.occ.get(idx(76, 76))!
+    b.fire = 12
+    run(g, 2)
+    expect(b.hp).toBeLessThan(150)
+    const legno = g.s.players[0].res.legno
+    expect(g.repair(76, 76)).toBeNull()
+    expect([b.hp, b.fire]).toEqual([150, undefined])
+    expect(g.s.players[0].res.legno).toBeLessThan(legno)
+  })
+
+  it('le reclute vanno al punto di raduno', () => {
+    const g = town()
+    g.build('caserma', 68, 68)
+    g.s.players[0].pop = 20
+    g.command(0, { k: 'rally', x: 76, y: 76 })
+    g.recruit('lanciere')
+    expect(g.s.units[0].goal).toBe(idx(76, 76))
+  })
+
+  it('d’inverno gli orti rendono meno', () => {
+    const g = town()
+    expect(g.season()[0]).toBe('Primavera')
+    g.s.time = 460
+    expect(g.season()).toEqual(['Inverno', .5])
+  })
+
+  it('la carovana arriva al mercato e lascia l’oro', () => {
+    const g = town()
+    g.build('mercato', 68, 68)
+    g.s.caravan = .01
+    g.tick(.05)
+    expect(g.s.units.some(u => u.kind === 'carovana')).toBe(true)
+    expect(g.soldiers().length).toBe(0)
+    const oro = g.s.players[0].res.oro
+    run(g, 90)
+    expect(g.s.units.some(u => u.kind === 'carovana')).toBe(false)
+    expect(g.s.players[0].res.oro).toBeGreaterThan(oro + 60)
+  })
+
+  it('chi abbatte diventa veterano', () => {
+    const g = town()
+    const u = g.spawn('spadaccino', 76, 76)
+    for (let i = 0; i < 3; i++) {
+      const foe = g.spawn('predone', 77, 76)
+      foe.hp = 1
+      foe.cd = 999
+      run(g, 1.5)
+    }
+    expect(rankOf(u)).toBe(1)
   })
 })

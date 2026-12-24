@@ -81,6 +81,8 @@
   #army button[data-kind] i { position: absolute; left: 4px; bottom: 2px; height: 3px; max-width: calc(100% - 8px); background: #7bbf4a; }
   #army .pair, #army .groups { display: flex; gap: 3px; flex: none; }
   #army .pair button, #army .groups button { flex: 1; font-size: 11px; padding: 2px; }
+  #alarm { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); min-height: 36px; border-color: #ff6a50; background: linear-gradient(#9a2a1c, #5a150d); }
+  #alarm[hidden] { display: none; }
   #boxmode { position: fixed; left: 6px; bottom: 270px; min-height: 40px; }
   @media (max-width: 700px) {
     #army { top: 58px; width: 138px; max-height: calc(100% - 300px); gap: 2px; padding: 4px; }
@@ -111,6 +113,7 @@
 <div id="editor" class="panel"></div>
 <div id="popup" class="panel" hidden></div>
 <div id="toast"></div>
+<button id="alarm" hidden>Sotto attacco: vai</button>
 <div id="army" class="panel" hidden></div>
 <button id="boxmode" hidden>Riquadro</button>
 <div id="lord" class="panel" hidden></div>

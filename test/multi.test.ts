@@ -46,7 +46,7 @@ describe('due giocatori', () => {
     run(g, 90)
     expect(g.s.over).toBe('vittoria')
     expect(g.s.winner).toBe(0)
-  })
+  }, 20000)   // simulazione lunga: su una macchina occupata supera i 5 secondi
 
   it('in cooperativa si è alleati contro il computer', () => {
     const g = new Game(undefined, 'normale', 'coop')

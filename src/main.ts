@@ -22,6 +22,7 @@ import { drawFog, unknown, unseen, updateFog } from './fog'
 import { council, foes as enemies, realmName } from './council'
 import { decodePlan, encodePlan, savedPlans, storePlans } from './plan'
 import { art, MENU_ART } from './miniature'
+import { rootFrame } from './frame'
 import { QUICK, QUICK_IDS, QuickId, quickAim, quickSetup } from './quick'
 import { SKILLS, SkillId, levelOf, nextStep } from './skills'
 import { daysLeft, decodeResult, encodeResult, keepResult, results, weekNow, weekly } from './weekly'
@@ -472,6 +473,7 @@ button('cat-macchine', 'Tutti', 'seleziona', selectArmy, 'signore')
 toolButtons.set('demolisci', button('tabs', 'Demolisci', '', () => setTool('demolisci'), 'demolisci'))
 openTab(0)
 // il resto dell'interfaccia sta sopra il pannello, quanto è alto
+document.querySelectorAll<HTMLElement>('.panel, #stats').forEach((el, i) => rootFrame(el, i + 1))
 new ResizeObserver(() => document.documentElement.style.setProperty('--hud', `${$('hud').offsetHeight}px`)).observe($('hud'))
 new ResizeObserver(() => document.documentElement.style.setProperty('--stats', `${$('top').offsetHeight}px`)).observe($('top'))
 new ResizeObserver(() => document.documentElement.style.setProperty('--guide', `${$('tutorial').offsetHeight && $('tutorial').offsetHeight + 12}px`)).observe($('tutorial'))

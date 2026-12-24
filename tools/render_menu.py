@@ -1,10 +1,11 @@
 """Cornici dei menu: radici intrecciate con foglie e brace, più le miniature di edifici e truppe.
 
-    PHOTO_DIR=... python tools/render_menu.py cornice|fregio      (serve bpy)
-    PHOTO_DIR=... SPRITE_DIR=... python tools/render_menu.py miniature
+    PHOTO_DIR=... python tools/render_menu.py tratti|angoli|fregio|ritratti      (serve bpy)
+    PHOTO_DIR=... SPRITE_DIR=... python tools/render_menu.py miniature|chiudi
 
-La cornice è divisa in nove: angoli da 1 unità, lati da 2 che si ripetono senza stacchi, quindi
-sui lati tutto è periodico e niente attraversa il confine tra una ripetizione e l'altra.
+La cornice è fatta di tratti tutti diversi che src/frame.ts accosta a caso. Combaciano perché nei
+giunti l'intreccio è sempre lo stesso (stessa fase, stessa andatura); ogni irregolarità si spegne
+prima del giunto. Si segue il bordo in senso orario: la luce gira al posto dei tratti.
 """
 import json, math, os, random, sys
 import numpy as np
@@ -41,38 +42,45 @@ def track(s):
         x, y, a = SIDE - y, x, a + math.pi / 2
     return x, y, a
 
+PACE = .42                          # giri per unità nei giunti
+def wind(u, length, turns):
+    """Da 0 a `turns` giri lungo un tratto, con la stessa andatura ai due capi."""
+    m = PACE * length
+    return (u ** 3 - 2 * u * u + u) * m + (3 * u * u - 2 * u ** 3) * turns + (u ** 3 - u * u) * m
+
 def turn(s):
-    """Giri compiuti: uno ogni unità sui lati, uno per angolo, senza strappi tra l'uno e l'altro."""
+    """Un giro per lato; negli angoli le radici corrono affiancate."""
     k, r = divmod(s, 2 + CORNER)
-    if r <= 2:
-        return 3 * k + r
-    u, m = (r - 2) / CORNER, CORNER
-    return 3 * k + 2 + (u ** 3 - 2 * u * u + u) * m + (3 * u * u - 2 * u ** 3) + (u ** 3 - u * u) * m
+    return k + (wind(r / 2, 2, 1) if r <= 2 else 1 + wind((r - 2) / CORNER, CORNER, 0))
 
-def quiet(s):
-    """1 in mezzo al lato, 0 ai confini della ripetizione e negli angoli."""
-    r = s % (2 + CORNER)
-    return math.sin(math.pi * r / 2) ** 2 if r < 2 else 0.0
+def grain(s):
+    """Scorrimento della corteccia: intero nei giunti."""
+    k, r = divmod(s, 2 + CORNER)
+    return 3 * k + (r if r <= 2 else 2 + (r - 2) / CORNER)
 
-def strand(spread, phase, radius, seed, spin=1, wild=.05):
-    rnd = random.Random(seed)
-    a, b, c = rnd.random() * TAU, rnd.random() * TAU, rnd.random() * TAU
-    side = [rnd.uniform(-1, 1) for _ in range(4)]
-    pts, radii, us, n = [], [], [], 2600
-    for i in range(n + 1):
-        s = LAP * i / n
-        x, y, d = track(s)
-        t = TAU * turn(s) * spin + phase
-        k = int(s // (2 + CORNER)) % 4
-        out = spread * math.cos(t) * (1 + .18 * math.sin(TAU * turn(s) + a)) + wild * quiet(s) * math.sin(5 * s + 9 * side[k])
-        up = spread * .8 * math.sin(t)
-        pts.append((x - math.sin(d) * out, -(y + math.cos(d) * out), up))
-        radii.append(radius * (1 + .16 * math.sin(TAU * turn(s) + b) + .1 * math.sin(TAU * 3 * turn(s) + c) + .22 * quiet(s) * math.sin(7 * s + 5 * side[k])))
-        us.append(turn(s) * 1.0)
-    return pts, radii, us
+def smooth(a, b, x):
+    x = min(1, max(0, (x - a) / (b - a)))
+    return x * x * (3 - 2 * x)
+
+def waves(rnd, slow=1.0):
+    parts = [(rnd.uniform(.6, 1), rnd.uniform(1.2, 2.2) * slow, rnd.random() * TAU), (rnd.uniform(.3, .6), rnd.uniform(2.6, 4.5) * slow, rnd.random() * TAU), (rnd.uniform(.1, .3), rnd.uniform(6, 9) * slow, rnd.random() * TAU)]
+    return lambda x: sum(a * math.sin(f * x + p) for a, f, p in parts) / 1.4
+
+# (apertura, fase, raggio, giri): tre radici grosse, quattro sottili
+STRANDS = [(.115, 0, .135, 1), (.165, .36, .088, 1), (.18, .62, .058, 1), (.19, .82, .042, 1), (.225, .18, .026, -1), (.24, .57, .019, -2), (.215, .4, .011, 3)]
+EMBER = (.02, 0, .075, 1)
+
+def lay(kind, turns, w=0.0, wild=None):
+    """Scarto verso l'interno, altezza e raggio di una radice dopo `turns` giri; w = 0 nei giunti."""
+    spread, phase, radius, spin = kind
+    t = TAU * (turns * spin + phase)
+    out, up, r = spread * math.cos(t) * (1 + .14 * math.sin(TAU * turns + 5 * phase)), spread * .8 * math.sin(t), radius * (1 + .14 * math.sin(TAU * turns + 9 * phase))
+    if w and wild:
+        out, up, r = out * (1 + w * wild['open']) + w * wild['out'], up * (1 + w * wild['open'] * .6) + w * wild['up'], r * max(.3, 1 + w * wild['fat'])
+    return out, up, r
 
 # --- scena ---
-def stage(w, h, left, top, wide, shadow=True):
+def stage(w, h, left, top, wide, quarter=0):
     import bpy
     from mathutils import Vector
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -92,7 +100,7 @@ def stage(w, h, left, top, wide, shadow=True):
     sky = nt.nodes.new('ShaderNodeTexEnvironment')
     sky.image = bpy.data.images.load(assets.hdri('kloofendal_48d_partly_cloudy_puresky'))
     turn_ = nt.nodes.new('ShaderNodeMapping')
-    turn_.inputs['Rotation'].default_value = (math.radians(-60), 0, math.radians(30))
+    turn_.inputs['Rotation'].default_value = (math.radians(-60), 0, math.radians(30 + 90 * quarter))
     nt.links.new(nt.nodes.new('ShaderNodeTexCoord').outputs['Generated'], turn_.inputs['Vector'])
     nt.links.new(turn_.outputs['Vector'], sky.inputs['Vector'])
     clip = nt.nodes.new('ShaderNodeVectorMath')
@@ -101,21 +109,18 @@ def stage(w, h, left, top, wide, shadow=True):
     nt.links.new(sky.outputs['Color'], clip.inputs[0])
     nt.links.new(clip.outputs['Vector'], nt.nodes['Background'].inputs['Color'])
     nt.nodes['Background'].inputs['Strength'].default_value = .55
-    # l'ombra che la cornice getta sul pannello
-    if shadow:
-        bpy.ops.mesh.primitive_plane_add(size=60, location=(0, 0, -.27))
-        bpy.context.object.is_shadow_catcher = True
     for energy, col, at in ((4.5, (1, .87, .68), (-.6, .8, .9)), (1.2, (.6, .75, 1), (.8, -.5, .5))):
         l = bpy.data.lights.new('l', 'SUN')
         l.energy, l.color, l.angle = energy, col, .12
         o = bpy.data.objects.new('l', l)
         sc.collection.objects.link(o)
-        o.rotation_euler = Vector(at).to_track_quat('Z', 'Y').to_euler()
+        c_, s_ = math.cos(quarter * math.pi / 2), math.sin(quarter * math.pi / 2)
+        o.rotation_euler = Vector((at[0] * c_ - at[1] * s_, at[0] * s_ + at[1] * c_, at[2])).to_track_quat('Z', 'Y').to_euler()
     cam = bpy.data.cameras.new('c')
     cam.type, cam.ortho_scale = 'ORTHO', wide
     co = bpy.data.objects.new('c', cam)
     sc.collection.objects.link(co)
-    co.location = (left + wide / 2, top - wide * h / w / 2, 10)
+    co.location = (left + wide * min(1, w / h) / 2, top - wide * min(1, h / w) / 2, 10)
     sc.camera = co
     return bpy
 
@@ -125,7 +130,7 @@ def image(bpy, path, colour):
         n.colorspace_settings.name = 'Non-Color'
     return n
 
-def bark(bpy, tint, name, moss=.5):
+def bark(bpy, tint, name, moss=.5, quarter=0):
     """Corteccia fotografica; il muschio cresce dove la superficie guarda in alto e nelle pieghe."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
@@ -155,11 +160,13 @@ def bark(bpy, tint, name, moss=.5):
     shade.inputs['Factor'].default_value = 1
     link(mul.outputs[2], shade.inputs[6])
     link(deep.outputs['Result'], shade.inputs[7])
-    geo, split = new('ShaderNodeNewGeometry'), new('ShaderNodeSeparateXYZ')
-    link(geo.outputs['Normal'], split.inputs['Vector'])
+    geo, split = new('ShaderNodeNewGeometry'), new('ShaderNodeVectorMath')
+    split.operation = 'DOT_PRODUCT'
+    split.inputs[1].default_value = (-math.sin(quarter * math.pi / 2), math.cos(quarter * math.pi / 2), 0)
+    link(geo.outputs['Normal'], split.inputs[0])
     facing = new('ShaderNodeMath')
     facing.operation = 'MULTIPLY_ADD'
-    link(split.outputs['Y'], facing.inputs[0])
+    link(split.outputs['Value'], facing.inputs[0])
     facing.inputs[1].default_value = .55
     link(h.outputs['Color'], facing.inputs[2])
     mask = new('ShaderNodeMapRange')
@@ -319,39 +326,109 @@ def sprig(bpy, rnd, at, angle, length, woodm, leaves, count=5, bend=.8, big=.17)
         off = 0 if k == count - 1 else (1 if k % 2 else -1) * rnd.uniform(.7, 1.15)
         leaf(bpy, rnd, (pts[i][0], pts[i][1], pts[i][2] + .03), d + off, big * rnd.uniform(.8, 1.15) * (1 - .25 * k / count), rnd.choice(leaves), rnd.uniform(-.35, .35))
 
-def palette(bpy):
-    woods = [bark(bpy, c, f'b{i}', moss) for i, (c, moss) in enumerate((((.95, .72, .54), .55), ((.62, .47, .36), .75), ((1.1, .86, .66), .3), ((.42, .32, .25), .4)))]
+def palette(bpy, quarter=0):
+    woods = [bark(bpy, c, f'b{i}', moss, quarter) for i, (c, moss) in enumerate((((.95, .72, .54), .55), ((.62, .47, .36), .75), ((1.1, .86, .66), .3), ((.42, .32, .25), .4)))]
     greens = [ivy(bpy, c, f'g{i}') for i, c in enumerate(((.62, .72, .5), (.8, .85, .55), (.42, .55, .38), (.6, .72, .5), (1.25, .5, .22)))]
     return woods, greens, coal(bpy)
 
-def cornice():
-    bpy = stage(640, 640, 0, 0, SIDE, False)
+# --- tratti ---
+UNIT = 144                          # pixel per unità; il bordo intero è largo un'unità
+CUTS = [[(2, 1), (3, 1), (1.5, 0), (2.5, 2), (3.5, 1)], [(2.5, 1), (2, 0), (3.5, 2), (1.5, 1), (3, 2)]]      # lunghezza e giri di ogni tratto, due serie
+ROW = 1.5
+
+def loose(bpy, rnd, x, y, side, m):
+    """Una radice che esce dall'intreccio, scavalca le altre e finisce libera."""
+    way, long, n = rnd.choice((-1, 1)), rnd.uniform(.5, .9), 60
+    a, b, thick = rnd.uniform(.14, .27), rnd.uniform(4, 7), rnd.choice((.03, .045, .06))
+    pts, radii = [], []
+    for i in range(n + 1):
+        u = i / n
+        pts.append((x + way * long * (u - .5), y - side * (-.12 + a * 1.6 * u * u + .03 * math.sin(b * u)), .02 + .3 * math.sin(math.pi * min(1, u * 1.15)) - .1 * u))
+        radii.append(thick * (1 - u) ** .7 * (1 + .2 * math.sin(9 * u + b)) + .004)
+    tube(bpy, pts, radii, [i / n * long for i in range(n + 1)], m, 18, .3)
+
+def tratti():
+    """Cinque tratti per ognuno dei quattro lati: LATO=0 alto, 1 destro, 2 basso, 3 sinistro; SERIE=0/1."""
+    q, serie = int(os.environ.get('LATO', 0)), int(os.environ.get('SERIE', 0))
+    cuts = CUTS[serie]
+    width = max(c[0] for c in cuts)
+    bpy = stage(round(width * UNIT), round(len(cuts) * ROW * UNIT), 0, 0, max(width, len(cuts) * ROW), q)
+    woods, greens, ember = palette(bpy, q)
+    skins = [woods[0], woods[2], woods[1], woods[0], woods[3], woods[2], woods[3]]
+    for row, (length, turns) in enumerate(cuts):
+        rnd = random.Random(1000 * serie + 100 * q + row + 7)
+        axis = row * ROW + INSET + .1
+        sag, sagf = rnd.uniform(.04, .09) * rnd.choice((-1, 1)), waves(rnd, 1.1)
+        gap, gapat = rnd.uniform(.1, .75), rnd.uniform(.35, .65)
+        for k, kind in enumerate([*STRANDS, EMBER]):
+            thin = kind[2] < .04
+            a, b, c = waves(rnd), waves(rnd), waves(rnd, 1.6)
+            amp = 0 if kind is EMBER else rnd.uniform(.06, .12) if thin else rnd.uniform(.05, .11)
+            fat = rnd.uniform(.2, .6)
+            pts, radii, us, n = [], [], [], round(length * 260)
+            for i in range(-round(n * .5 / length), n + round(n * .5 / length) + 1):
+                u = i / n
+                x = u * length
+                if 0 <= u <= 1:
+                    # nei giunti sempre la stessa andatura, in mezzo quello che capita
+                    t = wind(u, length, turns)
+                else:
+                    t = PACE * x if u < 0 else turns + PACE * (x - length)
+                w = smooth(0, .24, u) * smooth(1, .76, u) if 0 < u < 1 else 0
+                bulge = gap * math.exp(-((u - gapat) * length / .45) ** 2)
+                out, up, r_ = lay(kind, t, w, {'open': 0 if kind is EMBER else bulge, 'out': sag * sagf(x) + amp * a(x), 'up': .5 * amp * b(x), 'fat': fat * c(x) + (.5 * bulge if kind is EMBER else 0)})
+                pts.append((x, -(axis + out), up))
+                radii.append(r_)
+                us.append(x if u < 0 else round(length) * u if u <= 1 else round(length) + x - length)
+            tube(bpy, pts, radii, us, ember if kind is EMBER else skins[k], 18 if thin else 56, .5 if kind is EMBER else .15 if thin else .34)
+        for _ in range(rnd.choice((1, 2, 3)) if length > 2 else 1):
+            loose(bpy, rnd, rnd.uniform(.5, length - .5), -axis, rnd.choice((-1, 1)), woods[rnd.randrange(4)])
+        # qualche tratto è spoglio, qualcuno ha un ciuffo folto in un punto solo
+        style = (row + q + 2 * serie) % 5
+        spots = [] if style == 0 else [(rnd.uniform(.45, length - .45), 1)] if style == 1 else [(rnd.uniform(.5, length - .5), 5)] if style == 2 else \
+            [(rnd.uniform(.45, length * .5), 1), (rnd.uniform(length * .5, length - .45), 3)] if style == 3 else [(rnd.uniform(.5, length - .5), 2)]
+        for x, many in spots:
+            for _ in range(many):
+                side = rnd.choice((-1, 1, 1))              # più spesso verso l'interno
+                sprig(bpy, rnd, (x + rnd.uniform(-.08, .08), -(axis + side * rnd.uniform(.05, .14)), .2), -side * rnd.uniform(.3, 2.8), rnd.uniform(.18, .32), woods[1], greens, rnd.choice((2, 3, 4)), rnd.uniform(.3, .9), rnd.uniform(.12, .19))
+    bpy.context.scene.render.filepath = os.path.join(OUT, f'tratti{q}{serie}.png')
+    bpy.ops.render.render(write_still=True)
+
+def angoli():
+    """Un anello di quattro angoli tra tratti lisci; SEME=0/1 per le due versioni."""
+    seed = int(os.environ.get('SEME', 0))
+    bpy = stage(round(SIDE * UNIT), round(SIDE * UNIT), 0, 0, SIDE)
     woods, greens, ember = palette(bpy)
-    for k, (spread, phase, r) in enumerate(((.15, 0, .115), (.15, TAU / 3, .095), (.155, TAU * 2 / 3, .08))):
-        tube(bpy, *strand(spread, phase, r, 11 + k), woods[k])
-    tube(bpy, *strand(.225, 1.1, .034, 31, spin=-1, wild=.03), woods[3], 20, .15)
-    tube(bpy, *strand(.24, 3.6, .026, 32, spin=2, wild=.02), woods[2], 20, .15)
-    tube(bpy, *strand(.2, 5.2, .017, 33, spin=-2, wild=.04), woods[1], 14, .1)
-    tube(bpy, *strand(.235, 2.4, .013, 34, spin=3, wild=.03), woods[3], 12, .1)
-    tube(bpy, *strand(.02, 0, .075, 40, wild=0), ember, 40, .5)
-    rnd = random.Random(5)
-    # rametti sui lati: lontani dai confini della ripetizione
-    for k in range(4):
-        base = k * (2 + CORNER)
-        for s, side in ((.42, 1), (.95, -1), (1.45, 1)):
-            x, y, d = track(base + s)
-            a = d + side * rnd.uniform(.35, .6)
-            sprig(bpy, rnd, (x - math.sin(d) * side * .12, -(y + math.cos(d) * side * .12), .2), -a, .3, woods[1], greens, 3, -.5 if side < 0 else .5, .15)
-        # negli angoli un ciuffo più ricco
-        x, y, d = track(base + 2 + CORNER / 2)
-        for da, long, n in ((.55, .3, 4), (-.6, .3, 4), (math.pi - .8, .28, 4), (math.pi + .8, .28, 4), (math.pi / 2, .34, 4)):
-            sprig(bpy, rnd, (x, -y, .26), -(d + da), long, woods[1], greens, n, .7, .19)
-    bpy.context.scene.render.filepath = os.path.join(OUT, 'cornice.png')
+    skins = [woods[0], woods[2], woods[1], woods[0], woods[3], woods[2], woods[3]]
+    rnd = random.Random(50 + seed)
+    for k, kind in enumerate([*STRANDS, EMBER]):
+        thin, n = kind[2] < .04, 2600
+        noise = [(waves(rnd, 2), waves(rnd, 2), waves(rnd, 2)) for _ in range(4)]
+        pts, radii, us = [], [], []
+        for i in range(n + 1):
+            s_ = LAP * i / n
+            x, y, d = track(s_)
+            q, u = int(s_ // (2 + CORNER)) % 4, (s_ % (2 + CORNER) - 2) / CORNER
+            w = smooth(0, .4, u) * smooth(1, .6, u) if 0 < u < 1 else 0
+            a, b, c = noise[q]
+            free = 0 if kind is EMBER else .06
+            out, up, r_ = lay(kind, turn(s_), w, {'open': .15 if kind is not EMBER else 0, 'out': free * a(u * 2), 'up': free * b(u * 2), 'fat': .35 * c(u * 2)})
+            pts.append((x - math.sin(d) * out, -(y + math.cos(d) * out), up))
+            radii.append(r_)
+            us.append(grain(s_))
+        tube(bpy, pts, radii, us, ember if kind is EMBER else skins[k], 18 if thin else 56, .5 if kind is EMBER else .15 if thin else .34)
+    for q in range(4):
+        x, y, d = track(q * (2 + CORNER) + 2 + CORNER / 2)
+        # un angolo spoglio e tre di foltezza diversa
+        for _ in range((0, 2, 4, 5)[(q + 2 * seed) % 4]):
+            a = d + math.pi / 2 + rnd.uniform(-1.3, 1.3) + rnd.choice((0, 0, math.pi))
+            sprig(bpy, rnd, (x + rnd.uniform(-.08, .08), -y + rnd.uniform(-.08, .08), .26), -a, rnd.uniform(.2, .32), woods[1], greens, rnd.choice((3, 4)), .7, rnd.uniform(.14, .2))
+    bpy.context.scene.render.filepath = os.path.join(OUT, f'angoli{seed}.png')
     bpy.ops.render.render(write_still=True)
 
 def fregio():
     """Il ramo sotto i titoli: due radici che si annodano al centro attorno alla brace."""
-    bpy = stage(1200, 290, -5, 1.21, 10, False)
+    bpy = stage(1200, 290, -5, 1.21, 10)
     woods, greens, ember = palette(bpy)
     rnd, n = random.Random(9), 1500
     for k, (ph, r) in enumerate(((0, .15), (TAU / 3, .12), (TAU * 2 / 3, .1), (1, .035))):
@@ -430,8 +507,38 @@ def chiudi():
     """Dalle immagini rese ai file del gioco, più il fondo di corteccia."""
     from PIL import Image, ImageEnhance
     src = os.environ['RENDER_DIR']
-    for n in ('cornice', 'fregio'):
-        Image.open(os.path.join(src, n + '.png')).save(os.path.join(MENU, n + '.webp'), quality=88, method=6)
+    Image.open(os.path.join(src, 'fregio.png')).save(os.path.join(MENU, 'fregio.webp'), quality=88, method=6)
+    # tutti i tratti in un foglio, ognuno già girato dalla sua parte; di traverso sono alti ROW,
+    # con un margine di .1 verso l'esterno e .4 verso l'interno per le foglie che sporgono
+    U = 96
+    spot, rows, sheet = {'unit': U, 'sides': [[], [], [], []], 'corners': [[], [], [], []]}, [], []
+    def load(name):
+        im = Image.open(os.path.join(src, name)).convert('RGBA')
+        return im.resize((round(im.width * U / UNIT), round(im.height * U / UNIT)), Image.LANCZOS)
+    for q in range(4):
+        for serie in range(2):
+            im = load(f'tratti{q}{serie}.png')
+            for row, (length, _) in enumerate(CUTS[serie]):
+                top = round(row * ROW * U)
+                sheet.append((spot['sides'][q], im.crop((0, top, round(length * U), top + round(ROW * U))).rotate(-90 * q, expand=True)))
+    for v in range(2):
+        im = load(f'angoli{v}.png')
+        for q, (cx, cy) in enumerate(((3, 0), (3, 3), (0, 3), (0, 0))):       # in fondo al lato q
+            sheet.append((spot['corners'][q], im.crop((cx * U, cy * U, (cx + 1) * U, (cy + 1) * U))))
+    W, x, y, high = 16 * U, 0, 0, 0
+    sheet.sort(key=lambda e: -e[1].height)
+    for home, im in sheet:
+        if x + im.width > W:
+            x, y, high = 0, y + high + 2, 0
+        home.append([x, y, im.width, im.height])
+        rows.append((im, x, y))
+        x, high = x + im.width + 2, max(high, im.height)
+    full = Image.new('RGBA', (W, y + high))
+    for im, x, y in rows:
+        full.paste(im, (x, y))
+    full.save(os.path.join(MENU, 'radici.webp'), quality=88, method=6)
+    with open(os.path.join(MENU, 'radici.json'), 'w') as f:
+        json.dump(spot, f, separators=(',', ':'))
     im = Image.open(assets.texture('bark_willow_02', '2k')[0]).convert('RGB').resize((320, 320), Image.LANCZOS)
     im = ImageEnhance.Contrast(ImageEnhance.Color(im).enhance(.7)).enhance(.6)
     im.point(lambda v: round(v * .34)).save(os.path.join(MENU, 'corteccia.webp'), quality=70, method=6)

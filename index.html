@@ -17,9 +17,9 @@
   /* luce calda e bordi più scuri */
   #grade { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 45% 40%, #ffd89a14, transparent 45%, #120a0470 100%); }
   #top { position: fixed; top: env(safe-area-inset-top); left: 0; right: 0; display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; padding: 10px; pointer-events: none; }
-  /* radici intrecciate: --w è la larghezza della cornice, che per un terzo sta fuori dal riquadro */
+  /* radici intrecciate (src/frame.ts): --w è la larghezza della cornice, che per un terzo sta fuori dal riquadro */
   .panel, #stats { --w: 22px; background: linear-gradient(#2c2117d9, #17110bf0), url(/src/menu/corteccia.webp); background-size: auto, 160px; border: calc(var(--w) * .34) solid transparent; background-clip: border-box; background-origin: border-box;
-    border-image: url(/src/menu/cornice.webp) 160 / var(--w) / calc(var(--w) * .36) round; border-radius: calc(var(--w) * .5); box-shadow: 0 3px 12px #000a; }
+    border-radius: calc(var(--w) * .5); box-shadow: 0 3px 12px #000a; }
   #popup, #tutorial, #council, #placing, #lord { --w: 30px; }
   #card.panel { --w: 46px; }
   /* anteprime */

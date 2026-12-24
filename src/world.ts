@@ -1,9 +1,10 @@
 /** Oltre le mura: accerchiamenti, signori in campo, coraggio, luoghi contesi, eventi, trattative, piante. */
-import { BUILDINGS, CHOICES, ChoiceId, FLAMMABLE, HIRE, LORD, MAP, NERVE, PACT, SIEGE, SITES, UNITS, Res, SiteKind, UKind } from './data'
+import { BUILDINGS, HEIRS, CHOICES, ChoiceId, FLAMMABLE, GEAR, HIRE, LORD, MAP, NERVE, PACT, SIEGE, SITES, UNITS, Res, SiteKind, UKind } from './data'
 import type { Game, Bot, Spot, Offer, Terrain } from './game'
 import { RAIDERS } from './state'
 import { decodePlan } from './plan'
-import { SKILL } from './skills'
+import { SKILL, SKILLS, SkillId, skilled } from './skills'
+import { resent, tickTactics } from './tactics'
 import { idx, inside } from './path'
 
 const STEP = .5
@@ -16,7 +17,7 @@ export function note(g: Game, p: number, text: string) {
   const me = g.s.players[p]
   if (me && !g.isBot(p)) me.note = { n: (me.note?.n ?? 0) + 1, text }
 }
-function mood(g: Game, p: number, name: string, v: number, time: number) {
+export function mood(g: Game, p: number, name: string, v: number, time: number) {
   const me = g.s.players[p]
   me.moods = [...(me.moods ?? []).filter(m => m.name !== name), { name, v, until: g.s.time + time }]
 }
@@ -144,15 +145,21 @@ function lords(g: Game) {
     const lord = s.units.find(u => u.owner === p && u.kind === 'signore')
     if (lord) {
       // si cura alla rocca, ma non mentre combatte
-      const top = UNITS.signore.hp * (me.skills?.includes('corazza') ? SKILL.hp : 1)
-      if (me.skills?.includes('medico'))
+      const top = UNITS.signore.hp * (skilled(me, 'corazza') ? SKILL.hp : 1)
+      if (skilled(me, 'medico'))
         for (const u of fighters(g, p)) if (!UNITS[u.kind].machine && u.hp < UNITS[u.kind].hp && Math.hypot(u.x - lord.x, u.y - lord.y) < LORD.aura && (u.fear ?? 0) < 20) u.hp = Math.min(UNITS[u.kind].hp, u.hp + SKILL.cure * STEP)
       if (lord.hp > 0 && Math.hypot(lord.x - keep.x - 1, lord.y - keep.y - 1) < 6 && !s.units.some(u => g.hostile(p, u.owner) && Math.hypot(u.x - lord.x, u.y - lord.y) < 9)) lord.hp = Math.min(top, lord.hp + LORD.heal * STEP)
     } else if ((me.lordBack ?? 0) <= s.time) {
       const spot = g.freeNear(keep.x + 1, keep.y + 4, new Set(s.units.map(u => u.tile)))
+      const heir = !!me.lordBack && !!s.rules?.tactics
+      if (heir) {
+        // l'erede porta una dote sua al posto di quella dell'erede di prima
+        const free = (Object.keys(SKILLS) as SkillId[]).filter(k => !me.skills?.includes(k)), names = HEIRS.filter(n => n !== me.heir?.name)
+        if (free.length) me.heir = { name: names[Math.floor(g.random() * names.length)], skill: free[Math.floor(g.random() * free.length)] }
+      }
       const born = g.spawn('signore', spot % MAP, (spot / MAP) | 0, p)
-      if (me.skills?.includes('corazza')) born.hp *= SKILL.hp
-      if (me.lordBack) { delete me.lordBack; note(g, p, 'Il vostro signore è di nuovo in piedi') }
+      if (skilled(me, 'corazza')) born.hp *= SKILL.hp
+      if (me.lordBack) { delete me.lordBack; note(g, p, heir && me.heir ? `${me.heir.name} prende il comando. Dote: ${SKILLS[me.heir.skill].name}` : 'Il vostro signore è di nuovo in piedi') }
     }
   })
 }
@@ -170,11 +177,11 @@ export function lordFell(g: Game, p: number) {
 function nerve(g: Game) {
   const s = g.s
   g.inspired.clear()
-  const heads = s.units.filter(u => u.kind === 'signore' && u.hp > 0)
+  const heads = s.units.filter(u => u.kind === 'signore' && u.hp > 0), banners = s.buildings.filter(b => b.kind === 'stendardo')
   for (const u of s.units) {
     const d = UNITS[u.kind]
     if (d.machine || u.kind === 'signore' || u.hp <= 0) continue
-    if (heads.some(l => !g.foes(l.owner, u.owner) && Math.hypot(l.x - u.x, l.y - u.y) < LORD.aura + (s.players[l.owner].skills?.includes('stendardo') ? SKILL.aura : 0))) g.inspired.add(u.id)
+    if (heads.some(l => !g.foes(l.owner, u.owner) && Math.hypot(l.x - u.x, l.y - u.y) < LORD.aura + (skilled(s.players[l.owner], 'stendardo') ? SKILL.aura : 0))) g.inspired.add(u.id)
     if (u.rout !== undefined) {
       if (u.rout > s.time) continue
       delete u.rout
@@ -189,8 +196,9 @@ function nerve(g: Game) {
     }
     const threat = foes - mates * NERVE.odds, all = sides.toString(2).replace(/0/g, '').length > 2
     let step = threat > 0 ? Math.min(NERVE.most, threat * NERVE.each) + (all ? NERVE.flank : 0) + (u.hp < d.hp * .4 ? NERVE.hurt : 0) : -NERVE.calm
-    if (step > 0) step -= (g.inspired.has(u.id) ? NERVE.lord : 0) + g.rank(u) * NERVE.vet + (g.wallAt(u.tile, u.owner) ? NERVE.wall : 0)
-    if (step > 0 && s.players[u.owner]?.skills?.includes('tempra')) step *= SKILL.fear
+    if (step > 0) step -= (g.inspired.has(u.id) ? NERVE.lord : 0) + g.rank(u) * NERVE.vet + (g.wallAt(u.tile, u.owner) ? NERVE.wall : 0) +
+      (banners.some(b => !g.foes(b.owner, u.owner) && Math.hypot(b.x - u.x, b.y - u.y) < GEAR.banner) ? GEAR.nerve : 0)
+    if (step > 0 && skilled(s.players[u.owner], 'tempra')) step *= SKILL.fear
     if ((s.players[u.owner]?.sortie ?? 0) > s.time) step = -100
     u.fear = Math.max(0, Math.min(100, (u.fear ?? 0) + step))
     if (u.fear < 100) { if (!u.fear) delete u.fear; continue }
@@ -299,7 +307,7 @@ export function talk(g: Game, p: number, to: number, v: Talk): string | null {
     if (!pact) return 'Nessuna tregua da rompere'
     s.pacts = s.pacts!.filter(t => t !== pact)
     mood(g, p, 'Parola tradita', PACT.shame, 90)
-    you.grudge = [...new Set([...(you.grudge ?? []), p])]
+    resent(g, to, p)
     answer('Ricorderò questo giorno. Voi, meno a lungo.')
     note(g, to, 'La tregua è stata rotta')
     return null
@@ -335,6 +343,8 @@ export function talk(g: Game, p: number, to: number, v: Talk): string | null {
     you.res.oro -= pay
     me.res.oro += pay
     agree(g, p, to, PACT.time / 2)
+    // chi è stato umiliato non lo dimentica
+    if (s.rules?.tactics) resent(g, to, p)
     answer(`Eccovi ${pay} monete. Ora lasciatemi in pace.`)
     return null
   }
@@ -382,6 +392,21 @@ function treaties(g: Game) {
   }
 }
 
+/** Contro chi è troppo forte i signori uniscono oro e assalti. */
+function league(g: Game, bot: Bot) {
+  const s = g.s, mates = s.bots!.filter(b => !s.players[b.p].out && !g.foes(b.p, bot.p))
+  if (mates.length < 2 || (s.league ?? 300) > s.time) return
+  const foe = s.players.map((_, p) => p).find(p => g.hostile(bot.p, p) && !s.players[p].out && mates.every(b => might(g, p) > might(g, b.p) * 1.5) && might(g, p) > 15)
+  if (foe === undefined) return
+  s.league = s.time + 300
+  const rich = [...mates].sort((a, b) => s.players[b.p].res.oro - s.players[a.p].res.oro)[0], poor = [...mates].sort((a, b) => might(g, a.p) - might(g, b.p))[0]
+  const gift = Math.floor(s.players[rich.p].res.oro / 3)
+  s.players[rich.p].res.oro -= gift; s.players[poor.p].res.oro += gift
+  const when = Math.min(60, ...mates.map(b => b.attack))
+  for (const b of mates) b.attack = when
+  g.speak(bot, 'Nessuno di noi basta. Insieme, sì: marciamo tutti.')
+}
+
 /** Il signore in difficoltà chiede tregua; quello molto più forte la rompe. */
 export function scheme(g: Game, bot: Bot) {
   const s = g.s, me = s.players[bot.p], keep = keepOf(g, bot.p)
@@ -389,12 +414,13 @@ export function scheme(g: Game, bot: Bot) {
   for (const t of s.pacts ?? []) {
     const other = t.a === bot.p ? t.b : t.b === bot.p ? t.a : null
     if (other === null || t.until - s.time > PACT.time * .6) continue
-    if (might(g, bot.p) > 8 && might(g, other) < might(g, bot.p) * .4 && g.random() < .05) {
+    if (might(g, bot.p) > 8 && might(g, other) < might(g, bot.p) * (s.rules?.tactics && g.temper(bot).betray > .1 ? .8 : .4) && g.random() < (s.rules?.tactics ? g.temper(bot).betray : .05)) {
       s.pacts = s.pacts!.filter(x => x !== t)
       g.speak(bot, 'La tregua? Era solo inchiostro.')
       return
     }
   }
+  if (s.rules?.tactics) league(g, bot)
   if (keep.hp > BUILDINGS.rocca.hp * .4 || (me.talk ?? 0) > s.time || me.res.oro < 80) return
   const foe = besieger(g, bot.p)
   if (foe === null || g.isBot(foe) || me.grudge?.includes(foe)) return
@@ -456,6 +482,7 @@ export function tickWorld(g: Game, dt: number) {
   if (rules?.war) { lords(g); nerve(g) }
   if (rules?.world) hold(g)
   g.beat = (g.beat + 1) % 4
+  tickTactics(g, STEP, g.beat)
   s.players.forEach((me, p) => {
     if (me.out) return
     if (rules?.war && !g.beat) siege(g, p, STEP * 4)

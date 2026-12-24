@@ -770,6 +770,9 @@ OUTFIT = {  # tunica, corporatura, pelle, capelli, barba
     'geniere': ((96, 86, 70), 'uomo', 'middleage_caucasian_male', None, 'gr'),
     'scalatore': ((66, 92, 84), 'uomo', 'young_caucasian_male2', None, 'br'),
     'signore': ((66, 30, 84), 'uomo', 'middleage_caucasian_male', ('short04', 'gr'), 'gr'),
+    'arcierecavallo': ((142, 104, 48), 'uomo', 'middleage_asian_male', None, 'bk'),
+    'medico': ((150, 142, 122), 'uomo', 'middleage_caucasian_male', None, 'gr'),
+    'sabotatore': ((40, 42, 46), 'uomo', 'young_caucasian_male', None, 'bk'),
     'operaio': ((130, 104, 74), 'uomo', 'middleage_caucasian_male', None, 'br'),
     'uomo': ((138, 108, 70), 'uomo', 'young_caucasian_male', ('short02', 'br'), None),
     'donna': ((128, 66, 58), 'donna', 'young_caucasian_female', None, None),
@@ -798,13 +801,13 @@ def build(kind, pose, phase, mounted, carry):
     hit, walk = pose == 'attack', pose == 'walk'
     civil = kind in ('uomo', 'donna', 'operaio')
     chest, look, lunge, wide = (0, 0, 0), (-8, 2), True, 1.0
-    if hit and kind in ('spadaccino', 'cavaliere', 'signore', 'predone', 'incursore', 'geniere'):
+    if hit and kind in ('spadaccino', 'cavaliere', 'signore', 'predone', 'incursore', 'geniere', 'sabotatore'):
         chest, look = (float(key(f, (0, -34), (.45, -6), (1, 30))), 0, 0), (0, 5)
     elif hit and kind == 'bruto':
         chest, look = (float(key(f, (0, -26), (1, 18))), float(key(f, (0, -8), (1, 16))), 0), (0, 6)
     elif hit and kind in ('lanciere', 'picchiere'):
         chest, look = (float(key(f, (0, -38), (1, 6))), 0, 0), (0, 4)
-    elif hit and kind == 'arciere':
+    elif hit and kind in ('arciere', 'arcierecavallo'):
         chest, look, lunge, wide = (-72, 0, 0), (-4, -2), False, 1.5
     elif hit and kind == 'balestriere':
         chest, look, lunge, wide = (-34, 3, 0), (-3, 4), False, 1.3
@@ -838,7 +841,7 @@ def build(kind, pose, phase, mounted, carry):
     facing = (1, .34, 0) if not hit else (1, .15, 0)
 
     # --- cosa fanno le mani ---
-    if kind in ('spadaccino', 'signore', 'cavaliere', 'incursore', 'predone'):
+    if kind in ('spadaccino', 'signore', 'cavaliere', 'incursore', 'predone', 'sabotatore'):
         if hit:
             goal = key(f, (0, sR + [-.12, -.1, .36]), (.45, sR + [.3, .02, .27]), (.7, sR + [.45, .1, 0.]), (1, sR + [.4, .2, -.24]))
             up = key(f, (0, (-.75, -.1, .75)), (.45, (.35, .1, 1)), (.7, (1, .15, .25)), (1, (.9, .3, -.5)))
@@ -847,8 +850,10 @@ def build(kind, pose, phase, mounted, carry):
                 goal, up = goal + [0, -.34 * f, .1 * f], up + [0, -1.0 * f, 0]
         else:
             goal, up, front = sR + [.27 - sw * .5, -.07, -.33], (.42, .1, 1), (1, 0, -.4)
-        wield(goal, up, front, {'incursore': scimitar, 'predone': axe}.get(kind, sword))
-        if kind == 'incursore':
+        wield(goal, up, front, {'incursore': scimitar, 'predone': axe, 'sabotatore': dagger}.get(kind, sword))
+        if kind == 'sabotatore':
+            swing_arm(p, 'L', sw)
+        elif kind == 'incursore':
             guard(shield_at, lambda: buckler(leather('scudo', (104, 64, 40)), .24), facing)
         elif kind == 'predone':
             guard(shield_at, lambda: buckler(stuff('asse rossa', (124, 52, 36), 'rough_wood', 1.0, .7, .002, .8)), facing)
@@ -871,7 +876,7 @@ def build(kind, pose, phase, mounted, carry):
             goal, up = sR + [.26 - sw * .2, .02, -.3], unit((.16, .05, 1))
             wield(goal, up, (1, 0, 0), lambda: spear(.85, 1.75, .28))
         p.arm('L', p.at('wrist.R') + up * (.52 if hit else .36) + [0, .05, 0], (-.3, .8, -.5), grip=up)
-    elif kind == 'arciere':
+    elif kind in ('arciere', 'arcierecavallo'):
         if hit:
             aim = unit((1, 0, .06))
             hand = p.at('upperarm01.L') + aim * .5 + [0, .02, .05]
@@ -962,6 +967,8 @@ def build(kind, pose, phase, mounted, carry):
         goal = key(f, (0, sR + [.0, .1, .26]), (.5, sR + [.36, .1, .05]), (1, sR + [.38, .14, -.36]))
         wield(goal, up, np.cross((0, 1, 0), up), axe)
         p.arm('L', p.at('wrist.R') - up * .2 + [.02, .1, 0], (-.1, .8, -.6), grip=up)
+    elif kind == 'medico':
+        burden(p, 'cesto', sw, after)
     else:
         burden(p, carry, sw, after)
 
@@ -991,7 +998,7 @@ def build(kind, pose, phase, mounted, carry):
         cut = garment(who, .46, 0, .036, 1.5)
         top = drape(cut, p, belt=.16, collider=solid, gap=.022)
     else:
-        long = {'donna': .1, 'uomo': .62, 'operaio': .62, 'bruto': .66}.get(kind, .56)
+        long = {'donna': .1, 'uomo': .62, 'operaio': .62, 'bruto': .66, 'medico': .3}.get(kind, .56)
         cut = garment(who, long, .62 if kind in ('bruto', 'operaio') else .98, .024 if padded else .03, 1.7 if skirted else 1.3 if padded else 1.45, quilt=.009 if padded else 0)
         top = drape(cut, p, belt=.13, collider=solid, stiff=2 if padded else .35)
     place(mesh('tunica', top, cut['faces']), cloth(kind, dye), ('SOLIDIFY', {'thickness': .005}), ('SUBSURF', {'render_levels': 1, 'levels': 0}))
@@ -1010,7 +1017,7 @@ def build(kind, pose, phase, mounted, carry):
     if armoured or kind == 'incursore':
         q = on(math.radians(100), .03)
         tube([q + [.06, 0, .03], q + [-.16, .03, -.36], q + [-.36, .05, -.74]], [.026, .024, .012], leather('fodero', (44, 28, 20), .45), 8, .5)
-    if kind in ('arciere', 'balestriere', 'predone', 'scalatore', 'geniere', 'fromboliere', 'lanciere', 'picchiere'):
+    if kind in ('arciere', 'balestriere', 'predone', 'scalatore', 'geniere', 'fromboliere', 'lanciere', 'picchiere', 'medico', 'sabotatore'):
         strap(p, C)
     for x in after:
         x()
@@ -1045,7 +1052,11 @@ def build(kind, pose, phase, mounted, carry):
     if kind == 'donna':
         coif(who, p, co, cloth('velo', (176, 160, 130)), .02, 1.36, .062)
         apron(top, cut, cloth('grembiule', (182, 172, 150)))
-    if kind == 'incursore':
+    if kind == 'medico':
+        coif(who, p, co, cloth('cuffia', (186, 178, 158)), .014, 1.4)
+    if kind == 'sabotatore':
+        coif(who, p, co, cloth('cappuccio nero', (30, 31, 35)), .018, 1.36)
+    if kind in ('incursore', 'arcierecavallo'):
         turban(who, p)
     if kind in ('predone', 'bruto', 'signore'):
         fur_collar(p, (.15, .24) if kind == 'bruto' else (.125, .19), -.02, 3600 if kind != 'signore' else 2600)
@@ -1061,11 +1072,17 @@ def build(kind, pose, phase, mounted, carry):
             c = p.at(f'upperarm01.{s}')
             with On(at=c + [0, 0, .03], up=unit(c - p.at('spine01') + [0, 0, .1]), front=(1, 0, 0)):
                 lathe([(.004, .05), (.025, .048), (.05, .04), (.082, .008), (.095, -.04)], polished(), n=28)
-    if kind in ('arciere', 'cavaliere', 'signore', 'incursore'):
-        dyec = {'arciere': (50, 58, 38), 'cavaliere': (132, 32, 30), 'signore': (124, 22, 26), 'incursore': (48, 32, 36)}[kind]
+    if kind in ('arciere', 'cavaliere', 'signore', 'incursore', 'sabotatore'):
+        dyec = {'sabotatore': (34, 34, 40), 'arciere': (50, 58, 38), 'cavaliere': (132, 32, 30), 'signore': (124, 22, 26), 'incursore': (48, 32, 36)}[kind]
         cape(who, p, cloth('manto' + kind, dyec), .62 if mounted else 1.12 if kind == 'signore' else .92, .56 if kind == 'signore' else .48, .22 if walk or mounted else .12 if hit else 0, solid)
-    if kind == 'arciere':
+    if kind in ('arciere', 'arcierecavallo'):
         quiver(p, C)
+
+def dagger():
+    """Lama corta, per chi lavora al buio."""
+    tube([(0, 0, -.06), (0, 0, .05)], [.013, .012], hide(), 10)
+    rs.box(0, 0, .05, .1, .018, .014, iron(), bevel=.003)
+    tube([(0, 0, .06), (0, 0, .2), (0, 0, .31)], [.019, .016, .001], polished(), 6, .3)
 
 def held(p, s, up, front, make):
     with On(at=p.grip(s), up=up, front=front):

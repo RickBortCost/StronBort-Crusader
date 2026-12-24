@@ -1,5 +1,5 @@
 import { Folk } from './folk'
-import { RANKS, MAP, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind } from './data'
+import { RANKS, MAP, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind, Ammo, Doctrine, Aim } from './data'
 import type { PlanItem } from './plan'
 import type { Talk } from './world'
 import type { SkillId } from './skills'
@@ -8,7 +8,7 @@ import { idx } from './path'
 
 export const SHOT_TIME = 0.3
 export type Terrain = 'erba' | 'oasi' | 'acqua' | 'bosco' | 'roccia'
-export interface Building { id: number; kind: BKind; x: number; y: number; hp: number; active: boolean; ramp?: boolean; /** Balista montata sulla torre: ricarica e direzione. */ ballista?: { cd: number; aim: number }; /** Calderoni d'olio bollente sulla porta. */ oil?: { left: number; cd: number }; /** Ponte alzato. */ raised?: boolean; /** Secondi di incendio rimasti. */ fire?: number; owner: number; /** Secondi di fuoco rimasti (fosse di pece). */ burn?: number }
+export interface Building { id: number; kind: BKind; x: number; y: number; hp: number; active: boolean; ramp?: boolean; /** Balista montata sulla torre: ricarica e direzione. */ ballista?: { cd: number; aim: number }; /** Calderoni d'olio bollente sulla porta. */ oil?: { left: number; cd: number }; /** Ponte alzato. */ raised?: boolean; /** Secondi di incendio rimasti. */ fire?: number; owner: number; /** Secondi di fuoco rimasti (fosse di pece). */ burn?: number; /** Massi pronti a cadere. */ rocks?: { left: number; cd: number }; /** Porta aperta da un sabotatore, fino a quando. */ ajar?: number; /** Squadre che hanno scoperto la trappola. */ seen?: number[] }
 export interface Unit {
   id: number; kind: UKind; x: number; y: number; hp: number; cd: number; goal: number | null; owner: number
   /** Casella occupata: mai due unità sulla stessa. */
@@ -34,9 +34,24 @@ export interface Unit {
   leg?: number
   /** Mercenario: vuole oro, non abitanti. */
   hired?: boolean
+  /** Ultimo colpo dato o ricevuto. */
+  fought?: number
+  /** Stanchezza da 0 a 100, ultimo pasto, e se ha fame. */
+  tired?: number
+  fed?: number
+  hungry?: boolean
+  /** Pane sul carro. */
+  load?: number
+  /** Munizioni delle macchine a parabola. */
+  ammo?: Ammo
+  /** Mina in corso: edificio sopra la galleria e secondi di scavo. */
+  dig?: { to: number; t: number }
+  /** Secondi di sabotaggio. */
+  work?: number
 }
-/** Le parti che si possono spegnere: guerra (signori, coraggio, accerchiamenti), mondo (luoghi ed eventi), nebbia. */
-export interface Rules { war?: boolean; world?: boolean; fog?: boolean }
+/** Le parti che si possono spegnere: guerra (signori, coraggio, accerchiamenti), mondo (luoghi ed eventi), nebbia,
+ * tattica (notte, meteo, rilievo) e viveri (rifornimenti e stanchezza). */
+export interface Rules { war?: boolean; world?: boolean; fog?: boolean; tactics?: boolean; supply?: boolean }
 export interface Site { x: number; y: number; kind: SiteKind; /** -2: di nessuno. */ owner: number; by: number; grip: number }
 export interface Offer { id: number; from: number; to: number; kind: 'tregua' | 'resa'; oro: number; until: number }
 export interface Shot { x1: number; y1: number; x2: number; y2: number; t: number; max: number; kind: UKind }
@@ -63,6 +78,18 @@ export interface Player { res: Record<Res, number>; pop: number; morale: number;
   unpaid?: number
   /** Doti del signore. */
   skills?: SkillId[]
+  /** L'erede del signore caduto, con una dote sua. */
+  heir?: { name: string; skill: SkillId }
+  doctrine?: Doctrine
+  /** Spia in viaggio, e regno di cui si sa tutto per un po'. */
+  spy?: { to: number; v: 'spia' | 'sabota'; until: number }
+  spyBack?: number
+  news?: { to: number; until: number }
+  /** Quando arrivano i soccorsi, e quando si potranno richiedere. */
+  relief?: number
+  reliefBack?: number
+  /** Fino a quando dura il rancore verso ogni regno. */
+  resent?: Record<number, number>
   /** Costruzioni ancora annullabili: `g` è il gesto che le ha fatte. */
   recent?: Recent[]
   /** Pianta in costruzione. */
@@ -118,6 +145,12 @@ export interface State {
   over: 'vittoria' | 'sconfitta' | null
   /** La squadra che ha abbattuto la rocca avversaria. */
   winner?: number
+  /** Condizione di vittoria, secondi di possesso dei luoghi per squadra, e com'è finita. */
+  aim?: Aim
+  reign?: Record<number, number>
+  won?: Aim
+  /** Quando i signori potranno di nuovo coalizzarsi. */
+  league?: number
   difficulty?: Difficulty
   folk?: Folk[]
   /** Fine della carestia, e prossima carovana. */
@@ -131,6 +164,12 @@ export type Command =
   | { k: 'surround'; ids: number[]; to: number }
   | { k: 'arm'; x: number; y: number }
   | { k: 'oil'; x: number; y: number }
+  | { k: 'rocks'; x: number; y: number }
+  | { k: 'ammo'; ids: number[]; v: Ammo }
+  | { k: 'mine'; ids: number[]; x: number; y: number }
+  | { k: 'doctrine'; v: Doctrine }
+  | { k: 'spy'; to: number; v: 'spia' | 'sabota' }
+  | { k: 'relief' }
   | { k: 'lift'; x: number; y: number }
   | { k: 'repair'; x: number; y: number }
   | { k: 'rally'; x: number; y: number }
@@ -164,14 +203,14 @@ export function layout(mode: Mode, n: number): Spot[] {
 export const keepsOf = (s: State) => s.keeps ?? KEEPS[s.mode]
 
 /** Questi stanno solo su caselle intere; gli altri edifici anche a mezza casella. */
-export const onGrid = (k: BKind) => k === 'fossato' || k === 'ponte' || k === 'muro' || k === 'porta' || k === 'torre' || k === 'pece' || k === 'rocca'
+export const onGrid = (k: BKind) => k === 'fossato' || k === 'ponte' || k === 'muro' || k === 'porta' || k === 'torre' || k === 'pece' || k === 'rocca' || k === 'palizzata' || k === 'pali' || k === 'trappola' || k === 'braciere' || k === 'stendardo'
 /** Casella d'angolo occupata da un edificio. */
 export const corner = (b: { x: number; y: number }): [number, number] => [Math.floor(b.x), Math.floor(b.y)]
 
 /** Edifici a filo di terra: ci si cammina sopra. */
 export const rankOf = (u: Unit) => RANKS.filter(n => (u.kills ?? 0) >= n).length
 
-export const isFlat = (k: BKind) => k === 'campo' || k === 'pece'
+export const isFlat = (k: BKind) => k === 'campo' || k === 'pece' || k === 'trappola'
 /** Ci si passa sopra: gli edifici a filo di terra e i ponti abbassati. */
 export const isOpen = (b: Building) => isFlat(b.kind) || (b.kind === 'ponte' && !b.raised)
 

@@ -13,4 +13,6 @@ const STEPS = [100, 250, 450, 700, 1000, 1400]
 /** Il livello raggiunto con tanta esperienza: vale una dote per livello. */
 export const levelOf = (xp: number) => STEPS.filter(n => xp >= n).length
 export const nextStep = (xp: number) => STEPS.find(n => xp < n)
+/** La dote è del signore o del suo erede? */
+export const skilled = (me: { skills?: SkillId[]; heir?: { skill: SkillId } } | undefined, k: SkillId) => !!me && (!!me.skills?.includes(k) || me.heir?.skill === k)
 export const isSkill = (v: unknown): v is SkillId => typeof v === 'string' && Object.hasOwn(SKILLS, v)

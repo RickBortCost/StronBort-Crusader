@@ -154,6 +154,45 @@ async function main() {
         assert.ok(s.fort && s.buildings.filter(b => b.owner === 1).length > 2)
         return page
       },
+      'arte della guerra: mina, munizioni, dottrina, spie e scelta della vittoria': async () => {
+        const start = await open()
+        await press(start, /^Gioca/); await press(start, /^Nuova conquista/)
+        await press(start, /^Vittoria/)
+        if (process.env.SHOTS) await start.screenshot({ path: `${process.env.SHOTS}/ui-vittoria.png` })
+        await press(start, /^Inizia/); await start.waitForTimeout(500)
+        const s = await read(start), [kx, ky] = [s.buildings[0].x, s.buildings[0].y], me = s.players[0]
+        assert.equal(s.aim, 'oro'); assert.ok(s.rules.tactics)
+        s.rules.supply = true
+        s.time = 300; me.eventAt = 1e9; Object.assign(me.res, { oro: 900, legno: 900, pietra: 900 })
+        const base = s.units.find(u => u.owner === 0)
+        const man = (kind, x, y) => { const i = y * 128 + x; s.units.push({ ...base, id: s.nextId++, kind, x, y, tile: i, post: i, goal: null, hungry: true }) }
+        s.units = s.units.filter(u => u.owner !== 0)
+        man('geniere', kx + 1, ky + 5); man('trabucco', kx + 3, ky + 5); man('medico', kx + 5, ky + 5)
+        for (const [kind, x, y] of [['caserma', -5, -4], ['officina', -5, 0], ['taverna', -5, 5], ['braciere', 5, 2], ['tenda', 5, -3], ['stendardo', 6, 0], ['palizzata', 7, 3], ['palizzata', 7, 4], ['pali', 8, 1]])
+          s.buildings.push({ id: s.nextId++, kind, x: kx + x, y: ky + y, hp: 200, active: true, owner: 0 })
+        const page = await open({}, JSON.stringify(s))
+        await press(page, /^Continua/); await page.waitForTimeout(600)
+        await press(page, /^Esercito/); await press(page, /^Tutti/)
+        const panel = page.locator('#army')
+        await panel.getByRole('button', { name: /^Pietre/ }).click()
+        await panel.getByRole('button', { name: /^Giare/ }).waitFor()
+        await panel.getByRole('button', { name: /^Mina/ }).click()
+        await panel.locator('button.on').filter({ hasText: 'Mina' }).waitFor()
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-arte.png` })
+        await page.keyboard.press('Escape'); await page.waitForTimeout(200)
+        await page.mouse.click(640, 400)
+        await page.locator('#popup').getByRole('button', { name: /^Cavalleria/ }).click()
+        await page.locator('#popup').getByText(/Dottrina Cavalleria/i).waitFor()
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-dottrina.png` })
+        await page.locator('#menu').getByRole('button', { name: 'Menu' }).click()
+        await press(page, /^Trattative/); await press(page, /^Mandate una spia/)
+        await page.waitForTimeout(400)
+        const now = await read(page)
+        assert.equal(now.players[0].doctrine, 'cavalleria')
+        assert.equal(now.players[0].spy.v, 'spia')
+        assert.equal(now.units.find(u => u.kind === 'trabucco').ammo, 'fuoco')
+        return page
+      },
       'col dito: mura a linea, correzione, pizzico, casa e demolizione': async () => {
         const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
         await page.locator('#card').getByRole('button', { name: /^Gioca/ }).tap()

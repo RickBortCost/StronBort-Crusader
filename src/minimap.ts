@@ -35,7 +35,7 @@ export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: nu
   c.drawImage(terrainLayer(g.terrain, g.s.desert), 0, 0)
   for (const b of g.s.buildings) {
     // le fosse di pece nemiche non si vedono
-    if (b.kind === 'pece' || (g.foes(me, b.owner) && unknown(b.x, b.y))) continue
+    if (b.kind === 'pece' || b.kind === 'trappola' || (g.foes(me, b.owner) && unknown(b.x, b.y))) continue
     const n = BUILDINGS[b.kind].size
     c.fillStyle = g.s.mode !== 'solo' ? colorOf(b.owner) : b.kind === 'muro' || b.kind === 'torre' || b.kind === 'porta' ? '#eee6d0' : '#e8a04c'
     c.fillRect(b.x, b.y, n, n)
@@ -45,7 +45,7 @@ export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: nu
     c.fillStyle = w.owner >= 0 && !unseen(w.x, w.y) ? colorOf(w.owner) : '#f4efe2'; c.fillRect(w.x - .7, w.y - .7, 3.4, 3.4)
   }
   for (const u of g.s.units) {
-    if (g.foes(me, u.owner) && unseen(u.x, u.y)) continue
+    if (g.foes(me, u.owner) && (unseen(u.x, u.y) || g.hidden(u, me))) continue
     c.fillStyle = colorOf(u.owner)
     c.fillRect(u.x - .3, u.y - .3, 1.6, 1.6)
   }

@@ -3,7 +3,7 @@ import names from './menu/miniature.json'
 import sheet from './menu/miniature.webp'
 
 const WIDE = 8, ROWS = Math.ceil(names.length / WIDE)
-const SAME: Record<string, string> = { esploratore: 'incursore', minatore: 'geniere' }
+const SAME: Record<string, string> = { esploratore: 'incursore', minatore: 'geniere', salmeria: 'carovana' }
 document.documentElement.style.setProperty('--miniature', `url(${sheet})`)
 document.documentElement.style.setProperty('--miniature-size', `${WIDE * 100}% ${ROWS * 100}%`)
 

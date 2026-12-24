@@ -1,5 +1,6 @@
 /** Il consiglio: eventi con una scelta, offerte dei vicini e stato dell'assedio. */
-import { CHOICES, LORDS, SIEGE } from './data'
+import { CHOICES, LORDS, RELIEF, SIEGE } from './data'
+import { reliefError } from './tactics'
 import type { Command, Game } from './game'
 import { price } from './icons'
 
@@ -21,6 +22,7 @@ export function council(el: HTMLElement, g: Game, me: number, hidden: boolean) {
     const wait = left((mine.sortie ?? -1e9) + SIEGE.again)
     out.push(`<section><h2>Accerchiati</h2><p>Niente carovane né nuovi abitanti; i raccolti quasi si fermano. Il granaio fa durare il pane.</p>` +
       button({ k: 'sortie' }, 'Sortita', wait ? `tra ${clock(mine.sortie! + SIEGE.again)}` : 'colpiscono più forte per 25 s', !wait) +
+      (mine.relief !== undefined ? `<p>Soccorsi in marcia: ${clock(mine.relief)}</p>` : button({ k: 'relief' }, 'Chiedete soccorsi', `${RELIEF.cost} oro: ${RELIEF.men} uomini tra ${RELIEF.time} s`, !reliefError(g, me))) +
       (s.mode === 'solo' ? '' : foes(g, me).slice(0, 1).map(p => button({ k: 'talk', to: p, v: 'resa' }, 'Trattate', 'metà del vostro oro per una tregua')).join('')) + '</section>')
   }
   if (mine.event) {

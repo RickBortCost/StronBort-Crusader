@@ -2,6 +2,7 @@
 import { MAP } from './data'
 import type { Terrain } from './game'
 import { idx } from './path'
+import { height, MUD } from './climate'
 import { settings } from './settings'
 import { C, hash, TH, TW } from './draw'
 
@@ -41,7 +42,7 @@ const LAYERS = ['secca', 'erba', 'bosco', 'riva', 'roccia', 'ombra', 'acqua'] as
 type Weights = Float32Array
 
 /** Quanto pesa ogni strato in un punto della mappa (coordinate di casella), più la luce del rilievo. */
-function weigh(terrain: Terrain[], x: number, y: number, desert: boolean, out: Weights) {
+function weigh(terrain: Terrain[], x: number, y: number, desert: boolean, out: Weights, relief: Uint8Array | null) {
   const is = (kind: Terrain, x: number, y: number) =>
     terrain[idx(x < 0 ? 0 : x >= MAP ? MAP - 1 : x, y < 0 ? 0 : y >= MAP ? MAP - 1 : y)] === kind ? 1 : 0
   const weight = (kind: Terrain, x: number, y: number) => {
@@ -63,7 +64,17 @@ function weigh(terrain: Terrain[], x: number, y: number, desert: boolean, out: W
   // rilievo: i pendii rivolti a sinistra prendono il sole, gli altri restano in ombra
   const slope = noise(x * .16 + 3, y * .16) - noise((x + 1.1) * .16 + 3, (y - .5) * .16) +
     (noise(x * .45, y * .45 + 7) - noise((x + .5) * .45, (y - .2) * .45 + 7)) * .4
-  out[7] = Math.max(0, Math.min(1, .5 + slope * .85 + (noise(x * .3, y * .3) - .5) * .28))
+  let hill = 0
+  if (relief) {
+    // le colline che contano in battaglia: versante al sole, versante in ombra, erba rada in cima
+    const i = idx(Math.max(0, Math.min(MAP - 1, Math.round(x))), Math.max(0, Math.min(MAP - 1, Math.round(y)))), h = height(ex, ey)
+    if (h > 0) {
+      hill = (height(x + .5, y - .5) - height(x - .5, y + .5)) * -2.6
+      out[0] = Math.max(out[0], step(.35, .9, h) * .55 * (.5 + n2 * .8))
+    }
+    if (relief[i] === MUD && !desert) out[3] = Math.max(out[3], .42 * step(.35, .7, n2 + fine * .4))
+  }
+  out[7] = Math.max(0, Math.min(1, .5 + slope * .85 + hill + (noise(x * .3, y * .3) - .5) * .28))
 }
 
 const plateOf = (layer: (typeof LAYERS)[number]): Soil | null => layer === 'ombra' ? null : layer === 'riva' ? 'roccia' : layer
@@ -75,7 +86,7 @@ function canvas(w: number, h: number) {
 }
 
 /** Tutta la mappa in piccolo, coi soli colori medi. */
-function paintLow(terrain: Terrain[], q: number, desert: boolean) {
+function paintLow(terrain: Terrain[], q: number, desert: boolean, relief: Uint8Array | null) {
   const W = Math.ceil(MAP * TW / q), H = Math.ceil(MAP * TH / q)
   const cv = canvas(W, H), c = cv.getContext('2d')!, img = c.createImageData(W, H), w = new Float32Array(8)
   for (let py = 0; py < H; py++)
@@ -83,7 +94,7 @@ function paintLow(terrain: Terrain[], q: number, desert: boolean) {
       const wx = GROUND_LEFT + (px + .5) * q, wy = GROUND_TOP + (py + .5) * q
       const x = wx / TW + wy / TH, y = wy / TH - wx / TW
       if (x < -.5 || y < -.5 || x > MAP - .5 || y > MAP - .5) continue
-      weigh(terrain, x, y, desert, w)
+      weigh(terrain, x, y, desert, w, relief)
       let [r, g, b] = MEAN[desert ? 'sabbia' : 'erba']
       LAYERS.forEach((layer, i) => {
         const plate = plateOf(layer), [R, G, B] = plate ? MEAN[plate] : [0, 0, 0]
@@ -104,7 +115,7 @@ let masks: { cv: HTMLCanvasElement; c: C; img: ImageData }[] | null = null
 const sheets = new Map<number, HTMLCanvasElement>()
 
 /** La mappa è troppo grande per un canvas solo: si dipinge a riquadri, quando servono. */
-function paintChunk(terrain: Terrain[], cx: number, cy: number, desert: boolean, detail: number) {
+function paintChunk(terrain: Terrain[], cx: number, cy: number, desert: boolean, detail: number, relief: Uint8Array | null) {
   const left = GROUND_LEFT + cx * CW, top = GROUND_TOP + cy * CH
   masks ??= Array.from({ length: LAYERS.length + 1 }, () => {
     const cv = canvas(MW, MH), c = cv.getContext('2d', { willReadFrequently: true })!
@@ -114,7 +125,7 @@ function paintChunk(terrain: Terrain[], cx: number, cy: number, desert: boolean,
   for (let py = 0; py < MH; py++)
     for (let px = 0; px < MW; px++) {
       const wx = left + (px + .5) * Q, wy = top + (py + .5) * Q, o = (py * MW + px) * 4
-      weigh(terrain, wx / TW + wy / TH, wy / TH - wx / TW, desert, w)
+      weigh(terrain, wx / TW + wy / TH, wy / TH - wx / TW, desert, w, relief)
       for (let i = 0; i < LAYERS.length; i++) {
         masks[i].img.data[o + 3] = w[i] * 255
         if (w[i] > .01) used[i] = 1
@@ -168,10 +179,10 @@ interface Layers { low: HTMLCanvasElement; near: Map<number, HTMLCanvasElement>;
 const cache = new WeakMap<Terrain[], Layers>()
 
 /** Disegna il terreno che cade nel rettangolo (coordinate del mondo). */
-export function drawGround(c: C, terrain: Terrain[], x: number, y: number, w: number, h: number, desert = false, zoom = 1) {
+export function drawGround(c: C, terrain: Terrain[], x: number, y: number, w: number, h: number, desert = false, zoom = 1, relief: Uint8Array | null = null) {
   if (!groundReady()) return
   let layers = cache.get(terrain)
-  if (!layers) cache.set(terrain, layers = { low: paintLow(terrain, 8, desert), near: new Map(), far: new Map() })
+  if (!layers) cache.set(terrain, layers = { low: paintLow(terrain, 8, desert, relief), near: new Map(), far: new Map() })
   const close = zoom >= .8, detail = half ? 1 : close ? 2 : 1
   const chunks = close ? layers.near : layers.far, low = layers.low
 
@@ -182,7 +193,7 @@ export function drawGround(c: C, terrain: Terrain[], x: number, y: number, w: nu
   let budget = 1
   const paint = (i: number, j: number) => {
     budget--
-    chunks.set(j * NX + i, paintChunk(terrain, i, j, desert, detail))
+    chunks.set(j * NX + i, paintChunk(terrain, i, j, desert, detail, relief))
     if (chunks.size > room) chunks.delete(chunks.keys().next().value!)
   }
   let holes = false

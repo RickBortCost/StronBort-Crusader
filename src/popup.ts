@@ -1,8 +1,10 @@
 /** Riquadro dell'edificio scelto: stato, reclute, commercio, difese. */
-import { BUILDINGS, HIRE, JAIL, LOT, OIL, PRICES, UNITS, BKind, Res, UKind } from './data'
+import { BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, ROCKS, UNITS, BKind, Res, UKind } from './data'
 import type { Building, Command, Game } from './game'
 import { icon, price } from './icons'
 import { art } from './miniature'
+import { doctrineError, rocksError } from './tactics'
+import { SKILLS } from './skills'
 
 export const TAXES = ['nessuna', 'basse', 'medie', 'alte']
 
@@ -78,6 +80,13 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
         G().s.players[me()].tax = v
         popupKey = ''
       })
+      if (G().s.players[me()].heir) text(() => { const e = G().s.players[me()].heir!; return `Comanda ${e.name} · ${SKILLS[e.skill].name}: ${SKILLS[e.skill].about}` })
+      if (G().s.players[me()].doctrine) text(() => { const v = DOCTRINES[G().s.players[me()].doctrine!]; return `Dottrina ${v.name}: ${v.about}` })
+      else if (G().s.rules?.tactics) {
+        text(() => { const err = doctrineError(G(), me()); return `Dottrina: se ne sceglie una sola, per tutta la partita (${price(DOCTRINE.cost)})${err ? ` · ${err.toLowerCase()}` : ''}` })
+        for (const [k, v] of Object.entries(DOCTRINES) as [Doctrine, { name: string; about: string }][])
+          add(grid, `${v.name}<small>${v.about}</small>`, () => { act({ k: 'doctrine', v: k }) }, () => !doctrineError(G(), me()))
+      }
       add(grid, 'Piante<small>salva o ricostruisci il castello</small>', () => { close(); h.plans() })
       text(() => `Mercenari ${G().s.units.filter(u => u.owner === me() && u.hired).length}/${HIRE.most}: subito, senza abitanti, ma vogliono ${icon('oro')}${HIRE.wage} al secondo. Senza paga se ne vanno.`)
       for (const [k, gold] of Object.entries(HIRE.cost) as [UKind, number][])
@@ -85,6 +94,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       break
     case 'taverna':
       text(() => `${cur().active ? 'Aperta' : 'Chiusa: serve un abitante libero e del pane'} · +8 animo, consuma pane`)
+      if (G().s.mode !== 'solo') text(() => 'Da qui partono le spie (menu Trattative), e qui si scoprono quelle altrui.')
       break
     case 'cappella':
       text(() => '+8 animo (al massimo due contano)')
@@ -97,6 +107,24 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       break
     case 'pece':
       text(() => cur().burn === undefined ? 'In agguato: serve un arciere o balestriere a tiro.' : 'In fiamme!')
+      break
+    case 'palizzata':
+      text(() => 'Ferma il nemico con poco, ma brucia e non ci si sale.')
+      break
+    case 'pali':
+      text(() => 'Fermano la cavalleria, che si ferisce. A piedi si passa.')
+      break
+    case 'trappola':
+      text(() => 'Il nemico non la vede, se non la scopre un esploratore.')
+      break
+    case 'braciere':
+      text(() => 'Gli arcieri a quattro passi tirano frecce di fuoco: incendiano il legno e raddoppiano il danno alle macchine. Non sotto la pioggia.')
+      break
+    case 'stendardo':
+      text(() => 'Dà coraggio a chi è vicino. Se resta sguarnito, il nemico lo prende.')
+      break
+    case 'tenda':
+      text(() => 'Chi è vicino mangia dalle vostre scorte, riposa e guarisce.')
       break
     case 'porta':
       text(() => cur().oil ? `Olio pronto: ${cur().oil!.left} colate.` : 'Con l’olio bollente colpisce chi arriva sotto.')
@@ -147,6 +175,10 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       break
   }
   if (mine) {
+    if (b.kind === 'porta' || b.kind === 'muro' || b.kind === 'torre') {
+      text(() => cur().rocks ? `Massi pronti: ${cur().rocks!.left}.` : '')
+      add(grid, `Massi<small>${price(ROCKS.cost)} · cadono su chi è sotto</small>`, () => act({ k: 'rocks', x: bx, y: by }), () => !rocksError(G(), bx, by, me()))
+    }
     if (b.kind === 'ponte') {
       text(() => cur().raised ? 'Alzato: di qui non si passa.' : 'Abbassato: passa chiunque.')
       add(grid, 'Alza o abbassa', () => act({ k: 'lift', x: bx, y: by }))
@@ -163,10 +195,10 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
 export function updatePopup(popup: HTMLElement, h: Host, covered: boolean) {
   const f = h.focused()
   // le fosse di pece nemiche restano nascoste
-  const b = covered || (f?.kind === 'pece' && f.owner !== h.me()) ? null : f
+  const b = covered || ((f?.kind === 'pece' || f?.kind === 'trappola') && f.owner !== h.me()) ? null : f
   popup.hidden = !b
   if (!b) { popupKey = ''; return }
-  const key = `${b.id}:${b.owner === h.me()}`
+  const key = `${b.id}:${b.owner === h.me()}` + (h.game().s.players[h.me()].doctrine ?? '') + (h.game().s.players[h.me()].heir?.name ?? '')
   if (key !== popupKey) { popupKey = key; popupLive = []; fillPopup(popup, b, h) }
   popupLive.forEach(f => f())
 }

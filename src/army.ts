@@ -1,5 +1,6 @@
 /** Riquadro a destra: chi è selezionato, ordini e gruppi. */
-import { SIEGE, UNITS, UKind } from './data'
+import { AMMO, Ammo, SIEGE, UNITS, UKind } from './data'
+import { LOBS } from './tactics'
 import { art } from './miniature'
 import { rankOf, Game, Formation, Stance } from './game'
 
@@ -10,6 +11,8 @@ export interface Army {
   /** Il prossimo ordine avanza attaccando, o diventa una pattuglia. */
   stance: Stance | null
   formation: Formation
+  /** Il prossimo tocco indica il muro da minare. */
+  mining?: boolean
 }
 
 const FORMS: [Formation, string][] = [['blocco', 'Blocco'], ['linea', 'Linea'], ['largo', 'Larga']]
@@ -44,19 +47,26 @@ export function armyPanel(el: HTMLElement, a: Army, g: Game, me: number, touch =
   const groups = a.groups.map((s, i) => `<button data-group="${i}"${s.size ? '' : ' class="poor"'}>${i + 1}<small>${s.size || '–'}</small></button>`).join('')
   const ring = g.s.mode !== 'solo' && g.s.rules?.war && picked.filter(u => !UNITS[u.kind].machine && u.kind !== 'signore').length >= SIEGE.least
   const circle = ring ? '<button data-do="accerchia">Accerchia</button>' : ''
+  // macchine a parabola e genieri hanno ordini propri
+  const guns = picked.filter(u => LOBS.includes(u.kind)), kindsOfShot = Object.keys(AMMO) as Ammo[]
+  const now = guns[0]?.ammo ?? 'pietra', then = kindsOfShot[(kindsOfShot.indexOf(now) + 1) % kindsOfShot.length]
+  const special = (guns.length ? `<button data-ammo="${then}">${AMMO[now].name}<small>${AMMO[now].about}</small></button>` : '') +
+    (g.s.mode !== 'solo' && picked.some(u => u.kind === 'geniere') ? `<button data-do="mina"${on(!!a.mining)}>Mina<small>poi tocca il muro</small></button>` : '')
+  const weak = picked.filter(u => u.hungry).length, tired = picked.filter(u => (u.tired ?? 0) > 60).length
+  const state = weak || tired ? `<p class="state">${[weak && `${weak} senza viveri`, tired && `${tired} stanchi`].filter(Boolean).join(' · ')}</p>` : ''
   let html: string
   if (touch && picked.length) {
     const next = FORMS[(FORMS.findIndex(([f]) => f === a.formation) + 1) % FORMS.length][0]
     html = `<div class="chips"><b>${picked.length}</b>${[...kinds].map(([k, v]) => `<button data-kind="${k}">${art(k)}${UNITS[k].name} ×${v.n}<i style="width:${Math.max(4, Math.round(v.hp / v.n * 100))}%"></i></button>`).join('')}` +
       a.groups.map((s, i) => s.size ? `<button data-group="${i}">Gruppo ${i + 1}</button>` : '').join('') + `</div><div class="orders">` +
-      `<button data-do="attacca"${on(a.stance === 'attacca')}>Attacca</button><button data-do="stop">Ferma</button><button data-do="pattuglia"${on(a.stance === 'pattuglia')}>Pattuglia</button>${circle}` +
+      `<button data-do="attacca"${on(a.stance === 'attacca')}>Attacca</button><button data-do="stop">Ferma</button><button data-do="pattuglia"${on(a.stance === 'pattuglia')}>Pattuglia</button>${circle}${special}` +
       `<button data-form="${next}">${FORMS.find(([f]) => f === a.formation)![1]}<small>formazione</small></button><button data-do="save">Gruppo<small>crea</small></button><button data-do="none">✕<small>lascia</small></button></div>`
   } else html = (picked.length
     ? `<header>Selezionati <b>${picked.length}</b><button data-do="none" aria-label="Deseleziona">✕</button></header>` +
-      list(false, 'Guerrieri') + list(true, 'Macchine') +
+      state + list(false, 'Guerrieri') + list(true, 'Macchine') +
       `<div class="pair"><button data-do="attacca"${on(a.stance === 'attacca')}>Attacca</button>` +
       `<button data-do="pattuglia"${on(a.stance === 'pattuglia')}>Pattuglia</button>` +
-      `<button data-do="stop">Ferma</button></div>` + circle +
+      `<button data-do="stop">Ferma</button></div>` + circle + special +
       `<div class="pair">${FORMS.map(([f, n]) => `<button data-form="${f}"${on(a.formation === f)}>${n}</button>`).join('')}</div>` +
       `<button data-do="save">Crea gruppo</button>`
     : '') + `<div class="groups">${touch ? a.groups.map((s, i) => s.size ? `<button data-group="${i}">${i + 1}<small>${s.size}</small></button>` : '').join('') : groups}</div>`

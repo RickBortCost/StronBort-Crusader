@@ -360,12 +360,13 @@ function renderMenu() {
   if (screen === 'titolo') {
     if (hasGame) menuButton('Continua', () => show(null))
     menuButton('Nuovo assedio', () => show('difficolta'))
-    menuButton('Multigiocatore', () => show('multi'))
+    // data-solo: pagine che bloccano rete e WebRTC
+    if (!('solo' in document.documentElement.dataset)) menuButton('Multigiocatore', () => show('multi'))
     menuButton('Come si gioca', () => show('aiuto'))
     menuButton('Opzioni', () => show('opzioni'))
   } else if (screen === 'difficolta') {
     for (const [k, d] of Object.entries(DIFFICULTY))
-      menuButton(d.name, () => start(k as Difficulty), `primo attacco dopo ${d.firstWave}s · nemici ×${d.enemies}`)
+      menuButton(d.name, () => start(k as Difficulty), d.about)
     menuButton('Indietro', () => show('titolo'))
   } else if (screen === 'pausa') {
     menuButton('Riprendi', () => show(null))
@@ -537,7 +538,7 @@ function hud() {
   const s = game.s, mine = s.players[me()], f = Math.floor
   const raiders = s.units.filter(u => u.owner < 0).length
   const next = s.mode === 'sfida' ? 'abbatti la rocca avversaria'
-    : s.wave >= WAVES ? `ultima ondata: ${raiders} nemici` : `ondata ${s.wave + 1}/${WAVES} tra ${Math.ceil(s.timer)}s`
+    : s.wave >= WAVES ? `ultima ondata: ${raiders} nemici` : `ondate ${s.wave}/${WAVES}`
   const stats = (['legno', 'pietra', 'pane', 'oro'] as const).map(r => `<span class="qty">${icon(r)}${f(mine.res[r])}</span>`).join('') + `<span>${next}</span>`
   if (stats !== shownStats) $('stats').innerHTML = shownStats = stats
   $('morale').textContent = String(f(mine.morale))

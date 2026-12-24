@@ -87,8 +87,17 @@ export const WAVE_GAP = 75
 export const TOWER_BONUS = 2
 
 export type Difficulty = 'facile' | 'normale' | 'difficile'
-export const DIFFICULTY: Record<Difficulty, { name: string; enemies: number; firstWave: number; res: number }> = {
-  facile: { name: 'Scudiero', enemies: 0.6, firstWave: 180, res: 1.5 },
-  normale: { name: 'Cavaliere', enemies: 1, firstWave: FIRST_WAVE, res: 1 },
-  difficile: { name: 'Signore della guerra', enemies: 1.5, firstWave: 90, res: 0.8 },
+export const DIFFICULTY: Record<Difficulty, {
+  name: string; about: string; enemies: number; firstWave: number; gap: number; res: number
+  /** Tipi di nemico schierati. */
+  foes: UKind[]
+  /** Di quante ondate sono anticipati i tipi oltre al predone. */
+  early: number
+}> = {
+  facile: { name: 'Scudiero', about: 'ondate rade · razziatori e arieti', enemies: 0.6, firstWave: 180, gap: 105, res: 1.5,
+    foes: ['predone', 'fromboliere', 'incursore', 'ariete'], early: 0 },
+  normale: { name: 'Cavaliere', about: 'ondate regolari · anche bruti e torri d\'assedio', enemies: 1, firstWave: FIRST_WAVE, gap: WAVE_GAP, res: 1,
+    foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio'], early: 0 },
+  difficile: { name: 'Signore della guerra', about: 'ondate incalzanti · tutti i nemici, mangani compresi', enemies: 1.2, firstWave: 90, gap: 55, res: 0.8,
+    foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio', 'mangano'], early: 2 },
 }

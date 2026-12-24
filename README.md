@@ -72,6 +72,15 @@ for i in 0 1 2 3; do python tools/render_sprites.py --shard $i/4 & done; wait
 python tools/render_sprites.py --pack
 ```
 
+Le cornici dei menu sono radici intrecciate: 40 tratti e 8 angoli tutti diversi, che il gioco accosta a caso per ogni riquadro (`src/frame.ts`). L'edera è [LeafSet017 di ambientCG](https://ambientcg.com/view?id=LeafSet017) (CC0), da scaricare in 2K JPG ed estrarre in `$PHOTO_DIR/LeafSet017`. Per rigenerare cornici e miniature (circa mezz'ora):
+
+```bash
+export OUT_DIR=/tmp/menu RENDER_DIR=/tmp/menu
+for s in 0 1; do for l in 0 1 2 3; do SERIE=$s LATO=$l SAMPLES=64 python tools/render_menu.py tratti; done; SEME=$s SAMPLES=64 python tools/render_menu.py angoli; done
+python tools/render_menu.py fregio; python tools/render_menu.py ritratti
+unset OUT_DIR; python tools/render_menu.py miniature; python tools/render_menu.py chiudi
+```
+
 ## Multigiocatore (2-4 giocatori)
 
 Modalità **cooperativa** (alleati contro uno o più signori) o **sfida** (tutti contro tutti). Chi perde la rocca esce; vince l'ultima squadra rimasta. L'host esegue la partita; gli ospiti inviano i comandi. Se un ospite si scollega la partita si ferma: può rientrare al suo posto, oppure l'host prosegue senza di lui. L'host può riprendere l'ultima partita.

@@ -16,15 +16,29 @@
   #fog[hidden], #council[hidden] { display: none; }
   /* luce calda e bordi più scuri */
   #grade { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 45% 40%, #ffd89a14, transparent 45%, #120a0470 100%); }
-  #top { position: fixed; top: env(safe-area-inset-top); left: 0; right: 0; display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; padding: 6px; pointer-events: none; }
-  .panel, #stats { background: linear-gradient(#4a3a27, #2b2117); border: 2px solid #8b7243; border-radius: 6px; box-shadow: inset 0 0 0 1px #000a, 0 2px 8px #0008; }
+  #top { position: fixed; top: env(safe-area-inset-top); left: 0; right: 0; display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; padding: 10px; pointer-events: none; }
+  /* radici intrecciate (src/frame.ts): --w è la larghezza della cornice, che per un terzo sta fuori dal riquadro */
+  .panel, #stats { --w: 22px; background: linear-gradient(#2c2117d9, #17110bf0), url(/src/menu/corteccia.webp); background-size: auto, 160px; border: calc(var(--w) * .34) solid transparent; background-clip: border-box; background-origin: border-box;
+    border-radius: calc(var(--w) * .5); box-shadow: 0 3px 12px #000a; }
+  #popup, #tutorial, #council, #placing, #lord { --w: 30px; }
+  #card.panel { --w: 46px; }
+  /* anteprime */
+  .art { display: block; flex: none; width: 52px; height: 52px; background-image: var(--miniature); background-size: var(--miniature-size); filter: drop-shadow(0 2px 2px #000a) brightness(1.12); }
+  .label { display: block; }
+  .row button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 84px; padding: 3px 8px 5px; }
+  #tabs button.pictured { display: flex; align-items: center; gap: 5px; padding: 2px 9px 2px 5px; }
+  #tabs .art { width: 28px; height: 28px; }
+  #tabs small { display: none; }
+  #card button.pictured { display: flex; align-items: center; gap: 12px; text-align: left; padding: 4px 12px; }
+  #card button.pictured .art { width: 54px; height: 54px; margin: -2px 0; }
+  #card button.pictured .label { flex: 1; font-size: 16px; }
   #stats { padding: 6px 10px; display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; }
   #stats .qty.small { font-size: .85em; opacity: .92; }
   .ico { width: 16px; height: 16px; vertical-align: -3px; flex: none; }
   .qty { white-space: nowrap; }
   .qty .ico { margin-right: 3px; }
   #menu { display: flex; gap: 4px; pointer-events: auto; }
-  #hud { position: fixed; bottom: env(safe-area-inset-bottom); left: 0; right: 0; display: flex; align-items: flex-end; gap: 6px; padding: 6px; pointer-events: none; }
+  #hud { position: fixed; bottom: env(safe-area-inset-bottom); left: 0; right: 0; display: flex; align-items: flex-end; gap: 12px; padding: 10px; pointer-events: none; }
   #hud > * { pointer-events: auto; }
   #minimap { width: 200px; height: 100px; flex: none; touch-action: none; cursor: pointer; filter: drop-shadow(0 0 2px #e8c878); }
   #build { flex: 1; min-width: 0; padding: 4px; }
@@ -32,9 +46,13 @@
   #tabs { margin-bottom: 4px; }
   #tabs button { min-height: 32px; }
   .row[hidden], #minimap[hidden] { display: none; }
-  #popup { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); width: min(430px, calc(100% - 12px)); max-height: 55%; overflow-y: auto; padding: 10px; }
+  #popup { position: fixed; left: 50%; bottom: calc(var(--hud, 140px) + 14px); transform: translateX(-50%); width: min(470px, calc(100% - 24px)); max-height: 55%; overflow-y: auto; padding: 10px; }
   #popup[hidden] { display: none; }
-  #popup header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+  #popup header { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  #popup header h2 { flex: 1; }
+  #popup header .art { width: 72px; height: 72px; margin: -8px 0; }
+  #popup .grid button { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  #popup .grid .art { width: 68px; height: 68px; }
   #popup h2 { font: 18px Georgia, serif; color: #f0cd7a; }
   #popup header button { min-width: 44px; }
   #popup p { margin-bottom: 6px; }
@@ -49,17 +67,19 @@
   #realm { padding: 6px 10px; flex: none; display: grid; grid-template-columns: auto auto; gap: 2px 10px; }
   #realm b { text-align: right; }
   .good { color: #8fe36a; } .bad { color: #ff7a5c; }
-  button { flex: none; min-width: 66px; min-height: 44px; padding: 4px 8px; background: linear-gradient(#5a4630, #35291b); color: inherit; border: 1px solid #8b7243; border-radius: 4px; font: inherit; cursor: pointer; }
-  button:hover { filter: brightness(1.2); }
+  /* assi di legno scuro; quella scelta è accesa dalla brace */
+  button { flex: none; min-width: 66px; min-height: 44px; padding: 4px 8px; background: linear-gradient(#6b5237b8, #2b1f13d0), url(/src/menu/corteccia.webp) 0 0 / 120px; color: inherit; border: 1px solid #1a120a; border-radius: 9px 7px 10px 6px / 7px 10px 6px 9px; box-shadow: inset 0 1px 0 #d9b98038, inset 0 0 0 1px #8b724355, 0 1px 3px #000a; font: inherit; text-shadow: 0 1px 2px #000c; cursor: pointer; }
+  button:hover { box-shadow: inset 0 1px 0 #ffd9a050, inset 0 0 0 1px #d98b3a99, inset 0 -8px 16px #e0621a30, 0 1px 3px #000a; }
   button small { display: block; font-size: 10px; opacity: .7; }
-  button.on { background: linear-gradient(#b07a2c, #7a4d18); border-color: #ffe0a0; }
+  button.on { background: linear-gradient(#8a4a18b0, #c4561480), url(/src/menu/corteccia.webp) 0 0 / 120px; box-shadow: inset 0 0 0 1px #ffb65c, inset 0 -10px 18px #ff7a1e70, 0 0 10px #ff7a1e60; }
   button.hint { animation: hint 1s infinite alternate; }
   @keyframes hint { to { box-shadow: 0 0 0 3px #ffe66d; filter: brightness(1.35); } }
-  #toast { position: fixed; bottom: 140px; width: 100%; text-align: center; text-shadow: 0 1px 3px #000; pointer-events: none; }
+  #toast { position: fixed; bottom: calc(var(--hud, 130px) + 12px); width: 100%; text-align: center; text-shadow: 0 1px 3px #000; pointer-events: none; }
   #end, #overlay { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 16px; align-items: center; justify-content: center; background: #000c; font-size: 24px; }
-  #overlay { background: #0009; font-size: 14px; padding: 12px; }
-  #card { display: flex; flex-direction: column; gap: 8px; width: min(360px, 100%); max-height: 100%; overflow-y: auto; padding: 18px; text-align: center; }
-  #card h1 { font: 28px Georgia, serif; color: #f0cd7a; letter-spacing: 1px; margin-bottom: 6px; }
+  #overlay { background: #0009; font-size: 14px; padding: 24px 22px; }
+  #card { display: flex; flex-direction: column; gap: 8px; width: min(400px, 100%); max-height: 100%; overflow-y: auto; padding: 16px 14px; text-align: center; }
+  #card h1 { font: 28px Georgia, serif; color: #f0cd7a; letter-spacing: 1px; margin-bottom: 2px; text-shadow: 0 2px 4px #000, 0 0 18px #ff7a1e55; }
+  #card h1::after { content: ''; display: block; aspect-ratio: 1200 / 290; margin: -6px auto -4px; max-width: 340px; background: url(/src/menu/fregio.webp) center / contain no-repeat; filter: drop-shadow(0 3px 4px #000a); }
   #card button { min-height: 48px; }
   #card h2 { font: 15px Georgia, serif; color: #cbb27a; margin-top: 4px; text-align: left; }
   #card p { text-align: left; line-height: 1.4; }
@@ -83,15 +103,14 @@
   .replay .grid { stroke: #ffffff18; } .replay polyline { fill: none; stroke-width: 2; stroke-linejoin: round; } .replay .cursor { stroke: #f4e7c3; stroke-opacity: .6; }
   #again[hidden] { display: none; }
   #end[hidden], #overlay[hidden] { display: none; }
-  #tutorial { position: fixed; left: 6px; top: 64px; width: min(300px, calc(100% - 12px)); padding: 10px; line-height: 1.4; }
+  #tutorial { position: fixed; left: 12px; top: calc(var(--stats, 64px) + 10px); width: min(300px, calc(100% - 12px)); padding: 10px; line-height: 1.4; }
   #tutorial[hidden] { display: none; }
   #tutorial button { margin-top: 6px; min-height: 32px; }
-  #council { position: fixed; left: 6px; top: 110px; width: min(270px, calc(100% - 12px)); max-height: calc(100% - 290px); overflow-y: auto; padding: 8px 10px; line-height: 1.35; }
+  #council { position: fixed; left: 12px; top: calc(var(--stats, 64px) + var(--guide, 0px) + 10px); width: min(280px, calc(100% - 24px)); max-height: calc(100% - var(--stats, 64px) - var(--guide, 0px) - var(--hud, 200px) - 30px); overflow-y: auto; padding: 8px 10px; line-height: 1.35; }
   #council section + section { margin-top: 8px; padding-top: 8px; border-top: 1px solid #8b7243; }
   #council h2 { font: 16px Georgia, serif; color: #f0cd7a; }
   #council p { margin: 3px 0 6px; font-size: 13px; }
   #council button { width: 100%; margin-top: 3px; min-height: 38px; }
-  #tutorial:not([hidden]) ~ #council { top: 215px; }
   .march { width: 100%; flex: none; background: #2a3a2466; border: 1px solid #8b7243; border-radius: 4px; }
   .march .roads { stroke: #cbb27a88; stroke-width: 2; stroke-dasharray: 5 4; }
   .march text { fill: #f4e7c3; font-size: 12px; text-anchor: middle; pointer-events: none; }
@@ -107,27 +126,30 @@
   body.editing #editor { display: block; }
   body.editing #top, body.editing #hud, body.editing #popup, body.editing #lord { display: none; }
   body.editing #toast { bottom: 130px; }
-  #army { position: fixed; right: 6px; top: calc(62px + env(safe-area-inset-top)); width: 184px; max-height: calc(100% - 250px); overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 3px; }
+  #army { position: fixed; right: 12px; top: calc(74px + env(safe-area-inset-top)); width: 206px; max-height: calc(100% - 270px); overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 3px; }
   #army[hidden], #army.away, #boxmode[hidden] { display: none; }
   #army header { display: flex; align-items: center; justify-content: space-between; gap: 6px; font: 15px Georgia, serif; color: #f0cd7a; }
   #army h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: #cbb27a; margin-top: 2px; }
   #army button { flex: none; min-height: 30px; min-width: 0; padding: 2px 6px; font-size: 12px; }
-  #army button[data-kind] { position: relative; display: flex; justify-content: space-between; padding-bottom: 6px; }
+  #army button[data-kind] { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-bottom: 6px; }
+  #army button[data-kind] .art { width: 34px; height: 34px; margin: -2px 0; }
+  #army button[data-kind] .art + span { flex: 1; text-align: left; }
   #army button[data-kind] i { position: absolute; left: 4px; bottom: 2px; height: 3px; max-width: calc(100% - 8px); background: #7bbf4a; }
   #army .pair, #army .groups { display: flex; gap: 3px; flex: none; }
   #army .pair button, #army .groups button { flex: 1; font-size: 11px; padding: 2px; }
   /* al tocco: barra in basso al posto dei pulsanti per costruire */
-  #army.mini { width: auto; max-width: 120px; top: auto; bottom: 270px; padding: 4px; }
+  #army.mini { width: auto; max-width: 120px; top: auto; bottom: calc(var(--hud, 260px) + 8px); padding: 4px; }
   #army.mini .groups { flex-direction: column; } #army.mini .groups button { min-width: 48px; min-height: 44px; }
-  #army.bar { left: 6px; right: 6px; top: auto; bottom: calc(6px + env(safe-area-inset-bottom)); width: auto; max-width: 620px; margin: 0 auto; max-height: none; gap: 6px; padding: 6px; }
+  #army.bar { left: 10px; right: 10px; top: auto; bottom: calc(10px + env(safe-area-inset-bottom)); width: auto; max-width: 620px; margin: 0 auto; max-height: none; gap: 6px; padding: 6px; }
   #army.bar .chips { display: flex; gap: 4px; overflow-x: auto; align-items: center; } #army.bar .chips b { min-width: 28px; text-align: center; color: #f0cd7a; font-size: 16px; }
   #army.bar .chips button { min-height: 40px; white-space: nowrap; padding: 4px 10px 8px; }
   #army.bar .orders { display: grid; grid-template-columns: repeat(auto-fit, minmax(82px, 1fr)); gap: 5px; }
   #army.bar .orders button { min-height: 48px; font-size: 14px; }
   body.commanding #build { display: none; }
-  body.commanding #hud { bottom: calc(172px + env(safe-area-inset-bottom)); }
-  body.commanding #toast { bottom: 280px; }
-  #undo { position: fixed; right: 6px; bottom: 170px; min-height: 44px; border-color: #ffe0a0; }
+  body.commanding #hud { bottom: calc(184px + env(safe-area-inset-bottom)); }
+  body.commanding #toast { bottom: 290px; }
+  body.commanding #boxmode { bottom: 290px; }
+  #undo { position: fixed; right: 10px; bottom: calc(var(--hud, 160px) + 10px); min-height: 44px; border-color: #ffe0a0; }
   body.placing #undo { bottom: 118px; }
   #alarm { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); min-height: 36px; border-color: #ff6a50; background: linear-gradient(#9a2a1c, #5a150d); }
   #alarm[hidden] { display: none; }
@@ -141,28 +163,34 @@
   /* mentre si posa col dito i pannelli lasciano spazio alla mappa */
   body.placing #hud, body.placing #army, body.placing #council, body.placing #boxmode { display: none; }
   body.placing #toast { bottom: 130px; }
-  #boxmode { position: fixed; left: 6px; bottom: 270px; min-height: 40px; }
+  #boxmode { position: fixed; left: 10px; bottom: calc(var(--hud, 260px) + 10px); min-height: 40px; }
   @media (max-width: 700px) {
-    #army:not(.bar, .mini) { top: 58px; width: 138px; max-height: calc(100% - 300px); gap: 2px; padding: 4px; }
+    .panel, #stats { --w: 18px; }
+    #popup, #tutorial, #council, #placing, #lord { --w: 24px; }
+    #card.panel { --w: 38px; }
+    .art { width: 42px; height: 42px; }
+    .row button { min-width: 74px; font-size: 12px; padding: 2px 5px 4px; }
+    #army:not(.bar, .mini) { top: 58px; width: 150px; max-height: calc(100% - 300px); gap: 2px; padding: 4px; }
     #army:not(.bar, .mini) button { min-height: 26px; font-size: 11px; }
     #army .pair { flex-wrap: wrap; }
     #army .pair button { flex: 1 0 44%; }
-    #tutorial { top: 100px; font-size: 12px; width: min(230px, 62%); }
-    #stats { font-size: 11px; }
+    #tutorial {  font-size: 12px; width: min(230px, 62%); }
+    #stats { font-size: 11px; padding: 2px 5px; gap: 1px 8px; }
+    #stats .ico { width: 14px; height: 14px; }
+    #stats .qty .ico { margin-right: 2px; }
+    #top { gap: 12px; }
+    #menu button { padding: 4px 6px; }
     #menu button { min-width: 44px; font-size: 12px; }
     #hud { flex-wrap: wrap; }
     #minimap { width: 120px; height: 60px; }
     #realm { margin-left: auto; font-size: 11px; }
     #build { flex: 1 1 100%; order: 3; }
-    #tabs button { flex: 1 0 auto; min-width: 0; padding: 4px 3px; font-size: 11px; }
-    #toast { bottom: 200px; }
-    #undo { bottom: 232px; }
+    #tabs button.pictured { flex: 1 0 auto; flex-direction: column; justify-content: center; gap: 0; min-width: 46px; padding: 1px 3px 3px; }
+    #tabs .art { width: 26px; height: 26px; }
     #alarm { left: auto; right: 6px; top: 58px; transform: none; }
     #lord { top: 96px; font-size: 13px; }
     #tabs button { font-size: 10px; }
-    #popup { bottom: 210px; }
-    #council { top: 142px; width: min(215px, 58%); max-height: calc(100% - 370px); font-size: 12px; }
-    #tutorial:not([hidden]) ~ #council { top: 205px; max-height: calc(100% - 430px); }
+    #council { width: min(230px, 62%); font-size: 12px; }
   }
 </style>
 </head>

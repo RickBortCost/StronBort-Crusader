@@ -1,5 +1,6 @@
 /** Riquadro a destra: chi è selezionato, ordini e gruppi. */
 import { SIEGE, UNITS, UKind } from './data'
+import { art } from './miniature'
 import { rankOf, Game, Formation, Stance } from './game'
 
 export const GROUPS = 5
@@ -36,7 +37,7 @@ export function armyPanel(el: HTMLElement, a: Army, g: Game, me: number, touch =
     const rows = [...kinds].filter(([k]) => !!UNITS[k].machine === machine)
     if (!rows.length) return ''
     return `<h3>${title} · ${rows.reduce((n, [, v]) => n + v.n, 0)}</h3>` + rows.map(([k, v]) =>
-      `<button data-kind="${k}" title="Tieni selezionati solo questi"><span>${UNITS[k].name}${v.vets ? ` ★${v.vets}` : ''}</span><b>×${v.n}</b>` +
+      `<button data-kind="${k}" title="Tieni selezionati solo questi">${art(k)}<span>${UNITS[k].name}${v.vets ? ` ★${v.vets}` : ''}</span><b>×${v.n}</b>` +
       `<i style="width:${Math.max(4, Math.round(v.hp / v.n * 100))}%"></i></button>`).join('')
   }
   const on = (yes: boolean) => yes ? ' class="on"' : ''
@@ -46,7 +47,7 @@ export function armyPanel(el: HTMLElement, a: Army, g: Game, me: number, touch =
   let html: string
   if (touch && picked.length) {
     const next = FORMS[(FORMS.findIndex(([f]) => f === a.formation) + 1) % FORMS.length][0]
-    html = `<div class="chips"><b>${picked.length}</b>${[...kinds].map(([k, v]) => `<button data-kind="${k}">${UNITS[k].name} ×${v.n}<i style="width:${Math.max(4, Math.round(v.hp / v.n * 100))}%"></i></button>`).join('')}` +
+    html = `<div class="chips"><b>${picked.length}</b>${[...kinds].map(([k, v]) => `<button data-kind="${k}">${art(k)}${UNITS[k].name} ×${v.n}<i style="width:${Math.max(4, Math.round(v.hp / v.n * 100))}%"></i></button>`).join('')}` +
       a.groups.map((s, i) => s.size ? `<button data-group="${i}">Gruppo ${i + 1}</button>` : '').join('') + `</div><div class="orders">` +
       `<button data-do="attacca"${on(a.stance === 'attacca')}>Attacca</button><button data-do="stop">Ferma</button><button data-do="pattuglia"${on(a.stance === 'pattuglia')}>Pattuglia</button>${circle}` +
       `<button data-form="${next}">${FORMS.find(([f]) => f === a.formation)![1]}<small>formazione</small></button><button data-do="save">Gruppo<small>crea</small></button><button data-do="none">✕<small>lascia</small></button></div>`

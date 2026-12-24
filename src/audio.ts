@@ -1,0 +1,111 @@
+/** Musica, effetti e voci, tutti sintetizzati nel browser: nessun file da scaricare. */
+import { settings } from './settings'
+
+let ac: AudioContext | null = null
+let musicOut: GainNode, sfxOut: GainNode, noiseBuffer: AudioBuffer
+
+/** I browser fanno partire l'audio solo dopo un gesto del giocatore. */
+export function unlock() {
+  if (ac) { if (ac.state === 'suspended') void ac.resume(); return }
+  if (typeof AudioContext === 'undefined') return
+  ac = new AudioContext()
+  const master = ac.createDynamicsCompressor()
+  master.connect(ac.destination)
+  musicOut = ac.createGain(); musicOut.gain.value = .22; musicOut.connect(master)
+  sfxOut = ac.createGain(); sfxOut.gain.value = .5; sfxOut.connect(master)
+  noiseBuffer = ac.createBuffer(1, ac.sampleRate, ac.sampleRate)
+  const d = noiseBuffer.getChannelData(0)
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
+  setInterval(schedule, 250)
+  document.addEventListener('visibilitychange', () => void (document.hidden ? ac!.suspend() : ac!.resume()))
+}
+
+function tone(out: GainNode, freq: number, at: number, length: number, volume: number, type: OscillatorType = 'triangle', slide = 1, attack = .01) {
+  const o = ac!.createOscillator(), g = ac!.createGain()
+  o.type = type
+  o.frequency.setValueAtTime(freq, at)
+  if (slide !== 1) o.frequency.exponentialRampToValueAtTime(freq * slide, at + length)
+  g.gain.setValueAtTime(0, at)
+  g.gain.linearRampToValueAtTime(volume, at + attack)
+  g.gain.exponentialRampToValueAtTime(.001, at + length)
+  o.connect(g).connect(out)
+  o.start(at); o.stop(at + length + .05)
+}
+
+function noise(at: number, length: number, volume: number, freq: number, q = 1, slide = 1) {
+  const src = ac!.createBufferSource(), f = ac!.createBiquadFilter(), g = ac!.createGain()
+  src.buffer = noiseBuffer
+  f.type = 'bandpass'; f.Q.value = q
+  f.frequency.setValueAtTime(freq, at)
+  if (slide !== 1) f.frequency.exponentialRampToValueAtTime(freq * slide, at + length)
+  g.gain.setValueAtTime(volume, at)
+  g.gain.exponentialRampToValueAtTime(.001, at + length)
+  src.connect(f).connect(g).connect(sfxOut)
+  src.start(at, Math.random() * .3); src.stop(at + length)
+}
+
+export type Sound = 'click' | 'build' | 'arrow' | 'sword' | 'stone' | 'crumble' | 'horn' | 'coin' | 'recruit' | 'win' | 'lose'
+const last: Partial<Record<Sound, number>> = {}
+
+export function play(name: Sound) {
+  if (!ac || !settings.sfx) return
+  const t = ac.currentTime
+  // in battaglia gli stessi suoni non si accavallano all'infinito
+  if (t - (last[name] ?? -1) < (name === 'sword' || name === 'arrow' ? .12 : .06)) return
+  last[name] = t
+  const v = () => .9 + Math.random() * .2
+  switch (name) {
+    case 'click': tone(sfxOut, 660, t, .05, .15, 'square'); break
+    case 'build': for (const d of [0, .14, .27]) { noise(t + d, .08, .5, 700 * v(), 3); tone(sfxOut, 150 * v(), t + d, .09, .3) } break
+    case 'arrow': noise(t, .18, .25, 2600 * v(), 6, .4); break
+    case 'sword': tone(sfxOut, 1900 * v(), t, .12, .1, 'square', .7); tone(sfxOut, 2870 * v(), t, .09, .07, 'sawtooth'); noise(t, .05, .25, 4000, 2); break
+    case 'stone': noise(t, .5, .5, 240, 1, .4); tone(sfxOut, 70, t, .4, .45, 'sine', .5); break
+    case 'crumble': noise(t, 1.1, .8, 420, .7, .2); tone(sfxOut, 55, t, .8, .4, 'sine', .6); break
+    case 'horn': for (const [d, f] of [[0, 146.8], [.35, 196], [.7, 146.8]]) { tone(sfxOut, f, t + d, .55, .22, 'sawtooth', 1, .08); tone(sfxOut, f * 1.005, t + d, .55, .16, 'sawtooth', 1, .08) } break
+    case 'coin': tone(sfxOut, 1319, t, .12, .2); tone(sfxOut, 1976, t + .07, .25, .2); break
+    case 'recruit': tone(sfxOut, 392, t, .12, .2, 'square'); tone(sfxOut, 523, t + .1, .2, .2, 'square'); break
+    case 'win': [523, 659, 784, 1047].forEach((f, i) => tone(sfxOut, f, t + i * .18, .6, .25)); break
+    case 'lose': [392, 349, 311, 233].forEach((f, i) => tone(sfxOut, f, t + i * .28, .8, .25, 'sawtooth')); break
+  }
+}
+
+// --- musica: un liuto su bordone, in modo dorico, composto mentre suona ---
+const SCALE = [0, 2, 3, 5, 7, 9, 10, 12, 14, 15, 17]
+const CHORDS = [0, 0, 3, -2, 0, 4, 3, -2]
+const hz = (semi: number) => 146.83 * 2 ** (semi / 12)
+let next = 0, bar = 0, degree = 4
+
+function schedule() {
+  if (!ac || !settings.music || ac.state !== 'running') return
+  next = Math.max(next, ac.currentTime + .1)
+  while (next < ac.currentTime + 1) {
+    const root = CHORDS[bar % CHORDS.length]
+    // bordone
+    tone(musicOut, hz(root - 12), next, 2.4, .16, 'sine', 1, .5)
+    tone(musicOut, hz(root - 5), next, 2.4, .09, 'sine', 1, .6)
+    for (let i = 0; i < 6; i++) {
+      const at = next + i * .4
+      if (i % 3 === 0) tone(musicOut, hz(root), at, .9, .22)
+      // la melodia cammina per gradi vicini, con qualche pausa
+      if (bar % 16 >= 2 && Math.random() < .72) {
+        degree = Math.max(0, Math.min(SCALE.length - 1, degree + Math.round(Math.random() * 4 - 2)))
+        tone(musicOut, hz(SCALE[degree] + (i === 0 ? root : 0)), at, .7, .2)
+        tone(musicOut, hz(SCALE[degree] + 12), at, .25, .04)
+      }
+    }
+    next += 2.4
+    bar++
+  }
+}
+
+/** La battuta di un signore, con la voce di sistema italiana (se c'è). */
+export function speak(text: string, pitch: number) {
+  if (!settings.voices || typeof speechSynthesis === 'undefined') return
+  const u = new SpeechSynthesisUtterance(text)
+  u.lang = 'it-IT'
+  u.voice = speechSynthesis.getVoices().find(v => v.lang.startsWith('it')) ?? null
+  u.pitch = pitch
+  u.rate = .95
+  speechSynthesis.cancel()
+  speechSynthesis.speak(u)
+}

@@ -1,6 +1,14 @@
 import { BUILDINGS, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, LORDS, LordId, MISSIONS, RESOURCES, PRICES, LOT, BKind, UKind, Cost, Res } from './data'
-import { Building, Command, Game, KEEPS, Mode, State } from './game'
-import { Camera, draw, HEIGHT, toTile, toWorld, unitSpot } from './render'
+import { Building, Command, Game, KEEPS, Mode, State, Terrain, onGrid } from './game'
+import { createGL } from './glcanvas'
+import { settings, saveSettings } from './settings'
+import { play, speak, unlock } from './audio'
+import { PRESETS, presetTerrain, encode, decode as decodeMap, customMaps, storeMaps, clearKeeps, isMap } from './maps'
+import { startTutorial, stopTutorial, tutorial, tutorialMoved } from './tutorial'
+import { SLOTS, readSlot, writeSlot, restore, download, upload } from './saves'
+import type { FromSim, ToSim } from './sim.worker'
+import { idx, inside } from './path'
+import { Camera, draw, effects, HEIGHT, toMap, toTile, toWorld, unitSpot } from './render'
 import { drawMinimap, minimapToWorld } from './minimap'
 import { icon, Icon } from './icons'
 import { Link, lanLink, rtcHost, rtcJoin, roomCode } from './net'
@@ -12,7 +20,11 @@ function unlocked() {
   try { return Number(localStorage.getItem(CAMPAIGN)) || 0 } catch { return 0 }
 }
 const canvas = document.querySelector<HTMLCanvasElement>('#world')!
-const ctx = canvas.getContext('2d')!
+// con la qualità alta si disegna in WebGL; altrimenti, o se manca, con il canvas normale
+const ctx = (settings.quality === 'alta' && createGL(canvas)) || canvas.getContext('2d', { alpha: false })!
+const coarse = matchMedia('(pointer: coarse)').matches
+effects.citizens = effects.ambience = settings.quality === 'alta'
+effects.weather = settings.quality === 'alta' && !coarse
 const $ = (id: string) => document.getElementById(id)!
 
 const saved = load()
@@ -20,7 +32,7 @@ let game = saved ?? new Game()
 let hasGame = !!saved && !saved.s.over
 let speed = 1
 /** Menu aperto: il gioco è fermo. */
-type Screen = 'titolo' | 'campagna' | 'difficolta' | 'pausa' | 'aiuto' | 'opzioni' | 'rapporto' |
+type Screen = 'titolo' | 'campagna' | 'salvataggi' | 'difficolta' | 'pausa' | 'aiuto' | 'opzioni' | 'rapporto' |
   'multi' | 'ospita' | 'partecipa' | 'attesa' | 'persa' | null
 let screen = 'titolo' as Screen
 let back = null as Screen
@@ -33,6 +45,8 @@ let focus: number | null = null
 let newMode: Mode = 'conquista'
 /** Terreno della prossima partita. */
 let desert = false
+/** Mappa della prossima partita: id di una predefinita, oppure "tua:nome". */
+let mapChoice = 'pianura'
 let paused = false
 let showMap = true
 const cam: Camera = { x: 0, y: 0, zoom: innerWidth < 700 ? 0.85 : 1.2 }
@@ -41,8 +55,7 @@ function load(): Game | null {
   try {
     const raw = localStorage.getItem(SAVE)
     const state = raw ? JSON.parse(raw) : null
-    // i salvataggi della mappa piccola non si possono più caricare
-    return state?.v === 2 ? new Game(state) : null
+    return state?.v === 2 || state?.v === 3 ? new Game(state) : null
   } catch { return null }
 }
 // --- multigiocatore ---
@@ -66,9 +79,37 @@ function sendState() {
   if (net?.role === 'host' && net.peer) net.link.send({ t: 'state', s: game.s, shots: game.shots, paused })
 }
 
-/** Ogni azione del giocatore passa da qui: locale, oppure spedita all'host. */
+// --- simulazione a parte, per le partite in solitaria ---
+function createSim() {
+  try {
+    const w = new Worker(new URL('./sim.worker.ts', import.meta.url), { type: 'module' })
+    w.onerror = () => { sim = null }
+    w.onmessage = (e: MessageEvent<FromSim>) => {
+      const m = e.data
+      if (m.t === 'msg') return toast(m.text)
+      // gli stati di una partita ormai lasciata si ignorano
+      if (m.gen !== generation || net || game !== mirrored) return
+      game.apply(m.s)
+      game.shots = m.shots
+    }
+    return w
+  } catch { return null }
+}
+let sim: Worker | null = createSim()
+let mirrored: Game | null = null, generation = 0
+const toSim = (m: ToSim) => sim?.postMessage(m)
+function syncSim() {
+  if (!sim || mirrored === game) return
+  mirrored = game
+  toSim({ t: 'init', gen: ++generation, s: game.s })
+}
+
+/** Ogni azione del giocatore passa da qui: locale, al worker, oppure spedita all'host. */
 function act(c: Command, quiet = false) {
+  if (!quiet && c.k === 'trade') play('coin')
+  if (!quiet && c.k === 'recruit') play('recruit')
   if (net?.role === 'client') return net.link.send({ t: 'cmd', cmd: c })
+  if (!net && sim) { syncSim(); return toSim({ t: 'cmd', p: me(), cmd: c, quiet }) }
   const err = game.command(me(), c)
   if (err && !quiet) toast(err)
 }
@@ -178,7 +219,7 @@ async function connect(role: 'host' | 'client') {
 }
 
 function save() {
-  if (!hasGame || net) return
+  if (!hasGame || net || editor) return
   try { localStorage.setItem(SAVE, JSON.stringify(game.s)) } catch { /* archivio non disponibile */ }
 }
 
@@ -277,12 +318,14 @@ function fillPopup(b: Building) {
     return btn
   }
   add(popup.querySelector('header')!, '✕', () => focus = null).setAttribute('aria-label', 'Chiudi')
+  const cur = () => focused() ?? b
+  const bx = Math.floor(b.x), by = Math.floor(b.y)
   const text = (value: () => string) => {
     const p = document.createElement('p')
     popup.append(p)
     popupLive.push(() => p.textContent = value())
   }
-  text(() => `Resistenza ${Math.ceil(b.hp)}/${d.hp}`)
+  text(() => `Resistenza ${Math.ceil(cur().hp)}/${d.hp}`)
   if (!mine) return
   const grid = document.createElement('div')
   grid.className = 'grid'
@@ -302,7 +345,7 @@ function fillPopup(b: Building) {
     case 'campo':
       text(() => `Soldati: ${game.soldiers(me()).length}. Le reclute si schierano qui.`)
       add(grid, 'Adunata<small>tutto l’esercito qui</small>', () =>
-        act({ k: 'order', ids: game.soldiers(me()).map(u => u.id), x: b.x + 2, y: b.y + 2 }))
+        act({ k: 'order', ids: game.soldiers(me()).map(u => u.id), x: bx + 2, y: by + 2 }))
       add(grid, 'Seleziona<small>tutto l’esercito</small>', () => { selectArmy(); focus = null })
       break
     case 'rocca':
@@ -315,7 +358,7 @@ function fillPopup(b: Building) {
       })
       break
     case 'taverna':
-      text(() => `${b.active ? 'Aperta' : 'Chiusa: serve un abitante libero e del pane'} · +8 animo, consuma pane`)
+      text(() => `${cur().active ? 'Aperta' : 'Chiusa: serve un abitante libero e del pane'} · +8 animo, consuma pane`)
       break
     case 'cappella':
       text(() => '+8 animo (al massimo due contano)')
@@ -327,23 +370,23 @@ function fillPopup(b: Building) {
       text(() => '−5 animo, +8% produzione')
       break
     case 'pece':
-      text(() => b.burn === undefined ? 'In agguato: serve un arciere o balestriere a tiro.' : 'In fiamme!')
+      text(() => cur().burn === undefined ? 'In agguato: serve un arciere o balestriere a tiro.' : 'In fiamme!')
       break
     case 'casa':
       text(() => '+6 abitanti')
       break
     case 'mercato':
-      text(() => b.active ? `Lotti da ${LOT}. In alto compri, in basso vendi.` : 'Chiuso: serve un abitante libero.')
+      text(() => cur().active ? `Lotti da ${LOT}. In alto compri, in basso vendi.` : 'Chiuso: serve un abitante libero.')
       for (const sell of [false, true])
         for (const [r, [buy, gain]] of Object.entries(PRICES) as [Res, [number, number]][])
           add(grid, `${sell ? 'Vendi' : 'Compra'} ${icon(r)}<small>${sell ? '+' : '−'}${icon('oro')}${sell ? gain : buy}</small>`,
             () => act({ k: 'trade', res: r, sell }),
-            () => b.active && (sell ? game.s.players[me()].res[r] >= LOT : game.s.players[me()].res.oro >= buy))
+            () => cur().active && (sell ? game.s.players[me()].res[r] >= LOT : game.s.players[me()].res.oro >= buy))
       break
     default:
       if (d.produces) text(() => {
         const stuck = d.needs && game.s.players[me()].res[d.needs.res] < 0.05
-        return `${!b.active ? 'Fermo: mancano abitanti liberi' : stuck ? `Fermo: manca ${d.needs!.res}` : 'Al lavoro'} · ${d.workers} operai · +${d.rate} ${d.produces}/s` +
+        return `${!cur().active ? 'Fermo: mancano abitanti liberi' : stuck ? `Fermo: manca ${d.needs!.res}` : 'Al lavoro'} · ${d.workers} operai · +${d.rate} ${d.produces}/s` +
           (d.needs ? ` (consuma ${d.needs.res})` : '')
       })
       break
@@ -352,11 +395,11 @@ function fillPopup(b: Building) {
       text(() => `Seleziona i soldati e clicca destro (o tocca) qui per farli salire. Lassù: più gittata e riparo.`)
       add(grid, 'Guarnigione<small>manda i selezionati</small>', () => {
         if (!selected.size) return toast('Seleziona prima dei soldati')
-        act({ k: 'order', ids: [...selected], x: b.x, y: b.y })
+        act({ k: 'order', ids: [...selected], x: bx, y: by })
       }, () => selected.size > 0)
       break
   }
-  if (b.kind !== 'rocca') add(grid, 'Demolisci', () => { act({ k: 'demolish', x: b.x, y: b.y }); focus = null })
+  if (b.kind !== 'rocca') add(grid, 'Demolisci', () => { act({ k: 'demolish', x: bx, y: by }); focus = null })
   popup.append(grid)
 }
 
@@ -381,7 +424,8 @@ function show(next: Screen) {
 
 function start(difficulty: Difficulty, lord?: LordId) {
   if (net) leave()
-  game = new Game(undefined, difficulty, newMode, { lord, desert })
+  stopTutorial()
+  game = new Game(undefined, difficulty, newMode, { lord, desert, map: chosenMap() })
   hasGame = true
   setPaused(false)
   selected.clear()
@@ -402,6 +446,8 @@ function startMission(n: number) {
   openTab(0)
   centre()
   save()
+  if (n === 0) startTutorial(game)
+  else stopTutorial()
   show(null)
   toast(m.brief)
 }
@@ -429,6 +475,17 @@ function field(label: string, value: string, readOnly: boolean, onInput?: (v: st
 }
 function choice(text: string, sub: string, next: () => void) {
   menuButton(text, () => { next(); renderMenu() }, sub)
+}
+
+const mapList = () => [...PRESETS.map(p => ({ id: p.id, name: p.name })), ...customMaps().map(m => ({ id: 'tua:' + m.name, name: m.name }))]
+/** La mappa scelta in forma compatta; la pianura è quella di sempre e non serve. */
+function chosenMap(): string | undefined {
+  if (mapChoice === 'pianura') return undefined
+  if (mapChoice.startsWith('tua:')) {
+    const own = customMaps().find(m => 'tua:' + m.name === mapChoice)
+    return own && encode(clearKeeps(decodeMap(own.data), newMode))
+  }
+  return encode(presetTerrain(mapChoice, newMode, desert))
 }
 
 const terrainName = () => desert ? 'deserto: orti solo nelle oasi' : 'prateria'
@@ -509,7 +566,7 @@ function renderMenu() {
   if (!screen) return
   const title = document.createElement('h1')
   title.textContent = {
-    titolo: 'Regni di Brace', campagna: 'Campagna', difficolta: newMode === 'solo' ? 'Scegli il grado' : 'Scegli l’avversario', pausa: 'Pausa',
+    titolo: 'Regni di Brace', campagna: 'Campagna', salvataggi: 'Salvataggi', difficolta: newMode === 'solo' ? 'Scegli il grado' : 'Scegli l’avversario', pausa: 'Pausa',
     aiuto: 'Come si gioca', opzioni: 'Opzioni', rapporto: 'Rapporto del regno',
     multi: 'Multigiocatore', ospita: 'Nuova stanza', partecipa: 'Partecipa', attesa: 'In attesa', persa: 'Collegamento perso',
   }[screen]
@@ -522,8 +579,12 @@ function renderMenu() {
     menuButton('Assedio a ondate', () => { newMode = 'solo'; show('difficolta') }, 'solo difesa')
     // data-solo: pagine che bloccano rete e WebRTC
     if (!('solo' in document.documentElement.dataset)) menuButton('Multigiocatore', () => show('multi'))
+    menuButton('Editor di mappe', () => openEditor())
+    menuButton('Salvataggi', () => { savedFrom = 'titolo'; show('salvataggi') })
     menuButton('Come si gioca', () => show('aiuto'))
     menuButton('Opzioni', () => show('opzioni'))
+  } else if (screen === 'salvataggi') {
+    renderSaves()
   } else if (screen === 'campagna') {
     MISSIONS.forEach((m, i) => {
       if (i <= unlocked()) menuButton(`${i + 1}. ${m.name}`, () => startMission(i), m.brief)
@@ -532,6 +593,8 @@ function renderMenu() {
     menuButton('Indietro', () => show('titolo'))
   } else if (screen === 'difficolta') {
     choice('Terreno', terrainName(), () => desert = !desert)
+    const all = mapList(), now = all.find(m => m.id === mapChoice) ?? all[0]
+    choice('Mappa', now.name, () => mapChoice = all[(all.indexOf(now) + 1) % all.length].id)
     if (newMode === 'solo')
       for (const [k, d] of Object.entries(DIFFICULTY)) menuButton(d.name, () => start(k as Difficulty))
     else
@@ -539,6 +602,7 @@ function renderMenu() {
     menuButton('Indietro', () => show('titolo'))
   } else if (screen === 'pausa') {
     menuButton('Riprendi', () => show(null))
+    if (!net) menuButton('Salvataggi', () => { savedFrom = 'pausa'; show('salvataggi') })
     menuButton('Come si gioca', () => show('aiuto'))
     menuButton('Opzioni', () => show('opzioni'))
     menuButton(net ? 'Abbandona la partita' : 'Menu principale', () => { if (net) leave(); else save(); show('titolo') })
@@ -557,6 +621,16 @@ function renderMenu() {
   } else if (screen === 'opzioni') {
     menuButton('Velocità', () => { speed = speed === 1 ? 2 : speed === 2 ? 0.5 : 1; renderMenu() }, `×${speed}`)
     menuButton('Minimappa', () => { showMap = !showMap; $('minimap').hidden = !showMap; renderMenu() }, showMap ? 'visibile' : 'nascosta')
+    const toggle = (name: string, key: 'music' | 'sfx' | 'voices') =>
+      choice(name, settings[key] ? 'sì' : 'no', () => { settings[key] = !settings[key]; saveSettings() })
+    toggle('Musica', 'music')
+    toggle('Effetti sonori', 'sfx')
+    toggle('Voci dei signori', 'voices')
+    menuButton('Qualità grafica', () => {
+      settings.quality = settings.quality === 'alta' ? 'bassa' : 'alta'
+      saveSettings(); save()
+      location.reload()
+    }, settings.quality === 'alta' ? 'alta (tocca per la bassa)' : 'bassa (tocca per l’alta)')
     menuButton('Indietro', () => show(back))
   } else if (screen !== 'rapporto') {
     renderLobby()
@@ -570,6 +644,128 @@ function renderMenu() {
     menuButton('Tasse', () => { const v = (s.tax + 1) % 4; act({ k: 'tax', v }); s.tax = v; renderMenu() }, TAXES[s.tax])
     menuButton('Chiudi', () => show(null))
   }
+}
+
+// --- salvataggi ---
+let savedFrom: Screen = 'titolo'
+function loadGame(next: Game | null) {
+  if (!next) return toast('Salvataggio non valido')
+  if (net) leave()
+  stopTutorial()
+  game = next
+  hasGame = !next.s.over
+  setPaused(false)
+  selected.clear()
+  centre()
+  save()
+  show(null)
+}
+function renderSaves() {
+  const label = () => `${game.s.mission !== undefined ? MISSIONS[game.s.mission].name : game.s.mode === 'solo' ? 'Assedio' : 'Conquista'} · minuto ${Math.floor(game.s.time / 60)}`
+  for (let n = 1; n <= SLOTS; n++) {
+    const slot = readSlot(n)
+    paragraph(`Casella ${n}: ${slot ? `${slot.label}, ${slot.date}` : 'vuota'}`)
+    if (slot) menuButton(`Carica la casella ${n}`, () => loadGame(restore(slot.state)))
+    if (hasGame) menuButton(`Salva nella casella ${n}`, () => {
+      toast(writeSlot(n, game.s, label()) ? 'Partita salvata' : 'Archivio pieno o non disponibile')
+      renderMenu()
+    })
+  }
+  if (hasGame) menuButton('Esporta su file', () => download('regni-di-brace.json', game.s))
+  menuButton('Importa da file', () => void upload().then(data => { if (data) loadGame(restore(data)) }))
+  menuButton('Indietro', () => show(savedFrom))
+}
+
+// --- editor di mappe ---
+const BRUSHES: [Terrain, string][] = [['erba', 'Erba'], ['acqua', 'Acqua'], ['bosco', 'Bosco'], ['roccia', 'Roccia'], ['oasi', 'Oasi']]
+let editor: { paint: Terrain; size: number; changed: boolean } | null = null
+/** Partita da ritrovare uscendo dall'editor. */
+function openEditor(terrain?: Terrain[]) {
+  if (net) leave()
+  save()
+  stopTutorial()
+  editor = { paint: 'acqua', size: 3, changed: false }
+  showTerrain(terrain ?? presetTerrain('pianura', 'conquista', false))
+  setPaused(false)
+  selected.clear()
+  centre()
+  cam.zoom = .6
+  document.body.classList.add('editing')
+  renderEditor()
+  show(null)
+}
+function showTerrain(t: Terrain[]) {
+  game = new Game(undefined, 'normale', 'conquista', { map: encode(t) })
+}
+function brush(e: PointerEvent) {
+  const [x, y] = tileAt(e), r = editor!.size >> 1
+  for (let j = -r; j <= r; j++)
+    for (let i = -r; i <= r; i++) {
+      if (!inside(x + i, y + j) || game.occ.has(idx(x + i, y + j))) continue
+      game.terrain[idx(x + i, y + j)] = editor!.paint
+      editor!.changed = true
+    }
+}
+/** A fine pennellata si ridipinge il terreno. */
+function endStroke() {
+  if (!editor?.changed) return
+  editor.changed = false
+  showTerrain(game.terrain)
+}
+function closeEditor() {
+  editor = null
+  document.body.classList.remove('editing')
+  const s = load()
+  game = s ?? new Game()
+  hasGame = !!s && !s.s.over
+  cam.zoom = innerWidth < 700 ? 0.85 : 1.2
+  centre()
+  show('titolo')
+}
+function renderEditor() {
+  const panel = $('editor')
+  panel.innerHTML = ''
+  const add = (parent: HTMLElement, text: string, onClick: () => void, on = false) => {
+    const b = document.createElement('button')
+    b.textContent = text
+    b.classList.toggle('on', on)
+    b.onclick = onClick
+    parent.append(b)
+  }
+  const row = () => panel.appendChild(Object.assign(document.createElement('div'), { className: 'row' }))
+  const paints = row()
+  for (const [k, name] of BRUSHES) add(paints, name, () => { editor!.paint = k; renderEditor() }, editor!.paint === k)
+  add(paints, `Pennello ${editor!.size}`, () => { editor!.size = editor!.size === 1 ? 3 : editor!.size === 3 ? 7 : 1; renderEditor() })
+  const files = row()
+  const name = document.createElement('input')
+  name.placeholder = 'Nome della mappa'
+  name.maxLength = 24
+  name.value = mapChoice.startsWith('tua:') ? mapChoice.slice(4) : ''
+  files.append(name)
+  add(files, 'Salva', () => {
+    const title = name.value.trim()
+    if (!title) return toast('Dai un nome alla mappa')
+    const list = customMaps().filter(m => m.name !== title)
+    list.push({ name: title, data: encode(game.terrain) })
+    mapChoice = 'tua:' + title
+    toast(storeMaps(list) ? 'Mappa salvata: la trovi in “Mappa” a inizio partita' : 'Archivio non disponibile')
+  })
+  add(files, 'Apri…', () => {
+    const all = mapList(), at = all.findIndex(m => m.id === mapChoice)
+    const next = all[(at + 1) % all.length]
+    mapChoice = next.id
+    const own = customMaps().find(m => 'tua:' + m.name === next.id)
+    showTerrain(own ? decodeMap(own.data) : presetTerrain(next.id, 'conquista', false))
+    renderEditor()
+    toast(next.name)
+  })
+  add(files, 'Esporta', () => download('mappa.json', { name: name.value.trim() || 'mappa', data: encode(game.terrain) }))
+  add(files, 'Importa', () => void upload().then(file => {
+    const data = (file as { data?: unknown } | null)?.data
+    if (!editor || !isMap(data)) return toast('File non valido')
+    showTerrain(clearKeeps(decodeMap(data), 'conquista'))
+  }))
+  add(files, 'Esci', closeEditor)
 }
 
 button('menu', 'Rapporto', '', () => show('rapporto'))
@@ -586,6 +782,7 @@ $('again').onclick = () => {
   } else if (!net) { newMode = game.s.mode; hasGame = false; game = new Game(); show('difficolta') }
 }
 
+$('skip').onclick = () => { stopTutorial(); $('tutorial').hidden = true }
 $('next').onclick = () => startMission(game.s.mission! + 1)
 
 const mini = $('minimap') as HTMLCanvasElement
@@ -631,15 +828,21 @@ function unitAt(e: PointerEvent) {
   })
 }
 
-/** Casella d'angolo tale che l'edificio sia centrato sul puntatore. */
+/** Angolo tale che l'edificio sia centrato sul puntatore: a mezza casella, tranne mura e affini. */
 function anchor(kind: BKind, [x, y]: [number, number]): [number, number] {
-  const o = BUILDINGS[kind].size >> 1
-  return [x - o, y - o]
+  if (onGrid(kind)) {
+    const o = BUILDINGS[kind].size >> 1
+    return [Math.round(x) - o, Math.round(y) - o]
+  }
+  const o = (BUILDINGS[kind].size - 1) / 2
+  return [Math.round((x - o) * 2) / 2, Math.round((y - o) * 2) / 2]
 }
+const mapAt = (e: { clientX: number; clientY: number }) => toMap(cam, innerWidth, innerHeight, e.clientX, e.clientY)
 
 function place(t: [number, number], quiet = false) {
   if (tool === 'demolisci') {
-    if (game.occ.get(t[1] * MAP + t[0])?.owner === me()) act({ k: 'demolish', x: t[0], y: t[1] }, true)
+    const dx = Math.round(t[0]), dy = Math.round(t[1])
+    if (game.occ.get(idx(dx, dy))?.owner === me()) act({ k: 'demolish', x: dx, y: dy }, true)
     return
   }
   if (!tool) return
@@ -654,13 +857,13 @@ function command(e: PointerEvent) {
   if (!selected.size) return
   const b = buildingAt(e)
   // sull'edificio conta il suo volume; altrimenti la casella a terra
-  const [x, y] = b && b.kind !== 'campo' ? [b.x, b.y] : tileAt(e)
+  const [x, y] = b && b.kind !== 'campo' ? [Math.floor(b.x), Math.floor(b.y)] : tileAt(e)
   act({ k: 'order', ids: [...selected], x, y })
   focus = null
 }
 
 function tap(e: PointerEvent) {
-  if (tool) return place(tileAt(e))
+  if (tool) return place(mapAt(e))
   const hit = unitAt(e)
   if (hit) {
     if (!e.shiftKey) selected.clear()
@@ -699,11 +902,12 @@ canvas.onpointerdown = e => {
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, button: e.button, mouse: e.pointerType === 'mouse' })
   if (pointers.size === 1) dragged = false
   else dragged = true
+  if (editor && e.button === 0 && pointers.size === 1) brush(e)
 }
 
 canvas.onpointermove = e => {
   const p = pointers.get(e.pointerId)
-  if (tool) hover = tileAt(e)
+  if (tool) hover = mapAt(e)
   else canvas.style.cursor = unitAt(e) || buildingAt(e) ? 'pointer' : 'default'
   if (!p) return
   const before = [...pointers.values()].map(q => ({ x: q.x, y: q.y }))
@@ -717,10 +921,11 @@ canvas.onpointermove = e => {
     cam.x -= dx / 2 / cam.zoom; cam.y -= dy / 2 / cam.zoom
     return
   }
+  if (editor && p.button === 0) return brush(e)
   if (!dragged && Math.hypot(p.x - p.sx, p.y - p.sy) < 8) return
   if (painting() && p.button === 0) {
-    if (!dragged) place(toTile(cam, innerWidth, innerHeight, p.sx, p.sy), true)
-    place(tileAt(e), true)
+    if (!dragged) place(toMap(cam, innerWidth, innerHeight, p.sx, p.sy), true)
+    place(mapAt(e), true)
   } else if (boxing(p)) {
     const box = $('box')
     box.hidden = false
@@ -737,6 +942,7 @@ canvas.onpointerup = e => {
   pointers.delete(e.pointerId)
   $('box').hidden = true
   if (!p) return
+  if (editor) { if (p.button === 0) endStroke(); return }
   if (dragged) {
     if (boxing(p) && !pointers.size) boxSelect(p.sx, p.sy, e.clientX, e.clientY, e.shiftKey)
     return
@@ -754,13 +960,15 @@ canvas.onwheel = e => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1) }
 
 const keys = new Set<string>()
 onkeydown = e => {
+  unlock()
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
   if (screen) {
     if (['multi', 'ospita', 'partecipa', 'attesa', 'persa'].includes(screen)) return
-    if (e.key === 'Escape') show(screen === 'aiuto' || screen === 'opzioni' ? back : screen === 'difficolta' || screen === 'campagna' ? 'titolo' : screen === 'titolo' ? 'titolo' : null)
+    if (e.key === 'Escape') show(screen === 'aiuto' || screen === 'opzioni' ? back : screen === 'difficolta' || screen === 'campagna' || screen === 'salvataggi' ? 'titolo' : screen === 'titolo' ? 'titolo' : null)
     return
   }
   keys.add(e.key)
+  if (editor) return
   if (e.key === 'Escape') {
     if (tool || selected.size || focus !== null) { setTool(null); selected.clear(); focus = null }
     else show('pausa')
@@ -772,13 +980,22 @@ onkeydown = e => {
 onkeyup = e => keys.delete(e.key)
 onblur = () => keys.clear()
 
+/** Sui telefoni si disegnano meno pixel: la differenza si vede poco, la fluidità molto. */
+function pixelRatio() {
+  if (settings.quality === 'bassa') return 1
+  return Math.min(devicePixelRatio, coarse ? 1.5 : 2)
+}
 function resize() {
-  const dpr = Math.min(devicePixelRatio, 2)
+  const dpr = pixelRatio()
   canvas.width = innerWidth * dpr
   canvas.height = innerHeight * dpr
 }
 onresize = resize
 resize()
+addEventListener('pointerdown', e => {
+  unlock()
+  if ((e.target as HTMLElement).closest?.('button')) play('click')
+}, true)
 
 let shownStats = ''
 for (const el of document.querySelectorAll<HTMLElement>('[data-ico]'))
@@ -808,16 +1025,25 @@ function hud() {
   }
   $('next').hidden = !won || s.mission! + 1 >= MISSIONS.length
   if (s.over) $('endstats').textContent = summary()
+  if (s.wave > waveSeen && waveSeen >= 0) play('horn')
+  waveSeen = s.wave
+  if (s.over && !ended) play(s.over === 'vittoria' && (s.winner === undefined || s.winner === game.team(me())) ? 'win' : 'lose')
+  ended = !!s.over
+  const guide = screen || editor || net ? null : tutorial(game)
+  $('tutorial').hidden = !guide
+  if (guide && $('tutorialtext').textContent !== guide) $('tutorialtext').textContent = guide
   if (s.say && s.say.n !== heard) {
     heard = s.say.n
     $('lord').textContent = s.say.text
+    if (s.lord) speak(s.say.text.replace(/^[^«]*«|»$/g, ''), { fango: .7, ferro: 1.3, corvo: .9, visir: 1.1 }[s.lord])
+    if (s.lord && s.say.text.includes(LORDS[s.lord].says.attack)) play('horn')
     $('lord').hidden = false
     clearTimeout(lordTimer)
     lordTimer = window.setTimeout(() => $('lord').hidden = true, 6000)
   } else if (!s.say) { heard = 0; $('lord').hidden = true }
 }
 
-let heard = 0, lordTimer = 0
+let heard = 0, lordTimer = 0, waveSeen = -1, ended = true
 function summary() {
   const s = game.s, mine = s.stats[me()]
   const foes = [...s.players.keys(), -1].filter(p => game.hostile(me(), p)).reduce((n, p) => n + (s.stats[p]?.lost ?? 0), 0)
@@ -837,16 +1063,19 @@ function simulate() {
     return
   }
   // in rete i menu non fermano la partita
-  const running = net ? net.peer && net.started && !paused : !paused && !screen
+  const running = net ? net.peer && net.started && !paused : !paused && !screen && !editor
+  const local = !net && !!sim
+  if (local) { syncSim(); toSim({ t: 'run', running, speed }) }
+  else toSim({ t: 'run', running: false, speed })
   if (running) {
-    for (acc += dt * (net ? 1 : speed); acc >= 0.05; acc -= 0.05) game.tick(0.05)
+    if (!local) for (acc += dt * (net ? 1 : speed); acc >= 0.05; acc -= 0.05) game.tick(0.05)
     if ((saveIn -= dt) <= 0) { save(); saveIn = 5 }
   }
   if (net && (sendIn -= dt) <= 0) { sendState(); sendIn = 1 / 15 }
 }
 setInterval(simulate, 33)
 
-let last = performance.now(), clock = 0
+let last = performance.now(), clock = 0, seen = { x: 0, y: 0 }
 function frame(now: number) {
   const dt = Math.min(0.25, (now - last) / 1000)
   last = now
@@ -855,6 +1084,8 @@ function frame(now: number) {
   if (keys.has('ArrowRight') || keys.has('d')) cam.x += pan
   if (keys.has('ArrowUp') || keys.has('w')) cam.y -= pan
   if (keys.has('ArrowDown') || keys.has('s')) cam.y += pan
+  tutorialMoved(Math.hypot(cam.x - seen.x, cam.y - seen.y))
+  seen = { x: cam.x, y: cam.y }
   cam.x = Math.max(-MAP * 32, Math.min(MAP * 32, cam.x))
   cam.y = Math.max(0, Math.min(MAP * 32, cam.y))
 
@@ -875,3 +1106,6 @@ centre()
 renderMenu()
 addEventListener('pagehide', save)
 requestAnimationFrame(frame)
+
+// installabile e giocabile senza rete (solo nella versione pubblicata)
+if ('serviceWorker' in navigator && location.protocol === 'https:') void navigator.serviceWorker.register('./sw.js').catch(() => {})

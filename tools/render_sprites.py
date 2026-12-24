@@ -11,13 +11,14 @@ from mathutils import Vector, Matrix
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-K = 1.5                           # dettaglio: una casella è larga 128*K px
+K = 1.0                           # una casella è larga 128*K px (2× a schermo)
 PPU = 128 * K / math.sqrt(2)      # pixel per unità
 ELEV = math.radians(30)
 VIEW = Vector((math.cos(ELEV) / math.sqrt(2), -math.cos(ELEV) / math.sqrt(2), math.sin(ELEV)))
 RIGHT = Vector((1, 1, 0)).normalized()
 UP = VIEW.cross(RIGHT).normalized()
 SAMPLES = 28
+HERO = 1.5                        # i soldati hanno più pixel di tutto il resto
 
 # ---------------------------------------------------------------- materiali
 MATS = {}
@@ -114,9 +115,9 @@ def plaster(): return mat('plaster', (214, 196, 160), noise=0.15, scale=7, bump=
 def dark(): return mat('dark', (28, 21, 15), rough=1, noise=0.1)
 def iron(): return mat('iron', (130, 132, 136), rough=0.4, metal=0.9, noise=0.2)
 def steel(): return mat('steel', (200, 204, 210), rough=0.3, metal=0.9, noise=0.1)
-def skin(): return mat('skin', (206, 154, 118), rough=0.6, noise=0.08)
+def skin(i=0): return mat(f'skin{i}', [(206, 154, 118), (188, 132, 96), (224, 174, 138)][i], rough=0.55, noise=0.14, scale=45, bump=0.2)
 def dirt(): return mat('dirt', (108, 82, 54), noise=0.4, scale=9, bump=0.8)
-def cloth(name, c): return mat('cloth' + name, c, rough=0.9, noise=0.2, scale=30, bump=0.2)
+def cloth(name, c): return mat('cloth' + name, c, rough=0.92, noise=0.3, scale=55, bump=0.6)
 
 # ---------------------------------------------------------------- forme
 MESHES = {}
@@ -750,40 +751,174 @@ def m_roccia(seed):
         tuft(random.uniform(-.45, .45), random.uniform(-.45, .45))
 
 # ---------------------------------------------------------------- persone
-def person(kind, pose, phase=0.0, mounted=False):
-    """Figura rivolta verso +x. pose: idle | walk | attack | dead."""
+def capsule(a, b, r, m, r2=None, verts=14):
+    """Arto rastremato e liscio, con le giunture arrotondate."""
+    r2 = r if r2 is None else r2
+    a, b = Vector(a), Vector(b)
+    d = b - a
+    q = d.to_track_quat('Z', 'Y').to_euler()
+    prim('cone', m, tuple((a + b) / 2), (r, r, d.length), tuple(q), smooth=True,
+         vertices=verts, radius1=1, radius2=r2 / r, depth=1, end_fill_type='NOTHING')
+    sphere(*a, r, m)
+    sphere(*b, r2, m)
+
+def cloak(x, z, m, sway):
+    """Mantello che scende dalle spalle, a pieghe."""
+    top = [(x - .085, y, z + .52) for y in (-.09, -.045, 0, .045, .09)]
+    low = [(x - .15 - sway - (.022 if i % 2 else 0), y * 1.45, z + .17) for i, (_, y, _) in enumerate(top)]
+    for i in range(4):
+        poly3([top[i], top[i + 1], low[i + 1], low[i]], m)
+
+def face(head, tone, beard=None, hair=None):
+    x, y, z = head
+    capsule((x - .004, y, z - .085), (x, y, z - .045), .026, skin(tone))          # collo
+    sphere(x, y, z, .06, skin(tone), 1.12)
+    sphere(x + .06, y, z - .006, .012, skin(tone), 1.3)                           # naso
+    for s in (-.022, .022):
+        sphere(x + .053, y + s, z + .011, .0075, dark())
+        rod((x + .056, y + s - .014, z + .026), (x + .056, y + s + .014, z + .028), .0042, mat('brow', (70, 46, 30)))
+        sphere(x - .004, y + s * 2.75, z, .013, skin(tone), 1.4)                  # orecchie
+    rod((x + .055, y - .016, z - .032), (x + .055, y + .016, z - .032), .0035, mat('lips', (140, 80, 68)))
+    if hair:
+        sphere(x - .016, y, z + .014, .062, mat('hair' + hair[0], hair[1], noise=.6, scale=90, bump=1), 1.05)
+    if beard:
+        m = mat('beard' + beard[0], beard[1], noise=.6, scale=90, bump=1)
+        sphere(x + .028, y, z - .047, .034, m, 1.15)
+        rod((x + .058, y - .022, z - .022), (x + .058, y + .022, z - .022), .007, m)
+
+def person(kind, pose, phase=0.0, mounted=False, carry=None):
+    """Figura rivolta verso +x. pose: idle | walk | attack | work."""
     tunic = {'arciere': (58, 98, 60), 'lanciere': (52, 76, 132), 'predone': (142, 44, 32), 'operaio': (130, 100, 70),
              'balestriere': (104, 112, 54), 'picchiere': (40, 108, 124), 'spadaccino': (74, 78, 96), 'cavaliere': (44, 62, 150),
-             'fromboliere': (150, 92, 44), 'incursore': (128, 36, 40), 'bruto': (92, 48, 36)}[kind]
+             'fromboliere': (150, 92, 44), 'incursore': (128, 36, 40), 'bruto': (92, 48, 36),
+             'uomo': (142, 108, 66), 'donna': (132, 66, 58)}[kind]
+    civil = kind in ('uomo', 'donna', 'operaio')
+    armoured = kind in ('spadaccino', 'cavaliere')
     t = cloth(kind, tunic)
+    trim = cloth(kind + 'trim', tuple(min(255, int(c * 1.45)) for c in tunic))
     hose = cloth('hose', (74, 58, 44))
-    leather = mat('leather', (86, 56, 34), rough=.7, noise=.25)
-    mail = mat('mail', (120, 124, 128), rough=.5, metal=.7, noise=.6, scale=60, bump=1)
+    leather = mat('leather', (86, 56, 34), rough=.6, noise=.4, scale=40, bump=.7)
+    boot = mat('boot', (52, 36, 24), rough=.55, noise=.35, scale=30, bump=.6)
+    mail = mat('mail', (126, 130, 136), rough=.42, metal=.75, noise=.7, scale=95, bump=1)
+    tone = random.randrange(3) if civil else 0
     swing = math.sin(phase * math.tau) * .13 if pose == 'walk' else 0.0
     lift = abs(math.cos(phase * math.tau)) * .018 if pose == 'walk' else 0.0
-    lean = (.06 if phase > 0 else -.02) if pose == 'attack' else 0.0
-    for side, s in () if mounted else ((.055, swing), (-.055, -swing)):
-        hip, knee, foot = (0, side, .25 + lift), (s * .55 + .012, side, .14 + lift), (s, side, .03 + max(0, -s) * .2)
-        rod(hip, knee, .043, hose, .034)
-        rod(knee, foot, .034, hose, .027)
-        box(foot[0] + .025, side, foot[2] - .03, .09, .055, .045, leather, bevel=.015)
+    lean = (.06 if phase > 0 else -.02) if pose == 'attack' else .025 if carry in ('legno', 'pietra', 'sacco') else 0.0
+    for side, s in () if mounted else ((.048, swing), (-.048, -swing)):
+        hip, knee, foot = (0, side, .26 + lift), (s * .55 + .016, side, .145 + lift), (s, side, .035 + max(0, -s) * .2)
+        capsule(hip, knee, .044, mail if armoured else hose, .031)
+        capsule(knee, foot, .032, mail if armoured else hose, .021)
+        capsule((foot[0] - .002, side, foot[2] + .045), foot, .029, boot, .027)    # stivale
+        capsule(foot, (foot[0] + .06, side, foot[2] - .008), .024, boot, .019)
+        if armoured:
+            sphere(knee[0] + .012, side, knee[2], .03, steel())
     z = lift
-    rod((0, 0, .22 + z), (lean * .5, 0, .34 + z), .11, t, .085)          # gonnella
-    rod((lean * .5, 0, .33 + z), (lean, 0, .5 + z), .085, t, .095)        # busto
-    rod((lean * .5, 0, .325 + z), (lean * .5, 0, .355 + z), .09, leather, .09)
-    sphere(lean, 0, .5 + z, .092, t, .65)
-    head = (lean + .008, 0, .61 + z)
-    sphere(*head, .064, skin())
-    for s in (-.022, .022):
-        sphere(head[0] + .058, s, head[2] + .008, .008, dark())
-    sh_r, sh_l = (lean, -.11, .49 + z), (lean, .11, .49 + z)
+    skirt = .16 if kind == 'donna' else .105
+    capsule((0, 0, .325 + z), (lean * .2, 0, (.1 if kind == 'donna' else .225) + z), .07, t, skirt)
+    for k in range(9):                                                            # pieghe e orlo
+        a = k * math.tau / 9 + .3
+        low = .1 if kind == 'donna' else .225
+        rod((math.cos(a) * .072, math.sin(a) * .072, .32 + z),
+            (lean * .2 + math.cos(a) * skirt, math.sin(a) * skirt, low + z), .006, t, .014)
+        a2 = a + math.tau / 9
+        rod((lean * .2 + math.cos(a) * skirt, math.sin(a) * skirt, low + z),
+            (lean * .2 + math.cos(a2) * skirt, math.sin(a2) * skirt, low + z), .0065, trim)
+    capsule((lean * .5, 0, .33 + z), (lean, 0, .45 + z), .068, t, .083)           # vita e torace
+    capsule((lean, -.062, .485 + z), (lean, .062, .485 + z), .05, mail if armoured else t)
+    rod((lean * .5, 0, .322 + z), (lean * .5, 0, .352 + z), .077, leather, .079, 18)
+    box(lean * .5 + .076, 0, .324 + z, .012, .03, .028, mat('gold', (212, 170, 70), rough=.35, metal=.9))
+    sphere(lean * .5 + .02, .085, .3 + z, .027, leather, 1.2)                     # scarsella
+    if not civil and not armoured and kind not in ('bruto', 'predone'):
+        box(lean * .7 + .082, 0, .27 + z, .008, .062, .215, trim, bevel=.004)     # tabarro
+    if kind in ('arciere', 'cavaliere', 'incursore'):
+        cloak(lean, z, cloth(kind + 'cloak', {'arciere': (46, 70, 42), 'cavaliere': (150, 36, 36), 'incursore': (50, 30, 34)}[kind]),
+              .03 if pose == 'walk' else 0)
+    head = (lean + .01, 0, .605 + z)
+    hair = random.choice((('br', (92, 58, 30)), ('bk', (38, 28, 22)), ('bl', (172, 128, 66)), ('gr', (150, 144, 132))))
+    face(head, tone,
+         beard=hair if kind in ('predone', 'bruto', 'lanciere', 'fromboliere') or (kind in ('uomo', 'operaio') and random.random() < .5) else None,
+         hair=None if armoured or kind == 'arciere' else hair)
+    sh_r, sh_l = (lean, -.108, .488 + z), (lean, .108, .488 + z)
 
     def arm(sh, elbow, hand):
-        rod(sh, elbow, .037, t, .03)
-        rod(elbow, hand, .03, leather, .022)
-        sphere(*hand, .026, skin())
+        capsule(sh, elbow, .038, mail if armoured else t, .027)
+        capsule(elbow, hand, .027, steel() if armoured else (t if civil else leather), .018)
+        sphere(*hand, .022, skin(tone) if not armoured else leather, 1.1)
+        sphere(hand[0] + .016, hand[1], hand[2] + .006, .011, skin(tone))
+        if armoured:
+            sphere(sh[0], sh[1] * 1.08, sh[2] + .012, .05, steel(), .85)
+            sphere(*elbow, .032, steel())
+
+    if kind in ('uomo', 'donna'):
+        if kind == 'donna':
+            sphere(head[0] - .016, 0, head[2] + .016, .07, cloth('scarf', (214, 202, 176)), 1.05)
+            capsule((head[0] - .05, 0, head[2] - .02), (head[0] - .07, 0, head[2] - .09), .04, cloth('scarf', (214, 202, 176)), .012)
+            box(.085, 0, .14 + z, .01, .09, .18, cloth('apron', (206, 196, 172)))
+        elif hair[0] != 'gr':
+            sphere(head[0] - .008, 0, head[2] + .042, .056, cloth('cap', (96, 74, 52)), .65)
+        if carry == 'legno':
+            for dz, dx in ((0, 0), (.055, .015), (.02, -.06)):
+                capsule((dx - .02, -.2, .53 + dz + z), (dx - .02, .17, .53 + dz + z), .031, wood(1))
+                sphere(dx - .02, -.205, .53 + dz + z, .027, wood(2), .9)
+            arm(sh_r, (.04, -.16, .43 + z), (.01, -.13, .52 + z))
+            arm(sh_l, (.03, .16, .38 + z), (.07 - swing * .5, .13, .32 + z))
+        elif carry == 'sacco':
+            sphere(-.1, -.01, .52 + z, .1, cloth('sack', (196, 176, 130)), 1.25)
+            capsule((-.07, -.01, .62 + z), (-.04, -.01, .66 + z), .025, cloth('sack', (196, 176, 130)), .012)
+            arm(sh_r, (.05, -.15, .48 + z), (-.03, -.07, .61 + z))
+            arm(sh_l, (.03, .16, .38 + z), (.07 - swing * .5, .13, .32 + z))
+        elif carry in ('pietra', 'cesto', 'armi'):
+            hy = .34
+            arm(sh_r, (.05, -.16, .36 + z), (.17, -.08, hy + z))
+            arm(sh_l, (.05, .16, .36 + z), (.17, .08, hy + z))
+            if carry == 'pietra':
+                box(.19, 0, hy - .01 + z, .11, .16, .09, stone(1), bevel=.025)
+            elif carry == 'armi':
+                for k in (-.05, 0, .05):
+                    rod((.18, k - .2, hy + .02 + z + k * .2), (.18, k + .2, hy + .02 + z - k * .2), .009, wood(2))
+                    rod((.18, k + .2, hy + .02 + z - k * .2), (.18, k + .28, hy + .02 + z - k * .24), .02, steel(), .001, 6)
+            else:
+                capsule((.19, 0, hy - .03 + z), (.19, 0, hy + .02 + z), .07, mat('wicker', (150, 108, 56), noise=.6, scale=70, bump=1), .095)
+                for k in range(5):
+                    sphere(.19 + random.uniform(-.04, .04), random.uniform(-.05, .05), hy + .06 + z, .032,
+                           mat('bread', (196, 134, 66), noise=.3), .75)
+        else:
+            arm(sh_r, (-.02 - swing * .4, -.15, .38 + z), (.01 - swing * .7, -.14, .28 + z))
+            arm(sh_l, (-.02 + swing * .4, .15, .38 + z), (.01 + swing * .7, .14, .28 + z))
+        return
 
     strike = phase if pose == 'attack' else 0.0
+    gold = mat('gold', (212, 170, 70), rough=.35, metal=.9)
+    bright = mat('plate', (188, 194, 204), rough=.22, metal=.95, noise=.35, scale=55, bump=.45)
+    if armoured:
+        rod((lean + .098, 0, .4 + z), (lean + .083, 0, .5 + z), .006, gold)                  # costolatura
+        for k in (-1, 1):
+            for j in range(3):                                                             # spallacci a lame
+                y = k * (.108 + j * .019)
+                sphere(lean, y, .522 + z - j * .024, .052 - j * .007, bright, .55)
+                sphere(lean + .044 - j * .006, y, .522 + z - j * .024, .0075, gold)
+            for j in range(3):                                                             # scarselle d'arme
+                box(lean * .3 + .082 + j * .004, k * .04, .29 + z - j * .034, .012, .062, .036, bright, (0, -.2, k * .2), .005)
+        rod((lean, 0, .53 + z), (lean, 0, .555 + z), .058, bright, .048, 16)                 # gorgiera
+        for a in range(10):
+            ang = a * math.tau / 10
+            sphere(lean * .5 + math.cos(ang) * .079, math.sin(ang) * .079, .337 + z, .007, gold)
+    else:
+        rod((lean * .5 + .07, -.075, .34 + z), (lean + .06, .07, .52 + z), .011, leather)    # bandoliera
+        sphere(lean * .7 + .085, 0, .43 + z, .013, gold)
+        for k in (-1, 1):
+            sphere(lean, k * .112, .505 + z, .046, leather, .62)                             # spalline di cuoio
+            sphere(lean + .03, k * .12, .515 + z, .007, iron())
+        rod((lean, 0, .53 + z), (lean, 0, .552 + z), .045, leather, .038, 16)                # colletto
+    if kind == 'bruto':
+        for k in (-1, 1):
+            for j in range(3):
+                rod((lean + .03 - j * .035, k * .13, .53 + z), (lean + .03 - j * .05, k * .185, .6 + z), .016, iron(), .001, 6)
+    if kind == 'predone':
+        for a in range(14):
+            ang = a * math.tau / 14
+            sphere(lean + math.cos(ang) * .06, math.sin(ang) * .085, .525 + z, .024,
+                   mat('fur', (104, 82, 58), noise=.6, scale=55, bump=1), .8)
     if kind == 'arciere':
         sphere(head[0] - .012, 0, head[2] + .022, .075, cloth('hood', (48, 74, 46)), .85)
         hand = (.21, .03, .48 + z) if pose == 'attack' else (.1 - swing * .4, .15, .33 + z)
@@ -821,7 +956,6 @@ def person(kind, pose, phase=0.0, mounted=False):
         sphere(head[0] - .006, 0, head[2] + .028, .07, leather, .8)
         for s in (-1, 1):
             rod((head[0], s * .06, head[2] + .04), (head[0], s * .12, head[2] + .1), .018, mat('horn', (206, 196, 170)), .001)
-        sphere(head[0] + .03, 0, head[2] - .035, .042, mat('beard', (86, 52, 28), noise=.4, scale=60))
         if pose == 'attack':
             hand = (-.04, -.15, .68 + z) if strike < .5 else (.22, -.11, .4 + z)
             tipv = Vector((-.2, 0, .1)) if strike < .5 else Vector((.18, 0, -.14))
@@ -863,7 +997,8 @@ def person(kind, pose, phase=0.0, mounted=False):
         arm(sh_l, (.1, .08, .36 + z), tuple(Vector(hand) + direction * .16))
     elif kind in ('spadaccino', 'cavaliere'):
         sphere(head[0], 0, head[2] + .008, .078, steel(), 1.05)
-        box(head[0] + .072, 0, head[2], .012, .09, .014, dark())
+        box(head[0] + .072, 0, head[2] + .004, .012, .09, .014, dark())
+        box(head[0] + .077, 0, head[2] - .035, .012, .016, .07, steel())
         sphere(lean + .012, 0, .455 + z, .098, steel(), 1.05)
         for s in (-.11, .11):
             sphere(lean, s, .5 + z, .045, steel())
@@ -881,6 +1016,9 @@ def person(kind, pose, phase=0.0, mounted=False):
         shield = mat('shieldk', (52, 70, 150) if kind == 'cavaliere' else (168, 164, 150), noise=.15)
         box(.14, .165, .26 + z, .03, .17, .22, shield, (0, 0, .15), .012)
         prim('cone', shield, (.14, .165, .215 + z), (.085, .016, .09), (math.pi, 0, math.pi / 2), smooth=False, vertices=3, radius1=1, depth=1)
+        emblem = cloth('emblem' + kind, (214, 176, 72) if kind == 'cavaliere' else (150, 38, 34))
+        box(.158, .1655, .28 + z, .008, .03, .18, emblem, (0, 0, .15), .003)
+        box(.158, .1655, .385 + z, .008, .14, .03, emblem, (0, 0, .15), .003)
         sphere(.162, .168, .37 + z, .028, steel())
         if kind == 'cavaliere':
             rod((head[0] - .02, 0, head[2] + .08), (head[0] - .09, 0, head[2] + .15), .03, cloth('plume', (200, 60, 50)), .004)
@@ -911,8 +1049,6 @@ def person(kind, pose, phase=0.0, mounted=False):
         arm(sh_l, (.04, .17, .39 + z), (.12, .1, .36 + z))
     elif kind == 'bruto':
         sphere(lean - .01, 0, .48 + z, .125, mat('fur', (104, 82, 58), noise=.6, scale=55, bump=1), .9)
-        sphere(head[0], 0, head[2] + .005, .066, skin())
-        sphere(head[0] + .035, 0, head[2] - .035, .048, mat('beard', (86, 52, 28), noise=.4, scale=60))
         if pose == 'attack' and strike >= .5:
             a, b = Vector((.06, 0, .42 + z)), Vector((.36, 0, .2 + z))
         elif pose == 'attack':
@@ -1161,6 +1297,13 @@ def setup():
     sc.collection.objects.link(o)
     # luce da sinistra in alto: ombre verso destra
     o.rotation_euler = Vector((-.45, -.62, 1.0)).to_track_quat('Z', 'Y').to_euler()
+    back = bpy.data.lights.new('rim', 'SUN')
+    back.energy = 0
+    back.color = (.72, .84, 1.0)
+    back.use_shadow = False
+    r = bpy.data.objects.new('rim', back)
+    sc.collection.objects.link(r)
+    r.rotation_euler = Vector((-.55, .75, .5)).to_track_quat('Z', 'Y').to_euler()
     cam = bpy.data.cameras.new('cam')
     cam.type = 'ORTHO'
     co = bpy.data.objects.new('cam', cam)
@@ -1176,13 +1319,15 @@ def clear():
         bpy.data.objects.remove(o)
     OBJS.clear()
 
-def render(path, w, h, ox, oy):
+def render(path, w, h, ox, oy, res=1.0):
     """Immagine w×h in cui l'origine del mondo cade nel pixel (ox, oy)."""
     sc = bpy.context.scene
     sc.render.resolution_x, sc.render.resolution_y = w, h
     cam = sc.camera
-    cam.data.ortho_scale = max(w, h) / PPU
-    centre = RIGHT * ((w / 2 - ox) / PPU) + UP * ((oy - h / 2) / PPU)
+    cam.data.ortho_scale = max(w, h) / (PPU * res)
+    centre = RIGHT * ((w / 2 - ox) / (PPU * res)) + UP * ((oy - h / 2) / (PPU * res))
+    # i soldati hanno un controluce che ne stacca il profilo dal terreno
+    bpy.data.objects['rim'].data.energy = 3.2 if res > 1 else 0.0
     cam.location = centre + VIEW * 12
     cam.rotation_euler = VIEW.to_track_quat('Z', 'Y').to_euler()
     sc.render.filepath = path
@@ -1191,9 +1336,10 @@ def render(path, w, h, ox, oy):
 def jobs():
     """(nome, larghezza, altezza, ox, oy, funzione)"""
     out = []
-    def add(n, w, h, ox, oy, f, margin=90):      # margine per le ombre
-        out.append((n, round((w + 2 * margin) * K), round((h + 2 * margin) * K),
-                    round((ox + margin) * K), round((oy + margin) * K), f))
+    def add(n, w, h, ox, oy, f, margin=90, res=1.0):      # margine per le ombre
+        k = K * res
+        out.append((n, round((w + 2 * margin) * k), round((h + 2 * margin) * k),
+                    round((ox + margin) * k), round((oy + margin) * k), f, res))
     add('rocca', 700, 500, 220, 260, m_rocca, margin=140)
     add('casa', 480, 320, 116, 180, m_casa)
     add('boscaiolo', 480, 300, 116, 160, m_boscaiolo)
@@ -1230,14 +1376,14 @@ def jobs():
         for d in range(8):
             for code, pose, ph in frames:
                 add(f'{kind}_{d}_{code}', 230, 190, 100, 140,
-                    lambda kind=kind, pose=pose, ph=ph, d=d, k=k: turned(d, lambda: scaled(lambda: person(kind, pose, ph), k)), margin=25)
-        add(f'{kind}_dead', 200, 140, 100, 80, lambda kind=kind: lying(kind), margin=25)
+                    lambda kind=kind, pose=pose, ph=ph, d=d, k=k: turned(d, lambda: scaled(lambda: person(kind, pose, ph), k)), margin=25, res=HERO)
+        add(f'{kind}_dead', 200, 140, 100, 80, lambda kind=kind: lying(kind), margin=25, res=HERO)
     for kind in ('cavaliere', 'incursore'):
         for d in range(8):
             for code, pose, ph in frames:
                 add(f'{kind}_{d}_{code}', 280, 230, 130, 170,
-                    lambda kind=kind, pose=pose, ph=ph, d=d: turned(d, lambda: mounted(kind, pose, ph)), margin=25)
-        add(f'{kind}_dead', 200, 140, 100, 80, lambda kind=kind: lying(kind), margin=25)
+                    lambda kind=kind, pose=pose, ph=ph, d=d: turned(d, lambda: mounted(kind, pose, ph)), margin=25, res=HERO)
+        add(f'{kind}_dead', 200, 140, 100, 80, lambda kind=kind: lying(kind), margin=25, res=HERO)
     engines = {
         'ariete': (m_ariete, 300, 220, 130, 150),
         'balista': (m_balista, 300, 220, 130, 150),
@@ -1252,6 +1398,12 @@ def jobs():
                 add(f'{kind}_{d}_w{i}', w, h, ox, oy, lambda model=model, d=d, i=i: turned(d, lambda: model(i / 3, 0)), margin=30)
             if kind != 'torreassedio':
                 add(f'{kind}_{d}_a1', w, h, ox, oy, lambda model=model, d=d: turned(d, lambda: model(0, 1)), margin=30)
+    for carry in ('uomo', 'donna', 'legno', 'pietra', 'sacco', 'cesto', 'armi'):
+        who = 'donna' if carry == 'donna' else 'uomo'
+        for d in range(8):
+            for code, pose, ph in frames[:5]:
+                add(f'popolo_{carry}_{d}_{code}', 180, 160, 90, 118,
+                    lambda who=who, pose=pose, ph=ph, d=d, carry=carry: turned(d, lambda: person(who, pose, ph, carry=carry)), margin=25)
     for i in range(3):
         add(f'operaio_{i}', 200, 140, 70, 104, lambda i=i: turned(1, lambda: person('operaio', 'work', i)))
     return out
@@ -1270,22 +1422,40 @@ def lying(kind):
     for o in OBJS:
         o.matrix_world = r @ o.matrix_world
 
+# edificio -> caselle per lato
+GROUNDED = {n: 2 for n in ('casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'taverna', 'arcaio', 'lanciaio',
+                           'fabbro', 'miniera', 'fattoria', 'forno', 'mercato', 'mulino', 'cappella')}
+
+def clutter(size):
+    """Erba e sassolini lungo il bordo: l'edificio non sembra appoggiato sul prato."""
+    lo, hi = -.45, size - .55
+    for _ in range(22 * size):
+        along, out = random.uniform(lo, hi), random.uniform(-.04, .05)
+        side = random.randrange(4)
+        x, y = ((along, -(lo - out)), (along, -(hi + out)), (lo - out, -along), (hi + out, -along))[side]
+        if random.random() < .7:
+            tuft(x, y, random.uniform(.05, .11))
+        else:
+            rubble(x, y, random.uniform(.015, .035))
+
 def main():
     only = sys.argv[sys.argv.index('--only') + 1].split(',') if '--only' in sys.argv else None
     tmp = os.environ.get('SPRITE_DIR') or tempfile.mkdtemp()
     os.makedirs(tmp, exist_ok=True)
     setup()
     todo = jobs()
-    for n, (name, w, h, ox, oy, make) in enumerate(todo):
+    for n, (name, w, h, ox, oy, make, res) in enumerate(todo):
         path = os.path.join(tmp, name + '.png')
         if only and name not in only:
             continue
         if os.path.exists(path) and not only:
             continue
-        bpy.context.scene.cycles.samples = 14 if '_' in name else SAMPLES
+        bpy.context.scene.cycles.samples = 20 if '_' in name else SAMPLES
         random.seed(sum(map(ord, name.split('_')[0])))
         make()
-        render(path, w, h, ox, oy)
+        if name in GROUNDED:
+            clutter(GROUNDED[name])
+        render(path, w, h, ox, oy, res)
         clear()
         print(f'SPRITE {n + 1}/{len(todo)} {name}', flush=True)
     if not only:
@@ -1293,7 +1463,7 @@ def main():
 
 def pack(tmp, todo):
     items = []
-    for name, w, h, ox, oy, _ in todo:
+    for name, w, h, ox, oy, _, res in todo:
         im = Image.open(os.path.join(tmp, name + '.png')).convert('RGBA')
         # via il rumore quasi invisibile dell'ombra, poi ritaglio
         a = im.getchannel('A').point(lambda v: max(0, v - 14) * 255 // 241)
@@ -1301,22 +1471,22 @@ def pack(tmp, todo):
         bb = a.getbbox()
         if bb[0] == 0 or bb[1] == 0 or bb[2] == w or bb[3] == h:
             print('TAGLIATO', name, bb, (w, h))
-        items.append((name, im.crop(bb), ox - bb[0], oy - bb[1]))
+        items.append((name, im.crop(bb), ox - bb[0], oy - bb[1], res))
     items.sort(key=lambda i: -i[1].height)
     W, x, y, row, page, atlas, pages = 2048, 0, 0, 0, 0, {}, []
-    for name, im, ox, oy in items:
+    for name, im, ox, oy, res in items:
         if x + im.width > W:
             x, y, row = 0, y + row + 2, 0
         if y + im.height > 2048:            # foglio nuovo: limite sicuro per i telefoni
             pages.append(y)
             x, y, row, page = 0, 0, 0, page + 1
-        atlas[name] = [x, y, im.width, im.height, ox, oy, page]
+        atlas[name] = [x, y, im.width, im.height, ox, oy, page, res]
         x += im.width + 2
         row = max(row, im.height)
     pages.append(y + row)
     for i, height in enumerate(pages):
         sheet = Image.new('RGBA', (W, height), (0, 0, 0, 0))
-        for name, im, _, _ in items:
+        for name, im, _, _, _ in items:
             if atlas[name][6] == i:
                 sheet.paste(im, tuple(atlas[name][:2]))
         sheet.save(os.path.join(ROOT, 'public', f'sprites{i}.webp'), quality=86, method=6)

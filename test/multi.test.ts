@@ -20,27 +20,27 @@ describe('due giocatori', () => {
 
   it('risorse separate e niente comandi sulle cose altrui', () => {
     const g = duel()
-    expect(g.command(1, { k: 'build', kind: 'casa', x: 82, y: 46 })).toBeNull()
+    expect(g.command(1, { k: 'build', kind: 'casa', x: 98, y: 62 })).toBeNull()
     expect(g.s.players[1].res.legno).toBe(979)
     expect(g.s.players[0].res.legno).toBe(999)
-    expect(g.command(0, { k: 'demolish', x: 82, y: 46 })).not.toBeNull()
-    const u = g.spawn('lanciere', 14, 30, 1)
-    g.command(0, { k: 'order', ids: [u.id], x: 14, y: 38 })
+    expect(g.command(0, { k: 'demolish', x: 98, y: 62 })).not.toBeNull()
+    const u = g.spawn('lanciere', 30, 46, 1)
+    g.command(0, { k: 'order', ids: [u.id], x: 30, y: 54 })
     expect(u.goal).toBeNull()
   })
 
   it('rifiuta comandi malformati', () => {
     const g = duel()
     const bad: any[] = [null, {}, { k: 'build', kind: 'rocca', x: 1, y: 1 }, { k: 'build', kind: 'toString', x: 1, y: 1 },
-      { k: 'build', kind: 'casa', x: 1.5, y: 1 }, { k: 'recruit', kind: 'ariete' }, { k: 'order', ids: 'x', x: 1, y: 1 }, { k: 'tax', v: 9 }]
+      { k: 'build', kind: 'casa', x: 1.25, y: 1 }, { k: 'build', kind: 'muro', x: 1.5, y: 1 }, { k: 'recruit', kind: 'ariete' }, { k: 'order', ids: 'x', x: 1, y: 1 }, { k: 'tax', v: 9 }]
     for (const c of bad) expect(g.command(1, c)).toBe('Comando non valido')
     expect(g.command(7, { k: 'tax', v: 1 })).toBe('Comando non valido')
   })
 
   it('in sfida i soldati abbattono la rocca avversaria', () => {
     const g = duel()
-    const ids = Array.from({ length: 12 }, (_, i) => g.spawn('spadaccino', 70 + (i % 4), 46 + Math.floor(i / 4), 0).id)
-    g.command(0, { k: 'order', ids, x: 78, y: 47 })
+    const ids = Array.from({ length: 12 }, (_, i) => g.spawn('spadaccino', 86 + (i % 4), 62 + Math.floor(i / 4), 0).id)
+    g.command(0, { k: 'order', ids, x: 94, y: 63 })
     run(g, 90)
     expect(g.s.over).toBe('vittoria')
     expect(g.s.winner).toBe(0)
@@ -48,7 +48,7 @@ describe('due giocatori', () => {
 
   it('in cooperativa si è alleati contro il computer', () => {
     const g = new Game(undefined, 'normale', 'coop')
-    const a = g.spawn('lanciere', 20, 20, 0), b = g.spawn('lanciere', 21, 20, 1)
+    const a = g.spawn('lanciere', 36, 36, 0), b = g.spawn('lanciere', 37, 36, 1)
     g.tick(0.05)
     expect([a.hp, b.hp]).toEqual([90, 90])
     expect(g.s.bot).toBe(2)

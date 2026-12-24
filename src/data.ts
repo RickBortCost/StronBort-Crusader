@@ -108,7 +108,7 @@ export const WAVE_PLAN: [UKind, (n: number) => number][] = [
 /** Raggio entro cui un soldato fermo avvista il nemico e gli va incontro. */
 export const sight = (d: UDef) => d.machine ? d.range : Math.max(9, d.range + 4)
 
-export const MAP = 96
+export const MAP = 128
 export const WAVES = 8
 export const FIRST_WAVE = 120
 export const WAVE_GAP = 75

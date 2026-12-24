@@ -120,7 +120,7 @@ function place(g: Game, p: number, keep: Building, kind: BKind, reserved: Set<nu
         if (inside(x + i, y + j) && (g.occ.has(idx(x + i, y + j)) || reserved.has(idx(x + i, y + j)))) return false
     return true
   }
-  for (let r = 0; r < 18; r++)
+  for (let r = 0; r < 30; r++)
     for (let j = -r; j <= r; j++)
       for (let i = -r; i <= r; i++) {
         if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue

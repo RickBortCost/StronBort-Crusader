@@ -12,7 +12,7 @@ function unlocked() {
   try { return Number(localStorage.getItem(CAMPAIGN)) || 0 } catch { return 0 }
 }
 const canvas = document.querySelector<HTMLCanvasElement>('#world')!
-const ctx = canvas.getContext('2d')!
+const ctx = canvas.getContext('2d', { alpha: false })!
 const $ = (id: string) => document.getElementById(id)!
 
 const saved = load()
@@ -772,8 +772,12 @@ onkeydown = e => {
 onkeyup = e => keys.delete(e.key)
 onblur = () => keys.clear()
 
+/** Sui telefoni si disegnano meno pixel: la differenza si vede poco, la fluidità molto. */
+function pixelRatio() {
+  return Math.min(devicePixelRatio, matchMedia('(pointer: coarse)').matches ? 1.5 : 2)
+}
 function resize() {
-  const dpr = Math.min(devicePixelRatio, 2)
+  const dpr = pixelRatio()
   canvas.width = innerWidth * dpr
   canvas.height = innerHeight * dpr
 }

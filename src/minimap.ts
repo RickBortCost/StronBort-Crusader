@@ -1,0 +1,39 @@
+import { BUILDINGS, MAP, UNITS } from './data'
+import type { Game } from './game'
+import { idx } from './path'
+import { C, TH, TW } from './draw'
+import type { Camera } from './render'
+
+const COLOR = { erba: '#5d7f3a', acqua: '#2f6690', bosco: '#2c5222', roccia: '#8a867c' }
+
+/** Minimappa a rombo, orientata come la vista principale. */
+export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: number) {
+  const { width: w, height: h } = c.canvas
+  c.setTransform(1, 0, 0, 1, 0, 0)
+  c.clearRect(0, 0, w, h)
+  c.setTransform(w / (MAP * 2), h / (MAP * 2), -w / (MAP * 2), h / (MAP * 2), w / 2, 0)
+  for (let y = 0; y < MAP; y++)
+    for (let x = 0; x < MAP; x++) {
+      c.fillStyle = COLOR[g.terrain[idx(x, y)]]
+      c.fillRect(x, y, 1.05, 1.05)
+    }
+  for (const b of g.s.buildings) {
+    const n = BUILDINGS[b.kind].size
+    c.fillStyle = b.kind === 'muro' || b.kind === 'torre' || b.kind === 'porta' ? '#eee6d0' : '#e8a04c'
+    c.fillRect(b.x, b.y, n, n)
+  }
+  for (const u of g.s.units) {
+    c.fillStyle = UNITS[u.kind].enemy ? '#ff3b30' : '#4db8ff'
+    c.fillRect(u.x - .3, u.y - .3, 1.6, 1.6)
+  }
+  // riquadro della visuale
+  const sx = w / (MAP * TW), sy = h / (MAP * TH)
+  c.setTransform(1, 0, 0, 1, 0, 0)
+  c.strokeStyle = '#fff'; c.lineWidth = 2
+  c.strokeRect(w / 2 + (cam.x - viewW / 2 / cam.zoom) * sx, (cam.y - viewH / 2 / cam.zoom) * sy,
+    viewW / cam.zoom * sx, viewH / cam.zoom * sy)
+}
+
+/** Da un punto della minimappa (0..1) a coordinate del mondo. */
+export const minimapToWorld = (fx: number, fy: number): [number, number] =>
+  [(fx - .5) * MAP * TW, fy * MAP * TH]

@@ -1,4 +1,4 @@
-import { BUILDINGS, UNITS, MAP, WAVES, FIRST_WAVE, WAVE_GAP, TOWER_BONUS, BKind, UKind, Cost, Res } from './data'
+import { BUILDINGS, UNITS, MAP, WAVES, WAVE_GAP, TOWER_BONUS, DIFFICULTY, Difficulty, BKind, UKind, Cost, Res } from './data'
 import { distanceField, nextStep, idx, inside } from './path'
 
 export const SHOT_TIME = 0.3
@@ -13,6 +13,7 @@ export interface State {
   buildings: Building[]; units: Unit[]
   wave: number; timer: number; nextId: number
   over: 'vittoria' | 'sconfitta' | null
+  difficulty?: Difficulty
 }
 
 export function makeTerrain(): Terrain[] {
@@ -36,11 +37,12 @@ export class Game {
   private moveFields = new Map<number, Float64Array>()
   s: State
 
-  constructor(state?: State) {
+  constructor(state?: State, difficulty: Difficulty = 'normale') {
+    const d = DIFFICULTY[difficulty]
     this.s = state ?? {
-      res: { legno: 100, pietra: 60, pane: 80, oro: 60 },
+      res: { legno: 100 * d.res, pietra: 60 * d.res, pane: 80 * d.res, oro: 60 * d.res },
       pop: 8, morale: 60, tax: 1,
-      buildings: [], units: [], wave: 0, timer: FIRST_WAVE, nextId: 1, over: null,
+      buildings: [], units: [], wave: 0, timer: d.firstWave, nextId: 1, over: null, difficulty,
     }
     if (!state) this.add('rocca', 18, 18)
     this.reindex()
@@ -167,9 +169,11 @@ export class Game {
 
   private spawnWave() {
     const n = ++this.s.wave
-    const raiders = 3 + n * 3 + Math.floor(n * n / 3)
+    const k = DIFFICULTY[this.s.difficulty ?? 'normale'].enemies
+    const raiders = Math.round((3 + n * 3 + Math.floor(n * n / 3)) * k)
+    const rams = Math.round(Math.floor(n / 2) * k)
     const side = n % 4
-    for (let i = 0; i < raiders + Math.floor(n / 2); i++) {
+    for (let i = 0; i < raiders + rams; i++) {
       const a = 10 + (i % 20), edge = (i / 20) | 0
       const [x, y] = [[a, edge], [MAP - 1 - edge, a], [a, MAP - 1 - edge], [edge, a]][side]
       const free = this.freeNear(x, y)
@@ -185,6 +189,9 @@ export class Game {
     return 0
   }
 
+  /** Valore verso cui tende l'animo. */
+  moraleTarget() { return this.s.res.pane <= 0 ? 0 : 75 - this.s.tax * 20 }
+
   private economy(dt: number) {
     const s = this.s
     let free = s.pop - this.soldiers().length
@@ -196,7 +203,7 @@ export class Game {
     }
     s.res.pane = Math.max(0, s.res.pane - s.pop * 0.08 * dt)
     s.res.oro = Math.max(0, s.res.oro + (s.pop * s.tax * 0.06 - this.soldiers().length * 0.04) * dt)
-    const target = s.res.pane <= 0 ? 0 : 75 - s.tax * 20
+    const target = this.moraleTarget()
     s.morale += Math.sign(target - s.morale) * Math.min(Math.abs(target - s.morale), 2 * dt)
     if (s.morale >= 50 && s.pop < this.housing()) s.pop = Math.min(this.housing(), s.pop + 0.25 * dt)
     else if (s.morale < 30) s.pop = Math.max(this.soldiers().length, s.pop - 0.2 * dt)

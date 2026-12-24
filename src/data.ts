@@ -38,3 +38,10 @@ export const WAVES = 8
 export const FIRST_WAVE = 120
 export const WAVE_GAP = 75
 export const TOWER_BONUS = 2
+
+export type Difficulty = 'facile' | 'normale' | 'difficile'
+export const DIFFICULTY: Record<Difficulty, { name: string; enemies: number; firstWave: number; res: number }> = {
+  facile: { name: 'Scudiero', enemies: 0.6, firstWave: 180, res: 1.5 },
+  normale: { name: 'Cavaliere', enemies: 1, firstWave: FIRST_WAVE, res: 1 },
+  difficile: { name: 'Signore della guerra', enemies: 1.5, firstWave: 90, res: 0.8 },
+}

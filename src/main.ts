@@ -1,17 +1,26 @@
-import { BUILDINGS, UNITS, MAP, WAVES, BKind, UKind, Cost } from './data'
+import { BUILDINGS, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, BKind, UKind, Cost } from './data'
 import { Game } from './game'
 import { Camera, draw, toTile, toWorld, unitSpot } from './render'
+import { drawMinimap, minimapToWorld } from './minimap'
 
 const SAVE = 'regni-di-brace'
-const canvas = document.querySelector('canvas')!
+const canvas = document.querySelector<HTMLCanvasElement>('#world')!
 const ctx = canvas.getContext('2d')!
 const $ = (id: string) => document.getElementById(id)!
 
-let game = load() ?? new Game()
+const saved = load()
+let game = saved ?? new Game()
+let hasGame = !!saved && !saved.s.over
+let speed = 1
+/** Menu aperto: il gioco è fermo. */
+type Screen = 'titolo' | 'difficolta' | 'pausa' | 'aiuto' | 'opzioni' | 'rapporto' | null
+let screen = 'titolo' as Screen
+let back = null as Screen
 let tool: BKind | 'demolisci' | null = null
 let hover: [number, number] | null = null
 const selected = new Set<number>()
 let paused = false
+let showMap = true
 const [kx, ky] = toWorld(19, 19)
 const cam: Camera = { x: kx, y: ky, zoom: innerWidth < 700 ? 0.7 : 1 }
 
@@ -22,6 +31,7 @@ function load(): Game | null {
   } catch { return null }
 }
 function save() {
+  if (!hasGame) return
   try { localStorage.setItem(SAVE, JSON.stringify(game.s)) } catch { /* archivio non disponibile */ }
 }
 
@@ -42,27 +52,137 @@ function button(parent: string, text: string, sub: string, onClick: (b: HTMLButt
   return b
 }
 
+// --- pannello di comando ---
 const toolButtons = new Map<string, HTMLButtonElement>()
 function setTool(t: typeof tool) {
   tool = tool === t ? null : t
   hover = null
   for (const [k, b] of toolButtons) b.classList.toggle('on', k === tool)
 }
-for (const [k, d] of Object.entries(BUILDINGS))
-  if (k !== 'rocca') toolButtons.set(k, button('bar', d.name, price(d.cost), () => setTool(k as BKind)))
-toolButtons.set('demolisci', button('bar', 'Demolisci', '', () => setTool('demolisci')))
-for (const k of ['arciere', 'lanciere'] as UKind[])
-  button('bar', '+ ' + UNITS[k].name, price(UNITS[k].cost), () => { const e = game.recruit(k); if (e) toast(e) })
-button('bar', 'Esercito', 'seleziona', () => { setTool(null); game.soldiers().forEach(u => selected.add(u.id)) })
 
-button('menu', 'Tasse', '', () => { game.s.tax = (game.s.tax + 1) % 4 }).id = 'tax'
-button('menu', 'Pausa', '', b => { paused = !paused; b.classList.toggle('on', paused) })
-button('menu', 'Nuova', '', () => {
-  if (!confirm('Iniziare una nuova partita?')) return
-  restart()
+const CATEGORIES = [
+  { id: 'castello', name: 'Castello', tools: ['muro', 'porta', 'torre', 'casa'] },
+  { id: 'industria', name: 'Industria', tools: ['boscaiolo', 'cava'] },
+  { id: 'cibo', name: 'Cibo', tools: ['orto'] },
+  { id: 'esercito', name: 'Esercito', tools: ['caserma'] },
+] as const
+
+const tabButtons: HTMLButtonElement[] = []
+function openTab(n: number) {
+  tabButtons.forEach((b, i) => b.classList.toggle('on', i === n))
+  CATEGORIES.forEach((cat, i) => $('cat-' + cat.id).hidden = i !== n)
+  setTool(null)
+}
+
+CATEGORIES.forEach((cat, i) => {
+  tabButtons.push(button('tabs', cat.name, '', () => openTab(i)))
+  const row = document.createElement('div')
+  row.id = 'cat-' + cat.id
+  row.className = 'row'
+  $('rows').append(row)
+  for (const k of cat.tools)
+    toolButtons.set(k, button(row.id, BUILDINGS[k].name, price(BUILDINGS[k].cost), () => setTool(k)))
 })
-function restart() { game = new Game(); selected.clear(); setTool(null); save() }
-$('again').onclick = restart
+for (const k of ['arciere', 'lanciere'] as UKind[])
+  button('cat-esercito', '+ ' + UNITS[k].name, price(UNITS[k].cost), () => { const e = game.recruit(k); if (e) toast(e) })
+function selectArmy() {
+  setTool(null)
+  game.soldiers().forEach(u => selected.add(u.id))
+}
+button('cat-esercito', 'Tutti', 'seleziona', selectArmy)
+toolButtons.set('demolisci', button('tabs', 'Demolisci', '', () => setTool('demolisci')))
+openTab(0)
+
+// --- menu ---
+function show(next: Screen) {
+  if (next === 'aiuto' || next === 'opzioni') back = screen
+  screen = next
+  if (next) setTool(null)
+  renderMenu()
+}
+
+function start(difficulty: Difficulty) {
+  game = new Game(undefined, difficulty)
+  hasGame = true
+  paused = false
+  $('pause').classList.remove('on')
+  selected.clear()
+  openTab(0)
+  cam.x = kx; cam.y = ky
+  save()
+  show(null)
+}
+
+function menuButton(text: string, onClick: () => void, sub = '') {
+  button('card', text, sub, onClick)
+}
+function paragraph(text: string) {
+  const p = document.createElement('p')
+  p.textContent = text
+  $('card').append(p)
+}
+
+const TAXES = ['nessuna', 'basse', 'medie', 'alte']
+
+function renderMenu() {
+  $('overlay').hidden = !screen
+  const card = $('card')
+  card.innerHTML = ''
+  if (!screen) return
+  const title = document.createElement('h1')
+  title.textContent = {
+    titolo: 'Regni di Brace', difficolta: 'Scegli il grado', pausa: 'Pausa',
+    aiuto: 'Come si gioca', opzioni: 'Opzioni', rapporto: 'Rapporto del regno',
+  }[screen]
+  card.append(title)
+
+  if (screen === 'titolo') {
+    if (hasGame) menuButton('Continua', () => show(null))
+    menuButton('Nuovo assedio', () => show('difficolta'))
+    menuButton('Come si gioca', () => show('aiuto'))
+    menuButton('Opzioni', () => show('opzioni'))
+  } else if (screen === 'difficolta') {
+    for (const [k, d] of Object.entries(DIFFICULTY))
+      menuButton(d.name, () => start(k as Difficulty), `primo attacco dopo ${d.firstWave}s · nemici ×${d.enemies}`)
+    menuButton('Indietro', () => show('titolo'))
+  } else if (screen === 'pausa') {
+    menuButton('Riprendi', () => show(null))
+    menuButton('Come si gioca', () => show('aiuto'))
+    menuButton('Opzioni', () => show('opzioni'))
+    menuButton('Menu principale', () => { save(); show('titolo') })
+  } else if (screen === 'aiuto') {
+    paragraph(`Resisti a ${WAVES} ondate senza perdere la rocca.`)
+    paragraph('Boscaioli e cave vanno vicino a bosco e roccia. Gli orti danno pane: senza, la gente se ne va. Le case aumentano gli abitanti.')
+    paragraph('Con una caserma recluti soldati. Tocca un soldato (o "Tutti"), poi la destinazione. Gli arcieri vicino a una torre hanno più gittata.')
+    paragraph('PC: WASD o frecce per la vista, rotella per lo zoom, 1-4 categorie, spazio sulla rocca, P pausa, Esc annulla o menu. Mobile: trascina e pizzica.')
+    menuButton('Indietro', () => show(back))
+  } else if (screen === 'opzioni') {
+    menuButton('Velocità', () => { speed = speed === 1 ? 2 : speed === 2 ? 0.5 : 1; renderMenu() }, `×${speed}`)
+    menuButton('Minimappa', () => { showMap = !showMap; $('minimap').hidden = !showMap; renderMenu() }, showMap ? 'visibile' : 'nascosta')
+    menuButton('Indietro', () => show(back))
+  } else {
+    const s = game.s, target = game.moraleTarget()
+    paragraph(`Animo ${Math.floor(s.morale)}, tende a ${target}. ${s.res.pane <= 0 ? 'Manca il pane.' : `Tasse ${TAXES[s.tax]}: ${-s.tax * 20}.`}`)
+    paragraph(target >= 50 ? (s.pop < game.housing() ? 'Arrivano nuovi abitanti.' : 'Case piene.') : 'La popolazione non cresce.')
+    paragraph(`Abitanti ${Math.floor(s.pop)}/${game.housing()} · al lavoro ${game.workers()} · soldati ${game.soldiers().length}`)
+    menuButton('Tasse', () => { s.tax = (s.tax + 1) % 4; renderMenu() }, TAXES[s.tax])
+    menuButton('Chiudi', () => show(null))
+  }
+}
+
+button('menu', 'Rapporto', '', () => show('rapporto'))
+button('menu', 'Pausa', '', b => { paused = !paused; b.classList.toggle('on', paused) }).id = 'pause'
+button('menu', 'Menu', '', () => show('pausa'))
+$('again').onclick = () => { hasGame = false; game = new Game(); show('difficolta') }
+
+const mini = $('minimap') as HTMLCanvasElement
+const miniCtx = mini.getContext('2d')!
+function minimapMove(e: PointerEvent) {
+  const r = mini.getBoundingClientRect()
+  ;[cam.x, cam.y] = minimapToWorld((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height)
+}
+mini.onpointerdown = e => { mini.setPointerCapture(e.pointerId); minimapMove(e) }
+mini.onpointermove = e => { if (mini.hasPointerCapture(e.pointerId)) minimapMove(e) }
 
 function tileAt(e: PointerEvent) { return toTile(cam, innerWidth, innerHeight, e.clientX, e.clientY) }
 
@@ -149,7 +269,20 @@ function zoom(f: number) { cam.zoom = Math.min(2, Math.max(0.4, cam.zoom * f)) }
 canvas.onwheel = e => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1) }
 
 const keys = new Set<string>()
-onkeydown = e => { keys.add(e.key); if (e.key === 'Escape') { setTool(null); selected.clear() } }
+onkeydown = e => {
+  if (screen) {
+    if (e.key === 'Escape') show(screen === 'aiuto' || screen === 'opzioni' ? back : screen === 'difficolta' ? 'titolo' : screen === 'titolo' ? 'titolo' : null)
+    return
+  }
+  keys.add(e.key)
+  if (e.key === 'Escape') {
+    if (tool || selected.size) { setTool(null); selected.clear() }
+    else show('pausa')
+  }
+  if (e.key >= '1' && e.key <= '4') openTab(+e.key - 1)
+  if (e.key === 'p') $('pause').click()
+  if (e.key === ' ') { e.preventDefault(); cam.x = kx; cam.y = ky }
+}
 onkeyup = e => keys.delete(e.key)
 onblur = () => keys.clear()
 
@@ -166,10 +299,12 @@ function hud() {
   const enemies = s.units.filter(u => UNITS[u.kind].enemy).length
   const next = s.wave >= WAVES ? `ultima ondata: ${enemies} nemici` : `ondata ${s.wave + 1}/${WAVES} tra ${Math.ceil(s.timer)}s`
   $('stats').textContent =
-    `Legno ${f(s.res.legno)} · Pietra ${f(s.res.pietra)} · Pane ${f(s.res.pane)} · Oro ${f(s.res.oro)} · ` +
-    `Abitanti ${f(s.pop)}/${game.housing()} · Animo ${f(s.morale)} · ${next}`
-  $('tax').innerHTML = `Tasse<small>${['nessuna', 'basse', 'medie', 'alte'][s.tax]}</small>`
-  $('end').hidden = !s.over
+    `Legno ${f(s.res.legno)} · Pietra ${f(s.res.pietra)} · Pane ${f(s.res.pane)} · Oro ${f(s.res.oro)} · ${next}`
+  $('morale').textContent = String(f(s.morale))
+  $('morale').className = s.morale >= 50 ? 'good' : 'bad'
+  $('pop').textContent = `${f(s.pop)}/${game.housing()}`
+  $('gold').textContent = String(f(s.res.oro))
+  $('end').hidden = !s.over || !!screen
   $('endtext').textContent = s.over === 'vittoria' ? 'Vittoria: il regno resiste.' : 'La rocca è caduta.'
 }
 
@@ -185,9 +320,9 @@ function frame(now: number) {
   cam.x = Math.max(-MAP * 32, Math.min(MAP * 32, cam.x))
   cam.y = Math.max(0, Math.min(MAP * 32, cam.y))
 
-  if (!paused) {
-    clock += dt
-    for (acc += dt; acc >= 0.05; acc -= 0.05) game.tick(0.05)
+  if (!paused && !screen) {
+    clock += dt * speed
+    for (acc += dt * speed; acc >= 0.05; acc -= 0.05) game.tick(0.05)
     if ((saveIn -= dt) <= 0) { save(); saveIn = 5 }
   }
   let ghost = null
@@ -196,8 +331,10 @@ function frame(now: number) {
     ghost = { kind: tool, x, y, ok: !game.buildError(tool, x, y) }
   }
   draw(ctx, game, cam, innerWidth, innerHeight, canvas.width / innerWidth, selected, ghost, clock)
+  if (showMap) drawMinimap(miniCtx, game, cam, innerWidth, innerHeight)
   hud()
   requestAnimationFrame(frame)
 }
+renderMenu()
 addEventListener('pagehide', save)
 requestAnimationFrame(frame)

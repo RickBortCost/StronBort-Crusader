@@ -63,7 +63,11 @@ Le reclute si schierano al **campo di Marte**. I soldati a piedi salgono su **mu
 
 ## Grafica
 
-Edifici, personaggi e macchine sono modelli 3D originali, pre-renderizzati con Blender. Materiali, cielo, alberi, rocce ed erba sono scansioni di [Poly Haven](https://polyhaven.com) con licenza CC0, scaricate dallo script. Anche il terreno è reso in 3D, in lastre che si ripetono senza giunture. Per rigenerare tutto (Python 3.13; circa tre ore con 4 core):
+Edifici, personaggi e macchine sono modelli 3D originali, pre-renderizzati con Blender. Materiali, cielo, alberi, rocce ed erba sono scansioni di [Poly Haven](https://polyhaven.com) con licenza CC0, scaricate dallo script. Anche il terreno è reso in 3D, in lastre che si ripetono senza giunture.
+
+Le persone (`tools/umani.py`, `tools/persone.py`) partono dai dati CC0 di [MakeHuman](http://www.makehumancommunity.org): corpo, scheletro, pelle, occhi e capelli. Tuniche e mantelli sono stoffa simulata su ogni posa; armi, elmi e scudi sono modellati qui. Prima di rendere, estrarre in `$PHOTO_DIR/umani`: [MPFB](https://extensions.blender.org/add-ons/mpfb/) nella cartella `mpfb` e il [pacchetto di base](http://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip) in `beni`.
+
+Per rigenerare tutto (Python 3.13; circa tre ore con 4 core):
 
 ```bash
 pip install bpy pillow

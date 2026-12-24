@@ -1474,7 +1474,7 @@ canvas.onpointerup = e => {
 canvas.onpointercancel = e => { grip = null; pointers.delete(e.pointerId); $('box').hidden = true }
 canvas.oncontextmenu = e => e.preventDefault()
 
-function zoom(f: number) { cam.zoom = Math.min(2, Math.max(0.35, cam.zoom * f)) }
+function zoom(f: number) { cam.zoom = Math.min(2.6, Math.max(0.35, cam.zoom * f)) }
 canvas.onwheel = e => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1) }
 
 const keys = new Set<string>()

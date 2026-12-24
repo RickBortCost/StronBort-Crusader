@@ -1,0 +1,1168 @@
+"""Guerrieri e popolani: corpo di umani.py, stoffa simulata sulla posa, armi e armature modellate.
+
+Tutto è in metri e viene riportato alla scala del gioco da `person`.
+"""
+import math, os, random
+import bpy, bmesh
+import numpy as np
+from mathutils import Vector
+import umani as U
+from umani import about, unit
+
+rs = None                                  # render_sprites, che ci importa
+UNIT = .4                                  # unità di gioco per metro
+
+# --- materiali con immagine ---
+def pictured(name, path, rough=.55, alpha=False, tint=None, sss=0.0):
+    if name in rs.MATS:
+        return rs.MATS[name]
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt, b = m.node_tree, m.node_tree.nodes['Principled BSDF']
+    n = nt.nodes.new('ShaderNodeTexImage')
+    n.image = rs.picture(path)
+    out = n.outputs['Color']
+    if tint:
+        k = nt.nodes.new('ShaderNodeVectorMath')
+        k.operation = 'MULTIPLY'
+        k.inputs[1].default_value = tint
+        nt.links.new(out, k.inputs[0])
+        out = k.outputs['Vector']
+    nt.links.new(out, b.inputs['Base Color'])
+    b.inputs['Roughness'].default_value = rough
+    if alpha:
+        nt.links.new(n.outputs['Alpha'], b.inputs['Alpha'])
+    if sss:
+        b.inputs['Subsurface Weight'].default_value = sss
+        b.inputs['Subsurface Radius'].default_value = (.012 * UNIT, .005 * UNIT, .003 * UNIT)
+        b.inputs['Subsurface Scale'].default_value = 1
+    rs.MATS[name] = m
+    return m
+
+def stuff(name, colour, source='rough_linen', repeat=1.6, contrast=.6, relief=.0025, rough=.9, metal=0.0, sheen=0.0, dirt=.35, folds=0.0):
+    """Materiale alla scala di una persona: scansione tinta, rilievo fine, sporco verso l'orlo."""
+    if name in rs.MATS:
+        return rs.MATS[name]
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt, b = m.node_tree, m.node_tree.nodes['Principled BSDF']
+    new, join = nt.nodes.new, nt.links.new
+    where, mapping = new('ShaderNodeTexCoord'), new('ShaderNodeMapping')
+    join(where.outputs['Object'], mapping.inputs['Vector'])
+    mapping.inputs['Scale'].default_value = (repeat,) * 3
+    diffuse, height = rs.assets.texture(source)
+    def image(path, colour):
+        n = new('ShaderNodeTexImage')
+        n.image = rs.picture(path, colour)
+        n.projection, n.projection_blend = 'BOX', .3
+        join(mapping.outputs['Vector'], n.inputs['Vector'])
+        return n.outputs['Color']
+    def maths(op, a, x, y=0.0):
+        n = new('ShaderNodeMath')
+        n.operation = op
+        join(a, n.inputs[0])
+        n.inputs[1].default_value, n.inputs[2].default_value = x, y
+        return n.outputs[0]
+    grey = new('ShaderNodeRGBToBW')
+    join(image(diffuse, True), grey.inputs['Color'])
+    k = maths('MULTIPLY_ADD', grey.outputs['Val'], contrast / rs.srgb(rs.picture(diffuse)['mean'] * 255), 1 - contrast)
+    stain = new('ShaderNodeTexNoise')
+    stain.inputs['Scale'].default_value, stain.inputs['Detail'].default_value = 5, 6
+    join(where.outputs['Object'], stain.inputs['Vector'])
+    k2 = maths('MULTIPLY_ADD', stain.outputs['Fac'], dirt * 2.2, 1 - dirt * 1.1)
+    mul = new('ShaderNodeMath')
+    mul.operation = 'MULTIPLY'
+    join(k, mul.inputs[0])
+    join(k2, mul.inputs[1])
+    tint = new('ShaderNodeVectorMath')
+    tint.operation = 'SCALE'
+    tint.inputs[0].default_value = [rs.srgb(c) for c in colour]
+    join(mul.outputs[0], tint.inputs['Scale'])
+    join(tint.outputs['Vector'], b.inputs['Base Color'])
+    b.inputs['Roughness'].default_value, b.inputs['Metallic'].default_value = rough, metal
+    if metal:
+        join(maths('MULTIPLY_ADD', stain.outputs['Fac'], .5, rough - .25), b.inputs['Roughness'])
+    if sheen:
+        b.inputs['Sheen Weight'].default_value, b.inputs['Sheen Roughness'].default_value = sheen, .5
+    bump = new('ShaderNodeBump')
+    bump.inputs['Strength'].default_value, bump.inputs['Distance'].default_value = .7, relief * UNIT
+    join(image(height or diffuse, False), bump.inputs['Height'])
+    if folds:                                  # grinze sottili, sopra le pieghe simulate
+        n, big = new('ShaderNodeTexNoise'), new('ShaderNodeBump')
+        n.inputs['Scale'].default_value, n.inputs['Detail'].default_value = 16, 3
+        join(where.outputs['Object'], n.inputs['Vector'])
+        big.inputs['Strength'].default_value, big.inputs['Distance'].default_value = .6, folds * UNIT
+        join(n.outputs['Fac'], big.inputs['Height'])
+        join(big.outputs['Normal'], bump.inputs['Normal'])
+    join(bump.outputs['Normal'], b.inputs['Normal'])
+    rs.MATS[name] = m
+    return m
+
+def cloth(name, c):
+    """Tinte vegetali: un po' spente."""
+    g = sum(c) / 3
+    return stuff('panno' + name, [min(255, (g + (v - g) * .68) * .92 + 6) for v in c], contrast=.85, relief=.004, sheen=.1, dirt=.5, folds=.016)
+
+def leather(name, c, rough=.55): return stuff('cuoio' + name, c, 'brown_leather', 1.4, .7, .002, rough, folds=.004)
+def iron(): return stuff('ferro', (98, 96, 94), 'rust_coarse_01', 1.2, .6, .001, .5, 1.0)
+
+def good(kind, name, end):
+    d = os.path.join(U.GOODS, kind, name)
+    return os.path.join(d, next(f for f in sorted(os.listdir(d)) if f.endswith(end)))
+
+# --- corporature ---
+_bodies = {}
+def body(name):
+    if name not in _bodies:
+        m = 'macrodetails/'
+        young, u = m + 'caucasian-male-young', m + 'universal-male-young-'
+        mix, tall = {
+            'uomo': ({young: 1, u + 'maxmuscle-averageweight': .55, u + 'averagemuscle-averageweight': .45}, 1.78),
+            'bruto': ({young: 1, u + 'maxmuscle-maxweight': .75, u + 'maxmuscle-averageweight': .25}, 1.92),
+            'donna': ({m + 'caucasian-female-young': 1, m + 'universal-female-young-averagemuscle-averageweight': 1}, 1.66),
+        }[name]
+        _bodies[name] = U.Body(mix, tall)
+    return _bodies[name]
+
+# --- abiti: modelli a riposo ---
+_cuts = {}
+def group(b, *names):
+    o = U.base()['order']
+    return b.W[:, [i for i, k in enumerate(o) if k.startswith(names)]].sum(1)
+
+def garment(who, hem, sleeve, loose=.026, flare=1.35, rows=9, top=1.53, quilt=0.0):
+    """Tunica: busto e maniche dalla calza del modello, gonna aggiunta sotto. `sleeve` 0..1 fino al polso."""
+    key = (who, hem, sleeve, loose, flare, rows, top, quilt)
+    if key in _cuts:
+        return _cuts[key]
+    b, g = body(who), U.base()['g']['helper-tights']
+    k = max(b.v[:, 2]) / 1.8
+    z = b.v[:, 2]
+    along = np.zeros(len(z))                 # 0 alla spalla, 1 al polso
+    for s in 'LR':
+        a, w = b.head[f'upperarm01.{s}'], b.head[f'wrist.{s}']
+        t = ((b.v - a) @ (w - a)) / np.dot(w - a, w - a)
+        along = np.where(group(b, 'upperarm', 'lowerarm', 'wrist', 'finger', 'metacarpal') * (b.v[:, 1] * (1 if s == 'L' else -1) > 0) > .5, t, along)
+    low = b.head['upperleg01.L'][2] - .02 * k
+    keep = (z > low) & (z < top * k) & (along < max(.02, sleeve))
+    used, faces, _ = U.part(g, keep)
+    co, W = b.v[used].copy(), b.W[used].copy()
+    co = U.relax(co, faces, 3, .5)           # via la muscolatura: è stoffa
+    n = U.normals(co, faces)
+    arm = np.clip(along[used] * 4, 0, 1)
+    co += n * (loose * (1 + .35 * arm))[:, None]
+    rim = [e for e, c in U.edges(faces).items() if c == 1 and max(co[e[0], 2], co[e[1], 2]) < low + .14 * k and abs(along[used][e[0]]) < .01]
+    ring = sorted({i for e in rim for i in e})
+    centre = co[ring].mean(0)
+    o = U.base()['order']
+    last, size = {i: i for i in ring}, len(co)
+    co, W = list(co), list(W)
+    first = {i: co[i].copy() for i in ring}
+    for r in range(1, rows + 1):
+        f, now = r / rows, {}
+        for i in ring:
+            p, a = first[i], math.atan2(first[i][1], first[i][0] - centre[0])
+            wide = 1 + (flare - 1) * f ** .8 + .05 * f * math.sin(a * 9 + 1.7 * math.sin(2 * a))
+            q = np.array([centre[0] + (p[0] - centre[0]) * wide, p[1] * wide, p[2] + (hem * k - p[2]) * f])
+            w = np.zeros(len(o))
+            left = .5 + .5 * math.tanh(q[1] / .05)
+            leg = min(.8, f * 1.1)
+            w[o.index('root')] = 1 - leg
+            w[o.index('upperleg02.L')], w[o.index('upperleg02.R')] = leg * left, leg * (1 - left)
+            now[i] = len(co)
+            co.append(q)
+            W.append(w * f ** .5 + W[i] * (1 - f ** .5) if f < 1 else w)
+        faces += [[last[a], last[c], now[c], now[a]] for a, c in rim]
+        last = now
+    co, W = np.array(co), np.array(W)
+    tag = [1. if i < len(used) and along[used][i] > .01 else 0. for i in range(len(co))]
+    co, W, faces, tag = U.split(co, W, faces, tag)
+    if quilt:                                # imbottitura trapuntata a strisce verticali
+        a = np.arctan2(co[:, 1], co[:, 0] - centre[0])
+        co += U.normals(co, faces) * (quilt * np.abs(np.sin(a * 13)) * (tag < .5))[:, None]
+    W = np.maximum(W, 0)
+    W /= W.sum(1, keepdims=True)
+    waist = (b.head['spine05'][2] + b.head['spine04'][2]) / 2
+    # quanto la stoffa segue il corpo: tutto a polsi e spalle, niente nella gonna
+    shoulder = np.clip((co[:, 2] - 1.3 * k) / (.1 * k), 0, 1)
+    cuff = np.zeros(len(co))
+    for s in 'LR':
+        a, w = b.head[f'upperarm01.{s}'], b.head[f'wrist.{s}']
+        t = ((co - a) @ (w - a)) / np.dot(w - a, w - a)
+        near = np.linalg.norm(co - a - np.clip(t, 0, 1)[:, None] * (w - a), axis=1) < .13
+        cuff = np.maximum(cuff, np.where((tag > .5) & near, np.clip((t - sleeve + .2) / .12, 0, 1), 0))
+    hold = np.maximum.reduce([.75 * shoulder, .22 * (tag > .5), .9 * cuff])
+    _cuts[key] = {'hold': hold, 'co': co, 'W': W, 'faces': faces, 'waist': waist, 'body': b, 'arm': tag, 'key': key}
+    return _cuts[key]
+
+def mesh(name, co, faces, uv=None, vt=None, smooth=True):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata([tuple(p) for p in co], [], faces)
+    if uv is not None:
+        layer = me.uv_layers.new()
+        layer.data.foreach_set('uv', np.concatenate([vt[t] for t in uv]).astype('f').ravel())
+    me.polygons.foreach_set('use_smooth', [smooth] * len(me.polygons))
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    if uv is None:
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    return me
+
+def place(me, m, *mods):
+    o = rs.link(me, m, (0, 0, 0))
+    rs.LOOSE.append(me)
+    for kind, kw in mods:
+        x = o.modifiers.new(kind, kind)
+        for k, v in kw.items():
+            setattr(x, k, v)
+    return o
+
+def saved(*what):
+    """Le otto direzioni di una posa usano le stesse pieghe: si simulano una volta sola."""
+    import hashlib
+    h = hashlib.sha1()
+    for w in what:
+        h.update(np.round(w, 4).tobytes() if isinstance(w, np.ndarray) else repr(w).encode())
+    d = os.path.join(os.environ.get('SPRITE_DIR') or '/tmp', 'pieghe')
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, h.hexdigest()[:20] + '.npy')
+
+def drape(cut, pose, belt=None, frames=26, stiff=.4, grow=.05, collider=None, gap=.006, pinned=None):
+    """La stoffa parte sulla posa e cade: pieghe e tensioni vengono da sé."""
+    b = cut['body']
+    co = pose.skin(cut['co'], cut['W'])
+    where = saved(4, cut['key'], co, belt, frames, stiff, grow, gap)
+    if os.path.exists(where):
+        return np.load(where)
+    z = cut['co'][:, 2]
+    pin = np.zeros(len(co)) if pinned is None else pinned
+    if belt:                                     # cintura: stretta e ferma
+        near = np.exp(-((z - cut['waist']) / .022) ** 2) * (cut['arm'] < .02)
+        c = pose.at('spine04') * .5 + pose.at('spine05') * .5
+        flat = (co - c) * [1, 1, 0]
+        co = co - flat * (near * belt)[:, None]
+        pin = np.where((near > .55), 1.0, 0)
+    if 'hold' in cut:
+        pin = np.maximum(pin, cut['hold'])
+    me = mesh('stoffa', co, cut['faces'])
+    o = bpy.data.objects.new('stoffa', me)
+    bpy.context.collection.objects.link(o)
+    vg = o.vertex_groups.new(name='pin')
+    for i in np.nonzero(pin)[0]:
+        vg.add([int(i)], float(pin[i]), 'REPLACE')
+    body_me = mesh('corpo', *collider)
+    c = bpy.data.objects.new('corpo', body_me)
+    bpy.context.collection.objects.link(c)
+    c.modifiers.new('c', 'COLLISION')
+    c.collision.thickness_outer, c.collision.cloth_friction = gap, 12
+    m = o.modifiers.new('cloth', 'CLOTH')
+    s, k = m.settings, m.collision_settings
+    s.quality, s.mass, s.air_damping, s.time_scale = 6, .25, 2.5, 1.0
+    s.tension_stiffness = s.compression_stiffness = 18
+    s.shear_stiffness, s.bending_stiffness = 6, stiff
+    s.shrink_min = -grow
+    s.vertex_group_mass, s.pin_stiffness = 'pin', 1.5
+    k.distance_min, k.collision_quality, k.use_self_collision = .006, 3, False
+    m.point_cache.frame_start, m.point_cache.frame_end = 1, frames
+    sc = bpy.context.scene
+    for f in range(1, frames + 1):
+        sc.frame_set(f)
+    ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    out = np.empty(len(ev.data.vertices) * 3, 'f')
+    ev.data.vertices.foreach_get('co', out)
+    for x, d in ((o, me), (c, body_me)):
+        bpy.data.objects.remove(x)
+        bpy.data.meshes.remove(d)
+    out = out.reshape(-1, 3).astype(float)
+    with open(where + str(os.getpid()), 'wb') as f:
+        np.save(f, out)
+    os.replace(where + str(os.getpid()), where)
+    return out
+
+# --- corpo visibile ---
+def flesh(who, pose, tone='young_caucasian_male', bare=False, gloves=False):
+    b, base = body(who), U.base()
+    co, g = pose.skin(b.v, b.W), base['g']['body']
+    head, hand = group(b, 'head', 'neck', 'jaw', 'eye', 'special', 'orbic', 'levator', 'oris', 'risorius', 'temporalis', 'oculi', 'tongue'), group(b, 'wrist', 'finger', 'metacarpal')
+    z = b.v[:, 2]
+    tex = pictured('pelle' + tone, good('skins', tone, '.png'), .5, tint=(.8, .66, .56) if who != 'donna' else (.9, .78, .7), sss=.12)
+    show = (head > .5) | ((z > 1.42 * z.max() / 1.8) & (np.abs(b.v[:, 1]) < .1)) | (hand > .3 if not gloves else np.zeros(len(z), bool)) | ((group(b, 'lowerarm', 'upperarm02') > .5) if bare else np.zeros(len(z), bool))
+    used, f, t = U.part(g, show)
+    place(mesh('pelle', co[used], f, t, base['vt']), tex, ('SUBSURF', {'render_levels': 1, 'levels': 0}))
+    e, vt, ef, W = b.fit(good('eyes', 'high-poly', '.mhclo'))
+    place(mesh('occhi', pose.skin(e, W), [x[0] for x in ef], [x[1] for x in ef], vt),
+          pictured('occhi', os.path.join(U.GOODS, 'eyes', 'materials', 'brown_eye.png'), .15))
+    return co, hand, head
+
+def attach(who, pose, kind, name, tint=None, push=0.0):
+    b = body(who)
+    co, vt, f, W = b.fit(good(kind, name, '.mhclo'))
+    d = os.path.join(U.GOODS, kind, name)
+    pic = next(p for p in sorted(os.listdir(d)) if p.endswith('.png') and 'normal' not in p and 'spec' not in p)
+    place(mesh(name, pose.skin(co, W), [x[0] for x in f], [x[1] for x in f], vt),
+          pictured(name + str(tint), os.path.join(d, pic), .6, True, tint))
+
+def shell(who, co, mask, m, out, smooth=0, thick=.004, wrinkle=0.0):
+    """Un pezzo aderente (stivali, calze, guanti) ricavato dal corpo."""
+    used, f, _ = U.part(U.base()['g']['body'], mask)
+    p = co[used]
+    if smooth:
+        p = U.relax(p, f, smooth, .5)
+    p = p + U.normals(p, f) * out
+    mods = [('SOLIDIFY', {'thickness': thick, 'offset': 1}), ('SUBSURF', {'render_levels': 1, 'levels': 0})]
+    if wrinkle:
+        mods.append(('DISPLACE', {'texture': rs.creases(), 'strength': wrinkle, 'mid_level': .5}))
+    return place(mesh('guscio', p, f), m, *mods)
+
+# --- pezzi modellati ---
+class On:
+    """Quello che si crea dentro il blocco segue un osso, o una terna (punto, asse, davanti)."""
+    def __init__(self, pose=None, bone=None, at=None, up=None, front=(1, 0, 0)):
+        if pose is not None:
+            self.R, self.T = pose.R[bone], pose.T[bone]
+        else:
+            b = U.basis(up, front)
+            self.R, self.T = np.stack([b[:, 1], b[:, 2], b[:, 0]], 1), np.asarray(at, float)
+            if np.linalg.det(self.R) < 0:
+                self.R[:, 1] *= -1
+    def __enter__(self):
+        self.start = len(rs.OBJS)
+        return self
+    def __exit__(self, *_):
+        bpy.context.view_layer.update()
+        m = rs.Matrix([[*self.R[i], self.T[i]] for i in range(3)] + [[0, 0, 0, 1]])
+        for o in rs.OBJS[self.start:]:
+            o.matrix_world = m @ o.matrix_world
+
+def lathe(profile, m, at=(0, 0, 0), squash=(1, 1), n=40, thick=.003, bumps=None):
+    """Solido di rotazione: profilo (raggio, altezza)."""
+    co, f = [], []
+    for r, z in profile:
+        for i in range(n):
+            a = i / n * math.tau
+            q = r * (1 + (bumps(a, z) if bumps else 0))
+            co.append((at[0] + math.cos(a) * q * squash[0], at[1] + math.sin(a) * q * squash[1], at[2] + z))
+    for j in range(len(profile) - 1):
+        for i in range(n):
+            k = (i + 1) % n
+            f.append((j * n + i, j * n + k, (j + 1) * n + k, (j + 1) * n + i))
+    return place(mesh('tornito', co, f), m, *([('SOLIDIFY', {'thickness': thick, 'offset': 0})] if thick else []))
+
+def tube(pts, radii, m, n=10, flat=1.0):
+    pts = [np.asarray(p, float) for p in pts]
+    co, f, side = [], [], None
+    for i, p in enumerate(pts):
+        d = unit(pts[min(i + 1, len(pts) - 1)] - pts[max(i - 1, 0)])
+        side = np.array([0, 1., 0]) if side is None else side
+        if abs(np.dot(side, d)) > .95:
+            side = np.array([1., 0, 0])
+        side = unit(side - d * np.dot(side, d))
+        up = np.cross(d, side)
+        r = radii[i] if hasattr(radii, '__len__') else radii
+        co += [p + side * math.cos(a) * r + up * math.sin(a) * r * flat for a in (k / n * math.tau for k in range(n))]
+    for i in range(len(pts) - 1):
+        for k in range(n):
+            q = (k + 1) % n
+            f.append((i * n + k, i * n + q, (i + 1) * n + q, (i + 1) * n + k))
+    f += [tuple(range(n)), tuple(range(len(co) - n, len(co)))]
+    return place(mesh('tubo', co, f), m)
+
+def plate(outline, thick, m, edge=.0, axis='y'):
+    """Lama o ferro: contorno nel piano xz, sottile lungo y; `edge` affila verso il bordo."""
+    n = len(outline)
+    c = np.mean(outline, 0)
+    ring = [(x, 0, z) for x, z in outline] if edge else None
+    inner = [(c[0] + (x - c[0]) * (1 - edge), z if edge else z) for x, z in outline]
+    co = [(x, thick / 2, z) for x, z in inner] + [(x, -thick / 2, z) for x, z in inner]
+    f = [tuple(range(n)), tuple(reversed(range(n, 2 * n)))]
+    if ring:
+        co += ring
+        for i in range(n):
+            k = (i + 1) % n
+            f += [(i, k, 2 * n + k, 2 * n + i), (n + k, n + i, 2 * n + i, 2 * n + k)]
+    else:
+        f += [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]
+    return place(mesh('lama', co, f, smooth=False), m)
+
+def tufts(points, dirs, length, m, width=.0016, fall=.5, spread=.35, seed=1):
+    """Peli: barba, pelliccia, pennacchi. Ogni pelo è una lamina piegata che si assottiglia."""
+    rnd = np.random.default_rng(seed)
+    p, d = np.asarray(points, float), np.asarray(dirs, float)
+    n = len(p)
+    d = d + rnd.normal(0, spread, (n, 3))
+    d /= np.linalg.norm(d, axis=1, keepdims=True)
+    L = length * rnd.uniform(.6, 1.15, n)[:, None]
+    side = np.cross(d, rnd.normal(0, 1, (n, 3)))
+    side *= width / np.linalg.norm(side, axis=1, keepdims=True)
+    rows = []
+    for u, w in ((0, 1), (.4, .9), (.75, .6), (1, .1)):
+        c = p + d * L * u + np.array([0, 0, -1.]) * L * fall * u * u
+        rows += [c - side * w, c + side * w]
+    co, f = np.concatenate(rows), []
+    for j in range(3):
+        a, b, c, e = (2 * j * n, (2 * j + 1) * n, (2 * j + 2) * n, (2 * j + 3) * n)
+        f += [(a + i, b + i, e + i, c + i) for i in range(n)]
+    return place(mesh('peli', co, f), m)
+
+HAIRS = {'br': (74, 48, 28), 'bk': (30, 24, 20), 'bl': (148, 108, 58), 'gr': (128, 124, 116), 'rd': (120, 58, 26)}
+def strands(c): return rs.mat('pelo' + c, HAIRS[c], rough=.45, noise=.5, scale=60, bump=.1)
+def fur(): return rs.mat('pelliccia', (92, 70, 48), rough=.8, noise=.6, scale=30, bump=.1)
+
+def beard(who, pose, colour, length=.035, count=2600):
+    b = body(who)
+    v, h = b.v, b.head['jaw']
+    head = group(b, 'head', 'jaw', 'oris', 'levator', 'risorius')
+    lips = b.v[U.base()['order'] and [i for f, _ in U.base()['g']['helper-lower-teeth'] for i in f]].mean(0)
+    front = v[:, 0] - h[0]
+    zone = (head > .5) & (v[:, 2] < lips[2] + .028) & (front > .0) & (v[:, 2] > lips[2] - .075)
+    mouth = (np.abs(v[:, 1]) < .024) & (np.abs(v[:, 2] - lips[2]) < .0085)
+    used, f, _ = U.part(U.base()['g']['body'], zone & ~mouth)
+    co = pose.skin(v[used], b.W[used])
+    n = U.normals(co, f)
+    rnd = np.random.default_rng(5)
+    q = np.array([x if len(x) == 4 else [*x, x[-1]] for x in f])[rnd.integers(0, len(f), count)]
+    w = rnd.dirichlet((1, 1, 1, 1), count)[..., None]
+    pts, out = (co[q] * w).sum(1), (n[q] * w).sum(1)
+    out[:, 2] -= .5
+    tufts(pts, out, length, strands(colour), .0011, .6, .22)
+
+def fur_collar(pose, r=(.13, .2), z=.0, count=2600, length=.06, at=None):
+    c = pose.at('spine01', 'tail') + np.array([-.02, 0, -.045 + z]) if at is None else np.asarray(at)
+    rnd = np.random.default_rng(3)
+    a, t = rnd.uniform(0, math.tau, count), rnd.uniform(0, math.tau, count)
+    ring = np.stack([np.cos(a) * r[0], np.sin(a) * r[1], -.05 * np.abs(np.sin(a)) ** 1.5], 1)
+    out = np.stack([np.cos(a) * np.cos(t), np.sin(a) * np.cos(t), np.sin(t)], 1)
+    tufts(c + ring + out * .022, out + [0, 0, -.2], length, fur(), .0028, .5, .4)
+
+def cape(who, pose, m, length=.95, width=.46, sway=.0, collider=None):
+    """Mantello simulato, appeso alle spalle."""
+    s = [pose.at(f'upperarm01.{k}') for k in 'RL']
+    neck = pose.at('spine01', 'tail')
+    back = unit(np.cross(s[1] - s[0], (0, 0, 1)))        # avanti
+    nx, nz = 26, 34
+    co, f, fixed = [], [], []
+    for j in range(nz):
+        v = j / (nz - 1)
+        for i in range(nx):
+            u = i / (nx - 1) * 2 - 1
+            side = s[0] + (s[1] - s[0]) * (.5 + .5 * u * .86)
+            p = side + (neck - (s[0] + s[1]) / 2) * max(0, 1 - abs(u) * 1.1) * .6 + [0, 0, .045]
+            p = p - back * (.085 + .12 * v + sway * v) + unit(s[1] - s[0]) * u * v * (width - .19) + back * .06 * abs(u) ** 3 * (1 - v)
+            co.append(p - np.array([0, 0, length * v]))
+    f = [(j * nx + i, j * nx + i + 1, (j + 1) * nx + i + 1, (j + 1) * nx + i) for j in range(nz - 1) for i in range(nx - 1)]
+    co = np.array(co)
+    cut = {'co': co * [1, 1.12, 1], 'faces': f, 'body': None, 'key': ('mantello', who, length, width, sway), 'waist': 0, 'arm': np.zeros(len(co)), 'W': None}
+    class Still:
+        skin = staticmethod(lambda c, w: co)
+    pinned = np.zeros(len(co))
+    pinned[:nx] = 1
+    out = drape(cut, Still, collider=collider, gap=.03, pinned=pinned, frames=30, stiff=.25)
+    place(mesh('mantello', out, f), m, ('SOLIDIFY', {'thickness': .006}), ('SUBSURF', {'render_levels': 1, 'levels': 0}))
+    for k in 'RL':
+        rs.sphere(*(pose.at(f'upperarm01.{k}') * .55 + pose.at('spine01', 'tail') * .45 + back * .06), .018, brass())
+
+def brass(): return stuff('ottone', (156, 120, 62), 'rust_coarse_01', 1.2, .4, .0006, .42, 1.0)
+def polished(): return stuff('acciaio', (168, 170, 174), 'rust_coarse_01', .9, .35, .0006, .36, 1.0, dirt=.2)
+def mailed():
+    """Maglia di ferro: file di anelli, alternate."""
+    if 'maglia' in rs.MATS:
+        return rs.MATS['maglia']
+    m = stuff('maglia', (128, 130, 136), 'rust_coarse_01', 1.2, .5, .001, .42, 1.0)
+    nt, b = m.node_tree, m.node_tree.nodes['Principled BSDF']
+    v, c, bump = nt.nodes.new('ShaderNodeTexVoronoi'), nt.nodes.new('ShaderNodeTexCoord'), nt.nodes.new('ShaderNodeBump')
+    v.inputs['Scale'].default_value, v.inputs['Randomness'].default_value = 62, .25
+    nt.links.new(c.outputs['Object'], v.inputs['Vector'])
+    bump.inputs['Strength'].default_value, bump.inputs['Distance'].default_value = 1, .006 * UNIT
+    bump.invert = True
+    nt.links.new(v.outputs['Distance'], bump.inputs['Height'])
+    nt.links.new(bump.outputs['Normal'], b.inputs['Normal'])
+    old = b.inputs['Base Color'].links[0].from_socket
+    ramp, mix = nt.nodes.new('ShaderNodeMapRange'), nt.nodes.new('ShaderNodeVectorMath')
+    ramp.inputs['From Min'].default_value, ramp.inputs['From Max'].default_value = .15, .75
+    ramp.inputs['To Min'].default_value, ramp.inputs['To Max'].default_value = 1.1, .25
+    nt.links.new(v.outputs['Distance'], ramp.inputs['Value'])
+    mix.operation = 'SCALE'
+    nt.links.new(old, mix.inputs[0])
+    nt.links.new(ramp.outputs['Result'], mix.inputs['Scale'])
+    nt.links.new(mix.outputs['Vector'], b.inputs['Base Color'])
+    return m
+def hide(): return leather('', (98, 64, 38))
+def ash(): return stuff('frassino', (142, 108, 68), 'rough_wood', 1.5, .5, .001, .65)
+
+def band(co, z0, m, wide=.05, out=.006, tilt=0.0, n=48):
+    """Cintura che segue la stoffa all'altezza z0."""
+    near = co[np.abs(co[:, 2] - z0) < .05]
+    c = near.mean(0)
+    a = np.arctan2(near[:, 1] - c[1], near[:, 0] - c[0])
+    r = np.hypot(near[:, 0] - c[0], near[:, 1] - c[1])
+    rad = []
+    for i in range(n):
+        d = np.abs((a - i / n * math.tau + math.pi) % math.tau - math.pi)
+        rad.append(np.percentile(r[d < .22], 85) if (d < .22).any() else np.median(r))
+    rad = np.array(rad)
+    rad = sum(np.roll(rad, k) for k in (-2, -1, 0, 1, 2)) / 5 + out
+    v, f = [], []
+    for j, (h, e) in enumerate(((-1, 0), (-.8, .004), (.8, .004), (1, 0))):
+        for i in range(n):
+            t = i / n * math.tau
+            v.append((c[0] + math.cos(t) * (rad[i] + e), c[1] + math.sin(t) * (rad[i] + e), z0 + h * wide / 2 + tilt * math.sin(t)))
+    f = [(j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i) for j in range(3) for i in range(n)]
+    place(mesh('cinta', v, f), m)
+    def on(t, more=0):
+        i = int(t / math.tau * n) % n
+        return np.array([c[0] + math.cos(t) * (rad[i] + more), c[1] + math.sin(t) * (rad[i] + more), z0 + tilt * math.sin(t)])
+    return on
+
+def skull(who):
+    b = body(who)
+    v = b.v[group(b, 'head') > .8]
+    top = v[:, 2].max()
+    crown = v[v[:, 2] > top - .1]
+    return np.array([(crown[:, 0].min() + crown[:, 0].max()) / 2, 0, top]), (crown[:, 0].max() - crown[:, 0].min()) / 2, crown[:, 1].max()
+
+def helmet(who, pose, kind, m=None):
+    (x, _, top), rx, ry = skull(who)
+    m = m or polished()
+    R = ry + .012
+    sq = ((rx + .012) / R, 1)
+    with On(pose, 'head'):
+        at = (x, 0, top - .1)
+        if kind == 'cappello':                    # cappello d'arme a tesa larga
+            lathe([(.001, .122), (.03, .12), (R * .62, .1), (R * .92, .055), (R * 1.0, .012), (R * 1.03, .004), (R * 1.35, -.012), (R * 1.72, -.036), (R * 1.74, -.041)], m, at, sq)
+            lathe([(R * 1.05, .02), (R * 1.055, .006)], iron(), at, sq, thick=.005)
+            for i in range(14):
+                a = i / 14 * math.tau
+                rs.sphere(at[0] + math.cos(a) * R * 1.06 * sq[0], math.sin(a) * R * 1.06, at[2] + .013, .0045, iron())
+        elif kind == 'nasale':
+            lathe([(.001, .15), (.012, .145), (R * .42, .112), (R * .75, .07), (R * .96, .02), (R * 1.02, -.02)], m, at, sq)
+            lathe([(R * 1.03, .0), (R * 1.04, -.026)], iron(), at, sq, thick=.006)
+            rs.box(at[0] + (rx + .017), 0, at[2] - .085, .006, .02, .075, m, (0, .1, 0), .002)
+        elif kind == 'staio':                     # elmo chiuso da cavaliere
+            lathe([(.001, .125), (R * .8, .118), (R * .95, .1), (R * 1.1, .02), (R * 1.14, -.02), (R * 1.13, -.1), (R * 1.06, -.17), (R * 1.0, -.185)], m, at, (sq[0] * 1.06, 1))
+            f = at[0] + (rx + .012) * 1.2
+            for k in (-1, 1):
+                rs.box(f - .012, k * .037, at[2] - .022, .02, .052, .009, rs.dark(), (0, 0, k * -.33), 0)
+                for i in range(9):
+                    rs.sphere(f - .012 - .004 * (i % 3), k * (.022 + .014 * (i % 3)), at[2] - .075 - .02 * (i // 3), .0035, rs.dark())
+            rs.box(f - .001, 0, at[2] - .17, .006, .014, .27, brass(), bevel=.002)
+            lathe([(R * 1.155, -.002), (R * 1.16, -.013)], brass(), at, (sq[0] * 1.06, 1), thick=.004)
+        elif kind == 'cuoio':
+            lathe([(.001, .118), (R * .5, .105), (R * .85, .062), (R * 1.0, .01), (R * 1.03, -.03)], m, at, sq, thick=.005)
+            for t in range(4):
+                tube([(at[0] + math.cos(a) * math.cos(t * math.pi / 4) * (R + .006) * sq[0], math.cos(a) * math.sin(t * math.pi / 4) * (R + .006), at[2] + .002 + math.sin(a) * .122) for a in np.linspace(0, math.pi, 15)], .005, iron(), 6)
+            lathe([(R * 1.05, .0), (R * 1.06, -.026)], iron(), at, sq, thick=.006)
+        elif kind == 'corona':
+            g = rs.mat('gold corona', (176, 132, 52), rough=.3, metal=1.0)
+            n = 72
+            co = []
+            for z in (0, 1):
+                for i in range(n):
+                    a = i / n * math.tau
+                    h = .02 + .03 * max(0, math.cos(a * 8)) ** 2 if z else -.018
+                    co.append((at[0] + math.cos(a) * (R + .008 + .006 * z) * sq[0], math.sin(a) * (R + .008 + .006 * z), at[2] + .03 + h))
+            place(mesh('corona', co, [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)]), g, ('SOLIDIFY', {'thickness': .005}))
+            for i in range(8):
+                a = i / 8 * math.tau
+                rs.sphere(at[0] + math.cos(a) * (R + .017) * sq[0], math.sin(a) * (R + .017), at[2] + .034, .008, rs.mat('gemma' + str(i % 2), ((120, 14, 18), (18, 40, 110))[i % 2], rough=.1, noise=.05))
+
+def coif(who, pose, co, m, out=.012, low=1.40, open_=.056, smooth=3):
+    """Cuffia di maglia o cappuccio: avvolge testa e collo, lascia libero il viso."""
+    b = body(who)
+    (x, _, top), rx, ry = skull(who)
+    k = b.v[:, 2].max() / 1.8
+    head = group(b, 'head', 'neck', 'jaw', 'eye', 'special', 'orbic', 'levator', 'oris', 'risorius', 'temporalis', 'oculi')
+    v = b.v
+    face = (v[:, 0] > x + .012) & (v[:, 2] < top - .062) & (v[:, 2] > top - .215) & (np.abs(v[:, 1]) < open_ + .3 * np.maximum(0, .03 - np.abs(v[:, 2] - top + .13)))
+    ear = np.abs(v[:, 1]) > ry + .004
+    p = co.copy()
+    keep = ((head > .4) | (v[:, 2] > low * k + .03 * np.abs(v[:, 1]) / .2) & (group(b, 'upperarm', 'lowerarm', 'wrist', 'finger') < .6)) & ~face
+    used, f, _ = U.part(U.base()['g']['body'], keep)
+    q = U.relax(p[used], f, 14, .5)
+    q += U.normals(q, f) * (out + .006)
+    place(mesh('cuffia', q, f), m, ('SOLIDIFY', {'thickness': .006, 'offset': 1}), ('SUBSURF', {'render_levels': 1, 'levels': 0}))
+
+# --- armi: z lungo il manico, x verso il taglio ---
+def sword(long=.86, m=None):
+    m = m or polished()
+    w = .026
+    plate([(-w, .06), (-w * .95, .06 + long * .5), (-w * .62, .06 + long * .9), (0, .06 + long), (w * .62, .06 + long * .9), (w * .95, .06 + long * .5), (w, .06)], .007, m, .75)
+    tube([(-.105, 0, .046), (-.05, 0, .055), (0, 0, .057), (.05, 0, .055), (.105, 0, .046)], [.007, .009, .011, .009, .007], brass(), 8)
+    tube([(0, 0, -.075), (0, 0, 0), (0, 0, .05)], [.012, .015, .013], hide(), 10)
+    rs.sphere(0, 0, -.095, .024, brass(), .9)
+
+def scimitar():
+    pts = [(0, .05), (.012, .25), (.05, .5), (.13, .74), (.2, .86)]
+    outer = [(.045, .05), (.055, .25), (.1, .5), (.17, .7), (.2, .86)]
+    plate(pts + outer[-2::-1], .007, polished(), .35)
+    tube([(-.07, 0, .06), (0, 0, .05), (.09, 0, .04)], [.007, .01, .007], brass(), 8)
+    tube([(0, 0, -.07), (0, 0, .05)], .014, hide(), 10)
+
+def axe(long=.72, big=1.0):
+    tube([(0, 0, -.2), (.006, 0, .1), (0, 0, long - .16)], [.017, .015, .017], ash(), 10)
+    z = long - .24
+    plate([(-.03, z - .03), (.03, z - .025), (.1 * big, z - .085 * big), (.155 * big, z - .1 * big), (.175 * big, z), (.15 * big, z + .1 * big), (.09 * big, z + .06 * big), (.03, z + .03), (-.03, z + .03)], .026, iron(), .25)
+
+def spear(back, front, head=.24):
+    tube([(0, 0, -back), (0, 0, front)], [.0155, .0145], ash(), 10)
+    plate([(-.012, front), (-.036, front + head * .32), (0, front + head), (.036, front + head * .32), (.012, front)], .014, polished(), .8)
+    tube([(0, 0, front - .1), (0, 0, front + .03)], [.021, .015], iron(), 10)
+
+def pick():
+    tube([(0, 0, -.3), (0, 0, .42)], [.017, .02], ash(), 10)
+    tube([(-.27, 0, .33), (-.12, 0, .385), (0, 0, .4), (.12, 0, .385), (.27, 0, .33)], [.004, .017, .026, .017, .004], iron(), 8)
+
+def maul():
+    tube([(0, 0, -.35), (0, 0, .75)], [.02, .022], ash(), 10)
+    rs.box(0, 0, .68, .27, .15, .16, iron(), bevel=.02)
+    for x in (-.09, .09):
+        rs.box(x, 0, .67, .022, .165, .18, rs.dark(), bevel=.004)
+
+def heater(paint, sign, emblem='croce', w=.56, h=.72):
+    """Scudo da cavaliere, incurvato; x verso il nemico."""
+    nx, nz = 30, 38
+    def half(v):                               # v da 0 (alto) a 1 (punta)
+        return 1 if v < .35 else math.cos((v - .35) / .65 * math.pi / 2) ** .72
+    co = []
+    for j in range(nz + 1):
+        v = j / nz
+        for i in range(nx + 1):
+            u = i / nx * 2 - 1
+            y = u * w / 2 * max(.01, half(v))
+            co.append((.05 - y * y * 1.5 - .03 * v * v, y, h * (.48 - v)))
+    face, mark = [], []
+    for j in range(nz):
+        for i in range(nx):
+            q = (j * (nx + 1) + i, j * (nx + 1) + i + 1, (j + 1) * (nx + 1) + i + 1, (j + 1) * (nx + 1) + i)
+            face.append(q)
+            c = np.mean([co[k] for k in q], 0)
+            y, z = c[1] / w, c[2] / h
+            hit = (abs(y) < .085 or abs(z - .17) < .07) if emblem == 'croce' else (abs(abs(y) * .9 - (.2 - z)) < .075) if emblem == 'scaglione' else (y * y + (z - .1) ** 2 < .045)
+            if hit:
+                mark.append(q)
+    place(mesh('scudo', co, face), paint, ('SOLIDIFY', {'thickness': .014, 'offset': -1}))
+    used = sorted({k for q in mark for k in q})
+    new = {k: n for n, k in enumerate(used)}
+    place(mesh('stemma', [(co[k][0] + .0025, co[k][1], co[k][2]) for k in used], [tuple(new[k] for k in q) for q in mark]), sign)
+    rim = [co[i] for i in range(nx + 1)] + [co[j * (nx + 1) + nx] for j in range(1, nz + 1)] + [co[j * (nx + 1)] for j in range(nz - 1, -1, -1)]
+    tube(rim, .009, iron(), 8)
+
+def buckler(m, r=.33, planks=True):
+    """Scudo tondo di assi, umbone e bordo di ferro; x verso il nemico."""
+    n = 7
+    for i in range(n):
+        y0, y1 = (-1 + 2 * i / n) * r, (-1 + 2 * (i + 1) / n) * r - .003
+        a, b = math.sqrt(max(0, r * r - y0 * y0)), math.sqrt(max(0, r * r - y1 * y1))
+        q = [(y0, -a), (y1, -b), (y1, b), (y0, a)]
+        co = [(d - .25 * (y * y + z * z), y, z) for d in (0, .016) for y, z in q]
+        place(mesh('asse', co, [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], smooth=False), m)
+    ring = [(.008 - .25 * r * r, math.cos(a) * r, math.sin(a) * r) for a in np.linspace(0, math.tau, 41)]
+    tube(ring, .011, iron(), 8)
+    with On(at=(.012, 0, 0), up=(1, 0, 0), front=(0, 0, 1)):
+        lathe([(.001, .06), (.03, .054), (.055, .032), (.068, .006), (.095, .003)], iron(), thick=.004, n=24)
+    for i in range(10):
+        a = i / 10 * math.tau
+        rs.sphere(.02 - .25 * (r * .88) ** 2, math.cos(a) * r * .88, math.sin(a) * r * .88, .008, iron())
+
+def longbow(pull=None, m=None):
+    """Arco nel piano xz: impugnatura nell'origine, corda verso -x; `pull` = punto della cocca."""
+    bend = .2 if pull is None else .3
+    tall = .88 if pull is None else .82
+    pts = [(-bend * (abs(t) ** 2.0), 0, t * tall) for t in np.linspace(-1, 1, 25)]
+    tube(pts, [.006 + .011 * (1 - abs(t) ** 1.5) for t in np.linspace(-1, 1, 25)], stuff('tasso', (124, 78, 42), 'rough_wood', 1.5, .4, .001, .45), 10)
+    tube([(0, 0, -.055), (0, 0, .055)], .0195, hide(), 10)
+    cord = rs.mat('string', (206, 198, 176))
+    mid = pull if pull is not None else ((pts[0][0] + pts[-1][0]) / 2, 0, 0)
+    tube([pts[0], mid], .0024, cord, 5)
+    tube([mid, pts[-1]], .0024, cord, 5)
+
+def arrow(a, b):
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    tube([a, b], .0045, ash(), 6)
+    u = unit(b - a)
+    tube([b, b + u * .05], [.009, .001], iron(), 6)
+    with On(at=a, up=u, front=(0, 0, 1)):
+        for k in range(3):
+            c, s = math.cos(k * math.tau / 3), math.sin(k * math.tau / 3)
+            place(mesh('penna', [(c * .004, s * .004, .02), (c * .022, s * .022, .015), (c * .02, s * .02, .1), (c * .004, s * .004, .13)], [(0, 1, 2, 3)]), cloth('penna', (190, 184, 168)))
+
+def crossbow(cocked=True):
+    """x avanti; impugnatura nell'origine."""
+    tube([(-.36, 0, -.045), (-.2, 0, -.01), (0, 0, .0), (.34, 0, .012)], [.03, .026, .023, .02], stuff('teniere', (104, 66, 38), 'rough_wood', 1.5, .4, .001, .45), 10, 1.15)
+    back = .1 if cocked else .02
+    pts = [(.32 - back - .1 * 0 - (.12 if cocked else .07) * t * t + back, t * (.33 if cocked else .36), .02) for t in np.linspace(-1, 1, 17)]
+    tube(pts, [.008 + .009 * (1 - abs(t)) for t in np.linspace(-1, 1, 17)], iron(), 8)
+    nut = (.04 if cocked else .24, 0, .032)
+    cord = rs.mat('string', (206, 198, 176))
+    for p in (pts[0], pts[-1]):
+        tube([p, nut], .0035, cord, 5)
+    if cocked:
+        arrow((.05, 0, .037), (.38, 0, .037))
+    tube([(.34, -.045, -.0), (.42, -.04, -.02), (.435, 0, -.025), (.42, .04, -.02), (.34, .045, .0)], .006, iron(), 6)
+    tube([(-.02, 0, -.02), (-.1, 0, -.065), (-.17, 0, -.06)], .006, iron(), 6)
+
+# --- pose ---
+def yaw(d): return about((0, 0, 1), d)
+def pitch(d): return about((0, 1, 0), d)
+def roll(d): return about((1, 0, 0), d)
+
+def lerp(a, b, f): return np.asarray(a, float) * (1 - f) + np.asarray(b, float) * f
+
+def key(f, *frames):
+    """Interpola tra pose chiave [(istante, valore)]."""
+    for (t0, a), (t1, b) in zip(frames, frames[1:]):
+        if f <= t1:
+            return lerp(a, b, (f - t0) / (t1 - t0))
+    return np.asarray(frames[-1][1], float)
+
+def stance(who, pose, phase, mounted=False, chest=(0, 0, 0), look=(0, 0), lunge=True, wide=1.0, carry=False):
+    """Gambe e busto; `chest` = (torsione, inclinazione avanti, inclinazione di lato)."""
+    b = body(who)
+    k = b.v[:, 2].max() / 1.8
+    C = lambda base: base @ yaw(chest[0]) @ pitch(chest[1]) @ roll(chest[2])
+    L = yaw(look[0]) @ pitch(look[1])
+    if mounted:
+        p = U.Pose(b, (0, 0, 0), pitch(-6), C(pitch(2)), L)
+        for s, y in (('L', 1), ('R', -1)):
+            p.leg(s, (.14 * k, y * (.36 + .13 * wide), .42 * k), -14, 12, (1, y * (.75 + .5 * wide), .1))
+        return p, 0
+    if pose == 'walk':
+        t = phase * math.tau
+        turn = 7 * math.cos(t)
+        drop = -.035 - .022 * abs(math.sin(t))
+        p = U.Pose(b, (0, .018 * math.sin(t), drop * k), yaw(-turn), C(yaw(turn * 1.2) @ pitch(5 if carry else 3)), L)
+        for s, y, f in (('L', .095, phase % 1), ('R', -.095, (phase + .5) % 1)):
+            if f < .5:                             # appoggio: dal tallone alla punta
+                g = f / .5
+                x, z, a = .33 - .66 * g, 0, -16 + 16 * min(1, g * 5) if g < .2 else max(0, (g - .62) / .38) * 34
+                z = .055 * max(0, (g - .62) / .38)
+            else:                                  # volo
+                g = (f - .5) / .5
+                x, z, a = -.33 + .66 * (g * g * (3 - 2 * g)), .055 + .1 * math.sin(math.pi * g) - .055 * g, 34 - 50 * g
+            p.leg(s, (x * k, y, (.075 + z) * k), a, 7)
+        return p, .33 * math.cos(t)
+    if pose == 'attack' and lunge:
+        f = phase
+        fore, back = key(f, (0, .12), (.45, .2), (1, .34)), key(f, (0, -.24), (1, -.34))
+        lean = key(f, (0, -5), (.45, 4), (1, 13))
+        p = U.Pose(b, (float(key(f, (0, -.05), (1, .08))) * k, 0, float(key(f, (0, -.06), (1, -.13))) * k), yaw(-10), C(pitch(float(lean))), L)
+        p.leg('L', (float(fore) * k, .13, .075 * k), 0, 8)
+        p.leg('R', (float(back) * k, -.15, (.075 + .04) * k), 26, 34)
+        return p, 0
+    # in guardia: peso su una gamba, l'altra avanzata
+    p = U.Pose(b, (-.01, -.02, -.028 * k), yaw(-6) @ roll(-1.5), C(yaw(-2)), L)
+    p.leg('L', (.13 * wide * k, .13 * wide, .075 * k), 0, 14)
+    p.leg('R', (-.1 * k, -.13 * wide, .075 * k), 0, 26)
+    return p, 0
+
+OUTFIT = {  # tunica, corporatura, pelle, capelli, barba
+    'arciere': ((52, 78, 44), 'uomo', 'young_caucasian_male', None, 'br'),
+    'balestriere': ((112, 100, 58), 'uomo', 'middleage_caucasian_male', None, None),
+    'lanciere': ((46, 66, 112), 'uomo', 'young_caucasian_male2', None, 'bl'),
+    'picchiere': ((36, 88, 98), 'uomo', 'middleage_caucasian_male', None, 'bk'),
+    'spadaccino': ((172, 162, 140), 'uomo', 'young_caucasian_male', None, 'br'),
+    'cavaliere': ((42, 54, 104), 'uomo', 'young_caucasian_male', None, None),
+    'predone': ((122, 40, 28), 'uomo', 'middleage_caucasian_male', ('long01', 'rd'), 'rd'),
+    'fromboliere': ((140, 92, 50), 'uomo', 'young_asian_male', ('short01', 'bk'), None),
+    'incursore': ((118, 34, 36), 'uomo', 'middleage_asian_male', None, 'bk'),
+    'bruto': ((82, 48, 36), 'bruto', 'middleage_caucasian_male', ('short01', 'bk'), 'bk'),
+    'geniere': ((96, 86, 70), 'uomo', 'middleage_caucasian_male', None, 'gr'),
+    'scalatore': ((66, 92, 84), 'uomo', 'young_caucasian_male2', None, 'br'),
+    'signore': ((66, 30, 84), 'uomo', 'middleage_caucasian_male', ('short04', 'gr'), 'gr'),
+    'operaio': ((130, 104, 74), 'uomo', 'middleage_caucasian_male', None, 'br'),
+    'uomo': ((138, 108, 70), 'uomo', 'young_caucasian_male', ('short02', 'br'), None),
+    'donna': ((128, 66, 58), 'donna', 'young_caucasian_female', None, None),
+}
+ARMOURED = ('spadaccino', 'cavaliere', 'signore')
+PADDED = ('lanciere', 'balestriere', 'picchiere')
+TINT = {'br': (.5, .36, .25), 'bk': (.42, .36, .32), 'bl': (.95, .72, .42), 'gr': (.8, .8, .8), 'rd': (.8, .38, .18)}
+
+def person(kind, pose, phase=0.0, mounted=False, carry=None):
+    start = len(rs.OBJS)
+    build(kind, pose, phase, mounted, carry)
+    bpy.context.view_layer.update()
+    m = rs.Matrix.Scale(UNIT, 4)
+    for o in rs.OBJS[start:]:
+        o.matrix_world = m @ o.matrix_world
+
+def swing_arm(p, s, sw, bend=.25):
+    """Braccio libero lungo il fianco, che oscilla col passo."""
+    sh = p.at(f'upperarm01.{s}')
+    k = 1 if s == 'L' else -1
+    p.arm(s, sh + [.1 + sw * .75, k * .1, -.5 + abs(sw) * .12], curl=.32)
+
+def build(kind, pose, phase, mounted, carry):
+    dye, who, tone, hair, whiskers = OUTFIT[kind]
+    f = phase if pose == 'attack' else 0.0
+    hit, walk = pose == 'attack', pose == 'walk'
+    civil = kind in ('uomo', 'donna', 'operaio')
+    chest, look, lunge, wide = (0, 0, 0), (-8, 2), True, 1.0
+    if hit and kind in ('spadaccino', 'cavaliere', 'signore', 'predone', 'incursore', 'geniere'):
+        chest, look = (float(key(f, (0, -34), (.45, -6), (1, 30))), 0, 0), (0, 5)
+    elif hit and kind == 'bruto':
+        chest, look = (float(key(f, (0, -26), (1, 18))), float(key(f, (0, -8), (1, 16))), 0), (0, 6)
+    elif hit and kind in ('lanciere', 'picchiere'):
+        chest, look = (float(key(f, (0, -38), (1, 6))), 0, 0), (0, 4)
+    elif hit and kind == 'arciere':
+        chest, look, lunge, wide = (-72, 0, 0), (-4, -2), False, 1.5
+    elif hit and kind == 'balestriere':
+        chest, look, lunge, wide = (-34, 3, 0), (-3, 4), False, 1.3
+    elif hit and kind == 'fromboliere':
+        chest = (float(key(f, (0, -40), (.45, -25), (1, 34))), 0, 0)
+    elif kind == 'operaio' and pose == 'work':
+        f = phase / 2
+        chest = (float(key(f, (0, -20), (1, 12))), float(key(f, (0, -6), (1, 26))), 0)
+    if mounted:
+        wide = float(kind == 'cavaliere')        # la gualdrappa è larga
+    p, sw = stance(who, pose, phase, mounted, chest, look, lunge, wide, bool(carry))
+    b = p.b
+    C = p.R['spine01']
+    sR, sL = p.at('upperarm01.R'), p.at('upperarm01.L')
+    after = []                                   # le armi, quando il corpo è a posto
+
+    def wield(goal, up, front=(1, 0, 0), make=None, pole=None, s='R'):
+        p.arm(s, goal, pole, grip=up)
+        after.append(lambda: held(p, s, up, front, make))
+
+    def guard(goal, make, front, up=(0, 0, 1)):
+        """Scudo al braccio sinistro."""
+        p.arm('L', goal, (-.2, .8, -.6), grip=np.cross(front, (0, 0, 1)) * -1)
+        def do():
+            c = p.grip('L') + unit(front) * .075 + [0, 0, .02]
+            with On(at=c, up=up, front=front):
+                make()
+        after.append(do)
+
+    shield_at = sL + ([.34, .02, -.2] if hit else [.3 + sw * .12, .05, -.27])
+    facing = (1, .34, 0) if not hit else (1, .15, 0)
+
+    # --- cosa fanno le mani ---
+    if kind in ('spadaccino', 'signore', 'cavaliere', 'incursore', 'predone'):
+        if hit:
+            goal = key(f, (0, sR + [-.12, -.1, .36]), (.45, sR + [.3, .02, .27]), (.7, sR + [.45, .1, 0.]), (1, sR + [.4, .2, -.24]))
+            up = key(f, (0, (-.75, -.1, .75)), (.45, (.35, .1, 1)), (.7, (1, .15, .25)), (1, (.9, .3, -.5)))
+            front = key(f, (0, (.7, 0, .75)), (.45, (1, 0, -.3)), (.7, (.2, 0, -1)), (1, (-.4, 0, -1)))
+            if mounted:                           # il colpo scende di fianco al collo del cavallo
+                goal, up = goal + [0, -.34 * f, .1 * f], up + [0, -1.0 * f, 0]
+        else:
+            goal, up, front = sR + [.27 - sw * .5, -.07, -.33], (.42, .1, 1), (1, 0, -.4)
+        wield(goal, up, front, {'incursore': scimitar, 'predone': axe}.get(kind, sword))
+        if kind == 'incursore':
+            guard(shield_at, lambda: buckler(leather('scudo', (104, 64, 40)), .24), facing)
+        elif kind == 'predone':
+            guard(shield_at, lambda: buckler(stuff('asse rossa', (124, 52, 36), 'rough_wood', 1.0, .7, .002, .8)), facing)
+        else:
+            paint, sign, e = {'cavaliere': ((44, 54, 100), (176, 140, 62), 'scaglione'), 'spadaccino': ((158, 150, 132), (138, 30, 28), 'croce'), 'signore': ((74, 32, 92), (186, 146, 58), 'tondo')}[kind]
+            guard(shield_at, lambda: heater(stuff('scudo' + kind, paint, 'rough_wood', 1.0, .45, .001, .6), stuff('scudosegno' + kind, sign, 'rough_wood', 1.0, .45, .001, .6), e), facing)
+    elif kind == 'lanciere':
+        if hit:
+            goal = key(f, (0, sR + [-.28, -.08, -.26]), (1, sR + [.42, .06, -.12]))
+            wield(goal, (1, .03, .02 - .06 * f), (0, 0, 1), lambda: spear(.75, 1.15), (-.5, -.6, -.2))
+        else:
+            wield(sR + [.24 - sw * .3, -.12, -.2], (.1, -.04, 1), (1, 0, 0), lambda: spear(1.1, .85))
+        guard(shield_at, lambda: buckler(stuff('asse blu', (60, 76, 112), 'rough_wood', 1.0, .7, .002, .8), .34), facing)
+    elif kind == 'picchiere':
+        if hit:
+            goal = key(f, (0, sR + [-.18, -.02, -.32]), (1, sR + [.2, .06, -.24]))
+            up = unit((1, .06, .02))
+            wield(goal, up, (0, 0, 1), lambda: spear(.8, 1.75, .28), (-.5, -.6, -.2))
+        else:
+            goal, up = sR + [.26 - sw * .2, .02, -.3], unit((.16, .05, 1))
+            wield(goal, up, (1, 0, 0), lambda: spear(.85, 1.75, .28))
+        p.arm('L', p.at('wrist.R') + up * (.52 if hit else .36) + [0, .05, 0], (-.3, .8, -.5), grip=up)
+    elif kind == 'arciere':
+        if hit:
+            aim = unit((1, 0, .06))
+            hand = p.at('upperarm01.L') + aim * .5 + [0, .02, .05]
+            full = 1 if .3 <= f < .5 else 0
+            cheek = p.at('jaw') + [.03, -.07, .0]
+            p.arm('L', hand, (0, .3, -1), grip=(0, .12, 1))
+            if f < .5:
+                goal = lerp(p.grip('L') + [-.22, 0, 0], cheek, full)
+                p.arm('R', goal - aim * .08 + [0, -.03, 0], (-.8, -.5, .25), curl=.75)
+            else:
+                p.arm('R', sR + ([-.24, -.18, .06] if f == 1 else [-.12, -.2, -.3]), (-.8, -.5, .1), curl=.4)
+            def do():
+                g = p.grip('L')
+                with On(at=g, up=(0, .12, 1), front=aim):
+                    pull = None
+                    if f < .5:
+                        q = p.grip('R') + aim * .03 - g
+                        pull = (float(np.dot(q, aim)), -.04, .05)
+                    longbow(pull)
+                    if pull:
+                        arrow((pull[0], -.04, .05), (max(.1, pull[0] + .74), -.028, .05))
+            after.append(do)
+        else:
+            wield(sL + [.22 + sw * .3, .06, -.36], (.35, .1, 1), (1, .2, 0), lambda: longbow(), s='L')
+            swing_arm(p, 'R', -sw)
+    elif kind == 'balestriere':
+        if hit:
+            aim = unit((1, 0, -.02 if f != 1 else .1))
+            goal = sR + [.2, .1, -.05 - (.2 if f in (0, .7) else 0)]
+            p.arm('R', goal, (-.3, -.8, -.4), grip=(-.3, .1, 1))
+            p.arm('L', p.grip('R') + aim * .27 + [-.04, .04, -.05], (0, .5, -1), curl=.8, palm=(0, .2, 1))
+            after.append(lambda: held(p, 'R', (0, 0, 1), aim, lambda: crossbow(f < .5)))
+        else:
+            aim = unit((.75, .62, -.28))
+            p.arm('R', sR + [.24 - sw * .2, .08, -.32], (-.5, -.7, -.5), grip=(-.2, .1, 1))
+            p.arm('L', p.grip('R') + aim * .25 + [-.03, .03, -.06], (-.2, .8, -.6), curl=.8, palm=(0, .2, 1))
+            after.append(lambda: held(p, 'R', (.25, .2, 1), aim, crossbow))
+    elif kind == 'bruto':
+        if hit:
+            up = key(f, (0, (-.8, -.1, .6)), (.45, (.2, 0, 1)), (.7, (.95, .1, .3)), (1, (.85, .15, -.6)))
+            goal = key(f, (0, sR + [.08, .08, .22]), (.45, sR + [.3, .14, .24]), (.7, sR + [.42, .16, -.06]), (1, sR + [.4, .2, -.36]))
+        else:
+            up, goal = unit((-.45, -.12, 1)), sR + [.25, .02 - .02, -.22 + sw * .04]
+        up = unit(up)
+        wield(goal, up, np.cross((0, 1, 0), up), maul)
+        p.arm('L', p.at('wrist.R') - up * .24 + [.02, .1, 0], (-.1, .8, -.6), grip=up)
+    elif kind == 'geniere':
+        if hit:
+            up = key(f, (0, (-.75, 0, .7)), (.45, (.3, 0, 1)), (.7, (1, 0, .3)), (1, (.85, 0, -.6)))
+            goal = key(f, (0, sR + [.02, .1, .28]), (.45, sR + [.3, .12, .26]), (.7, sR + [.42, .14, -.02]), (1, sR + [.38, .16, -.34]))
+            up = unit(up)
+            wield(goal, up, np.cross((0, 1, 0), up), pick)
+            p.arm('L', p.at('wrist.R') - up * .22 + [.02, .1, 0], (-.1, .8, -.6), grip=up)
+        else:
+            up = unit((-.5, -.2, 1))
+            wield(sR + [.2, .02, -.2], up, (.3, 1, 0), pick)
+            swing_arm(p, 'L', sw)
+    elif kind == 'scalatore':
+        lift = f
+        d = unit(key(lift, (0, (1, 0, .16)), (1, (.18, 0, 1))))
+        c = (sR + sL) / 2 + key(lift, (0, (-.02, 0, .3)), (1, (.36, 0, .1)))
+        p.arm('R', c + d * .18 + [0, -.2, -.05], (-.3, -.9, -.2), grip=(1, 0, .2))
+        p.arm('L', c + d * .18 + [0, .2, -.05], (-.3, .9, -.2), grip=(1, 0, .2))
+        def ladder():
+            q = (p.grip('R') + p.grip('L')) / 2
+            side = np.array([0, .19, 0])
+            for k in (-1, 1):
+                tube([q - d * 1.05 + side * k, q + d * 1.05 + side * k], .026, ash(), 10)
+            for j in range(9):
+                r_ = q + d * (-.92 + j * .23)
+                tube([r_ - side, r_ + side], .017, ash(), 8)
+        after.append(ladder)
+    elif kind == 'fromboliere':
+        goal = sR + (key(f, (0, (-.2, -.1, .4)), (.45, (.05, -.05, .5)), (1, (.5, .1, .02))) if hit else np.array([.2 - sw * .6, -.1, -.42]))
+        p.arm('R', goal, (-.5, -.8, 0), curl=1)
+        swing_arm(p, 'L', sw)
+        def sling():
+            g = p.grip('R')
+            to = g + (key(f, (0, (-.5, .1, .1)), (.45, (.05, .1, .6)), (1, (.55, 0, .1))) if hit else np.array([.02, 0, -.42]))
+            tube([g, (g + to) / 2 + [0, .012, 0], to], .004, hide(), 5)
+            tube([g, (g + to) / 2 - [0, .012, 0], to], .004, hide(), 5)
+            tube([to - [.05, 0, 0], to, to + [.05, 0, 0]], [.004, .03, .004], hide(), 8, .5)
+            if f < .5:
+                rs.sphere(*(to + [0, 0, .02]), .035, rs.stone(1))
+        after.append(sling)
+    elif kind == 'operaio' and pose == 'work':
+        up = unit(key(f, (0, (-.75, 0, .7)), (.5, (.6, 0, .8)), (1, (.95, 0, -.45))))
+        goal = key(f, (0, sR + [.0, .1, .26]), (.5, sR + [.36, .1, .05]), (1, sR + [.38, .14, -.36]))
+        wield(goal, up, np.cross((0, 1, 0), up), axe)
+        p.arm('L', p.at('wrist.R') - up * .2 + [.02, .1, 0], (-.1, .8, -.6), grip=up)
+    else:
+        burden(p, carry, sw, after)
+
+    # --- corpo e abiti ---
+    armoured, padded = kind in ARMOURED, kind in PADDED
+    co, hand, head = flesh(who, p, tone, kind in ('bruto', 'operaio'), gloves=armoured or kind == 'bruto')
+    height = b.v[:, 2].max()
+    z = b.v[:, 2]
+    legs = (group(b, 'upperleg', 'lowerleg', 'foot', 'toe', 'pelvis', 'root') > .5) & (z < .56 * height) & (z > .1 * height) & (group(b, 'foot', 'toe') < .3)
+    skirted = kind == 'donna'
+    if not skirted:
+        shell(who, co, legs, mailed() if armoured else cloth('hose' + str(sum(dye) % 3), ((74, 58, 44), (58, 52, 46), (92, 78, 58))[sum(dye) % 3]), .007, 5, wrinkle=.014)
+    footwear(who, co, z / height * 1.8, steel=kind in ('cavaliere', 'signore'))
+    if armoured or kind == 'bruto':
+        shell(who, co, hand > .3, hide(), .006, 1, .003)
+    if armoured or padded or kind in ('bruto', 'predone', 'arciere'):           # bracciali
+        fore = group(b, 'lowerarm') > .7
+        shell(who, co, fore, hide() if not armoured else mailed(), .012, 3, .004)
+    faces = [x for x, _ in U.base()['g']['body']]
+    solid = (co[:max(max(x) for x in faces) + 1], faces)
+    if armoured:                                                               # usbergo e sopravveste
+        m = garment(who, .66, .97, .012, 1.2)
+        c = p.skin(m['co'], m['W'])
+        # il busto è coperto dalla sopravveste: restano le maniche
+        used, fm, _ = U.part([(x, x) for x in m['faces']], m['arm'] > .02)
+        place(mesh('usbergo', c[used], fm), mailed(), ('SOLIDIFY', {'thickness': .004}), ('SUBSURF', {'render_levels': 1, 'levels': 0}), ('DISPLACE', {'texture': rs.creases(), 'strength': .02, 'mid_level': .5}))
+        cut = garment(who, .46, 0, .036, 1.5)
+        top = drape(cut, p, belt=.16, collider=solid, gap=.022)
+    else:
+        long = {'donna': .1, 'uomo': .62, 'operaio': .62, 'bruto': .66}.get(kind, .56)
+        cut = garment(who, long, .62 if kind in ('bruto', 'operaio') else .98, .024 if padded else .03, 1.7 if skirted else 1.3 if padded else 1.45, quilt=.009 if padded else 0)
+        top = drape(cut, p, belt=.13, collider=solid, stiff=2 if padded else .35)
+    place(mesh('tunica', top, cut['faces']), cloth(kind, dye), ('SOLIDIFY', {'thickness': .005}), ('SUBSURF', {'render_levels': 1, 'levels': 0}))
+
+    # cintura, borsa, fodero
+    waist = p.at('spine05') * .5 + p.at('spine04') * .5
+    on = band(top, waist[2], hide(), .042, .004)
+    q = on(0, .012)
+    rs.box(q[0], q[1], q[2] - .024, .008, .045, .048, brass(), bevel=.003)
+    t = math.radians(118)
+    q = on(t, .035)
+    with On(at=q - [0, 0, .075], up=(0, 0, 1), front=(math.cos(t), math.sin(t), 0)):
+        rs.box(0, 0, -.055, .05, .11, .12, hide(), bevel=.018)
+        rs.box(.028, 0, .0, .01, .1, .06, hide(), bevel=.006)
+        rs.sphere(.036, 0, .004, .008, brass())
+    if armoured or kind == 'incursore':
+        q = on(math.radians(100), .03)
+        tube([q + [.06, 0, .03], q + [-.16, .03, -.36], q + [-.36, .05, -.74]], [.026, .024, .012], leather('fodero', (44, 28, 20), .45), 8, .5)
+    if kind in ('arciere', 'balestriere', 'predone', 'scalatore', 'geniere', 'fromboliere', 'lanciere', 'picchiere'):
+        strap(p, C)
+    for x in after:
+        x()
+
+    # --- testa ---
+    if kind != 'cavaliere':
+        attach(who, p, 'eyebrows', 'eyebrow001' if who != 'donna' else 'eyebrow005', TINT[whiskers or (hair[1] if hair else 'br')])
+        if whiskers and not civil or kind == 'operaio':
+            beard(who, p, whiskers, {'predone': .075, 'bruto': .06, 'signore': .045, 'geniere': .05, 'arciere': .014, 'spadaccino': .016, 'scalatore': .016}.get(kind, .03))
+    if hair:
+        attach(who, p, 'hair', hair[0], TINT[hair[1]])
+    if kind in ARMOURED[:2]:
+        coif(who, p, co, mailed())
+    if kind == 'picchiere':
+        coif(who, p, co, mailed())
+    helm = {'lanciere': 'nasale', 'balestriere': 'cappello', 'picchiere': 'cappello', 'spadaccino': 'nasale', 'cavaliere': 'staio', 'geniere': 'cuoio', 'signore': 'corona'}.get(kind)
+    if helm:
+        helmet(who, p, helm, leather('elmo', (78, 52, 34), .5) if helm == 'cuoio' else None)
+    if kind == 'arciere':
+        coif(who, p, co, cloth('cappuccio', (58, 66, 42)), .014, 1.36)
+    if kind == 'scalatore':
+        coif(who, p, co, cloth('cappuccio2', (92, 74, 52)), .014, 1.38)
+    if kind in ('uomo', 'operaio'):
+        (x, _, tip), rx, ry = skull(who)
+        with On(p, 'head'):
+            if kind == 'operaio':
+                R = ry + .022
+                lathe([(.001, .115), (R * .5, .108), (R * .85, .075), (R, .01), (R * 1.35, -.006), (R * 1.9, -.03)], rs.mat('straw', (150, 126, 80), noise=.4, scale=50), (x, 0, tip - .085), (.95, 1), thick=.006, bumps=lambda a, z: .02 * math.sin(a * 5 + z * 40))
+            else:
+                R = ry + .016
+                lathe([(.001, .1), (R * .55, .1), (R * .95, .06), (R * 1.08, .015), (R * 1.0, -.012)], cloth('berretto', (92, 70, 50)), (x - .01, 0, tip - .085), (1.02, 1), thick=.006, bumps=lambda a, z: .04 * math.sin(a * 3 + 1))
+    if kind == 'donna':
+        coif(who, p, co, cloth('velo', (176, 160, 130)), .02, 1.36, .062)
+        apron(top, cut, cloth('grembiule', (182, 172, 150)))
+    if kind == 'incursore':
+        turban(who, p)
+    if kind in ('predone', 'bruto', 'signore'):
+        fur_collar(p, (.15, .24) if kind == 'bruto' else (.125, .19), -.02, 3600 if kind != 'signore' else 2600)
+    if kind == 'bruto':
+        for s in 'LR':
+            c = p.at(f'upperarm01.{s}')
+            with On(at=c + [0, 0, .045], up=unit(c - p.at('spine01') + [0, 0, .12]), front=(1, 0, 0)):
+                lathe([(.004, .052), (.03, .05), (.06, .04), (.1, .0), (.115, -.05)], iron(), n=24)
+                for a in range(3):
+                    tube([(.05 * math.cos(a * 2.1), .05 * math.sin(a * 2.1), .035), (.09 * math.cos(a * 2.1), .09 * math.sin(a * 2.1), .12)], [.014, .001], iron(), 8)
+    if kind in ('cavaliere', 'signore'):
+        for s in 'LR':
+            c = p.at(f'upperarm01.{s}')
+            with On(at=c + [0, 0, .03], up=unit(c - p.at('spine01') + [0, 0, .1]), front=(1, 0, 0)):
+                lathe([(.004, .05), (.025, .048), (.05, .04), (.082, .008), (.095, -.04)], polished(), n=28)
+    if kind in ('arciere', 'cavaliere', 'signore', 'incursore'):
+        dyec = {'arciere': (50, 58, 38), 'cavaliere': (132, 32, 30), 'signore': (124, 22, 26), 'incursore': (48, 32, 36)}[kind]
+        cape(who, p, cloth('manto' + kind, dyec), .62 if mounted else 1.12 if kind == 'signore' else .92, .56 if kind == 'signore' else .48, .22 if walk or mounted else .12 if hit else 0, solid)
+    if kind == 'arciere':
+        quiver(p, C)
+
+def held(p, s, up, front, make):
+    with On(at=p.grip(s), up=up, front=front):
+        make()
+
+def footwear(who, co, z, steel=False):
+    b = body(who)
+    foot = group(b, 'foot', 'toe')
+    p = co.copy()
+    used, f, _ = U.part(U.base()['g']['body'], z < .36)
+    q = p[used]
+    toes = group(b, 'toe')[used]
+    q = U.relax(q, f, 60, .5, hold=foot[used] < .5)        # niente dita: è uno stivale
+    q = U.relax(q, f, 6, .5)
+    n = U.normals(q, f)
+    q = q + n * ((.011 + .012 * toes) * np.clip((.37 - z[used]) / .06, .5, 1))[:, None]
+    m = leather('stivale', (74, 50, 32), .5)
+    place(mesh('stivali', q, f), polished() if steel else m, ('SOLIDIFY', {'thickness': .005, 'offset': 1}), ('SUBSURF', {'render_levels': 1, 'levels': 0}))
+
+def strap(p, C):
+    """Bandoliera dalla spalla sinistra al fianco destro, appoggiata sul busto."""
+    a, c = p.at('upperarm01.L') * .55 + p.at('spine01', 'tail') * .45 + [0, 0, .05], p.at('spine05') + C @ np.array([0, -.17, .02])
+    m = (a + c) / 2
+    front, back = C @ np.array([.155, 0, .03]), C @ np.array([-.15, 0, .03])
+    ring = [a, lerp(a, m, .5) + front * .82, m + front, lerp(m, c, .5) + front * .85, c, lerp(m, c, .5) + back * .8, m + back, lerp(a, m, .5) + back * .85, a]
+    pts = [np.asarray(rs.Vector(ring[i]).lerp(rs.Vector(ring[i + 1]), t)) for i in range(8) for t in (0, .5)] + [ring[-1]]
+    tube(pts, .017, hide(), 8, .35)
+
+def quiver(p, C):
+    c = p.at('spine02') + C @ np.array([-.2, -.06, .02])
+    up = unit(C @ np.array([-.12, -.38, 1]))
+    with On(at=c, up=up, front=C @ np.array([-1, 0, 0])):
+        tube([(0, 0, -.28), (0, 0, .24), (0, 0, .27)], [.04, .056, .058], hide(), 14)
+        for i in range(9):
+            a = i * 2.4
+            r = .014 * math.sqrt(i)
+            q = (math.cos(a) * r, math.sin(a) * r, .1)
+            arrow((q[0] * 1.3, q[1] * 1.3, .42 + .02 * (i % 3)), q)
+
+def turban(who, p):
+    (x, _, top), rx, ry = skull(who)
+    m = cloth('turbante', (150, 136, 112))
+    with On(p, 'head'):
+        R = ry + .012
+        lathe([(.001, .115), (R * .6, .1), (R, .03)], m, (x, 0, top - .09), ((rx + .012) / R, 1))
+        for j in range(5):
+            pts = []
+            for i in range(33):
+                a = i / 32 * math.tau
+                r = R + .022 - .006 * abs(j - 2)
+                pts.append((x + math.cos(a) * r * 1.04, math.sin(a) * r, top - .1 + .021 * j + .02 * math.sin(a + j * 1.3)))
+            tube(pts, .02, m, 8)
+        tube([(x - ry, .03, top - .08), (x - ry - .05, .04, top - .2), (x - ry - .04, .05, top - .34)], [.02, .024, .012], m, 8, .5)
+
+def apron(top, cut, m):
+    keep = (top[:, 0] - top[:, 0].mean() > .04) & (np.abs(top[:, 1]) < .13) & (cut['co'][:, 2] < cut['waist'] + .005) & (cut['co'][:, 2] > .3)
+    used, f, _ = U.part([(x, x) for x in cut['faces']], keep)
+    q = U.relax(top[used], f, 8, .5)
+    place(mesh('grembiule', q + U.normals(q, f) * .02, f), m, ('SOLIDIFY', {'thickness': .004}), ('SUBSURF', {'render_levels': 1, 'levels': 0}))
+
+def burden(p, carry, sw, after):
+    """Popolani: braccia libere o cariche."""
+    sR, sL = p.at('upperarm01.R'), p.at('upperarm01.L')
+    if carry == 'legno':
+        c = sR + [-.02, .02, .13]
+        p.arm('R', c + [.2, -.02, .02], (-.1, -.8, -.5), curl=.8, palm=(0, 0, 1))
+        swing_arm(p, 'L', sw)
+        def logs():
+            for y, z, r in ((0, 0, .062), (.1, -.015, .05), (.05, .09, .055)):
+                q = c + [0, y - .03, z]
+                tube([q - [.55, 0, 0], q + [.55, .02, .02]], [r, r * .92], rs.wood(1), 12)
+                for x in (-.552, .552):
+                    tube([q + [x, .02 if x > 0 else 0, .02 if x > 0 else 0], q + [x * 1.004, .02 if x > 0 else 0, .02 if x > 0 else 0]], r * .88, rs.mat('cut', (176, 136, 88)), 12)
+        after.append(logs)
+    elif carry == 'sacco':
+        c = (sR + p.at('spine01')) / 2 + [-.2, -.02, .03]
+        p.arm('R', sR + [.12, .06, .1], (.2, -.8, -.5), curl=.9, palm=(0, 0, 1))
+        swing_arm(p, 'L', sw)
+        after.append(lambda: lathe([(.001, -.3), (.1, -.29), (.17, -.2), (.185, -.05), (.15, .1), (.07, .2), (.04, .24), (.07, .3)], cloth('sacco', (176, 154, 112)), c, n=28, thick=.006, bumps=lambda a, z: .05 * math.sin(a * 4 + z * 9) + .03 * math.sin(a * 9 - z * 20)))
+    elif carry in ('pietra', 'cesto', 'armi'):
+        c = (sR + sL) / 2 + [.36, 0, -.34]
+        for s, k in (('R', -1), ('L', 1)):
+            p.arm(s, c + [-.08, k * .17, -.05], (-.4, k * .8, -.5), curl=.55, palm=(.3, -k * .2, 1))
+        def load():
+            if carry == 'pietra':
+                rs.box(*(c + [.02, 0, -.09]), .26, .34, .22, rs.stone(1), (.1, .05, .2), .04)
+            elif carry == 'cesto':
+                m = rs.mat('wicker', (136, 98, 54), noise=.6, scale=70, bump=1)
+                lathe([(.001, -.09), (.13, -.09), (.17, .0), (.19, .09)], m, c, n=30, thick=.012, bumps=lambda a, z: .02 * math.sin(a * 15) * math.cos(z * 60))
+                for i in range(9):
+                    a = i * 2.4
+                    rs.sphere(*(c + [math.cos(a) * .04 * math.sqrt(i), math.sin(a) * .04 * math.sqrt(i), .08]), .055, rs.mat('bread', (134, 88, 46), noise=.3), .7)
+            else:
+                for i in range(5):
+                    with On(at=c + [.02 * i - .04, -.45, .02 * (i % 2)], up=(.05 * (i - 2), 1, 0), front=(1, 0, 0)):
+                        spear(.2, .75, .2)
+        after.append(load)
+    else:
+        swing_arm(p, 'R', -sw)
+        swing_arm(p, 'L', sw)

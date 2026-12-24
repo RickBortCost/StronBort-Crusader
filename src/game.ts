@@ -83,9 +83,12 @@ export class Game extends Realm {
         return sortie(this, p)
       case 'plan':
         return usePlan(this, p, c.code)
-      case 'order':
+      case 'order': {
         if (!tile(c.x, c.y) || !Array.isArray(c.ids) || c.ids.length > 500) break
-        return this.order(c.ids, c.x, c.y, p, c.stance, c.form) ? null : 'Non raggiungibile'
+        // toccare un luogo conteso vuol dire andarci accanto
+        const spot = this.landmarks.has(idx(c.x, c.y)) ? this.freeNear(c.x, c.y, new Set()) : idx(c.x, c.y)
+        return this.order(c.ids, spot % MAP, (spot / MAP) | 0, p, c.stance, c.form) ? null : 'Non raggiungibile'
+      }
       case 'stop':
         if (!Array.isArray(c.ids) || c.ids.length > 500) break
         this.stop(c.ids, p)
@@ -262,16 +265,29 @@ export class Game extends Realm {
     const keep = this.s.buildings.find(b => b.kind === 'rocca' && b.owner === to)
     if (!keep || !this.hostile(p, to)) return 'Nessuna rocca da accerchiare'
     const chosen = new Set(ids), cx = keep.x + 1, cy = keep.y + 1
-    const angle = (x: number, y: number) => Math.atan2(y - cy, x - cx)
-    const units = this.s.units.filter(u => u.owner === p && chosen.has(u.id) && u.kind !== 'signore' && !UNITS[u.kind].machine).sort((a, b) => angle(a.x, a.y) - angle(b.x, b.y))
+    const units = this.s.units.filter(u => u.owner === p && chosen.has(u.id) && u.kind !== 'signore' && !UNITS[u.kind].machine)
     if (units.length < SIEGE.least) return `Servono almeno ${SIEGE.least} uomini a piedi o a cavallo`
-    const first = angle(units[0].x, units[0].y), used = new Set<number>()
-    units.forEach((u, i) => {
-      const a = first + i / units.length * Math.PI * 2
+    // gli angoli si contano da dove sta il gruppo: metà gira da una parte, metà dall'altra
+    const mid = Math.atan2(units.reduce((n, u) => n + u.y - cy, 0), units.reduce((n, u) => n + u.x - cx, 0))
+    const turn = (u: Unit) => { const d = Math.atan2(u.y - cy, u.x - cx) - mid; return Math.atan2(Math.sin(d), Math.cos(d)) }
+    units.sort((a, b) => turn(a) - turn(b))
+    // in tanti si può stare più larghi, lontano dalle torri
+    const ring = Math.max(SIEGE.ring, Math.min(SIEGE.wide, units.length * SIEGE.zone * 1.6 / (Math.PI * 2)))
+    const on = (a: number, r: number, used: Set<number>) => {
       const at = (v: number) => Math.max(1, Math.min(MAP - 2, Math.round(v)))
-      const spot = this.freeNear(at(cx + Math.cos(a) * SIEGE.ring), at(cy + Math.sin(a) * SIEGE.ring), used)
+      return this.freeNear(at(cx + Math.cos(a) * r), at(cy + Math.sin(a) * r), used)
+    }
+    const used = new Set<number>()
+    units.forEach((u, i) => {
+      const from = turn(u), to = ((i + .5) / units.length - .5) * Math.PI * 2, legs = Math.floor(Math.abs(to - from) / .6)
+      // si gira attorno al castello, non attraverso
+      const route = Array.from({ length: legs }, (_, k) => on(mid + from + (to - from) * (k + 1) / (legs + 1), SIEGE.wide, new Set()))
+      const spot = on(mid + to, ring, used)
       used.add(spot)
-      u.goal = u.post = spot
+      route.push(spot)
+      u.goal = u.post = route.shift()!
+      delete u.leg
+      if (route.length) u.route = route; else delete u.route
       delete u.amove; delete u.patrol
       this.paths.delete(u.id)
     })
@@ -470,6 +486,15 @@ export class Game extends Realm {
     const target = aimed && !isFlat(aimed.kind) && this.hostile(u.owner, aimed.owner) ? aimed : undefined
     // chi tira da lontano colpisce l'edificio ordinato; le macchine ferme scelgono da sole
     if (ranged && (target || (d.machine && u.goal === null)) && this.bombard(u, range, target)) return
+    if (u.route) {
+      // un altro ordine cancella il giro
+      if (u.post !== u.leg) { if (u.leg === undefined) u.leg = u.post; else { delete u.route; delete u.leg } }
+      if (u.route && Math.hypot(u.x - u.post % MAP, u.y - Math.floor(u.post / MAP)) < 2.5) {
+        u.goal = u.post = u.leg = u.route.shift()!
+        this.paths.delete(u.id)
+        if (!u.route.length) { delete u.route; delete u.leg }
+      }
+    }
     if (u.goal === null && u.patrol) {
       u.goal = u.post = u.patrol[0]
       u.patrol.reverse()

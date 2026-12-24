@@ -52,7 +52,7 @@ const SIEGE_LESSON: Step[] = [
   { text: 'Toccate la rocca e assoldate un mercenario: arriva subito, ma vuole la paga.', done: g => g.s.units.some(u => u.owner === 0 && u.hired) },
   { text: 'Menu → Trattative: offrite un tributo al Barone. In tregua non ci si può attaccare.', done: g => !!g.s.pacts?.length || !!g.s.players[1].grudge?.length },
   { text: 'Menu → Trattative: rompete la tregua. L’animo cala e lui non si fiderà più: in una partita vera, pensateci.', done: g => !g.s.pacts?.length && !!g.s.players[1].grudge?.length },
-  { text: 'Esercito → Tutti, poi “Accerchia”: gli uomini si dispongono in cerchio attorno alla rocca nemica. Ne servono tredici.', tab: 'esercito', done: g => g.s.players[1].siege !== undefined },
+  { text: 'Esercito → Tutti, poi “Accerchia”: gli uomini si dispongono in cerchio attorno alla rocca nemica. Ne servono tredici; se qualcuno cade, premete di nuovo.', tab: 'esercito', done: g => g.s.players[1].siege !== undefined },
   { text: 'È chiuso dentro: campi e carovane fermi. Restate in cerchio finché il pane finisce, poi accettate la resa nel riquadro a sinistra. O assalite.', done: g => !!g.s.over },
 ]
 

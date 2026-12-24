@@ -216,7 +216,7 @@ export const MOOD = { taverna: { each: 8, max: 2 }, cappella: { each: 8, max: 2 
 export const FEAR = { giardino: -0.05, gogna: 0.08 }
 
 /** Accerchiamento: uomini minimi, raggio che ognuno controlla, distanza a cui si è liberi, attesa della resa. */
-export const SIEGE = { /** Raggio del cerchio, e quanti uomini servono a chiuderlo. */ ring: 17, full: 13, least: 6, zone: 5, far: 24, grip: 10, mood: -22, granary: 8, ration: .35, harvest: .3,
+export const SIEGE = { /** Raggio del cerchio, e quanti uomini servono a chiuderlo. */ ring: 17, wide: 22, full: 13, least: 6, zone: 5, far: 24, grip: 10, mood: -22, granary: 8, ration: .35, harvest: .3,
   hunger: 40, yield: 240, sortie: 25, again: 90, edge: 1.3 }
 /** Il signore: raggio e forza della sua presenza, cura alla rocca, ritorno dopo una caduta. */
 export const LORD = { aura: 7, edge: 1.1, heal: 5, back: 120, mood: -25, shock: 45 }

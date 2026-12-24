@@ -8,6 +8,7 @@ import { newMarch, settle, spare } from '../src/province'
 import { SKILL, levelOf } from '../src/skills'
 import { encircled } from '../src/world'
 import { castle } from '../src/castle'
+import { startTutorial, tutorial } from '../src/tutorial'
 import { nearest } from '../src/placing'
 
 const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds * 20 && !g.s.over; i++) g.tick(0.05) }
@@ -251,4 +252,40 @@ describe('crescita del signore', () => {
     expect(hp(gifted)).toBeCloseTo(hp(plain) * SKILL.hp)
     expect(gifted.s.players[0].res.pietra).toBeGreaterThan(plain.s.players[0].res.pietra + 70)
   })
+})
+
+describe('seconda lezione', () => {
+  it('si può portare a termine, un passo dopo l’altro', () => {
+    const men = (kind: any, n: number) => Array.from({ length: n }, () => ({ kind, kills: 0 }))
+    const g = new Game(undefined, 'facilissimo', 'conquista', { lord: 'fango', training: true, rules: { war: true, world: true }, army: [...men('spadaccino', 8), ...men('picchiere', 8), ...men('arciere', 8)] })
+    startTutorial(g)
+    const lord = () => g.s.units.find(u => u.kind === 'signore' && u.owner === 0)!
+    const army = () => g.soldiers(0).filter(u => u.kind !== 'signore')
+    const at = (picked = false) => { const t = tutorial(g, 0, picked); return t ? Number(t.text.split('/')[0]) : 0 }
+    run(g, 2)
+    expect(at()).toBe(1)
+    const a = army()[8]
+    g.command(0, { k: 'order', ids: [lord().id], x: a.tile % 128, y: (a.tile / 128) | 0 })
+    at(true); run(g, 10)
+    expect(at()).toBe(3)
+    const site = [...g.s.sites!].sort((p, q) => Math.hypot(p.x - lord().x, p.y - lord().y) - Math.hypot(q.x - lord().x, q.y - lord().y))[0]
+    g.command(0, { k: 'order', ids: army().slice(0, 5).map(u => u.id), x: site.x, y: site.y })
+    for (let i = 0; i < 120 && at() === 3; i++) run(g, 1)
+    expect(at()).toBe(4)
+    expect(g.command(0, { k: 'hire', kind: 'fromboliere' })).toBeNull()
+    run(g, 2)
+    expect(at()).toBe(5)
+    expect(g.command(0, { k: 'talk', to: 1, v: 'tributo' })).toBeNull()
+    run(g, 5)
+    expect(at()).toBe(6)
+    expect(g.command(0, { k: 'talk', to: 1, v: 'rompi' })).toBeNull()
+    run(g, 1)
+    expect(at()).toBe(7)
+    expect(g.command(0, { k: 'surround', ids: army().map(u => u.id), to: 1 })).toBeNull()
+    for (let i = 0; i < 180 && at() === 7; i++) run(g, 1)
+    expect(at()).toBe(8)
+    let offer = false
+    for (let i = 0; i < 900 && !g.s.over && !offer; i++) { run(g, 1); offer = !!g.s.offers?.length }
+    expect(offer || !!g.s.over).toBe(true)
+  }, 30000)
 })

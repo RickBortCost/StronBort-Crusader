@@ -33,7 +33,7 @@ export class Realm {
   /** Caselle ingombre di macerie: ci si passa piano. */
   debris = new Set<number>()
   /** Caselle dei luoghi contesi: non ci si passa e non ci si costruisce. */
-  private landmarks = new Set<number>()
+  protected landmarks = new Set<number>()
   /** Per ogni regno accerchiato, dove si arriva ancora dalla rocca. */
   reach: (Uint8Array | null)[] = []
   s: State

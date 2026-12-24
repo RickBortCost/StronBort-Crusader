@@ -545,7 +545,7 @@ function startTraining() {
 /** Seconda lezione: assedio, luoghi contesi e trattative, con un esercito già pronto. */
 function startLesson() {
   const men = (kind: UKind, n: number) => Array.from({ length: n }, () => ({ kind, kills: 0 }))
-  launch(new Game(undefined, 'facilissimo', 'conquista', { lord: 'fango', training: true, rules: { war: true, world: true }, army: [...men('spadaccino', 6), ...men('picchiere', 6), ...men('arciere', 6)] }))
+  launch(new Game(undefined, 'facilissimo', 'conquista', { lord: 'fango', training: true, rules: { war: true, world: true }, army: [...men('spadaccino', 8), ...men('picchiere', 8), ...men('arciere', 8)] }))
   startTutorial(game)
 }
 

@@ -28,6 +28,10 @@ export interface Unit {
   rout?: number
   /** Razziatore che dà la caccia a chi vede, invece di puntare alla rocca. */
   hunt?: boolean
+  /** Tappe di un accerchiamento, l'ultima è il suo posto. */
+  route?: number[]
+  /** La tappa in corso. */
+  leg?: number
   /** Mercenario: vuole oro, non abitanti. */
   hired?: boolean
 }

@@ -24,7 +24,7 @@ npm run build   # dist/
 | Menu / pausa | Esc, P | pulsanti in alto |
 | Categorie / rocca | 1-5 / spazio | schede / minimappa |
 
-Le reclute si schierano al **campo di Marte**. I soldati a piedi salgono su **mura e torri**: lassù tirano più lontano e sono riparati. Senza pane o con tasse alte la gente se ne va.
+Le reclute si schierano al **campo di Marte**. I soldati a piedi salgono su **mura e torri**: lassù tirano più lontano e sono riparati. Le **torri** (2×2) possono montare una **balista** che tira da sola (serve l'officina). Ogni casa ha due popolani che girano per il borgo. Senza pane o con tasse alte la gente se ne va.
 
 **Avversari:** Barone Fango (facile), Dama di Ferro (mura e catapulte), Conte Corvo (cavalleria, assalti continui), Visir delle Sabbie (difficile, ricco, trabucchi e pece).
 

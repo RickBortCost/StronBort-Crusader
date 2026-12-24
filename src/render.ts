@@ -5,7 +5,7 @@ import { at, C, ellipse, hash, line, poly, TH, TW, toWorld } from './draw'
 import { sprite } from './sprites'
 import { damage, fire, flag, smoke } from './fx'
 import { drawGround } from './ground'
-import { carriers, idlers, walkerOn } from './citizens'
+import { carriers, folk, walkerOn } from './citizens'
 import { darkness, lights, nightTint, precipitation, storm } from './weather'
 import { play } from './audio'
 
@@ -31,15 +31,15 @@ export const colorOf = (owner: number) => OWNER_COLOR[owner] ?? '#ff4a3a'
 export const HEIGHT: Record<BKind, number> = {
   campo: 6, taverna: 64, cappella: 92, giardino: 16, gogna: 40, pece: 4,
   fattoria: 40, mulino: 100, forno: 56, miniera: 48, arcaio: 56, lanciaio: 56, fabbro: 60, mercato: 46,
-  rocca: 112, casa: 64, boscaiolo: 48, cava: 46, orto: 16, caserma: 82, officina: 64, muro: 32, porta: 40, torre: 66,
+  rocca: 112, casa: 64, boscaiolo: 48, cava: 46, orto: 16, caserma: 82, officina: 64, muro: 43, porta: 54, torre: 96,
 }
-const UNIT_SCALE = 1.55
-const CITIZEN_SCALE = 1.25
+const UNIT_SCALE = 1.35
+const CITIZEN_SCALE = 1.1
 /** Quanti effetti disegnare: lo decide la qualità grafica e il tipo di dispositivo. */
 export const effects = { citizens: true, ambience: true, weather: true }
-const TOWER_TOP = 45
+const TOWER_TOP = 69
 /** Altezza dei piedi di chi sta sulle mura. */
-const WALL_TOP = 30
+const WALL_TOP = 40
 
 /** Direzione 0..7 nel piano di gioco: 0 = +x, 2 = +y. */
 const direction = (dx: number, dy: number) => (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8
@@ -62,7 +62,7 @@ function decorate(c: C, b: Building, t: number, duo: boolean) {
       flag(c, ...at(b.x + .5, b.y + .5, 74), t + seed * 9, team ?? '#7d468c')
       break
     case 'torre':
-      flag(c, ...at(b.x - .34, b.y - .34, 66), t + seed * 9, team ?? '#c65a24')
+      flag(c, ...at(b.x - .28, b.y - .28, 92), t + seed * 9, team ?? '#c65a24')
       break
     case 'casa':
       smoke(c, ...at(b.x + .19, b.y + .37, 60), t, seed)
@@ -174,6 +174,14 @@ export function unitSpot(g: Game, u: Unit): { x: number; y: number; lift: number
     ? 0 : liftAt(g, u.x, u.y)
   const [x, y] = toWorld(u.x, u.y)
   return { x, y: y - lift, lift }
+}
+
+/** Fumetto dei popolani che chiacchierano. */
+function bubble(c: C, x: number, y: number, text: string) {
+  ellipse(c, x, y, 10, 8, '#f6efdce6')
+  poly(c, [[x - 3, y + 6], [x + 3, y + 6], [x - 1, y + 12]], '#f6efdce6')
+  c.fillStyle = '#4a3020'; c.font = 'bold 11px sans-serif'; c.textAlign = 'center'
+  c.fillText(text, x, y + 4)
 }
 
 function pit(c: C, b: Building, burning: boolean, t: number) {
@@ -331,6 +339,10 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
       }
       sprite(c, buildingName(b, links), ox, oy)
       decorate(c, b, t, duo)
+      if (b.ballista) {
+        const fired = b.ballista.cd > UNITS.balista.cooldown - .4
+        sprite(c, `balista_${b.ballista.aim}_${fired ? 'a1' : 'w0'}`, ...at(b.x + .5, b.y + .5, TOWER_TOP), UNIT_SCALE)
+      }
       if (b.ramp) sprite(c, 'rampa', ox, oy)
       damage(c, b, n, HEIGHT[b.kind], d.hp, t)
       if (hit) for (const k of [.2, .8]) {
@@ -358,17 +370,20 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     }])
   if (effects.citizens) {
     const people = routes.map(r => walkerOn(r, t))
-    for (const b of g.s.buildings)
-      if (b.kind === 'rocca') people.push(...idlers(g, b, g.s.players[b.owner].pop, t))
+    people.push(...folk(g, t))
     for (const p of people) {
       const gx = p.x / TW + p.y / TH, gy = p.y / TH - p.x / TW
-      if (visible(gx, gy)) items.push([gx + gy, () => sprite(c, p.name, p.x, p.y, CITIZEN_SCALE)])
+      if (!visible(gx, gy)) continue
+      items.push([gx + gy, () => sprite(c, p.name, p.x, p.y, CITIZEN_SCALE)])
+      if (p.say) items.push([1e6, () => bubble(c, p.x, p.y - 46, p.say!)])
     }
   }
 
   for (const u of g.s.units) {
     const { lift } = unitSpot(g, u)
-    const depth = (lift ? Math.round(u.x) + Math.round(u.y) : u.x + u.y) + .1
+    // chi è su una torre va disegnato sopra di essa, anche dalle caselle dietro
+    const on = lift ? g.occ.get(idx(Math.round(u.x), Math.round(u.y))) : undefined
+    const depth = (on?.kind === 'torre' ? on.x + on.y + 1 : lift ? Math.round(u.x) + Math.round(u.y) : u.x + u.y) + .1
     items.push([depth, () => unit(c, g, u, t, selected.has(u.id))])
   }
   for (const k of corpses)

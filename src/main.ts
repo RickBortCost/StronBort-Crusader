@@ -55,7 +55,7 @@ function load(): Game | null {
   try {
     const raw = localStorage.getItem(SAVE)
     const state = raw ? JSON.parse(raw) : null
-    return state?.v === 2 || state?.v === 3 ? new Game(state) : null
+    return [2, 3, 4].includes(state?.v as number) ? new Game(state!) : null
   } catch { return null }
 }
 // --- multigiocatore ---
@@ -392,6 +392,12 @@ function fillPopup(b: Building) {
       break
     case 'muro':
     case 'torre':
+      if (b.kind === 'torre') {
+        const u = UNITS.balista
+        text(() => cur().ballista ? 'Balista montata: tira da sola sui nemici a tiro.' : game.armError(bx, by, me()) ?? 'Puoi montare una balista.')
+        add(grid, `Monta balista<small>${price(u.cost)} · ${icon('abitanti')}${u.crew}</small>`,
+          () => act({ k: 'arm', x: bx, y: by }), () => !game.armError(bx, by, me()))
+      }
       text(() => `Seleziona i soldati e clicca destro (o tocca) qui per farli salire. Lassù: più gittata e riparo.`)
       add(grid, 'Guarnigione<small>manda i selezionati</small>', () => {
         if (!selected.size) return toast('Seleziona prima dei soldati')

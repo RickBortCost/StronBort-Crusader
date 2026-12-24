@@ -16,9 +16,16 @@ export function castle(lord: LordId, keep: Building): { kind: BKind; x: number; 
   const cx = keep.x + 1, cy = keep.y + 1, front = keep.x > MAP / 2 ? -1 : 1
   const out: { kind: BKind; x: number; y: number }[] = []
   const add = (kind: BKind, dx: number, dy: number) => out.push({ kind, x: cx + dx, y: cy + dy })
+  // le torri occupano 2×2 verso l'interno, vanno alzate per prime e coprono il muro accanto
+  const finish = () => {
+    for (const t of out) if (t.kind === 'torre') { if (t.x > cx) t.x--; if (t.y > cy) t.y-- }
+    const towers = out.filter(t => t.kind === 'torre')
+    return [...towers, ...out.filter(w => w.kind !== 'torre' &&
+      !towers.some(t => w.x >= t.x && w.x <= t.x + 1 && w.y >= t.y && w.y <= t.y + 1))]
+  }
   if (shape === 'fronte') {
     for (let dy = -7; dy <= 7; dy++) add(Math.abs(dy) === 7 ? 'torre' : dy === 0 ? 'porta' : 'muro', front * 11, dy)
-    return out
+    return finish()
   }
   const R = 12
   const within = (x: number, y: number) =>
@@ -31,7 +38,7 @@ export function castle(lord: LordId, keep: Building): { kind: BKind; x: number; 
         : (Math.abs(dx) === R && Math.abs(dy) === 18 - R) || (Math.abs(dy) === R && Math.abs(dx) === 18 - R)
       add(corner ? 'torre' : Math.abs(dx) === R && dy === 0 ? 'porta' : 'muro', dx, dy)
     }
-  return out
+  return finish()
 }
 
 export function think(g: Game, dt: number) {
@@ -49,7 +56,8 @@ export function think(g: Game, dt: number) {
   if (!keep) return
   const count = (k: BKind) => own.filter(b => b.kind === k).length
   const walls = castle(s.lord!, keep)
-  const reserved = new Set(walls.map(w => idx(w.x, w.y)))
+  const reserved = new Set(walls.flatMap(w => w.kind === 'torre'
+    ? [idx(w.x, w.y), idx(w.x + 1, w.y), idx(w.x, w.y + 1), idx(w.x + 1, w.y + 1)] : [idx(w.x, w.y)]))
   const next = PLAN.find(([k, n]) => count(k) < n)
   if (next) place(g, p, keep, next[0], reserved)
   // le mura salgono quando c'è già la caserma, poche pietre alla volta
@@ -74,6 +82,8 @@ export function think(g: Game, dt: number) {
   const demand = own.reduce((n, b) => n + (BUILDINGS[b.kind].workers ?? 0), 0)
   const spare = s.players[p].pop - g.crewUsed(p) - demand
   if (army.length < level.army * 2 && (spare >= 1 || army.length < 6)) [wanted, ...level.units].some(k => g.recruit(k, p) === null)
+
+  for (const tower of own) if (tower.kind === 'torre') g.arm(tower.x, tower.y, p)
 
   // arcieri di guardia sulle torri
   const guards = new Set<number>()

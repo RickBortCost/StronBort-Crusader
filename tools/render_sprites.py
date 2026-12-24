@@ -540,19 +540,23 @@ def banner_pole(x, y, z, h=0.55):
     sphere(x, y, z + h, 0.028, mat('gold', (212, 170, 70), rough=.35, metal=.9))
 
 def m_torre():
-    shell(-.42, -.42, .42, .42, 0, .16, t=.09)
-    shell(-.34, -.34, .34, .34, .16, 1.04, t=.09)
-    for z in (.45, .7):
-        box(.0, -.343, z, .05, .012, .2, dark(), bevel=0)
-        box(.343, 0.0, z, .012, .05, .2, dark(), bevel=0)
-    for i in range(5):
-        x = -.3 + i * .15
-        box(x, -.39, .97, .07, .12, .09, stone(3))
-        box(.39, x, .97, .12, .07, .09, stone(3))
-    box(0, 0, 1.04, .94, .94, .09, stone(1))
-    box(0, 0, 1.125, .8, .8, .012, wood(2))
-    crenels(-.47, -.47, .47, .47, 1.13, n=4, t=.14, h=.16)
-    banner_pole(-.34, .34, 1.13)
+    # impronta 2x2: più larga e più alta di una casa, con spazio per la balista
+    cx, cy = .5, -.5
+    shell(cx - .96, cy - .96, cx + .96, cy + .96, 0, .22, t=.1)
+    shell(cx - .86, cy - .86, cx + .86, cy + .86, .22, 1.64, t=.1)
+    for z in (.6, 1.12):
+        for s in (-.45, .45):
+            box(cx + s, cy - .863, z, .06, .012, .26, dark(), bevel=0)
+            box(cx + .863, cy + s, z, .012, .06, .26, dark(), bevel=0)
+    door(cx, cy - .97, .02, .32, .44)
+    for i in range(8):
+        s = -.77 + i * .22
+        box(cx + s, cy - .91, 1.53, .09, .14, .12, stone(3))
+        box(cx + .91, cy + s, 1.53, .14, .09, .12, stone(3))
+    box(cx, cy, 1.64, 1.96, 1.96, .1, stone(1))
+    box(cx, cy, 1.74, 1.68, 1.68, .012, wood(2))
+    crenels(cx - .98, cy - .98, cx + .98, cy + .98, 1.75, n=6, t=.17, h=.17)
+    banner_pole(cx - .78, cy + .78, 1.75, .6)
 
 def m_casa():
     # impronta 2x2: centro in (.5, -.5)
@@ -1346,7 +1350,7 @@ def jobs():
     add('cava', 480, 300, 116, 160, m_cava)
     add('orto', 440, 240, 116, 100, m_orto)
     add('caserma', 480, 340, 116, 200, m_caserma)
-    add('torre', 360, 270, 90, 200, m_torre)
+    add('torre', 480, 420, 116, 290, m_torre)
     add('officina', 480, 320, 116, 180, m_officina)
     add('rampa', 290, 176, 90, 112, m_rampa)
     add('taverna', 480, 320, 116, 180, m_taverna)
@@ -1415,6 +1419,13 @@ def turned(d, f):
     for o in OBJS:
         o.matrix_world = r @ o.matrix_world
 
+def raise_walls():
+    """Mura e porte in proporzione con soldati, case e torri."""
+    bpy.context.view_layer.update()
+    tall = Matrix.Scale(1.35, 4, (0, 0, 1))
+    for o in OBJS:
+        o.matrix_world = tall @ o.matrix_world
+
 def lying(kind):
     person(kind, 'idle')
     bpy.context.view_layer.update()
@@ -1423,7 +1434,7 @@ def lying(kind):
         o.matrix_world = r @ o.matrix_world
 
 # edificio -> caselle per lato
-GROUNDED = {n: 2 for n in ('casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'taverna', 'arcaio', 'lanciaio',
+GROUNDED = {n: 2 for n in ('torre', 'casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'taverna', 'arcaio', 'lanciaio',
                            'fabbro', 'miniera', 'fattoria', 'forno', 'mercato', 'mulino', 'cappella')}
 
 def clutter(size):
@@ -1453,6 +1464,8 @@ def main():
         bpy.context.scene.cycles.samples = 20 if '_' in name else SAMPLES
         random.seed(sum(map(ord, name.split('_')[0])))
         make()
+        if name.startswith(('muro', 'porta', 'rampa')):
+            raise_walls()
         if name in GROUNDED:
             clutter(GROUNDED[name])
         render(path, w, h, ox, oy, res)

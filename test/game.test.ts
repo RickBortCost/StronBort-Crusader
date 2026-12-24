@@ -205,7 +205,32 @@ describe('gioco', () => {
     for (const b of old.buildings) { b.x -= 16; b.y -= 16 }
     old.units = [{ id: 99, kind: 'lanciere', x: 40, y: 40, hp: 90, cd: 0, goal: null, owner: 0, tile: 40 * 96 + 40, post: 40 * 96 + 40, wait: 0 }]
     const g = new Game(old)
-    expect([g.s.v, g.s.buildings[0].x, g.s.units[0].x, g.s.units[0].tile]).toEqual([3, 62, 56, 56 * 128 + 56])
+    expect([g.s.v, g.s.buildings[0].x, g.s.units[0].x, g.s.units[0].tile]).toEqual([4, 62, 56, 56 * 128 + 56])
+  })
+
+  it('la torre con balista colpisce da sola e occupa braccia', () => {
+    const g = new Game()
+    expect(g.build('torre', 68, 68)).toBe(true)
+    expect(g.arm(68, 68)).toMatch(/Officina/)
+    g.s.players[0].res.legno = g.s.players[0].res.oro = 500
+    g.s.players[0].res.pietra = 100
+    g.build('officina', 72, 68)
+    const used = g.crewUsed()
+    expect(g.arm(69, 69)).toBeNull()
+    expect(g.crewUsed()).toBe(used + 2)
+    const foe = g.spawn('predone', 75, 75)
+    const hp = foe.hp
+    g.tick(.05)
+    expect(foe.hp).toBeLessThan(hp)
+  })
+
+  it('una torre vecchia senza spazio diventa muro', () => {
+    const s = structuredClone(new Game().s) as any
+    s.v = 3
+    s.buildings.push({ id: 90, kind: 'torre', x: 80, y: 80, hp: 500, active: true, owner: 0 },
+      { id: 91, kind: 'muro', x: 81, y: 80, hp: 300, active: true, owner: 0 })
+    const g = new Game(s)
+    expect(g.s.buildings.find(b => b.id === 90)!.kind).toBe('muro')
   })
 
   it('lo stato salvato si ricarica', () => {

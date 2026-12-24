@@ -47,7 +47,7 @@ export const BUILDINGS: Record<BKind, BDef> = {
   lanciaio: { name: 'Lanciaio', size: 2, hp: 150, cost: { legno: 20 }, workers: 1, produces: 'lance', rate: 0.1, needs: { res: 'legno', per: 3 } },
   fabbro: { name: 'Fabbro', size: 2, hp: 200, cost: { legno: 25, pietra: 15 }, workers: 2, produces: 'spade', rate: 0.07, needs: { res: 'ferro', per: 3 } },
   mercato: { name: 'Mercato', size: 2, hp: 150, cost: { legno: 30 }, workers: 1 },
-  torre: { name: 'Torre', size: 1, hp: 500, cost: { pietra: 25, legno: 10 } },
+  torre: { name: 'Torre', size: 2, hp: 700, cost: { pietra: 25, legno: 10 } },
 }
 
 export interface UDef {

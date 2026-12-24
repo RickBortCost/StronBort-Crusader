@@ -5,7 +5,7 @@ import { decode } from './maps'
 
 export const SHOT_TIME = 0.3
 export type Terrain = 'erba' | 'oasi' | 'acqua' | 'bosco' | 'roccia'
-export interface Building { id: number; kind: BKind; x: number; y: number; hp: number; active: boolean; ramp?: boolean; owner: number; /** Secondi di fuoco rimasti (fosse di pece). */ burn?: number }
+export interface Building { id: number; kind: BKind; x: number; y: number; hp: number; active: boolean; ramp?: boolean; /** Balista montata sulla torre: ricarica e direzione. */ ballista?: { cd: number; aim: number }; owner: number; /** Secondi di fuoco rimasti (fosse di pece). */ burn?: number }
 export interface Unit {
   id: number; kind: UKind; x: number; y: number; hp: number; cd: number; goal: number | null; owner: number
   /** Casella occupata: mai due unità sulla stessa. */
@@ -25,7 +25,7 @@ export interface Player { res: Record<Res, number>; pop: number; morale: number;
 export const RAIDERS = -1
 export interface State {
   /** Versione del formato: la mappa di prima non è compatibile. */
-  v: 3
+  v: 4
   mode: Mode
   /** Indice del giocatore comandato dal computer. */
   bot?: number
@@ -50,6 +50,7 @@ export interface State {
 
 export type Command =
   | { k: 'build'; kind: BKind; x: number; y: number }
+  | { k: 'arm'; x: number; y: number }
   | { k: 'demolish'; x: number; y: number }
   | { k: 'recruit'; kind: UKind }
   | { k: 'order'; ids: number[]; x: number; y: number }
@@ -78,7 +79,7 @@ function enlarge(s: State) {
     u.tile = tile(u.tile); u.post = tile(u.post)
     if (u.goal !== null) u.goal = tile(u.goal)
   }
-  s.v = 3
+  ;(s as { v: number }).v = 3
 }
 
 export function makeTerrain(mode: Mode = 'solo', desert = false): Terrain[] {
@@ -138,12 +139,13 @@ export class Game {
       pop: 8, morale: 60, tax: 1,
     })
     this.s = state ?? {
-      v: 3, mode, players: KEEPS[mode].map(player), bot: vsBot ? KEEPS[mode].length - 1 : undefined,
+      v: 4, mode, players: KEEPS[mode].map(player), bot: vsBot ? KEEPS[mode].length - 1 : undefined,
       botThink: 0, botAttack: lord ? LORDS[lord].firstAttack : 0, time: 0, lord, desert: opts.desert, mission: opts.mission, map: opts.map,
       stats: KEEPS[mode].map(() => ({ recruited: 0, lost: 0, razed: 0 })),
       buildings: [], units: [], wave: 0, timer: d.firstWave, nextId: 1, over: null, difficulty,
     }
-    if ((this.s.v as number) === 2) enlarge(this.s)
+    const old = this.s.v as number
+    if (old === 2) enlarge(this.s)
     // salvataggi senza le risorse nuove
     for (const p of this.s.players) for (const r of RESOURCES) p.res[r] ??= 0
     this.s.stats ??= this.s.players.map(() => ({ recruited: 0, lost: 0, razed: 0 }))
@@ -153,6 +155,27 @@ export class Game {
       // il campo di Marte è subito fuori dalla rocca, verso il centro
       this.add('campo', x > MAP / 2 ? x - 7 : x + 5, y - 1, p)
     })
+    this.reindex()
+    if (old < 4) this.widenTowers()
+  }
+
+  /** Le torri dei salvataggi vecchi occupavano una casella: dove non c'è posto diventano muro, con rimborso. */
+  private widenTowers() {
+    for (const t of this.s.buildings) {
+      if (t.kind !== 'torre') continue
+      const fits = [[1, 0], [0, 1], [1, 1]].every(([i, j]) => inside(t.x + i, t.y + j) && !this.blockedTerrain(idx(t.x + i, t.y + j)) &&
+        !this.s.buildings.some(o => {
+          const n = BUILDINGS[o.kind].size, x = t.x + i - Math.floor(o.x), y = t.y + j - Math.floor(o.y)
+          return o !== t && x >= 0 && y >= 0 && x < n && y < n
+        }))
+      if (fits) continue
+      t.kind = 'muro'
+      t.hp = Math.min(t.hp, BUILDINGS.muro.hp)
+      const res = this.s.players[t.owner].res
+      res.pietra += BUILDINGS.torre.cost.pietra! - BUILDINGS.muro.cost.pietra!
+      res.legno += BUILDINGS.torre.cost.legno!
+    }
+    this.s.v = 4
     this.reindex()
   }
 
@@ -186,6 +209,9 @@ export class Game {
       case 'build':
         if (!Object.hasOwn(BUILDINGS, c.kind) || c.kind === 'rocca' || !(onGrid(c.kind) ? tile : half)(c.x, c.y)) break
         return this.buildError(c.kind, c.x, c.y, p) ?? (this.build(c.kind, c.x, c.y, p) ? null : 'Impossibile')
+      case 'arm':
+        if (!tile(c.x, c.y)) break
+        return this.arm(c.x, c.y, p)
       case 'demolish':
         if (!tile(c.x, c.y)) break
         return this.demolish(c.x, c.y, p) ? null : 'Niente da demolire'
@@ -302,7 +328,7 @@ export class Game {
     // chi stava sulle mura cade
     if (b.kind === 'muro' || b.kind === 'torre')
       for (const u of this.s.units)
-        if (u.tile === idx(b.x, b.y) && !this.hostile(u.owner, b.owner)) u.hp -= UNITS[u.kind].hp * 0.3
+        if (this.occ.get(u.tile) === b && !this.hostile(u.owner, b.owner)) u.hp -= UNITS[u.kind].hp * 0.3
     if (b.hp <= 0) this.s.stats[b.owner].razed++
     this.s.buildings = this.s.buildings.filter(o => o !== b)
     this.reindex()
@@ -315,7 +341,49 @@ export class Game {
   private owned(p: number) { return this.s.buildings.filter(b => b.owner === p) }
   housing(p = 0) { return 8 + this.owned(p).filter(b => b.kind === 'casa').length * 6 }
   soldiers(p = 0) { return this.s.units.filter(u => u.owner === p) }
-  crewUsed(p = 0) { return this.soldiers(p).reduce((n, u) => n + (UNITS[u.kind].crew ?? 1), 0) }
+  crewUsed(p = 0) {
+    return this.soldiers(p).reduce((n, u) => n + (UNITS[u.kind].crew ?? 1), 0) +
+      this.owned(p).filter(b => b.ballista).length * (UNITS.balista.crew ?? 1)
+  }
+
+  /** null se la torre alla casella può montare la balista, altrimenti il motivo. */
+  armError(x: number, y: number, p = 0): string | null {
+    const b = this.occ.get(idx(x, y)), d = UNITS.balista
+    if (this.s.over) return 'Partita finita'
+    if (!b || b.kind !== 'torre' || b.owner !== p) return 'Serve una tua torre'
+    if (b.ballista) return 'Balista già montata'
+    if (!this.owned(p).some(o => o.kind === d.from)) return `Costruisci: ${BUILDINGS[d.from!].name}`
+    if (this.s.players[p].pop - this.workers(p) - this.crewUsed(p) < (d.crew ?? 1)) return 'Abitanti liberi insufficienti'
+    if (!this.canAfford(d.cost, p)) return 'Risorse insufficienti'
+    return null
+  }
+
+  arm(x: number, y: number, p = 0): string | null {
+    const err = this.armError(x, y, p)
+    if (err) return err
+    this.pay(UNITS.balista.cost, p)
+    this.occ.get(idx(x, y))!.ballista = { cd: 0, aim: 0 }
+    return null
+  }
+
+  /** La balista di una torre tira da sola al nemico più vicino. */
+  private defend(b: Building, dt: number) {
+    const gun = b.ballista!, d = UNITS.balista
+    gun.cd = Math.max(0, gun.cd - dt)
+    if (gun.cd > 0) return
+    const x = b.x + .5, y = b.y + .5
+    let foe: Unit | null = null, best = d.range + KEEP_BONUS
+    for (const o of this.s.units) {
+      const dist = Math.hypot(o.x - x, o.y - y)
+      if (o.hp > 0 && dist <= best && this.hostile(b.owner, o.owner)) { best = dist; foe = o }
+    }
+    if (!foe) return
+    const wall = this.wallAt(foe.tile, foe.owner)
+    foe.hp -= d.dmg * (wall ? (wall.kind === 'torre' ? 0.35 : 0.5) : 1)
+    gun.cd = d.cooldown
+    gun.aim = (Math.round(Math.atan2(foe.y - y, foe.x - x) / (Math.PI / 4)) + 8) % 8
+    this.shots.push({ x1: x, y1: y, x2: foe.x, y2: foe.y, t: SHOT_TIME, max: SHOT_TIME, kind: 'balista' })
+  }
   workers(p = 0) { return this.owned(p).reduce((n, b) => n + (b.active ? BUILDINGS[b.kind].workers ?? 0 : 0), 0) }
 
   recruit(kind: UKind, p = 0): string | null {
@@ -578,6 +646,7 @@ export class Game {
     this.burnPits(dt)
     this.taken = new Map(s.units.map(u => [u.tile, u]))
     this.budget = 3
+    for (const b of s.buildings) if (b.ballista) this.defend(b, dt)
     for (const u of s.units) if (u.hp > 0) this.act(u, dt)
     for (const u of s.units) if (u.hp <= 0 && s.stats[u.owner]) s.stats[u.owner].lost++
     s.units = s.units.filter(u => u.hp > 0)

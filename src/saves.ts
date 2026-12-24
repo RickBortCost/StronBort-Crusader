@@ -18,7 +18,7 @@ export function writeSlot(n: number, state: State, label: string) {
 /** Una partita ricostruita da uno stato salvato, o null se non è valido. */
 export function restore(state: unknown): Game | null {
   const s = state as State | null
-  if (((s?.v as number) !== 2 && s?.v !== 3) || !s || !Array.isArray(s.players) || !Array.isArray(s.buildings) || !Array.isArray(s.units)) return null
+  if (!s || ![2, 3, 4].includes(s.v as number) || !Array.isArray(s.players) || !Array.isArray(s.buildings) || !Array.isArray(s.units)) return null
   try { return new Game(structuredClone(s)) } catch { return null }
 }
 

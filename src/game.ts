@@ -1,10 +1,10 @@
-import { BUILDINGS, UNITS, MAP, WAVES, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, Difficulty, WAVE_PLAN, sight, BKind, UKind, Cost, Res } from './data'
+import { BUILDINGS, UNITS, MAP, WAVES, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, Difficulty, WAVE_PLAN, sight, LORDS, LordId, MOOD, FEAR, BKind, UKind, Cost, Res } from './data'
 import { distanceField, findPath, nextStep, idx, inside, DIRS } from './path'
 import { think } from './bot'
 
 export const SHOT_TIME = 0.3
-export type Terrain = 'erba' | 'acqua' | 'bosco' | 'roccia'
-export interface Building { id: number; kind: BKind; x: number; y: number; hp: number; active: boolean; ramp?: boolean; owner: number }
+export type Terrain = 'erba' | 'oasi' | 'acqua' | 'bosco' | 'roccia'
+export interface Building { id: number; kind: BKind; x: number; y: number; hp: number; active: boolean; ramp?: boolean; owner: number; /** Secondi di fuoco rimasti (fosse di pece). */ burn?: number }
 export interface Unit {
   id: number; kind: UKind; x: number; y: number; hp: number; cd: number; goal: number | null; owner: number
   /** Casella occupata: mai due unità sulla stessa. */
@@ -18,6 +18,7 @@ export interface Shot { x1: number; y1: number; x2: number; y2: number; t: numbe
 
 /** solo: assedio a ondate. conquista: contro il computer. coop: in due contro il computer. sfida: uno contro uno. */
 export type Mode = 'solo' | 'conquista' | 'coop' | 'sfida'
+export interface Stats { recruited: number; lost: number; razed: number }
 export interface Player { res: Record<Res, number>; pop: number; morale: number; tax: number }
 /** Proprietario delle unità dei razziatori. */
 export const RAIDERS = -1
@@ -27,6 +28,11 @@ export interface State {
   mode: Mode
   /** Indice del giocatore comandato dal computer. */
   bot?: number
+  lord?: LordId
+  desert?: boolean
+  /** L'ultimo messaggio del signore avversario. */
+  say?: { n: number; text: string }
+  stats: Stats[]
   botThink: number; botAttack: number; time: number
   players: Player[]
   buildings: Building[]; units: Unit[]
@@ -49,7 +55,10 @@ export const KEEPS: Record<Mode, [number, number][]> = {
   solo: [[46, 46]], conquista: [[16, 46], [77, 46]], coop: [[16, 30], [16, 62], [77, 46]], sfida: [[16, 46], [77, 46]],
 }
 
-export function makeTerrain(mode: Mode = 'solo'): Terrain[] {
+/** Edifici a filo di terra: ci si cammina sopra. */
+export const isFlat = (k: BKind) => k === 'campo' || k === 'pece'
+
+export function makeTerrain(mode: Mode = 'solo', desert = false): Terrain[] {
   const t: Terrain[] = Array(MAP * MAP).fill('erba')
   const blob = (cx: number, cy: number, r: number, kind: Terrain) => {
     for (let y = 0; y < MAP; y++)
@@ -67,6 +76,19 @@ export function makeTerrain(mode: Mode = 'solo'): Terrain[] {
     blob(kx + 1 + s * 2, ky + 12, 3.5, 'bosco')
     blob(kx + 1 + s * 4, ky - 10, 3.5, 'roccia')
   }
+  if (!desert) return t
+  // oasi: il solo terreno dove crescono gli orti
+  const oasis = (cx: number, cy: number, r: number) => {
+    for (let y = 0; y < MAP; y++)
+      for (let x = 0; x < MAP; x++)
+        if (t[idx(x, y)] === 'erba' && Math.hypot(x - cx, y - cy) + ((x * 5 + y * 3) % 4) * 0.4 < r) t[idx(x, y)] = 'oasi'
+  }
+  for (const [kx, ky] of KEEPS[mode]) {
+    const s = kx > MAP / 2 ? -1 : 1
+    blob(kx + 1 - s * 8, ky + 7, 2.2, 'acqua')
+    oasis(kx + 1 - s * 4, ky + 7, 7)
+  }
+  oasis(48, 30, 9); oasis(48, 64, 9)
   return t
 }
 
@@ -81,18 +103,22 @@ export class Game {
   private enemyField: Float64Array | null = null
   s: State
 
-  constructor(state?: State, difficulty: Difficulty = 'normale', mode: Mode = 'solo') {
+  constructor(state?: State, difficulty: Difficulty = 'normale', mode: Mode = 'solo', opts: { lord?: LordId; desert?: boolean } = {}) {
+    const vsBot = mode === 'conquista' || mode === 'coop'
+    const lord = vsBot ? opts.lord ?? (Object.keys(LORDS) as LordId[]).find(k => LORDS[k].level === difficulty)! : undefined
+    if (lord) difficulty = LORDS[lord].level
     const d = DIFFICULTY[difficulty]
     const player = (): Player => ({
       res: { legno: 100 * d.res, pietra: 60 * d.res, pane: 80 * d.res, oro: 60 * d.res }, pop: 8, morale: 60, tax: 1,
     })
-    const vsBot = mode === 'conquista' || mode === 'coop'
     this.s = state ?? {
       v: 2, mode, players: KEEPS[mode].map(player), bot: vsBot ? KEEPS[mode].length - 1 : undefined,
-      botThink: 0, botAttack: d.bot.firstAttack, time: 0,
+      botThink: 0, botAttack: lord ? LORDS[lord].firstAttack : 0, time: 0, lord, desert: opts.desert,
+      stats: KEEPS[mode].map(() => ({ recruited: 0, lost: 0, razed: 0 })),
       buildings: [], units: [], wave: 0, timer: d.firstWave, nextId: 1, over: null, difficulty,
     }
-    this.terrain = makeTerrain(this.s.mode)
+    this.s.stats ??= this.s.players.map(() => ({ recruited: 0, lost: 0, razed: 0 }))
+    this.terrain = makeTerrain(this.s.mode, this.s.desert)
     if (!state) KEEPS[mode].forEach(([x, y], p) => {
       this.add('rocca', x, y, p)
       // il campo di Marte è subito fuori dalla rocca, verso il centro
@@ -113,6 +139,13 @@ export class Game {
     return owner === this.s.bot ? 1 : 0
   }
   hostile(a: number, b: number) { return this.team(a) !== this.team(b) }
+
+  /** Battuta del signore avversario. */
+  say(key: keyof (typeof LORDS)[LordId]['says']) {
+    if (!this.s.lord) return
+    const lord = LORDS[this.s.lord]
+    this.s.say = { n: (this.s.say?.n ?? 0) + 1, text: `${lord.name}: «${lord.says[key]}»` }
+  }
 
   /** Esegue il comando di un giocatore. Ritorna il motivo del rifiuto, o null. */
   command(p: number, c: Command): string | null {
@@ -163,7 +196,9 @@ export class Game {
     for (let j = 0; j < d.size; j++)
       for (let i = 0; i < d.size; i++) {
         const cx = x + i, cy = y + j
-        if (!inside(cx, cy) || this.terrain[idx(cx, cy)] !== 'erba' || this.occ.has(idx(cx, cy))) return 'Spazio occupato'
+        const ground = inside(cx, cy) ? this.terrain[idx(cx, cy)] : null
+        if ((ground !== 'erba' && ground !== 'oasi') || this.occ.has(idx(cx, cy))) return 'Spazio occupato'
+        if (kind === 'orto' && this.s.desert && ground !== 'oasi') return 'Nel deserto gli orti vanno nelle oasi'
         if (kind !== 'campo' && this.s.units.some(u => u.tile === idx(cx, cy) || idx(Math.round(u.x), Math.round(u.y)) === idx(cx, cy)))
           return 'Spazio occupato'
       }
@@ -200,6 +235,7 @@ export class Game {
     if (b.kind === 'muro' || b.kind === 'torre')
       for (const u of this.s.units)
         if (u.tile === idx(b.x, b.y) && !this.hostile(u.owner, b.owner)) u.hp -= UNITS[u.kind].hp * 0.3
+    if (b.hp <= 0) this.s.stats[b.owner].razed++
     this.s.buildings = this.s.buildings.filter(o => o !== b)
     this.reindex()
     if (b.kind !== 'rocca' || this.s.over) return
@@ -226,6 +262,7 @@ export class Game {
     if (spot === null) return `${BUILDINGS[from].name}: uscita bloccata`
     this.pay(d.cost, p)
     const u = this.spawn(kind, spot % MAP, (spot / MAP) | 0, p)
+    this.s.stats[p].recruited++
     // le reclute vanno a schierarsi al campo di Marte
     const field = this.owned(p).find(b => b.kind === 'campo')
     if (field) this.order([u.id], field.x + 2, field.y + 2, p)
@@ -263,14 +300,14 @@ export class Game {
   private walkCost = (i: number) => {
     if (this.blockedTerrain(i)) return Infinity
     const b = this.occ.get(i)
-    return !b || b.kind === 'porta' || b.kind === 'campo' ? 1 : Infinity
+    return !b || b.kind === 'porta' || isFlat(b.kind) ? 1 : Infinity
   }
 
   /** Costo per i razziatori: possono sfondare, a caro prezzo. */
   private raidCost = (i: number) => {
     if (this.blockedTerrain(i)) return Infinity
     const b = this.occ.get(i)
-    return !b || b.ramp || b.kind === 'campo' ? 1 : 4 + b.hp / 25
+    return !b || b.ramp || isFlat(b.kind) ? 1 : 4 + b.hp / 25
   }
 
   /** Mura o torre amiche. */
@@ -290,7 +327,7 @@ export class Game {
     return (from: number, to: number) => {
       if (this.blockedTerrain(to)) return Infinity
       const b = this.occ.get(to)
-      if (!b || b.kind === 'campo') return 1
+      if (!b || isFlat(b.kind)) return 1
       if (this.hostile(u.owner, b.owner)) return b.ramp ? 1 : 4 + b.hp / 25
       if (b.kind === 'porta') return 1
       return climb && this.wallAt(to, u.owner) ? (this.wallAt(from, u.owner) ? 1.01 : 6) : Infinity
@@ -309,12 +346,12 @@ export class Game {
     const chosen = new Set(ids)
     const units = this.s.units.filter(u => u.owner === p && chosen.has(u.id))
     if (!units.length) return true
-    if (b && this.hostile(p, b.owner)) {
+    if (b && !isFlat(b.kind) && this.hostile(p, b.owner)) {
       for (const u of units) { u.goal = target; this.paths.delete(u.id) }
       return true
     }
     const wall = this.wallAt(target, p)
-    if (b && !wall && b.kind !== 'porta' && b.kind !== 'campo') return false
+    if (b && !wall && b.kind !== 'porta' && !isFlat(b.kind)) return false
     const used = new Set(this.s.units.filter(u => u.owner >= 0 && !chosen.has(u.id)).map(u => u.goal ?? u.tile))
     const heavy: number[] = []
     const near = (i: number, o: number) => Math.max(Math.abs(i % MAP - o % MAP), Math.abs(((i / MAP) | 0) - ((o / MAP) | 0))) < 2
@@ -363,6 +400,7 @@ export class Game {
     const n = ++this.s.wave
     const d = DIFFICULTY[this.s.difficulty ?? 'normale']
     const [kx, ky] = KEEPS.solo[0]
+    this.s.stats[RAIDERS] ??= { recruited: 0, lost: 0, razed: 0 }
     const side = n % 4
     const army = WAVE_PLAN.filter(([kind]) => d.foes.includes(kind)).flatMap(([kind, count]) =>
       Array<UKind>(Math.floor(count(kind === 'predone' ? n : n + d.early) * d.enemies)).fill(kind))
@@ -384,20 +422,38 @@ export class Game {
     return 0
   }
 
-  /** Valore verso cui tende l'animo. */
-  moraleTarget(p = 0) {
-    const { res, tax } = this.s.players[p]
-    return res.pane <= 0 ? 0 : 75 - tax * 20
+  private counted(p: number, k: keyof typeof MOOD) {
+    return Math.min(MOOD[k].max, this.owned(p).filter(b => b.kind === k && (!BUILDINGS[k].workers || b.active)).length)
   }
+
+  /** Le voci che fanno l'animo, per il rapporto. */
+  mood(p = 0): [string, number][] {
+    const { res, tax } = this.s.players[p]
+    if (res.pane <= 0) return [['Manca il pane', 0]]
+    const list: [string, number][] = [['Base', 75], ['Tasse', -tax * 20]]
+    for (const k of Object.keys(MOOD) as (keyof typeof MOOD)[])
+      if (this.counted(p, k)) list.push([BUILDINGS[k].name, this.counted(p, k) * MOOD[k].each])
+    return list
+  }
+
+  /** Valore verso cui tende l'animo. */
+  moraleTarget(p = 0) { return Math.max(0, Math.min(100, this.mood(p).reduce((n, [, v]) => n + v, 0))) }
+
+  /** Fattore paura: le gogne fanno lavorare di più, i giardini di meno. */
+  zeal(p = 0) { return 1 + this.counted(p, 'giardino') * FEAR.giardino + this.counted(p, 'gogna') * FEAR.gogna }
 
   private economy(p: number, dt: number) {
     const s = this.s.players[p]
     let free = s.pop - this.crewUsed(p)
+    const zeal = this.zeal(p)
     for (const b of this.owned(p)) {
       const d = BUILDINGS[b.kind]
       if (!d.workers) continue
-      b.active = free >= d.workers
-      if (b.active) { free -= d.workers; s.res[d.produces!] += d.rate! * dt }
+      b.active = free >= d.workers && (b.kind !== 'taverna' || s.res.pane > 0)
+      if (!b.active) continue
+      free -= d.workers
+      if (d.produces) s.res[d.produces] += d.rate! * zeal * dt
+      else s.res.pane -= 0.2 * dt // la taverna consuma
     }
     s.res.pane = Math.max(0, s.res.pane - s.pop * 0.08 * dt)
     s.res.oro = Math.max(0, s.res.oro + (s.pop * s.tax * 0.06 - this.crewUsed(p) * 0.04) * dt)
@@ -405,6 +461,28 @@ export class Game {
     s.morale += Math.sign(target - s.morale) * Math.min(Math.abs(target - s.morale), 2 * dt)
     if (s.morale >= 50 && s.pop < this.housing(p)) s.pop = Math.min(this.housing(p), s.pop + 0.25 * dt)
     else if (s.morale < 30) s.pop = Math.max(this.crewUsed(p), s.pop - 0.2 * dt)
+  }
+
+  /** Le fosse di pece si accendono se un nemico ci passa sopra e c'è un tiratore a portata. */
+  private burnPits(dt: number) {
+    const pits = this.s.buildings.filter(b => b.kind === 'pece')
+    if (!pits.length) return
+    const light = (b: Building) => {
+      b.burn = 7
+      for (const o of pits)
+        if (o.burn === undefined && o.owner === b.owner && Math.max(Math.abs(o.x - b.x), Math.abs(o.y - b.y)) === 1) light(o)
+    }
+    for (const b of pits) {
+      if (b.burn === undefined) {
+        const trodden = this.s.units.some(u => this.hostile(b.owner, u.owner) && u.tile === idx(b.x, b.y))
+        if (trodden && this.s.units.some(u => (u.kind === 'arciere' || u.kind === 'balestriere') &&
+          !this.hostile(b.owner, u.owner) && Math.hypot(u.x - b.x, u.y - b.y) <= 10)) light(b)
+        continue
+      }
+      for (const u of this.s.units)
+        if (this.hostile(b.owner, u.owner) && Math.hypot(u.x - b.x, u.y - b.y) <= 1.2) u.hp -= 14 * dt
+      if ((b.burn -= dt) <= 0) this.remove(b)
+    }
   }
 
   tick(dt: number) {
@@ -422,9 +500,11 @@ export class Game {
     for (const sh of this.shots) sh.t -= dt
     this.shots = this.shots.filter(sh => sh.t > 0)
 
+    this.burnPits(dt)
     this.taken = new Map(s.units.map(u => [u.tile, u]))
     this.budget = 3
     for (const u of s.units) if (u.hp > 0) this.act(u, dt)
+    for (const u of s.units) if (u.hp <= 0 && s.stats[u.owner]) s.stats[u.owner].lost++
     s.units = s.units.filter(u => u.hp > 0)
 
     if (waves && !s.over && s.wave >= WAVES && !s.units.some(u => u.owner === RAIDERS)) s.over = 'vittoria'
@@ -463,7 +543,7 @@ export class Game {
 
     if (u.owner === RAIDERS) return this.raid(u, dt)
     const aimed = u.goal === null ? undefined : this.occ.get(u.goal)
-    const target = aimed && this.hostile(u.owner, aimed.owner) ? aimed : undefined
+    const target = aimed && !isFlat(aimed.kind) && this.hostile(u.owner, aimed.owner) ? aimed : undefined
     // chi tira da lontano colpisce l'edificio ordinato; le macchine ferme scelgono da sole
     if (ranged && (target || (d.machine && u.goal === null)) && this.bombard(u, range, target)) return
     if (u.goal !== null) return this.travel(u, u.goal, dt)
@@ -525,7 +605,7 @@ export class Game {
     }
     const next = route.path[0]
     const b = this.occ.get(next)
-    if (b && b.kind !== 'campo' && this.hostile(u.owner, b.owner) && !b.ramp) return this.batter(u, b)
+    if (b && !isFlat(b.kind) && this.hostile(u.owner, b.owner) && !b.ramp) return this.batter(u, b)
     if (this.claim(u, next)) { route.path.shift(); this.settle(u, dt); return }
     u.wait += dt
     const other = this.taken.get(next)!
@@ -585,7 +665,7 @@ export class Game {
     }
     let target: Building | null = null, best = range
     for (const b of only ? [only] : this.s.buildings) {
-      if (!this.hostile(u.owner, b.owner) || (b.kind === 'campo' && !only)) continue
+      if (!this.hostile(u.owner, b.owner) || isFlat(b.kind)) continue
       const [x, y] = centre(b)
       const dist = Math.hypot(x - u.x, y - u.y)
       if (dist <= best && dist >= (d.minRange ?? 0)) { best = dist; target = b }
@@ -617,7 +697,7 @@ export class Game {
     if (!step) return
     const i = idx(step[0], step[1])
     const b = this.occ.get(i)
-    if (!b || b.ramp || b.kind === 'campo') {
+    if (!b || b.ramp || isFlat(b.kind)) {
       if (this.claim(u, i)) this.settle(u, dt)
       else if ((u.wait += dt) > 1.5) this.swap(u, i)
       return

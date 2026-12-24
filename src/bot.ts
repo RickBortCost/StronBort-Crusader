@@ -1,29 +1,71 @@
 /** L'avversario comandato dal computer: usa gli stessi comandi di un giocatore. */
-import { BUILDINGS, DIFFICULTY, MAP, UNITS, BKind } from './data'
+import { BUILDINGS, LORDS, LordId, MAP, UNITS, BKind } from './data'
 import type { Building, Game } from './game'
 import { idx, inside } from './path'
 
 /** Ordine di costruzione: quanti edifici di ogni tipo, un passo alla volta. */
 const PLAN: [BKind, number][] = [
   ['boscaiolo', 1], ['orto', 1], ['casa', 1], ['cava', 1], ['caserma', 1], ['orto', 2], ['casa', 2], ['boscaiolo', 2],
-  ['casa', 3], ['torre', 2], ['casa', 4], ['orto', 3], ['officina', 1], ['casa', 6], ['cava', 2], ['orto', 4], ['casa', 8],
+  ['casa', 3], ['cappella', 1], ['casa', 4], ['orto', 3], ['officina', 1], ['taverna', 1], ['orto', 4], ['casa', 6], ['cava', 2], ['orto', 6], ['casa', 8], ['orto', 8],
 ]
+
+/** Mura, porte e torri attorno alla rocca, nella forma voluta dal signore. */
+export function castle(lord: LordId, keep: Building): { kind: BKind; x: number; y: number }[] {
+  const shape = LORDS[lord].walls
+  if (shape === 'nessuno') return []
+  const cx = keep.x + 1, cy = keep.y + 1, front = keep.x > MAP / 2 ? -1 : 1
+  const out: { kind: BKind; x: number; y: number }[] = []
+  const add = (kind: BKind, dx: number, dy: number) => out.push({ kind, x: cx + dx, y: cy + dy })
+  if (shape === 'fronte') {
+    for (let dy = -7; dy <= 7; dy++) add(Math.abs(dy) === 7 ? 'torre' : dy === 0 ? 'porta' : 'muro', front * 11, dy)
+    return out
+  }
+  const R = 12
+  const within = (x: number, y: number) =>
+    Math.max(Math.abs(x), Math.abs(y)) <= R && (shape === 'quadrato' || Math.abs(x) + Math.abs(y) <= 18)
+  for (let dy = -R; dy <= R; dy++)
+    for (let dx = -R; dx <= R; dx++) {
+      if (!within(dx, dy) || (within(dx - 1, dy) && within(dx + 1, dy) && within(dx, dy - 1) && within(dx, dy + 1))) continue
+      // agli spigoli le torri, a metà dei lati est e ovest le porte
+      const corner = shape === 'quadrato' ? Math.abs(dx) === R && Math.abs(dy) === R
+        : (Math.abs(dx) === R && Math.abs(dy) === 18 - R) || (Math.abs(dy) === R && Math.abs(dx) === 18 - R)
+      add(corner ? 'torre' : Math.abs(dx) === R && dy === 0 ? 'porta' : 'muro', dx, dy)
+    }
+  return out
+}
 
 export function think(g: Game, dt: number) {
   const s = g.s, p = s.bot!
-  const level = DIFFICULTY[s.difficulty ?? 'normale'].bot
+  const level = LORDS[s.lord!]
   const wallet = s.players[p].res
   for (const r of ['legno', 'pietra', 'oro'] as const) wallet[r] += level.income * dt
   s.botAttack -= dt
   if ((s.botThink -= dt) > 0) return
   s.botThink = level.think
+  if (!s.say) g.say('start')
 
   const own = s.buildings.filter(b => b.owner === p)
   const keep = own.find(b => b.kind === 'rocca')
   if (!keep) return
   const count = (k: BKind) => own.filter(b => b.kind === k).length
+  const walls = castle(s.lord!, keep)
+  const reserved = new Set(walls.map(w => idx(w.x, w.y)))
   const next = PLAN.find(([k, n]) => count(k) < n)
-  if (next) place(g, p, keep, next[0])
+  if (next) place(g, p, keep, next[0], reserved)
+  // le mura salgono quando c'è già la caserma, poche pietre alla volta
+  if (count('caserma')) {
+    let laid = 0
+    for (const w of walls) {
+      if (laid >= 3) break
+      if (!g.occ.has(idx(w.x, w.y)) && g.build(w.kind, w.x, w.y, p)) laid++
+    }
+    if (count('pece') < level.pits) {
+      const gate = walls.find(w => w.kind === 'porta' && (w.x < keep.x) === (keep.x > MAP / 2))
+      const step = keep.x > MAP / 2 ? -1 : 1
+      if (gate) for (const [dx, dy] of [[2, 0], [2, 1], [2, -1], [3, 0], [3, 1], [3, -1]])
+        if (g.build('pece', gate.x + dx * step, gate.y + dy, p)) break
+    }
+  }
 
   const army = g.soldiers(p)
   const wanted = level.units[army.length % level.units.length]
@@ -41,18 +83,22 @@ export function think(g: Game, dt: number) {
   }
   const free = army.filter(u => !guards.has(u.id))
 
+  if (keep.hp < BUILDINGS.rocca.hp / 2 && s.say?.text.includes(level.says.losing) !== true) g.say('losing')
   const near = s.units.find(u => g.hostile(p, u.owner) && Math.hypot(u.x - keep.x, u.y - keep.y) < 16)
   if (near) {
+    if (s.say?.text.includes(level.says.threatened) !== true && s.say?.text.includes(level.says.losing) !== true) g.say('threatened')
     g.order(free.filter(u => u.goal === null).map(u => u.id), near.tile % MAP, (near.tile / MAP) | 0, p)
     return
   }
   const prey = s.buildings.find(b => b.kind === 'rocca' && g.hostile(p, b.owner))
   if (!prey) return
+  if (prey.hp < BUILDINGS.rocca.hp / 2 && s.say?.text.includes(level.says.winning) !== true) g.say('winning')
   const target = idx(prey.x + 1, prey.y + 1)
   const marching = free.filter(u => u.goal === target)
   if (s.botAttack <= 0 && free.length >= level.army) {
     g.order(free.map(u => u.id), prey.x + 1, prey.y + 1, p)
     s.botAttack = level.gap
+    g.say('attack')
   } else if (marching.length) {
     // chi si è fermato per combattere riprende la marcia
     const idle = free.filter(u => u.goal === null && Math.hypot(u.x - keep.x, u.y - keep.y) > 16 && UNITS[u.kind])
@@ -61,15 +107,14 @@ export function think(g: Game, dt: number) {
 }
 
 /** Cerca il posto più vicino alla rocca, lasciando un passaggio attorno a ogni edificio. */
-function place(g: Game, p: number, keep: Building, kind: BKind) {
+function place(g: Game, p: number, keep: Building, kind: BKind, reserved: Set<number>) {
   if (!g.canAfford(BUILDINGS[kind].cost, p)) return
   const n = BUILDINGS[kind].size
-  const towards = keep.x > MAP / 2 ? -1 : 1
-  // le torri stanno davanti, verso l'avversario
-  const [cx, cy] = kind === 'torre' ? [keep.x + towards * 9, keep.y] : [keep.x, keep.y]
+  const [cx, cy] = [keep.x, keep.y]
   const clear = (x: number, y: number) => {
     for (let j = -1; j <= n; j++)
-      for (let i = -1; i <= n; i++) if (inside(x + i, y + j) && g.occ.has(idx(x + i, y + j))) return false
+      for (let i = -1; i <= n; i++)
+        if (inside(x + i, y + j) && (g.occ.has(idx(x + i, y + j)) || reserved.has(idx(x + i, y + j)))) return false
     return true
   }
   for (let r = 0; r < 18; r++)

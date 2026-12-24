@@ -1,9 +1,9 @@
 import { BUILDINGS, UNITS, MAP, BKind, UKind, UDef } from './data'
-import { Game, Building, Unit, SHOT_TIME } from './game'
+import { Game, Building, Unit, SHOT_TIME, isFlat } from './game'
 import { idx, inside } from './path'
 import { at, C, ellipse, hash, line, poly, TH, TW, toWorld } from './draw'
 import { sprite } from './sprites'
-import { damage, flag, smoke } from './fx'
+import { damage, fire, flag, smoke } from './fx'
 import { drawGround } from './ground'
 
 export { toWorld }
@@ -22,7 +22,7 @@ export const colorOf = (owner: number) => OWNER_COLOR[owner] ?? '#ff4a3a'
 
 // --- sprite ---
 export const HEIGHT: Record<BKind, number> = {
-  campo: 6,
+  campo: 6, taverna: 64, cappella: 92, giardino: 16, gogna: 40, pece: 4,
   rocca: 112, casa: 64, boscaiolo: 48, cava: 46, orto: 16, caserma: 82, officina: 64, muro: 32, porta: 40, torre: 66,
 }
 const UNIT_SCALE = 1.3
@@ -148,6 +148,14 @@ export function unitSpot(g: Game, u: Unit): { x: number; y: number; lift: number
   return { x, y: y - lift, lift }
 }
 
+function pit(c: C, b: Building, burning: boolean, t: number) {
+  const x0 = b.x - .5, y0 = b.y - .5
+  poly(c, [at(x0 + .08, y0 + .08), at(x0 + .92, y0 + .08), at(x0 + .92, y0 + .92), at(x0 + .08, y0 + .92)], burning ? '#3a1606dd' : '#14100ccc')
+  const [x, y] = toWorld(b.x, b.y)
+  if (burning) { fire(c, x - 9, y, t, hash(b.x, b.y)); fire(c, x + 9, y + 3, t, hash(b.y, b.x)) }
+  else ellipse(c, x - 6, y - 1, 7, 3, '#4a3a2c99')
+}
+
 /** Il campo di Marte: terra battuta, staccionata e stendardi. */
 function field(c: C, b: Building, t: number, color: string) {
   const n = BUILDINGS.campo.size, x0 = b.x - .5, y0 = b.y - .5
@@ -211,7 +219,7 @@ function bar(c: C, x: number, y: number, f: number) {
 }
 
 export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghost: Ghost | null, t: number,
-  focus: Building | null = null) {
+  focus: Building | null = null, viewer = 0) {
   if (owner !== g) { tracks.clear(); known.clear(); particles = []; corpses = []; lastT = 0 }
   const dt = Math.max(0, Math.min(.1, t - lastT))
   update(g, dt)
@@ -220,9 +228,11 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   c.setTransform(dpr, 0, 0, dpr, 0, 0)
   c.fillStyle = '#17130f'; c.fillRect(0, 0, w, h)
   c.translate(w / 2, h / 2); c.scale(cam.zoom, cam.zoom); c.translate(-cam.x, -cam.y)
-  drawGround(c, g.terrain, cam.x - w / 2 / cam.zoom, cam.y - h / 2 / cam.zoom, w / cam.zoom, h / cam.zoom)
+  drawGround(c, g.terrain, cam.x - w / 2 / cam.zoom, cam.y - h / 2 / cam.zoom, w / cam.zoom, h / cam.zoom, g.s.desert)
   for (const b of g.s.buildings)
     if (b.kind === 'campo') field(c, b, t, g.s.mode !== 'solo' ? colorOf(b.owner) : '#c65a24')
+    // le fosse nemiche si scoprono solo quando bruciano
+    else if (b.kind === 'pece' && (b.burn !== undefined || !g.hostile(viewer, b.owner))) pit(c, b, b.burn !== undefined, t)
   if (focus) {
     const n = BUILDINGS[focus.kind].size, x0 = focus.x - .5, y0 = focus.y - .5
     poly(c, [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)], '#ffe66d55')
@@ -237,8 +247,8 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   for (let y = 0; y < MAP; y++)
     for (let x = 0; x < MAP; x++) {
       const k = g.terrain[idx(x, y)]
-      if (k === 'erba' || !visible(x, y)) continue
-      if (k === 'bosco') items.push([x + y, () => tree(c, x, y, t)])
+      if (k === 'erba' || k === 'oasi' || !visible(x, y)) continue
+      if (k === 'bosco') items.push([x + y, () => tree(c, x, y, t, g.s.desert)])
       else if (k === 'roccia') items.push([x + y, () => {
         const [wx, wy] = toWorld(x + (hash(x, y, 5) - .5) * .3, y + (hash(x, y, 6) - .5) * .3)
         sprite(c, 'roccia' + Math.floor(hash(x, y, 7) * 3), wx, wy, .8 + hash(x, y, 9) * .4)
@@ -259,7 +269,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   }
   for (const b of g.s.buildings) {
     const d = BUILDINGS[b.kind], n = d.size
-    if (b.kind === 'campo' || !visible(b.x, b.y)) continue
+    if (isFlat(b.kind) || !visible(b.x, b.y)) continue
     items.push([b.x + b.y + (n - 1), () => {
       const links = [wallish(b.x - 1, b.y), wallish(b.x, b.y - 1), wallish(b.x + 1, b.y), wallish(b.x, b.y + 1)]
       const hit = g.s.units.some(u => u.cd > UNITS[u.kind].cooldown - .2 && g.hostile(u.owner, b.owner) &&
@@ -354,9 +364,9 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   }
 }
 
-function tree(c: C, x: number, y: number, t: number) {
+function tree(c: C, x: number, y: number, t: number, desert?: boolean) {
   const [wx, wy] = toWorld(x + (hash(x, y, 1) - .5) * .45, y + (hash(x, y, 2) - .5) * .45)
-  const name = hash(x, y, 4) < .25 ? 'quercia' + Math.floor(hash(x, y, 5) * 2) : 'pino' + Math.floor(hash(x, y, 6) * 4)
+  const name = desert ? 'palma' + Math.floor(hash(x, y, 4) * 3) : hash(x, y, 4) < .25 ? 'quercia' + Math.floor(hash(x, y, 5) * 2) : 'pino' + Math.floor(hash(x, y, 6) * 4)
   c.save()
   c.translate(wx, wy)
   c.transform(1, 0, Math.sin(t * 1.3 + x * .7 + y * .4) * .018, 1, 0, 0)

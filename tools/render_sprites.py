@@ -267,6 +267,86 @@ def barrel(x, y, z=0.0):
         rod((x, y, z + k), (x, y, z + k + .018), 0.089, iron(), 0.089, 14)
 
 # ---------------------------------------------------------------- edifici
+def m_taverna():
+    cx, cy = .5, -.5
+    shell(cx - .7, cy - .7, cx + .7, cy + .7, 0, .1, t=.08)
+    box(cx, cy, .08, 1.34, 1.34, .52, plaster())
+    for s in (-.67, 0, .67):
+        box(cx + s, cy - .678, .08, .06, .04, .52, wood(0))
+        box(cx + .678, cy + s, .08, .04, .06, .52, wood(0))
+    door(cx - .22, cy - .71, .02, .3, .4)
+    window('y', cx + .36, cy - .69, .36, lit=True)
+    window('x', cx + .69, cy - .3, .34, lit=True)
+    window('x', cx + .69, cy + .3, .34, lit=True)
+    hiproof(cx - .84, cy - .84, cx + .84, cy + .84, .6, .6, THATCH)
+    rod((cx + .2, cy - .72, .58), (cx + .2, cy - .98, .58), .018, iron())
+    box(cx + .2, cy - .94, .36, .03, .2, .18, wood(2))
+    for i, (bx, by) in enumerate(((.82, -.72), (.86, -.48), (.62, -.86))):
+        barrel(cx + bx, cy + by)
+
+def m_cappella():
+    cx, cy = .5, -.5
+    shell(cx - .5, cy - .68, cx + .5, cy + .68, 0, .78, t=.1)
+    hiproof(cx - .6, cy - .8, cx + .6, cy + .8, .78, .62, SLATE)
+    door(cx, cy - .7, .02, .3, .48)
+    for s in (-.35, .1, .5):
+        window('x', cx + .51, cy + s, .28, .12, .3, lit=True)
+    shell(cx - .2, cy - .72, cx + .2, cy - .36, .78, 1.5, t=.08, course=.09, length=.13)
+    hiproof(cx - .27, cy - .79, cx + .27, cy - .29, 1.5, .34, SLATE, rows=6)
+    box(cx, cy - .54, 1.82, .03, .03, .26, iron())
+    box(cx, cy - .54, 1.97, .14, .03, .03, iron())
+
+def m_giardino():
+    box(0, 0, 0, .94, .94, .03, mat('lawn', (78, 112, 44), noise=.35, scale=20), bevel=0)
+    hedge = mat('hedge', (46, 80, 34), noise=.6, scale=30, bump=1)
+    for x, y, sx, sy in ((0, .4, .9, .09), (0, -.4, .9, .09), (.4, 0, .09, .9), (-.4, 0, .09, .9)):
+        box(x, y, .02, sx, sy, .11, hedge, bevel=.04)
+    cols = [(196, 60, 70), (230, 200, 80), (220, 220, 232), (130, 90, 170)]
+    for i in range(34):
+        x, y = random.uniform(-.3, .3), random.uniform(-.3, .3)
+        c = cols[i % 4]
+        sphere(x, y, .06, .024, mat(f'fl{c[0]}', c, noise=.1))
+    sphere(0, 0, .2, .13, hedge, 1.2)
+
+def m_gogna():
+    box(0, 0, 0, .8, .8, .03, dirt(), bevel=0)
+    box(0, 0, .02, .56, .4, .08, wood(1))
+    for s in (-.2, .2):
+        box(s, 0, .08, .07, .07, .54, wood(0))
+    box(0, 0, .42, .56, .07, .09, wood(2))
+    box(0, 0, .52, .56, .07, .09, wood(2))
+    for s in (-.11, 0, .11):
+        sphere(s, -.04, .515, .028, dark())
+
+def m_palma(seed):
+    random.seed(300 + seed)
+    bark = mat('palmbark', (122, 92, 60), noise=.5, scale=14, bump=1)
+    h = random.uniform(.95, 1.25)
+    lean = random.uniform(-.18, .18)
+    prev = (0, 0, 0)
+    for i in range(1, 9):
+        f = i / 8
+        p = (lean * f * f, lean * .4 * f * f, h * f)
+        rod(prev, p, .062 - .022 * f, bark, .05 - .022 * f, 8)
+        prev = p
+    greens = [mat(f'palm{i}', c, noise=.35, scale=20) for i, c in enumerate(((78, 112, 46), (96, 130, 52), (64, 96, 40)))]
+    for k in range(9):
+        a = k / 9 * math.tau + random.uniform(-.2, .2)
+        g = random.choice(greens)
+        last = prev
+        for j in range(1, 8):
+            t = j / 7
+            r = .5 * t
+            q = (prev[0] + math.cos(a) * r, prev[1] + math.sin(a) * r, prev[2] + .2 * math.sin(t * 2.4) - .2 * t * t)
+            rod(last, q, .016, g, .008, 5)
+            for side in (-1, 1):
+                b = a + side * 1.05
+                tip = (q[0] + math.cos(b) * .15 * (1.1 - t), q[1] + math.sin(b) * .15 * (1.1 - t), q[2] - .06)
+                rod(q, tip, .022, g, .002, 4)
+            last = q
+    for i in range(4):
+        sphere(prev[0] + random.uniform(-.05, .05), prev[1] + random.uniform(-.05, .05), prev[2] - .06, .034, mat('dates', (168, 100, 40)))
+
 # coordinate di gioco (gx, gy) -> Blender (gx, -gy). Origine: centro della
 # casella (0, 0) dell'edificio. La facciata visibile guarda -y e +x.
 def m_muro(mask):
@@ -965,6 +1045,12 @@ def jobs():
     add('torre', 360, 270, 90, 200, m_torre)
     add('officina', 480, 320, 116, 180, m_officina)
     add('rampa', 290, 176, 90, 112, m_rampa)
+    add('taverna', 480, 320, 116, 180, m_taverna)
+    add('cappella', 480, 380, 116, 260, m_cappella)
+    add('giardino', 290, 176, 90, 100, m_giardino)
+    add('gogna', 290, 190, 90, 130, m_gogna)
+    for i in range(3):
+        add(f'palma{i}', 320, 340, 130, 295, lambda i=i: m_palma(i))
     for k in range(16):
         add(f'muro{k}', 290, 176, 90, 112, lambda k=k: m_muro(k))
     for a in (0, 1):

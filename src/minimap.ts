@@ -5,11 +5,11 @@ import { idx } from './path'
 import { C, TH, TW } from './draw'
 import { Camera, colorOf } from './render'
 
-const COLOR = { erba: '#5d7f3a', acqua: '#2f6690', bosco: '#2c5222', roccia: '#8a867c' }
+const COLOR = { erba: '#5d7f3a', oasi: '#5d7f3a', acqua: '#2f6690', bosco: '#2c5222', roccia: '#8a867c' }
 
 /** Il terreno non cambia: si disegna una volta sola. */
 const layers = new WeakMap<Terrain[], HTMLCanvasElement>()
-function terrainLayer(terrain: Terrain[]) {
+function terrainLayer(terrain: Terrain[], desert?: boolean) {
   let cv = layers.get(terrain)
   if (cv) return cv
   cv = document.createElement('canvas')
@@ -17,7 +17,8 @@ function terrainLayer(terrain: Terrain[]) {
   const c = cv.getContext('2d')!
   for (let y = 0; y < MAP; y++)
     for (let x = 0; x < MAP; x++) {
-      c.fillStyle = COLOR[terrain[idx(x, y)]]
+      const k = terrain[idx(x, y)]
+      c.fillStyle = desert && k === 'erba' ? '#c2a06a' : COLOR[k]
       c.fillRect(x, y, 1, 1)
     }
   layers.set(terrain, cv)
@@ -30,8 +31,10 @@ export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: nu
   c.setTransform(1, 0, 0, 1, 0, 0)
   c.clearRect(0, 0, w, h)
   c.setTransform(w / (MAP * 2), h / (MAP * 2), -w / (MAP * 2), h / (MAP * 2), w / 2, 0)
-  c.drawImage(terrainLayer(g.terrain), 0, 0)
+  c.drawImage(terrainLayer(g.terrain, g.s.desert), 0, 0)
   for (const b of g.s.buildings) {
+    // le fosse di pece nemiche non si vedono
+    if (b.kind === 'pece') continue
     const n = BUILDINGS[b.kind].size
     c.fillStyle = g.s.mode !== 'solo' ? colorOf(b.owner) : b.kind === 'muro' || b.kind === 'torre' || b.kind === 'porta' ? '#eee6d0' : '#e8a04c'
     c.fillRect(b.x, b.y, n, n)

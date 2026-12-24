@@ -24,7 +24,7 @@ export function smoke(c: C, x: number, y: number, t: number, seed: number) {
   }
 }
 
-function fire(c: C, x: number, y: number, t: number, seed: number) {
+export function fire(c: C, x: number, y: number, t: number, seed: number) {
   c.save()
   c.globalCompositeOperation = 'lighter'
   for (let i = 0; i < 8; i++) {

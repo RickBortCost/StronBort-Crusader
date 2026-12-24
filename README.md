@@ -24,6 +24,10 @@ npm run build   # dist/
 
 Le reclute si schierano al **campo di Marte**. I soldati a piedi salgono su **mura e torri**: lassù tirano più lontano e sono riparati. Senza pane o con tasse alte la gente se ne va.
 
+**Avversari:** Barone Fango (facile), Dama di Ferro (mura e catapulte), Conte Corvo (cavalleria, assalti continui), Visir delle Sabbie (difficile, ricco, trabucchi e pece).
+
+**Popolo:** taverne e cappelle alzano l'animo; giardini (+animo, −lavoro) e gogne (il contrario) sono il fattore paura. La **fossa di pece** è invisibile al nemico e si incendia se hai un arciere a tiro. Nel **deserto** gli orti crescono solo nelle oasi.
+
 ## Grafica
 
 Gli sprite sono modelli 3D originali, pre-renderizzati con Blender. Per rigenerarli (Python 3.13):

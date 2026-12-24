@@ -1,6 +1,7 @@
 export type Res = 'legno' | 'pietra' | 'pane' | 'oro'
 export type Cost = Partial<Record<Res, number>>
 export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'officina' | 'campo'
+  | 'taverna' | 'cappella' | 'giardino' | 'gogna' | 'pece'
 export type UKind =
   | 'arciere' | 'balestriere' | 'lanciere' | 'picchiere' | 'spadaccino' | 'cavaliere'
   | 'balista' | 'catapulta' | 'trabucco'
@@ -23,6 +24,11 @@ export const BUILDINGS: Record<BKind, BDef> = {
   porta: { name: 'Porta', size: 1, hp: 350, cost: { legno: 10, pietra: 10 } },
   officina: { name: 'Officina', size: 2, hp: 300, cost: { legno: 60, pietra: 20 } },
   campo: { name: 'Campo di Marte', size: 5, hp: 200, cost: { legno: 20 } },
+  taverna: { name: 'Taverna', size: 2, hp: 150, cost: { legno: 30 }, workers: 1 },
+  cappella: { name: 'Cappella', size: 2, hp: 250, cost: { legno: 20, pietra: 25 } },
+  giardino: { name: 'Giardino', size: 1, hp: 60, cost: { legno: 6 } },
+  gogna: { name: 'Gogna', size: 1, hp: 80, cost: { legno: 8 } },
+  pece: { name: 'Fossa di pece', size: 1, hp: 50, cost: { legno: 6 } },
   torre: { name: 'Torre', size: 1, hp: 500, cost: { pietra: 25, legno: 10 } },
 }
 
@@ -99,16 +105,49 @@ export const DIFFICULTY: Record<Difficulty, {
   foes: UKind[]
   /** Di quante ondate sono anticipati i tipi oltre al predone. */
   early: number
-  /** L'avversario comandato dal computer. */
-  bot: { think: number; firstAttack: number; gap: number; army: number; income: number; units: UKind[] }
 }> = {
   facile: { name: 'Scudiero', about: 'avversario lento, truppe leggere', enemies: 0.6, firstWave: 180, gap: 105, res: 1.5,
-    foes: ['predone', 'fromboliere', 'incursore', 'ariete'], early: 0,
-    bot: { think: 6, firstAttack: 540, gap: 150, army: 8, income: 0, units: ['lanciere', 'arciere'] } },
+    foes: ['predone', 'fromboliere', 'incursore', 'ariete'], early: 0 },
   normale: { name: 'Cavaliere', about: 'avversario regolare, anche macchine', enemies: 1, firstWave: FIRST_WAVE, gap: WAVE_GAP, res: 1,
-    foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio'], early: 0,
-    bot: { think: 4, firstAttack: 360, gap: 110, army: 12, income: 0.3, units: ['lanciere', 'arciere', 'spadaccino', 'balestriere', 'catapulta'] } },
+    foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio'], early: 0 },
   difficile: { name: 'Signore della guerra', about: 'avversario aggressivo, tutto l\'esercito', enemies: 1.2, firstWave: 90, gap: 55, res: 0.8,
-    foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio', 'mangano'], early: 2,
-    bot: { think: 2, firstAttack: 270, gap: 80, army: 14, income: 0.9, units: ['lanciere', 'arciere', 'spadaccino', 'cavaliere', 'balestriere', 'picchiere', 'catapulta', 'trabucco'] } },
+    foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio', 'mangano'], early: 2 },
 }
+
+export type LordId = 'fango' | 'ferro' | 'corvo' | 'visir'
+export interface Lord {
+  name: string; about: string
+  /** Grado: decide le risorse di partenza del giocatore. */
+  level: Difficulty
+  think: number; firstAttack: number; gap: number; army: number; income: number
+  units: UKind[]
+  walls: 'nessuno' | 'fronte' | 'quadrato' | 'ottagono'
+  /** Fosse di pece davanti alle porte. */
+  pits: number
+  says: { start: string; attack: string; threatened: string; winning: string; losing: string }
+}
+
+/** Gli avversari comandati dal computer. */
+export const LORDS: Record<LordId, Lord> = {
+  fango: { name: 'Barone Fango', about: 'facile · un fortino e poche lance', level: 'facile',
+    think: 6, firstAttack: 540, gap: 150, army: 8, income: 0, units: ['lanciere', 'arciere'], walls: 'fronte', pits: 0,
+    says: { start: 'Questa terra è mia. Credo. Fatevi da parte!', attack: 'Avanti, miei valorosi! Qualcuno pensi ai cavalli.',
+      threatened: 'Come sarebbe a dire che sono già qui?', winning: 'Visto? Ve l’avevo detto. Quasi.', losing: 'Parliamone da buoni vicini…' } },
+  ferro: { name: 'Dama di Ferro', about: 'media · mura quadrate, torri e catapulte', level: 'normale',
+    think: 4, firstAttack: 420, gap: 130, army: 14, income: 0.5, units: ['balestriere', 'spadaccino', 'arciere', 'picchiere', 'catapulta'], walls: 'quadrato', pits: 2,
+    says: { start: 'Le mie mura non sono mai cadute. Non cominceranno oggi.', attack: 'La mia colonna è in marcia. Contate i vostri giorni.',
+      threatened: 'Alle torri! Balestre in posizione.', winning: 'La vostra rocca scricchiola.', losing: 'Ben combattuto. Non è finita.' } },
+  corvo: { name: 'Conte Corvo', about: 'aggressivo · cavalleria e assalti continui, senza mura', level: 'normale',
+    think: 3, firstAttack: 240, gap: 70, army: 8, income: 0.5, units: ['cavaliere', 'lanciere', 'cavaliere', 'arciere'], walls: 'nessuno', pits: 0,
+    says: { start: 'Non costruite troppo: brucerà tutto.', attack: 'I miei cavalieri hanno fame.',
+      threatened: 'Osate venire da me? Bene.', winning: 'Sento odore di cenere. La vostra.', losing: 'Un corvo torna sempre.' } },
+  visir: { name: 'Visir delle Sabbie', about: 'difficile · economia ricca, mura ottagonali, trabucchi e pece', level: 'difficile',
+    think: 2, firstAttack: 360, gap: 100, army: 18, income: 1.1, units: ['arciere', 'spadaccino', 'lanciere', 'balestriere', 'catapulta', 'cavaliere', 'trabucco'], walls: 'ottagono', pits: 5,
+    says: { start: 'Il deserto ha pazienza. Anch’io.', attack: 'Le mie pietre vi porgono i saluti.',
+      threatened: 'Accendete la pece.', winning: 'La sabbia coprirà il vostro nome.', losing: 'Una duna si sposta, non scompare.' } },
+}
+
+/** Animo: quanto pesano taverne, cappelle, giardini e gogne (contano al massimo `max` edifici). */
+export const MOOD = { taverna: { each: 8, max: 2 }, cappella: { each: 8, max: 2 }, giardino: { each: 5, max: 3 }, gogna: { each: -5, max: 3 } }
+/** Fattore paura: variazione della produzione per ogni giardino o gogna. */
+export const FEAR = { giardino: -0.05, gogna: 0.08 }

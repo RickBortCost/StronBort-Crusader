@@ -103,9 +103,44 @@ describe('gioco', () => {
 
   it('il computer costruisce, recluta e conquista', () => {
     const g = new Game(undefined, 'difficile', 'conquista')
-    run(g, 900)
+    run(g, 1200)
     expect(g.s.over).toBe('vittoria')
     expect(g.s.winner).toBe(1)
+  }, 60000)
+
+  it('taverne e cappelle alzano l’animo, le gogne la produzione', () => {
+    const g = new Game()
+    g.s.players[0].res.pietra = 100
+    const base = g.moraleTarget()
+    g.build('cappella', 52, 52); g.build('gogna', 55, 52)
+    expect(g.moraleTarget()).toBe(base + 8 - 5)
+    expect(g.zeal()).toBeCloseTo(1.08)
+  })
+
+  it('la pece si accende solo con un tiratore a portata', () => {
+    const g = new Game(undefined, 'normale', 'sfida')
+    g.build('pece', 24, 30)
+    const foe = g.spawn('spadaccino', 24, 30, 1)
+    g.tick(0.05)
+    expect(g.s.buildings.find(b => b.kind === 'pece')!.burn).toBeUndefined()
+    g.spawn('arciere', 24, 37, 0)
+    for (let i = 0; i < 20; i++) g.tick(0.05)
+    expect(g.s.buildings.find(b => b.kind === 'pece')!.burn).toBeGreaterThan(0)
+    expect(foe.hp).toBeLessThan(140 - 10)
+  })
+
+  it('nel deserto gli orti stanno solo nelle oasi', () => {
+    const g = new Game(undefined, 'normale', 'solo', { desert: true })
+    expect(g.buildError('orto', 60, 30)).toMatch(/oasi/)
+    const spot = g.terrain.findIndex((k, i) => k === 'oasi' && g.buildError('orto', i % 96, (i / 96) | 0) === null)
+    expect(spot).toBeGreaterThan(0)
+  })
+
+  it('il signore scelto alza le sue mura e parla', () => {
+    const g = new Game(undefined, 'normale', 'conquista', { lord: 'ferro' })
+    run(g, 240)
+    expect(g.s.buildings.filter(b => b.owner === 1 && b.kind === 'muro').length).toBeGreaterThan(40)
+    expect(g.s.say?.text).toMatch(/^Dama di Ferro/)
   }, 60000)
 
   it('lo stato salvato si ricarica', () => {

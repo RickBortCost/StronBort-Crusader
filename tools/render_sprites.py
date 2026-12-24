@@ -1381,7 +1381,7 @@ def jobs():
     for kind in ('cavaliere', 'incursore'):
         for d in range(8):
             for code, pose, ph in frames:
-                add(f'{kind}_{d}_{code}', 280, 230, 130, 170,
+                add(f'{kind}_{d}_{code}', 280, 260, 130, 170,
                     lambda kind=kind, pose=pose, ph=ph, d=d: turned(d, lambda: mounted(kind, pose, ph)), margin=25, res=HERO)
         add(f'{kind}_dead', 200, 140, 100, 80, lambda kind=kind: lying(kind), margin=25, res=HERO)
     engines = {
@@ -1467,9 +1467,11 @@ def pack(tmp, todo):
         im = Image.open(os.path.join(tmp, name + '.png')).convert('RGBA')
         # via il rumore quasi invisibile dell'ombra, poi ritaglio
         a = im.getchannel('A').point(lambda v: max(0, v - 14) * 255 // 241)
+        for edge in ((0, 0, w, 2), (0, h - 2, w, h), (0, 0, 2, h), (w - 2, 0, w, h)):   # pixel spuri sul bordo
+            a.paste(0, edge)
         im.putalpha(a)
         bb = a.getbbox()
-        if bb[0] == 0 or bb[1] == 0 or bb[2] == w or bb[3] == h:
+        if bb[0] <= 2 or bb[1] <= 2 or bb[2] >= w - 2 or bb[3] >= h - 2:
             print('TAGLIATO', name, bb, (w, h))
         items.append((name, im.crop(bb), ox - bb[0], oy - bb[1], res))
     items.sort(key=lambda i: -i[1].height)

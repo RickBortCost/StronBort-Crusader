@@ -48,6 +48,19 @@ async function main() {
     const press = (page, name) => page.getByRole('button', { name }).first().click()
     const read = page => page.evaluate(() => { dispatchEvent(new Event('pagehide')); return JSON.parse(localStorage.getItem('regni-di-brace')) })
 
+    // senza scheda grafica un fotogramma 3D può durare mezzo secondo: si aspetta l'effetto, non un tempo
+    const needle = page => page.locator('#needle').evaluate(n => n.style.transform)
+    /** Aspetta che la vista abbia girato rispetto a `before` e si sia fermata. */
+    const turned = async (page, before) => {
+      for (let i = 0, last = before; i < 100; i++) {
+        await page.waitForTimeout(300)
+        const now = await needle(page)
+        if (now !== before && now === last) return
+        last = now
+      }
+      throw new Error(`la vista non ha girato: ${before}`)
+    }
+
     /** La partita quando il nostro signore è in campo: nasce col primo passo della simulazione, che su una macchina lenta si fa attendere. */
     const begun = async page => {
       for (let i = 0; i < 100; i++) {
@@ -426,21 +439,26 @@ async function main() {
         const page = await open({ viewport: { width: 900, height: 600 } }, state, '{"view":"3d","quality":"bassa"}')
         await press(page, /^Continua/)
         await page.locator('#compass').waitFor({ timeout: 45000 })
-        const needle = () => page.locator('#needle').evaluate(n => n.style.transform)
         const popup = page.locator('#popup')
         await page.keyboard.press(' ')
         for (const key of ['e', 'e', 'r', 'q']) {
-          const before = await needle()
-          await page.keyboard.press(key); await page.waitForTimeout(900)
-          if (key !== 'r') assert.notEqual(await needle(), before)
+          const before = await needle(page)
+          await page.keyboard.press(key)
+          if (key !== 'r') await turned(page, before); else await page.waitForTimeout(900)
           await page.mouse.click(450, 300)
           await popup.getByText('Rocca').first().waitFor()
           await page.keyboard.press('Escape')
         }
-        await page.locator('#needle').click(); await page.waitForTimeout(900)
-        await page.keyboard.down('s'); await page.waitForTimeout(700); await page.keyboard.up('s'); await page.waitForTimeout(300)
-        await page.mouse.move(5, 90); await page.mouse.down(); await page.mouse.move(740, 420, { steps: 5 }); await page.mouse.up()
-        await page.waitForFunction(() => Number(document.querySelector('#army header b')?.textContent) >= 5)
+        const before = await needle(page)
+        await page.locator('#needle').click(); await turned(page, before)
+        // si scende verso i soldati finché il riquadro non li prende
+        let taken = 0
+        for (let i = 0; i < 12 && taken < 5; i++) {
+          await page.keyboard.down('s'); await page.waitForTimeout(600); await page.keyboard.up('s'); await page.waitForTimeout(300)
+          await page.mouse.move(5, 90); await page.mouse.down(); await page.mouse.move(670, 420, { steps: 5 }); await page.mouse.up()
+          taken = await page.waitForFunction(() => { const n = Number(document.querySelector('#army header b')?.textContent); return n >= 5 && n }, null, { timeout: 2500 }).then(h => h.jsonValue(), () => 0)
+        }
+        assert.ok(taken >= 5, 'il riquadro prende i soldati')
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/tre.png` })
         return page
       },
@@ -448,14 +466,12 @@ async function main() {
         const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, state, '{"view":"3d","quality":"bassa"}')
         await page.locator('#card').getByRole('button', { name: /^Continua/ }).tap()
         await page.locator('#compass').waitFor({ timeout: 45000 })
-        const needle = () => page.locator('#needle').evaluate(n => n.style.transform)
         const cdp = await page.context().newCDPSession(page)
         const send = (type, ...pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) })
-        const before = await needle()
+        const before = await needle(page)
         await send('touchStart', [130, 400]); await send('touchStart', [130, 400], [270, 400])
         for (let i = 1; i <= 6; i++) await send('touchMove', [130, 400 - i * 12], [270, 400 + i * 12])
-        await send('touchEnd'); await page.waitForTimeout(400)
-        assert.notEqual(await needle(), before)
+        await send('touchEnd'); await turned(page, before)
         await page.locator('#tabs button').filter({ hasText: 'Castello' }).tap()
         await page.locator('#rows button').filter({ hasText: 'Muro' }).first().tap()
         await page.locator('#placing').waitFor()

@@ -1465,7 +1465,7 @@ def m_carovana(phase, attack):
     for x, y, r in ((-.43, .06, .11), (-.3, -.07, .12), (-.17, .05, .1)):
         sphere(x, y, .36, r, canvas, .85)
     barrel(-.47, -.08)
-    scaled(lambda: horse(('b', (104, 68, 42)), None, 'walk' if phase else 'idle', phase), .78, (.34, 0, 0))
+    scaled(lambda: horse(('tiro', (104, 68, 42), (38, 28, 22)), None, 'walk' if phase else 'idle', phase), .78, (.34, 0, 0))
     crewman(-.05, .36, 'uomo')
 
 def m_catapulta(phase, attack, colour=(124, 50, 36)):

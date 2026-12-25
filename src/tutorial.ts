@@ -37,6 +37,7 @@ const FULL: Step[] = [
     done: (g, s) => s.picked > 0 && troops(g).some(u => u.goal !== null) },
   { text: 'Difesa: Castello → Muro. Tracciatene almeno sei trascinando, poi una Porta: da lì passano solo i vostri.', tab: 'castello', tool: 'muro',
     done: g => mine(g, 'muro').length >= 6 && mine(g, 'porta').length >= 1 },
+  { text: 'Castello → Scala: posatela accanto al muro, dal lato interno. Sulle mura si sale solo da lì.', tab: 'castello', tool: 'scala', done: g => mine(g, 'scala').length >= 1 },
   { text: 'Mandate un soldato sul muro: seleziona e clic destro sul muro. Lassù si tira più lontano e si è riparati.', done: g => troops(g).some(u => g.occ.get(u.tile)?.kind === 'muro') },
   { text: 'Macchine → Officina, poi una Catapulta: apre brecce nelle mura.', tab: 'macchine', tool: 'officina', done: g => g.soldiers(0).some(u => u.kind === 'catapulta') },
   { text: 'Radunate dieci soldati. Le armi si forgiano da arcaio, lanciaio e fabbro (scheda Armi), o si comprano al mercato.', tab: 'armi', done: g => troops(g).length >= 10 },

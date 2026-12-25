@@ -898,6 +898,28 @@ def m_muro(mask, grade=0):
         place(ax, (s0 + s1) / 2, 0, H - .05, s1 - s0, .46, .05, stone(2), .006)
         parapet(ax, s0, s1, H, grade, .23, merlons=(far * .375,))
 
+def m_scala(way, tower=False):
+    """Scala in pietra che sale verso il muro: 0 = +gx, 1 = -gx, 2 = +gy, 3 = -gy. Ogni corso è un gradino."""
+    ax, far = ((0, 1), (0, -1), (1, -1), (1, 1))[way]    # +gy guarda -y in Blender
+    n, S0, S1 = 9, -.44, .5 if tower else .76
+    h, tread = WALK / n, (.36 - S0) / (9 - 1)
+    span = lambda a, b: (min(a * far, b * far), max(a * far, b * far))
+    for k in range(n):
+        a, b = span(S0 + tread * k, S1)
+        run(ax, a, b, k * h, (k + 1) * h - .012, .6, course=h, length=.19)
+        t0, t1 = span(S0 + tread * k - .015, S0 + tread * (k + 1) + .02 if k < n - 1 else S1)
+        place(ax, (t0 + t1) / 2, 0, (k + 1) * h - .03, t1 - t0, .64, .034, stone(2), .008)
+    a, b = span(S0 - .06, S0)
+    place(ax, (a + b) / 2, 0, 0, b - a, .68, .03, stone(1), .008)
+    if tower:                                  # la porta della torre, in cima
+        place(ax, .497 * far, 0, WALK, .02, .34, .5, stone(2), .01)
+        place(ax, .482 * far, 0, WALK, .02, .24, .43, dark(), .004)
+    else:                                      # il varco nel parapetto
+        a, b = span(.6, .97)
+        place(ax, (a + b) / 2, 0, WALK - .012, b - a, .42, .03, stone(2), .006)
+        for e in (-1, 1):
+            place(ax, .77 * far, e * .235, WALK - .02, .13, .09, .24, stone(2), .012)
+
 def m_porta(axis, grade=0, opened=False):
     ax, H, D = axis, GATE, .31                  # il passaggio è largo .56: ci entra una macchina
     A, SPRING = .29, .74
@@ -1952,6 +1974,9 @@ def jobs():
     for k in range(16):
         add(f'palizzata{k}', 220, 170, 90, 112, lambda k=k: m_palizzata(k), margin=60)
     add('pali', 220, 150, 90, 90, m_pali, margin=60)
+    for d in range(4):
+        for tower in (False, True):
+            add(f"scala{d}{'t' if tower else ''}", 360, 290, 130, 200, lambda d=d, tower=tower: m_scala(d, tower))
     add('trappola', 170, 110, 80, 60, m_trappola, margin=30)
     add('braciere', 220, 170, 90, 110, m_braciere, margin=60)
     add('stendardo', 240, 230, 90, 176, m_stendardo, margin=60)
@@ -1975,10 +2000,12 @@ def jobs():
         out.append((j[0] + 'Rotto', *j[1:]))
     # unità: 8 direzioni. d = angolo nel piano di gioco, 0 = +gx, 2 = +gy
     frames = [('i', 'idle', 0)] + [(f'w{i}', 'walk', i / 8) for i in range(8)] + [(f'a{i}', 'attack', v) for i, v in enumerate((0, .45, 1, .7))]
+    # le pose di mezzo: il passo ne ha sedici, il colpo otto
+    frames += [(f'w{8 + i}', 'walk', (i + .5) / 8) for i in range(8)] + [(f'a{4 + i}', 'attack', v) for i, v in enumerate((.22, .75, .85, .35))]
     for kind in ('arciere', 'balestriere', 'lanciere', 'picchiere', 'spadaccino', 'predone', 'fromboliere', 'bruto', 'geniere', 'scalatore', 'signore', 'medico', 'sabotatore'):
         k = 1.18 if kind == 'bruto' else 1.1 if kind == 'signore' else 1.0
         for d in range(8):
-            for code, pose, ph in frames[:9] if kind == 'medico' else frames:
+            for code, pose, ph in [f for f in frames if f[1] != 'attack'] if kind == 'medico' else frames:
                 add(f'{kind}_{d}_{code}', 230, 190, 100, 140,
                     lambda kind=kind, pose=pose, ph=ph, d=d, k=k: turned(d, lambda: scaled(lambda: person(kind, pose, ph), k)), margin=25, res=MAN)
         add(f'{kind}_dead', 200, 140, 100, 80, lambda kind=kind: lying(kind), margin=25, res=MAN)

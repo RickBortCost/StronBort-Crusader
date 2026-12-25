@@ -163,7 +163,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   const keep = own.find(b => b.kind === 'rocca')
   if (!keep) return
   const count = (k: BKind) => own.filter(b => b.kind === k).length
-  const planned = s.fort && bot === s.bots![0] ? decodePlan(s.fort, keep)?.filter(i => i.kind === 'muro' || i.kind === 'torre' || i.kind === 'porta') : null
+  const planned = s.fort && bot === s.bots![0] ? decodePlan(s.fort, keep)?.filter(i => i.kind === 'muro' || i.kind === 'torre' || i.kind === 'porta' || i.kind === 'scala') : null
   const walls = planned ?? castle(bot.lord, keep)
   const reserved = new Set(walls.flatMap(w => w.kind === 'torre'
     ? [idx(w.x, w.y), idx(w.x + 1, w.y), idx(w.x, w.y + 1), idx(w.x + 1, w.y + 1)] : [idx(w.x, w.y)]))
@@ -178,6 +178,8 @@ export function think(g: Game, bot: Bot, dt: number) {
       if (laid >= 3) break
       if (!g.occ.has(idx(w.x, w.y)) && g.build(w.kind, w.x, w.y, p)) laid++
     }
+    // finito il giro, le scale per chi lo difende
+    if (!laid) g.addStair(p)
     if (count('pece') < level.pits) {
       const gate = walls.find(w => w.kind === 'porta' && (w.x < keep.x) === (keep.x > MAP / 2))
       const step = keep.x > MAP / 2 ? -1 : 1

@@ -73,6 +73,7 @@ describe('gioco', () => {
     g.s.timer = 1e9
     g.s.players[0].res.pietra = 999
     for (let i = 40; i <= 44; i++) g.build('muro', i, 46)
+    expect(g.build('scala', 41, 47)).toBe(true)
     const a = g.spawn('arciere', 42, 49)
     g.order([a.id], 42, 46)
     run(g, 20)
@@ -88,6 +89,7 @@ describe('gioco', () => {
     g.s.timer = 1e9
     g.s.players[0].res.pietra = 999
     for (let i = 40; i <= 46; i++) g.build('muro', i, 46)
+    g.build('scala', 43, 47)
     const ids = Array.from({ length: 6 }, (_, i) => g.spawn('arciere', 40 + i, 50).id)
     g.order(ids, 42, 46)
     run(g, 30)
@@ -205,7 +207,7 @@ describe('gioco', () => {
     for (const b of old.buildings) { b.x -= 16; b.y -= 16 }
     old.units = [{ id: 99, kind: 'lanciere', x: 40, y: 40, hp: 90, cd: 0, goal: null, owner: 0, tile: 40 * 96 + 40, post: 40 * 96 + 40, wait: 0 }]
     const g = new Game(old)
-    expect([g.s.v, g.s.buildings[0].x, g.s.units[0].x, g.s.units[0].tile]).toEqual([4, 62, 56, 56 * 128 + 56])
+    expect([g.s.v, g.s.buildings[0].x, g.s.units[0].x, g.s.units[0].tile]).toEqual([5, 62, 56, 56 * 128 + 56])
   })
 
   it('la torre con balista colpisce da sola e occupa braccia', () => {

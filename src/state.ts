@@ -105,7 +105,7 @@ export interface Recent { id: number; g: number; until: number; cost: Partial<Re
 export const RAIDERS = -1
 export interface State {
   /** Versione del formato: la mappa di prima non è compatibile. */
-  v: 4
+  v: 5
   mode: Mode
   /** I signori comandati dal computer vengono dopo i giocatori. */
   bots?: Bot[]
@@ -180,7 +180,7 @@ export type Command =
   | { k: 'lift'; x: number; y: number }
   | { k: 'repair'; x: number; y: number }
   | { k: 'improve'; x: number; y: number; all?: boolean }
-  | { k: 'thaw'; x: number; y: number }
+  | { k: 'stair'; x: number; y: number } | { k: 'thaw'; x: number; y: number }
   | { k: 'rally'; x: number; y: number }
   | { k: 'demolish'; x: number; y: number }
   | { k: 'prisoners'; v: 'riscatto' | 'accogli' }
@@ -213,7 +213,7 @@ export function layout(mode: Mode, n: number): Spot[] {
 export const keepsOf = (s: State) => s.keeps ?? KEEPS[s.mode]
 
 /** Questi stanno solo su caselle intere; gli altri edifici anche a mezza casella. */
-export const onGrid = (k: BKind) => k === 'fossato' || k === 'ponte' || k === 'muro' || k === 'porta' || k === 'torre' || k === 'pece' || k === 'rocca' || k === 'palizzata' || k === 'pali' || k === 'trappola' || k === 'braciere' || k === 'stendardo'
+export const onGrid = (k: BKind) => k === 'fossato' || k === 'ponte' || k === 'muro' || k === 'porta' || k === 'torre' || k === 'scala' || k === 'pece' || k === 'rocca' || k === 'palizzata' || k === 'pali' || k === 'trappola' || k === 'braciere' || k === 'stendardo'
 /** Casella d'angolo occupata da un edificio. */
 export const corner = (b: { x: number; y: number }): [number, number] => [Math.floor(b.x), Math.floor(b.y)]
 

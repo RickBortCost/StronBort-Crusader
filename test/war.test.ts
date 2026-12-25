@@ -125,9 +125,11 @@ describe('terza lezione', () => {
     const wall = g.s.buildings.filter(b => b.owner === 1 && b.kind === 'muro')[4]
     g.command(0, { k: 'order', ids: army().map(u => u.id), x: wall.x + (foe.x > MAP / 2 ? -14 : 14), y: wall.y })
     for (let i = 0; i < 150; i++) { run(g, 1); if (army().filter(u => u.goal === null).length > 20) break }
-    expect(g.command(0, { k: 'mine', ids: army().filter(u => u.kind === 'geniere').map(u => u.id), x: wall.x, y: wall.y })).toBeNull()
+    const dig = () => g.command(0, { k: 'mine', ids: army().filter(u => u.kind === 'geniere').map(u => u.id), x: wall.x, y: wall.y })
+    expect(dig()).toBeNull()
     expect(at()).toBe(8)
-    for (let i = 0; i < 90 && at() === 8; i++) run(g, 1)
+    // un arciere di passaggio sulle mura può abbattere chi scava: ci riprova un altro
+    for (let i = 0; i < 150 && at() === 8; i++) { run(g, 1); if (!army().some(u => u.dig)) dig() }
     expect(at()).toBe(9)
   }, 40000)
 })

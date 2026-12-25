@@ -104,7 +104,7 @@ function load(): Game | null {
   try {
     const raw = localStorage.getItem(SAVE)
     const state = raw ? JSON.parse(raw) : null
-    return [2, 3, 4].includes(state?.v as number) ? new Game(state!) : null
+    return [2, 3, 4, 5].includes(state?.v as number) ? new Game(state!) : null
   } catch { return null }
 }
 // --- multigiocatore ---
@@ -444,7 +444,7 @@ function setTool(t: typeof tool) {
 }
 
 const CATEGORIES = [
-  { id: 'castello', name: 'Castello', tools: ['muro', 'porta', 'torre', 'fossato', 'ponte', 'pece', 'casa', 'palizzata', 'pali', 'trappola', 'braciere'] },
+  { id: 'castello', name: 'Castello', tools: ['muro', 'porta', 'torre', 'scala', 'fossato', 'ponte', 'pece', 'casa', 'palizzata', 'pali', 'trappola', 'braciere'] },
   { id: 'industria', name: 'Industria', tools: ['boscaiolo', 'cava', 'miniera', 'mercato'] },
   { id: 'cibo', name: 'Cibo', tools: ['orto', 'fattoria', 'mulino', 'forno'] },
   { id: 'armi', name: 'Armi', tools: ['arcaio', 'lanciaio', 'fabbro'] },
@@ -1085,6 +1085,7 @@ function renderMenu() {
     paragraph('Villaggi, dogane e scavi rendono a chi li tiene: portateci qualche soldato e restate soli per dieci secondi. Le trattative sono nel menu di pausa, i mercenari e le piante nel riquadro della rocca. L’esploratore vede lontano nella nebbia.')
     paragraph('Reclute: “×1” passa a 5 o 10 per tocco. Escono una alla volta, si pagano quando escono e la coda si annulla toccandola. In solitaria “1×” raddoppia la velocità; in pausa si possono dare ordini.')
     paragraph('Gli avvisi rossi portano dove si combatte. Sul telefono, tenendo premuto su un soldato, un edificio o il terreno i comandi si aprono attorno al dito.')
+    paragraph('Sulle mura si sale solo dalle scale: vanno accanto a un muro, con una casella libera ai piedi. In quota si passa anche sopra le porte. Dal riquadro del muro, “Scala” la mette nel punto migliore.')
     paragraph('Muri, porte e torri si migliorano dal loro riquadro, un pezzo alla volta o tutto il giro: i merli danno il 35% di resistenza in più, i beccatelli l’80%. Le porte si aprono da sole ai vostri; nessuno si ferma sotto l’arco o sul ponte. D’inverno i fossati gelano: dal loro riquadro si rompe il ghiaccio, per un minuto.')
     paragraph('Porte e torri si possono mettere anche sopra un muro già in piedi. Ogni costruzione si annulla per dodici secondi, con rimborso pieno: pulsante Annulla, o Ctrl+Z.')
     paragraph('“Accerchia” dispone gli uomini in cerchio attorno alla rocca nemica: ne servono tredici. A fine partita “Rivedi la partita” mostra mappa e grafici.')

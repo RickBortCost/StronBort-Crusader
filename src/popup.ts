@@ -1,5 +1,5 @@
 /** Riquadro dell'edificio scelto: stato, reclute, commercio, difese. */
-import { THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, ROCKS, UNITS, BKind, Res, UKind } from './data'
+import { THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
 import type { Building, Command, Game } from './game'
 import { fullHp } from './state'
 import { icon, price } from './icons'
@@ -126,6 +126,9 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     case 'palizzata':
       text(() => 'Ferma il nemico con poco, ma brucia e non ci si sale.')
       break
+    case 'scala':
+      text(() => G().stairs.has(by * MAP + bx) ? 'Porta i soldati sulle mura, e solo i vostri.' : 'Non porta da nessuna parte: serve un muro accanto e una casella libera ai piedi.')
+      break
     case 'pali':
       text(() => 'Fermano la cavalleria, che si ferisce. A piedi si passa.')
       break
@@ -186,7 +189,8 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
         add(grid, `${art('balista')}Monta balista<small>${price(u.cost)} · ${icon('abitanti')}${u.crew}</small>`,
           () => act({ k: 'arm', x: bx, y: by }), () => !G().armError(bx, by, me()))
       }
-      text(() => `Seleziona i soldati e clicca destro (o tocca) qui per farli salire. Lassù: più gittata e riparo.`)
+      text(() => G().climbable(G().heights(by * MAP + bx, me()), me()) ? 'Seleziona i soldati e clicca destro (o tocca) qui per farli salire dalle scale. Lassù: più gittata e riparo.' : 'Senza una scala accanto a queste mura nessuno può salire.')
+      add(grid, `${art('scala')}Scala<small>${price(BUILDINGS.scala.cost)} · nel punto migliore</small>`, () => act({ k: 'stair', x: bx, y: by }), () => G().canAfford(BUILDINGS.scala.cost, me()))
       add(grid, 'Guarnigione<small>manda i selezionati</small>', () => {
         if (!selected.size) return toast('Seleziona prima dei soldati')
         act({ k: 'order', ids: [...selected], x: bx, y: by })

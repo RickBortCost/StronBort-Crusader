@@ -20,6 +20,7 @@ const TIPS: Tip[] = [
   { id: 'gelo', when: g => g.sky.ice, text: 'L’inverno ha gelato i fossati: finché dura, ci si passa sopra. Dal riquadro di un fossato si rompe il ghiaccio.' },
   { id: 'viveri', when: (g, me) => g.s.units.some(u => u.owner === me && u.hungry), text: 'Truppe senza viveri: segnate col punto rosso. Una salmeria dall’officina le raggiunge da sola; un accampamento le sfama sul posto.' },
   { id: 'dottrina', when: (g, me) => !!g.s.rules?.tactics && !g.isBot(me) && !doctrineError(g, me), text: 'Potete scegliere una dottrina dal riquadro della rocca: una sola, per tutta la partita.' },
+  { id: 'scale', when: (g, me) => g.owned(me).filter(b => b.kind === 'muro').length >= 6 && !g.owned(me).some(b => b.kind === 'scala'), text: 'Sulle mura si sale solo da una Scala: posatela accanto al muro, dal lato interno, o toccate il muro e premete “Scala”.' },
   { id: 'breccia', when: g => !!g.s.rubble?.length, text: 'Un muro è crollato: dalla breccia si passa, piano. Una Porta o una Torre si possono mettere anche sopra un muro già in piedi.' },
 ]
 let read: Set<string> | null = null

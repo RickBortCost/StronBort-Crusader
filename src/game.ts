@@ -11,6 +11,8 @@ import { callRelief, edge, follow, hiddenFrom, load, loose, mine, sendSpy, stack
 import { decide, hire, lordFell, note, reply, sortie, talk, tickWorld, usePlan, Talk } from './world'
 import { fullHp, SHOT_TIME, State, Mode, Building, Unit, Shot, Stance, Formation, RAIDERS, Command, KEEPS, onGrid, corner, rankOf, isFlat, isOpen } from './state'
 export * from './state'
+/** Quanto costa, in caselle, calarsi dalle mura con la corda. */
+const ROPE = 200
 export type { Options }
 
 /** La partita: il regno più le truppe, gli ordini e la battaglia. */
@@ -21,6 +23,8 @@ export class Game extends Realm {
   private machines: Unit[] = []
   private budget = 0
   shots: Shot[] = []
+  /** L'ultimo ordine mandava qualcuno su mura senza scale. */
+  private grounded = false
   constructor(state?: State, difficulty: Difficulty = 'normale', mode: Mode = 'solo', opts: Options = {}) {
     super(state, difficulty, mode, opts)
     if (!state && this.s.quick) quickStart(this)
@@ -72,6 +76,9 @@ export class Game extends Realm {
       case 'improve':
         if (!tile(c.x, c.y)) break
         return this.improve(c.x, c.y, p, c.all === true)
+      case 'stair':
+        if (!tile(c.x, c.y)) break
+        return this.stairTo(c.x, c.y, p)
       case 'thaw':
         if (!tile(c.x, c.y)) break
         return this.thaw(c.x, c.y, p)
@@ -133,7 +140,7 @@ export class Game extends Realm {
         if (!tile(c.x, c.y) || !Array.isArray(c.ids) || c.ids.length > 500) break
         // toccare un luogo conteso vuol dire andarci accanto
         const spot = this.landmarks.has(idx(c.x, c.y)) ? this.freeNear(c.x, c.y, new Set()) : idx(c.x, c.y)
-        return this.order(c.ids, spot % MAP, (spot / MAP) | 0, p, c.stance, c.form) ? null : 'Non raggiungibile'
+        return this.order(c.ids, spot % MAP, (spot / MAP) | 0, p, c.stance, c.form) ? this.grounded ? 'Per salire serve una scala accanto a queste mura' : null : 'Non raggiungibile'
       }
       case 'stop':
         if (!Array.isArray(c.ids) || c.ids.length > 500) break
@@ -265,14 +272,10 @@ export class Game extends Realm {
     return !b || b.ramp || this.open(b) || (b.ajar ?? 0) > this.s.time ? (this.debris.has(i) ? 1.6 : 1) : 4 + b.hp / 25
   }
 
-  /** Mura o torre amiche. */
-  wallAt(i: number, owner: number): Building | null {
-    const b = this.occ.get(i)
-    return b && (b.kind === 'muro' || b.kind === 'torre') && !this.foes(owner, b.owner) ? b : null
-  }
-
-  /** Porte e ponti, e la casella subito fuori: ci si passa, non ci si ferma. Le macchine, larghe, lasciano libero anche di lato. */
+  /** Porte, ponti e scale, e la casella subito fuori: ci si passa, non ci si ferma. Le macchine, larghe, lasciano libero anche di lato. */
   private doorway(i: number, wide = false) {
+    if (this.stairs.has(i)) return true
+    for (const w of this.stairs.values()) if (w.foot === i) return true
     const x = i % MAP, y = (i / MAP) | 0
     const door = (dx: number, dy: number) => {
       const k = inside(x + dx, y + dy) ? this.occ.get(idx(x + dx, y + dy))?.kind : undefined
@@ -300,12 +303,22 @@ export class Game extends Realm {
 
   /**
    * Costo di un passo per un soldato. Gli edifici nemici si possono abbattere;
-   * sulle proprie mura si sale solo se la meta è lassù (o per scendere).
+   * sulle proprie mura si sale solo se la meta è lassù (o per scendere), e solo dalle scale.
    */
   private stepCost(u: Unit, goal: number) {
     const climb = this.canClimb(u.kind) && (!!this.wallAt(goal, u.owner) || !!this.wallAt(u.tile, u.owner))
+    // una scala si imbocca dai piedi o dalla cima, mai di lato
+    const own = (i: number) => { const w = this.stairs.get(i); return w && !this.foes(u.owner, this.occ.get(i)!.owner) ? w : undefined }
     return (from: number, to: number) => {
       if (this.blockedTerrain(to)) return Infinity
+      const leaving = own(from), taking = own(to)
+      if (leaving && to !== leaving.foot && to !== leaving.head) return Infinity
+      if (taking) return climb && (from === taking.foot || from === taking.head) ? 1.5 : Infinity
+      if (leaving && to === leaving.head) return 1.5
+      const up = this.wallAt(from, u.owner)
+      if (climb && this.wallAt(to, u.owner)) return up ? 1.01 : Infinity
+      // senza scale ci si cala con la corda: mai per salire, e solo se non c'è altro modo
+      if (up) return !this.occ.has(to) ? ROPE : Infinity
       const b = this.occ.get(to)
       if (!b || this.open(b, UNITS[u.kind].mounted)) {
         // le trappole già scoperte si aggirano
@@ -317,9 +330,16 @@ export class Game extends Realm {
       if (this.hostile(u.owner, b.owner)) return b.ramp || (b.ajar ?? 0) > this.s.time ? 1 : 4 + b.hp / 25
       // in tregua non si passa e non si abbatte
       if (this.foes(u.owner, b.owner)) return Infinity
-      if (b.kind === 'porta') return 1
-      return climb && this.wallAt(to, u.owner) ? (this.wallAt(from, u.owner) ? 1.01 : 6) : Infinity
+      return b.kind === 'porta' ? 1 : Infinity
     }
+  }
+  /** In quota si passa sopra le porte, da un muro all'altro. */
+  private over = (u: Unit) => (from: number, gate: number, to: number) => {
+    const b = this.occ.get(gate)
+    return b?.kind === 'porta' && !this.foes(u.owner, b.owner) && !!this.wallAt(from, u.owner) && !!this.wallAt(to, u.owner)
+  }
+  private seek(u: Unit, goal: number, cost: (from: number, to: number) => number) {
+    return findPath(u.tile, goal, cost, this.canClimb(u.kind) ? this.over(u) : undefined)
   }
 
   /**
@@ -383,7 +403,8 @@ export class Game extends Realm {
       for (const u of units) { u.goal = target; if (stance) u.amove = true; else delete u.amove; delete u.patrol; this.paths.delete(u.id) }
       return true
     }
-    const wall = this.wallAt(target, p)
+    const wall = this.wallAt(target, p), top = wall ? this.heights(target, p) : new Set<number>(), stairs = !!wall && this.climbable(top, p)
+    this.grounded = !!wall && !stairs && units.some(u => this.canClimb(u.kind) && !top.has(u.tile))
     if (b && !wall && (b.kind !== 'porta' || this.foes(p, b.owner)) && !this.open(b)) return false
     const used = new Set(this.s.units.filter(u => u.owner >= 0 && !chosen.has(u.id)).map(u => u.goal ?? u.tile))
     const heavy: number[] = []
@@ -405,7 +426,7 @@ export class Game extends Realm {
     const slot = (u: Unit): number => {
       // uno solo può anche fermarsi in un passaggio, se glielo si dice
       if (units.length === 1 && this.walkCost(target) === 1 && !used.has(target)) return target
-      const high = wall && this.canClimb(u.kind)
+      const high = wall && this.canClimb(u.kind) && (stairs || top.has(u.tile))
       const ok = (i: number) => !used.has(i) && (high && this.wallAt(i, p) ? true : this.walkCost(i) === 1 && !this.doorway(i, UNITS[u.kind].machine)) &&
         (!UNITS[u.kind].machine || !heavy.some(o => near(i, o))) && (form !== 'largo' || !placed.some(o => near(i, o)))
       if (form === 'linea' && !wall) {
@@ -574,7 +595,7 @@ export class Game extends Realm {
       }
       return
     }
-    if (this.settle(u, dt)) return
+    if (this.settle(u, dt)) { if (!(dt = this.spare)) return }
 
     if (u.owner === RAIDERS && !u.hunt) return this.raid(u, dt)
     const aimed = u.goal === null ? undefined : this.occ.get(u.goal)
@@ -622,16 +643,19 @@ export class Game extends Realm {
     return v
   }
 
+  private spare = 0
   /** Completa il passo verso la casella occupata. Vero se si sta ancora muovendo. */
   private settle(u: Unit, dt: number) {
+    this.spare = 0
     const tx = u.tile % MAP, ty = (u.tile / MAP) | 0
     const dx = tx - u.x, dy = ty - u.y, len = Math.hypot(dx, dy)
     if (len < 1e-6) return false
-    // salire e scendere dalle mura è lento
-    const from = idx(Math.round(u.x), Math.round(u.y))
-    const climbing = !!this.wallAt(u.tile, u.owner) !== !!this.wallAt(from, u.owner)
-    const go = this.pace(u) * dt * (climbing ? 0.5 : this.debris.has(u.tile) ? RUBBLE.slow : 1)
-    if (len <= go) { u.x = tx; u.y = ty }
+    // sulle scale si va piano, calarsi con la corda è ancora più lento
+    const from = idx(Math.round(u.x), Math.round(u.y)), stairs = this.stairs.has(u.tile) || this.stairs.has(from)
+    const rope = !stairs && !this.wallAt(u.tile, u.owner) && !!this.wallAt(from, u.owner)
+    const go = this.pace(u) * dt * (stairs ? .6 : rope ? .3 : this.debris.has(u.tile) ? RUBBLE.slow : 1)
+    // quel che avanza del passo serve per la casella dopo: senza, ci si inchioda a ogni casella
+    if (len <= go) { u.x = tx; u.y = ty; this.spare = dt * (1 - len / go) }
     else { u.x += dx / len * go; u.y += dy / len * go }
     return true
   }
@@ -682,11 +706,14 @@ export class Game extends Realm {
     if (route) route.age += dt
     const cost = this.stepCost(u, goal)
     // un muro appena costruito taglia il percorso
-    if (route?.path.length && cost(u.tile, route.path[0]) === Infinity) route.path = []
+    if (route?.path.length) {
+      const to = route.path[0], gap = to - u.tile, two = gap === 2 || gap === -2 || gap === 2 * MAP || gap === -2 * MAP
+      if (two ? !this.over(u)(u.tile, u.tile + gap / 2, to) : cost(u.tile, to) === Infinity) route.path = []
+    }
     if (!route || (route.goal !== goal && route.age > 0.5) || !route.path.length) {
       if (this.budget <= 0) return
       this.budget--
-      this.paths.set(u.id, route = { goal, path: findPath(u.tile, goal, cost), age: 0 })
+      this.paths.set(u.id, route = { goal, path: this.seek(u, goal, cost), age: 0 })
       // meta irraggiungibile: ci si ferma il più vicino possibile
       if (!route.path.length) return stop()
     }
@@ -711,7 +738,7 @@ export class Game extends Realm {
       this.budget--
       // gira attorno a chi ingombra
       const around = (from: number, to: number) => cost(from, to) + (to !== goal && this.taken.has(to) ? 6 : 0)
-      this.paths.set(u.id, { goal, path: findPath(u.tile, goal, around), age: 0 })
+      this.paths.set(u.id, { goal, path: this.seek(u, goal, around), age: 0 })
     }
   }
 

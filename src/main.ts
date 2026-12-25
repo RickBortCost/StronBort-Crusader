@@ -1795,7 +1795,7 @@ function lowerWalls() { if (scene) $('lower').classList.toggle('on', scene.lens.
 $('left').onclick = () => turn(-1)
 $('right').onclick = () => turn(1)
 $('needle').onclick = resetEye
-$('steep').onclick = () => tilt(eye.toPitch > 1.5 ? -3 : 1)
+$('steep').onclick = () => tilt(eye.toPitch > 1.5 ? -4 : 1)
 $('lower').onclick = lowerWalls
 onresize = resize
 resize()

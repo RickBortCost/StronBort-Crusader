@@ -6,12 +6,12 @@ export const LIFT = 39.2
 /** Pixel di una casella, a ingrandimento uno. */
 const TILE = TW / Math.SQRT2
 const FOV = .5
-export const LOW = .3, HIGH = Math.PI / 2 - .02
+export const LOW = .13, HIGH = Math.PI / 2 - .02
 
 export const eye = { on: false, yaw: Math.PI / 4, pitch: .68, /** Dove sta andando. */ toYaw: Math.PI / 4, toPitch: .68 }
 export type M4 = Float32Array
 export const vp: M4 = new Float32Array(16)
-export const at = { x: 0, y: 0, z: 0, /** Punto guardato. */ fx: 0, fy: 0, fz: 0, w: 1, h: 1, dist: 1, px: 1 }
+export const at = { x: 0, y: 0, z: 0, /** Punto guardato. */ fx: 0, fy: 0, fz: 0, w: 1, h: 1, dist: 1, px: 1, /** Obiettivo: ampiezza, profondità, e di quanto scende il punto guardato per far posto al cielo. */ wide: Math.tan(FOV / 2), a: 0, b: 0, shift: 0 }
 let right = [1, 0, 0], up = [0, 1, 0], ahead = [0, 0, -1]
 
 export const reset = () => { eye.toYaw = Math.PI / 4; eye.toPitch = .68 }
@@ -19,7 +19,7 @@ const EIGHTH = Math.PI / 4
 /** Uno scatto di un ottavo di giro: i quattro lati e i quattro angoli. */
 export function turn(by: number) { eye.toYaw = (Math.round(eye.toYaw / EIGHTH) + by) * EIGHTH }
 /** Alza o abbassa lo sguardo di uno scatto. */
-const STEPS = [.35, .68, 1.05, HIGH]
+const STEPS = [.15, .35, .68, 1.05, HIGH]
 export function tilt(by: number) {
   const now = STEPS.reduce((n, v, i) => Math.abs(v - eye.toPitch) < Math.abs(STEPS[n] - eye.toPitch) ? i : n, 0)
   eye.toPitch = STEPS[Math.max(0, Math.min(STEPS.length - 1, now + by))]
@@ -53,9 +53,14 @@ export function aim(cam: { x: number; y: number; zoom: number }, w: number, h: n
   at.w = w; at.h = h; at.px = TILE * cam.zoom
   at.dist = h / 2 / Math.tan(FOV / 2) / at.px
   ahead = [-s * cp, -sp, -c * cp]; right = [c, 0, -s]; up = [-s * sp, cp, -c * sp]
+  const low = Math.max(0, Math.min(1, (.36 - pitch) / .19)); at.shift = low * low * (3 - 2 * low) * .4
   at.x = at.fx - ahead[0] * at.dist; at.y = at.fy - ahead[1] * at.dist; at.z = at.fz - ahead[2] * at.dist
+  // dietro a un colle l'occhio si alza quanto basta
+  if (hasLand() && pitch < .6 && at.y < rise(at.x, at.z) / LIFT + 1) { eye.pitch += .02; if (eye.toPitch < eye.pitch) eye.toPitch = eye.pitch; return aim(cam, w, h) }
   const n = Math.max(.5, at.dist * .15), f = at.dist * 4 + 60, t = 1 / Math.tan(FOV / 2)
-  const proj = new Float32Array([t * h / w, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0])
+  at.a = (f + n) / (n - f); at.b = 2 * f * n / (n - f)
+  const proj = new Float32Array([t * h / w, 0, 0, 0, 0, t, 0, 0, 0, 0, at.a, -1, 0, 0, at.b, 0])
+  proj[9] = at.shift
   multiply(proj, lookFrom([at.x, at.y, at.z], right, up, ahead), vp)
 }
 
@@ -66,8 +71,10 @@ export function project(x: number, y: number, lift = 0): [number, number, number
   if (cw <= .01) return [-1e5, -1e5, 1]
   return [(cx / cw + 1) / 2 * at.w, (1 - cy / cw) / 2 * at.h, at.px * at.dist / cw]
 }
+/** Gli assi dell'inquadratura, larghi quanto lo schermo: servono al cielo. */
+export const axes = () => { const k = at.wide * at.w / at.h; return { ahead: ahead.map((v, i) => v + up[i] * at.shift * at.wide), right: right.map(v => v * k), up: up.map(v => v * at.wide) } }
 function ray(sx: number, sy: number) {
-  const t = Math.tan(FOV / 2), a = (sx / at.w * 2 - 1) * t * at.w / at.h, b = (1 - sy / at.h * 2) * t
+  const t = Math.tan(FOV / 2), a = (sx / at.w * 2 - 1) * t * at.w / at.h, b = (1 - sy / at.h * 2 + at.shift) * t
   return [0, 1, 2].map(i => ahead[i] + right[i] * a + up[i] * b)
 }
 /** La casella (con la frazione) sotto un punto dello schermo. */

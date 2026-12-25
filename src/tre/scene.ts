@@ -13,8 +13,9 @@ import { unknown, unseen, veilBits } from '../fog'
 import { ahead, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
 import { form, shape } from '../land'
 import { advance, buildingName, canal, Camera, colorOf, effects, frostOf, Ghost, HEIGHT, look, OWNER_COLOR, seedOf, stairName, stage } from '../render'
-import { aim, at, eye, LIFT, lookFrom, M4, multiply, project, vp } from './eye'
+import { aim, at, axes, eye, LIFT, lookFrom, M4, multiply, project, vp } from './eye'
 import { catalogue, Figure, GL, instanced, loadFigure, loadModel, Model, picture, Program, program } from './gl'
+import { createPost } from './post'
 import * as S from './shaders'
 
 const SHOTS_HIGH = ['catapulta', 'mangano', 'trabucco']
@@ -33,15 +34,17 @@ function put(b: Batch, ...v: number[]) {
 export const drawn = { tris: 0, calls: 0, figures: 0, models: 0 }
 
 export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasElement, fine: boolean, smooth: boolean) {
-  const got = canvas.getContext('webgl2', { alpha: false, antialias: smooth, powerPreference: 'high-performance' })
+  const got = canvas.getContext('webgl2', { alpha: false, antialias: smooth && !fine, powerPreference: 'high-performance' })
   if (!got) return null
   const gl: GL = got
   const list = await catalogue(), side = fine ? 1024 : 512
   const stream = gl.createBuffer()!
   const P: Record<string, Program> = {
     ground: program(gl, S.GROUND_V, S.GROUND_F), water: program(gl, S.WATER_V, S.WATER_F), model: program(gl, S.STATIC_V, S.STATIC_F), modelShadow: program(gl, S.STATIC_SHADOW_V, S.STATIC_SHADOW_F),
-    figure: program(gl, S.FIGURE_V, S.FIGURE_F), figureShadow: program(gl, S.FIGURE_SHADOW_V, S.EMPTY_F), mark: program(gl, S.MARK_V, S.MARK_F), puff: program(gl, S.PUFF_V, S.PUFF_F),
+    figure: program(gl, S.FIGURE_V, S.FIGURE_F), figureShadow: program(gl, S.FIGURE_SHADOW_V, S.EMPTY_F), mark: program(gl, S.MARK_V, S.MARK_F), puff: program(gl, S.PUFF_V, S.PUFF_F), sky: program(gl, S.FULL_V, S.SKY_F),
   }
+
+  const post = fine ? createPost(gl) : null, bare = gl.createVertexArray()!
 
   // --- immagini comuni ---
   const sheets = gl.createTexture()!
@@ -285,7 +288,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const dusk = real ? g.sky.dark : effects.weather ? darkness(t) : 0, rain = effects.weather ? real ? g.sky.rain : storm(t) : 0
 
     // quanto terreno si vede: più in là la foschia chiude
-    const reach = Math.min(110, Math.max(w, h) / at.px * .62 / Math.max(.42, Math.sin(eye.pitch)) + 5)
+    const reach = Math.min(110, Math.max(w, h) / at.px * .62 / Math.max(.32, Math.sin(eye.pitch)) + 5)
     const shown = (x: number, z: number, r = 1.5) => {
       const Y = at.fy, cw = vp[3] * x + vp[7] * Y + vp[11] * z + vp[15]
       if (cw < .1 || Math.hypot(x - at.fx, z - at.fz) > reach * 1.6) return false
@@ -458,6 +461,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         if (!m || !b.n || (shade && lens.spare && /^(pino|quercia|palma|cesp|canna)/.test(name))) continue
         send(b)
         c.uniform1f(p.u.scale, m.scale); c.uniform1f(p.u.cut, walls(name) ? cut : 99)
+        if (!shade) c.uniform1f(p.u.wear, /^(pino|quercia|palma|cesp|canna|sass|rocc?ia|masso|cava|erba)/.test(name) ? 0 : name.startsWith('casa') ? 1 : .5)
         c.bindVertexArray(m.vao)
         c.drawElementsInstanced(c.TRIANGLES, m.count, m.type, 0, b.n / 8)
         drawn.calls++; if (!shade) { drawn.tris += m.tris * b.n / 8; drawn.models += b.n / 8 }
@@ -487,7 +491,9 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     crowd(p, true)
     c.disable(c.POLYGON_OFFSET_FILL)
 
-    c.bindFramebuffer(c.FRAMEBUFFER, null); c.viewport(0, 0, W, H)
+    const rich = !!post && !lens.spare && post.begin(W, H), blend = smooth && (rich || !fine)
+    if (!rich) c.bindFramebuffer(c.FRAMEBUFFER, null)
+    c.viewport(0, 0, W, H)
     c.clearColor(haze[0], haze[1], haze[2], 1); c.clear(c.COLOR_BUFFER_BIT | c.DEPTH_BUFFER_BIT)
     unit(1, c.TEXTURE_2D, depth)
     const use = (q: Program) => {
@@ -500,12 +506,17 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       return q
     }
     const snow = cold ? Math.min(1, frostOf(g, t)) : 0
+    if (eye.pitch < .42) {   // più in alto il cielo non si vede
+      const way = axes(), q = use(P.sky)
+      c.uniform3fv(q.u.aheadWay, way.ahead); c.uniform3fv(q.u.rightWay, way.right); c.uniform3fv(q.u.upWay, way.up); c.uniform3f(q.u.dusk, dusk, rain, g.s.desert ? 1 : 0)
+      c.disable(c.DEPTH_TEST); c.depthMask(false); c.bindVertexArray(bare); c.drawArrays(c.TRIANGLES, 0, 3); c.enable(c.DEPTH_TEST); c.depthMask(true)
+    }
     p = use(P.figure); crowd(p, false)
     p = use(P.model); c.uniform1f(p.u.snow, snow * .8); c.uniform4f(p.u.paint, 0, 0, 0, 0)
     c.uniform3f(p.u.watch, (at.x - at.fx) / at.dist, (at.y - at.fy) / at.dist, (at.z - at.fz) / at.dist)
-    c.uniform1f(p.u.lite, fine ? .5 : eye.pitch > 1 ? .5 : 2); c.uniform1f(p.u.soft, smooth ? .06 : .5)
+    c.uniform1f(p.u.lite, fine ? .5 : eye.pitch > 1 ? .5 : 2); c.uniform1f(p.u.mossy, g.s.desert ? 0 : 1); c.uniform1f(p.u.soft, blend ? .06 : .5)
     // con l'antialias i bordi delle foglie sfumano
-    if (smooth) c.enable(c.SAMPLE_ALPHA_TO_COVERAGE)
+    if (blend) c.enable(c.SAMPLE_ALPHA_TO_COVERAGE)
     solids(p, false); c.disable(c.SAMPLE_ALPHA_TO_COVERAGE)
     p = use(P.ground); c.uniform1iv(p.u['soil[0]'], soil); c.uniform1f(p.u.desert, g.s.desert ? 1 : 0); c.uniform1f(p.u.snow, snow); c.uniform1f(p.u.wet, cold ? 0 : rain)
     send(chunks); c.bindVertexArray(land.vao); c.drawElementsInstanced(c.TRIANGLES, land.count, c.UNSIGNED_SHORT, 0, chunks.n / 4)
@@ -537,6 +548,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       c.depthMask(true)
     }
     c.bindVertexArray(null)
+    if (rich) post!.end(dusk, [at.dist + reach * .75, at.dist + reach * 1.5])
   }
 
   // --- scritte e barre, sopra a tutto ---

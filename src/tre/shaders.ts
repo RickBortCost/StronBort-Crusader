@@ -17,7 +17,9 @@ float lit() {
 vec3 tone(vec3 c) { c *= .92; return pow(clamp((c * (2.51 * c + .03)) / (c * (2.43 * c + .59) + .14), 0., 1.), vec3(1. / 2.2)); }
 vec4 shade(vec3 albedo, vec3 n, float sky, float metal, float gloss, float alpha) {
   vec3 look = normalize(eye - vAt);
-  float s = lit(), l = max(0., dot(n, toSun));
+  vec2 q = vAt.xz * .05 + time * vec2(.012, .008);
+  // le nuvole passano: la loro ombra scorre sul campo
+  float s = lit() * (1. - .34 * smoothstep(.52, .74, noise(q) * .68 + noise(q * 2.9 + 11.) * .32)), l = max(0., dot(n, toSun));
   vec2 m = (vAt.xz + .5) / side;
   vec3 lamp = texture(lamps, m).rgb * 2.2 * (.45 + .55 * max(0., 1. - vAt.y * .5));
   vec3 ambient = mix(earthColour, skyColour, n.y * .5 + .5) * sky;
@@ -140,16 +142,17 @@ vec3 stand(out vec3 n) {
   return where.xyz + vec3(p.x * c + p.y * s, p.z, p.x * s - p.y * c);
 }`
 export const STATIC_V = `${COMMON}${STATIC_IN}
-out vec3 vAt; out vec4 vSun; out vec3 vN; out vec2 vUv; out vec4 vTint; flat out int vSheet; flat out float vContrast; flat out float vAlpha; out float vHigh; uniform vec4 paint;
+out vec3 vAt; out vec4 vSun; out vec3 vN; out vec2 vUv; out vec4 vTint; flat out int vSheet; flat out float vContrast; flat out float vAlpha; out float vHigh; flat out vec4 vLuck; uniform vec4 paint;
 void main() {
   vec3 n; vAt = stand(n); vN = n; vUv = uv / 4096.; vTint = vec4(tint.rgb * tint.rgb, tint.a);
   vSheet = int(sheet & 63u); vContrast = sheet >= 32768u ? -1. : float((sheet >> 8) & 127u) / 100.; vAlpha = more.w; vHigh = pos.z * scale;
+  vec2 seed = floor(where.xz + .5); vLuck = fract(sin(dot(seed, vec2(12.99, 78.23)) + vec4(0, 1.7, 3.1, 5.3)) * 43758.5);
   if ((sheet & 128u) != 0u) vContrast -= 10.;   // metallo
   vSun = sun * vec4(vAt + n * .02, 1); gl_Position = vp * vec4(vAt, 1);
 }`
 export const STATIC_F = `${COMMON}${NOISE}
-in vec3 vN; in vec2 vUv; in vec4 vTint; flat in int vSheet; flat in float vContrast; flat in float vAlpha; in float vHigh;
-uniform sampler2DArray sheets; uniform float snow, soft, cut; uniform vec4 paint;
+in vec3 vN; in vec2 vUv; in vec4 vTint; flat in int vSheet; flat in float vContrast; flat in float vAlpha; in float vHigh; flat in vec4 vLuck;
+uniform sampler2DArray sheets; uniform float snow, soft, cut, wear, mossy; uniform vec4 paint;
 ${LIGHT}
 void main() {
   float contrast = vContrast; bool metal = contrast < -5.; if (metal) contrast += 10.;
@@ -168,6 +171,19 @@ void main() {
     vec3 g = sign(det) * (dFdx(bump) * r1 + dFdy(bump) * r2);
     if (abs(det) > 1e-9) { g *= .035 / abs(det); n = normalize(n - g / max(1., length(g) * 1.6)); }
     c *= mix(.62, 1.1, smoothstep(.3, .7, noise(vAt.xz * 2.6 + vAt.y * 2.1) * .6 + noise(vAt.xy * 6. + vAt.z * 5.) * .4)) * mix(.55, 1., smoothstep(0., .34, vHigh));
+    if (wear > 0.) {
+      vec3 m = normalize(vN); float wall = 1. - smoothstep(.25, .6, abs(m.y)), l = dot(vTint.rgb, vec3(.333));
+      if (wear > .6) {   // ogni casa ha il suo intonaco e il suo tetto
+        float plaster = wall * smoothstep(.16, .3, l), red = smoothstep(1.25, 1.7, vTint.r / max(.01, vTint.b)) * smoothstep(.3, .7, m.y);
+        vec3 paintwork = vLuck.x < .25 ? vec3(1.06, .86, .56) : vLuck.x < .45 ? vec3(1.04, .74, .62) : vLuck.x < .7 ? vec3(1.04, .98, .86) : vec3(.86, .88, .86);
+        c *= mix(vec3(1), paintwork, plaster * .8) * mix(vec3(1), mix(vec3(.72, .74, .78), vec3(1.14, .98, .86), vLuck.y), red);
+      } else c *= .92 + .16 * vLuck.z;
+      float across = dot(vAt.xz, vec2(m.z, -m.x));   // colature di pioggia e muschio dove il muro resta umido
+      float streak = noise(vec2(across * 8., vAt.y * .8 + vLuck.w * 9.)) * noise(vec2(across * 21., vAt.y * 1.7));
+      c *= 1. - wall * .5 * smoothstep(.26, .55, streak);
+      float damp = smoothstep(.5, .78, noise(vAt.xz * 1.9 + vAt.y * 1.3) * .7 + .3 * noise(vAt.xz * 11. + vAt.y * 9.)) * (wall * smoothstep(.75, .0, vHigh) * step(dot(m, toSun), .45) + .3 * smoothstep(.6, .9, m.y));
+      c = mix(c, vec3(.075, .1, .032) * (.6 + k * .4), damp * .7 * (1. - snow) * mossy);
+    }
   }
   c = mix(c, vec3(.66, .71, .78), snow * smoothstep(.45, .8, n.y) * .85);
   c = mix(c, paint.rgb, paint.a);
@@ -248,4 +264,80 @@ void main() {
   if (vForm < 1.5) { float r = length(vP); if (r > 1.) discard; a = vForm < .5 ? (1. - r) * (1. - r) * (1. + 2. * r) : 1.; }
   // forma 0 con alfa negativa: luce che si somma
   float A = abs(vTint.a) * a; colour = vec4(vTint.rgb * vShade * A, vTint.a < 0. ? 0. : A);
+}`
+
+
+// --- cielo: nuvole, sole, due file di monti; di notte le stelle ---
+export const FULL_V = `out vec2 vP; void main() { vP = vec2(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1.); gl_Position = vec4(vP, 0, 1); }`
+export const SKY_F = `${COMMON}${NOISE}
+in vec2 vP; out vec4 colour; uniform vec3 aheadWay, rightWay, upWay; uniform vec3 dusk;   // buio, maltempo, deserto
+float puffy(vec2 p) { return noise(p) * .5 + noise(p * 2.1 + 7.) * .26 + noise(p * 4.3 + 3.) * .15 + noise(p * 9.1) * .09; }
+void main() {
+  vec3 d = normalize(aheadWay + rightWay * vP.x + upWay * vP.y);
+  vec3 high = mix(vec3(.23, .43, .71), vec3(.012, .02, .05), dusk.x); high = mix(high, haze * .72, dusk.y);
+  float y = max(0., d.y);
+  vec3 c = mix(haze, high, 1. - exp(-y * 7.));
+  float s = max(0., dot(d, toSun)); c += sunColour * .09 * pow(s, 24.) * (1. - dusk.x);
+  vec2 q = d.xz / (y + .3) * 3.2 + vec2(time * .012, time * .006); q += (noise(q * 2.) - .5) * .5;
+  float cloud = puffy(q) + (noise(q * 19.) - .5) * .05, body = smoothstep(.5 - dusk.y * .2, .66 - dusk.y * .2, cloud), lit = clamp(.55 + (cloud - puffy(q + toSun.xz * .3)) * 2.4, 0., 1.);
+  c = mix(c, mix(haze * .82, mix(haze, vec3(1.), 1. - dusk.x), lit), body * .9 * smoothstep(.0, .05, y));
+  if (dusk.x > .3) { vec2 g = d.xz / (y + .4) * 90.; c += step(.993, hash(floor(g))) * smoothstep(.45, .1, length(fract(g) - .5)) * (dusk.x - .3) * (1. - body) * smoothstep(.02, .12, y); }
+  // monti: creste spezzate, versanti al sole e all'ombra, neve in cima
+  vec2 a = normalize(d.xz);
+  for (int i = 0; i < 2; i++) {
+    float k = float(i); vec2 w = a * (9. + k * 5.) + 20. + k * 9.;
+    float peak = 1. - abs(noise(w) * 2. - 1.), rough = 1. - abs(noise(w * 3.7) * 2. - 1.), fine = noise(w * 13.);
+    float top = (.05 - k * .018) * (.3 + .75 * peak + .3 * rough + .12 * fine), up = d.y / max(.001, top);
+    float side = noise(w * 9. + up * vec2(2.2, -1.6)) * .6 + noise(w * 27. - up * vec2(3., 5.)) * .4;
+    vec3 rock = mix(vec3(.33, .37, .42), vec3(.56, .55, .53), smoothstep(.35, .65, side));
+    rock = mix(rock, vec3(.9, .92, .95), smoothstep(.62, .8, up + (side - .5) * .5) * smoothstep(.03, .045, top) * (1. - dusk.z)); rock *= mix(vec3(1), vec3(1.25, .98, .72), dusk.z);
+    vec3 m = mix(rock * mix(vec3(1), vec3(.16, .2, .32), dusk.x), haze, .5 - k * .12 + .42 * smoothstep(.45, 0., up));
+    c = mix(c, m, smoothstep(top + .0012, top - .0012, d.y));
+  }
+  colour = vec4(d.y < 0. ? haze : mix(haze, c, smoothstep(0., .012, d.y)), 1);
+}`
+
+// --- ritocchi finali ---
+const DEEP = `uniform sampler2D deep; uniform vec4 lens; uniform float shift;
+float away(vec2 q) { return lens.w / (textureLod(deep, q, 0.).r * 2. - 1. + lens.z); }
+vec3 place(vec2 q) { return vec3((q * 2. - 1. + vec2(0, shift)) * lens.xy, -1.) * away(q); }
+`
+export const AO_F = `${DEEP}in vec2 vP; out vec4 colour;
+void main() {
+  vec2 q = vP * .5 + .5, e = 1. / vec2(textureSize(deep, 0)); vec3 p = place(q);
+  // dei due vicini si prende quello sulla stessa superficie
+  vec3 l = p - place(q - vec2(e.x, 0)), r = place(q + vec2(e.x, 0)) - p, b = p - place(q - vec2(0, e.y)), t = place(q + vec2(0, e.y)) - p;
+  vec3 n = normalize(cross(abs(l.z) < abs(r.z) ? l : r, abs(b.z) < abs(t.z) ? b : t));
+  float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * 6.283, sum = 0.;
+  vec2 wide = .6 / (-p.z * lens.xy) * .5; wide = min(wide, vec2(.12));
+  for (int i = 0; i < 10; i++) {
+    float f = (float(i) + .5) / 10., a = turn + float(i) * 2.4;
+    vec3 v = place(q + vec2(cos(a), sin(a)) * wide * f) - p; float d = dot(v, v);
+    sum += max(0., dot(v, n) - .012 - .0012 * -p.z) / (d + .02) * smoothstep(.5, .1, d);
+  }
+  colour = vec4(clamp(1. - sum * .055, 0., 1.));
+}`
+export const GLOW_F = `in vec2 vP; out vec4 colour; uniform sampler2D image; uniform vec2 way; uniform float least;
+void main() {
+  vec2 q = vP * .5 + .5; vec3 c = vec3(0);
+  if (least >= 0.) { vec2 e = 1. / vec2(textureSize(image, 0)); for (int i = 0; i < 4; i++) c += texture(image, q + (vec2(i & 1, i >> 1) * 2. - 1.) * e).rgb * .25; c *= smoothstep(least, least + .12, max(c.r, c.g)); }
+  else for (int i = -6; i <= 6; i++) c += texture(image, q + way * float(i) * 1.5).rgb * exp(-float(i * i) * .075) * .155;
+  colour = vec4(c, 1);
+}`
+export const LAST_F = `${DEEP}in vec2 vP; out vec4 colour; uniform sampler2D image, shade, glow; uniform float dusk; uniform vec2 far;
+void main() {
+  vec2 q = vP * .5 + .5, e = 1. / vec2(textureSize(image, 0)), h = 1. / vec2(textureSize(shade, 0));
+  vec3 c = texture(image, q).rgb;
+  vec3 near = (texture(image, q + vec2(e.x, 0)).rgb + texture(image, q - vec2(e.x, 0)).rgb + texture(image, q + vec2(0, e.y)).rgb + texture(image, q - vec2(0, e.y)).rgb) * .25;
+  c = clamp(c + (c - near) * .22, 0., 1.);
+  float z = away(q), sum = 0., all = 0.;
+  for (int i = 0; i < 16; i++) { vec2 k = q + (vec2(i & 3, i >> 2) - 1.5) * h; float w = 1. / (.02 + abs(away(k) - z) / z * 8.); sum += texture(shade, k).r * w; all += w; }
+  c *= mix(vec3(.12, .13, .2), vec3(1), mix(1., sum / all, 1. - smoothstep(far.x, far.y, z)));
+  c += texture(glow, q).rgb * (.16 + .5 * dusk) * (1. - c);
+  float l = dot(c, vec3(.3, .59, .11));
+  c = mix(vec3(l), c, 1.08);
+  c *= mix(vec3(.965, .985, 1.05), vec3(1.035, 1.005, .95), smoothstep(.1, .75, l));   // ombre fredde, luci calde
+  c = mix(c, c * c * (3. - 2. * c), .12); c = pow(c, vec3(.9));
+  c *= 1. - .2 * smoothstep(.55, 1.5, length(vP));
+  colour = vec4(c, 1);
 }`

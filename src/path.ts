@@ -82,6 +82,32 @@ export function nextStep(dist: Float64Array, x: number, y: number, cost: (i: num
 }
 
 /** Memoria di lavoro di A*, riusata da una chiamata all'altra. */
+const HF = new Float64Array(MAP * MAP * 8), HI = new Int32Array(MAP * MAP * 8)
+let hs = 0
+function put(f: number, i: number) {
+  let n = hs++
+  while (n > 0) {
+    const p = (n - 1) >> 1
+    if (HF[p] <= f) break
+    HF[n] = HF[p]; HI[n] = HI[p]
+    n = p
+  }
+  HF[n] = f; HI[n] = i
+}
+/** Toglie la cima dopo averla letta in HF[0] e HI[0]. */
+function drop() {
+  const f = HF[--hs], i = HI[hs]
+  let n = 0
+  for (;;) {
+    let c = 2 * n + 1
+    if (c >= hs) break
+    if (c + 1 < hs && HF[c + 1] < HF[c]) c++
+    if (HF[c] >= f) break
+    HF[n] = HF[c]; HI[n] = HI[c]
+    n = c
+  }
+  HF[n] = f; HI[n] = i
+}
 const G = new Float64Array(MAP * MAP), PREV = new Int32Array(MAP * MAP), RUN = new Uint32Array(MAP * MAP)
 let run = 0
 
@@ -98,23 +124,29 @@ export function findPath(start: number, goal: number, cost: (from: number, to: n
   }
   run++
   RUN[start] = run; G[start] = 0
-  const q = heap()
-  q.push(h(start), start)
-  let closest = start
-  while (q.size) {
-    const [f, i] = q.pop()
-    if (f > G[i] + h(i) + 1e-9) continue
-    if (h(i) < h(closest)) closest = i
+  hs = 0
+  put(h(start), start)
+  let closest = start, gap = h(start)
+  const around = new Float64Array(4)
+  while (hs) {
+    const f = HF[0], i = HI[0]
+    drop()
+    const left = h(i), here = G[i]
+    if (f > here + left + 1e-9) continue
+    if (left < gap) { closest = i; gap = left }
     if (i === goal) break
     const x = i % MAP, y = (i / MAP) | 0
-    for (const [dx, dy] of DIRS) {
-      if (!inside(x + dx, y + dy)) continue
-      if (dx && dy && (cost(i, idx(x + dx, y)) !== 1 || cost(i, idx(x, y + dy)) !== 1)) continue
-      const j = idx(x + dx, y + dy)
-      const nd = G[i] + cost(i, j) * (dx && dy ? Math.SQRT2 : 1)
+    for (let n = 0; n < 8; n++) {
+      const dx = DIRS[n][0], dy = DIRS[n][1]
+      if (!inside(x + dx, y + dy)) { if (n < 4) around[n] = Infinity; continue }
+      // in diagonale non si taglia tra due angoli: i lati sono già stati misurati
+      if (n > 3 && (around[dx > 0 ? 0 : 1] !== 1 || around[dy > 0 ? 2 : 3] !== 1)) continue
+      const j = idx(x + dx, y + dy), c = cost(i, j)
+      if (n < 4) around[n] = c
+      const nd = here + c * (n > 3 ? Math.SQRT2 : 1)
       if (nd === Infinity || (RUN[j] === run && nd >= G[j])) continue
       RUN[j] = run; G[j] = nd; PREV[j] = i
-      q.push(nd + h(j), j)
+      put(nd + h(j), j)
     }
   }
   const path: number[] = []

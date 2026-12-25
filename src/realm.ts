@@ -1,4 +1,4 @@
-import { BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
+import { PRESSED, STONY, WEARY, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
 import { idx, inside } from './path'
 import { decode } from './maps'
 import { chooseSites } from './world'
@@ -302,6 +302,7 @@ export class Realm {
     if (this.s.buildings.some(b => this.foes(p, b.owner) &&
       Math.max(Math.abs(b.x - x), Math.abs(b.y - y)) < 6)) return 'Troppo vicino al nemico'
     if (d.near && !this.touches(Math.floor(x), Math.floor(y), d.size, d.near)) return `Serve vicino a: ${d.near}`
+    if (STONY.includes(kind) && this.pressed(x, y, p)) return 'Nemici troppo vicini'
     if (!this.canAfford(d.cost, p)) return 'Risorse insufficienti'
     return null
   }
@@ -424,12 +425,23 @@ export class Realm {
     return Object.fromEntries(Object.entries(base).map(([r, n]) => [r, Math.ceil(n * missing / 2 * cheap)]))
   }
 
+  /** Nemici sotto le mura: non si mura e non si ripara sotto i loro occhi. */
+  pressed(x: number, y: number, p: number) {
+    return !!this.s.rules?.tactics && this.s.units.some(u => u.hp > 0 && this.hostile(p, u.owner) && u.kind !== 'sabotatore' && u.kind !== 'esploratore' && Math.abs(u.x - x) < PRESSED && Math.abs(u.y - y) < PRESSED)
+  }
+  /** Da 0 a 1: quanto la guerra ha logorato mura e difensori. */
+  worn() { return (1 - this.weary()) / (1 - WEARY.floor) }
+  /** Da 1 a `WEARY.floor`: più la guerra dura, meno gente torna a riempire i vuoti. */
+  weary() {
+    return this.s.rules?.tactics && this.s.rules.war && this.s.mode === 'conquista' ? Math.max(WEARY.floor, 1 - Math.max(0, this.s.time - WEARY.from) / WEARY.fade) : 1
+  }
   repairError(x: number, y: number, p = 0): string | null {
     const b = this.occ.get(idx(x, y))
     if (this.s.over) return 'Partita finita'
     if (!b || b.owner !== p) return 'Niente da riparare'
     if (b.hp >= BUILDINGS[b.kind].hp && !b.fire) return 'È integro'
     if (this.s.units.some(u => this.hostile(p, u.owner) && Math.hypot(u.x - b.x, u.y - b.y) < (this.sky.dark > .4 ? 3 : 6))) return 'Nemici troppo vicini'
+    if (!b.fire && this.pressed(x, y, p)) return 'Nemici troppo vicini'
     if (!this.canAfford(this.repairCost(b), p)) return 'Risorse insufficienti'
     return null
   }
@@ -553,7 +565,7 @@ export class Realm {
     s.res.oro = Math.max(0, s.res.oro + (s.pop * s.tax * 0.06 * (skilled(s, 'esattore') ? SKILL.tax : 1) - this.crewUsed(p) * 0.04) * dt)
     const target = this.moraleTarget(p)
     s.morale += Math.sign(target - s.morale) * Math.min(Math.abs(target - s.morale), 2 * dt)
-    if (s.morale >= 50 && s.pop < this.housing(p) && !shut) s.pop = Math.min(this.housing(p), s.pop + 0.25 * dt)
+    if (s.morale >= 50 && s.pop < this.housing(p) && !shut) s.pop = Math.min(this.housing(p), s.pop + 0.25 * this.weary() * dt)
     else if (s.morale < 30) s.pop = Math.max(this.crewUsed(p), s.pop - 0.2 * dt)
   }
 

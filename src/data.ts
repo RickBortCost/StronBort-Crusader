@@ -116,6 +116,11 @@ export const SUPPLY = { home: 28, cart: 9, camp: 11, eat: .03, grace: 75, load: 
 /** Braciere, pavese, stendardo, medico, trappola. */
 export const GEAR = { ember: 4.5, burn: .14, scorch: 2, shield: 1.9, cover: .35, wear: .3, banner: 7, nerve: 6, cure: 4, heal: 1, pit: 75, spikes: 20, scout: 6 }
 /** Mina: distanza dello scavo, secondi, raggio del crollo e della contromina. */
+/** Con nemici entro queste caselle non si alzano mura. */
+export const PRESSED = 7
+export const STONY: BKind[] = ['muro', 'porta', 'torre', 'palizzata']
+/** Stanchezza di guerra: da quando, in quanto tempo, fino a quale parte della crescita normale. */
+export const WEARY = { from: 900, fade: 900, floor: .12, /** A guerra lunga le pietre cedono prima e i merli riparano meno. */ stone: 1.5, cover: .45 }
 export const MINE = { from: 7, time: 30, blast: 1.6, counter: 6, hurt: 45 }
 export type Ammo = 'pietra' | 'fuoco' | 'carogne'
 export const AMMO: Record<Ammo, { name: string; about: string; cost: Cost }> = {
@@ -163,8 +168,8 @@ export const UNITS: Record<UKind, UDef> = {
   spadaccino: { ...own, name: 'Spadaccino', hp: 140, dmg: 20, range: 1.1, speed: 1.4, cooldown: 1, cost: { oro: 25, spade: 1 }, armor: 0.35 },
   cavaliere: { ...own, name: 'Cavaliere', hp: 170, dmg: 22, range: 1.2, speed: 3, cooldown: 1.1, cost: { oro: 40, pane: 20, spade: 1 }, armor: 0.25, mounted: true },
   balista: { ...engine, name: 'Balista', hp: 90, dmg: 45, range: 8, speed: 0.8, cooldown: 3, cost: { oro: 35, legno: 30 }, crew: 2, pierce: true },
-  catapulta: { ...engine, name: 'Catapulta', hp: 120, dmg: 30, range: 8.5, speed: 0.7, cooldown: 4, cost: { oro: 45, legno: 50, pietra: 10 }, crew: 3, splash: 1.2, minRange: 2 },
-  trabucco: { ...engine, name: 'Trabucco', hp: 160, dmg: 70, range: 12, speed: 0.4, cooldown: 7, cost: { oro: 80, legno: 80, pietra: 30 }, crew: 4, splash: 1.6, minRange: 3 },
+  catapulta: { ...engine, name: 'Catapulta', hp: 120, dmg: 30, range: 8.5, speed: 0.7, cooldown: 4, cost: { oro: 45, legno: 50, pietra: 10 }, crew: 3, splash: 1.2, minRange: 2, siege: 1.5 },
+  trabucco: { ...engine, name: 'Trabucco', hp: 160, dmg: 70, range: 12, speed: 0.4, cooldown: 7, cost: { oro: 80, legno: 80, pietra: 30 }, crew: 4, splash: 1.6, minRange: 3, siege: 2 },
   geniere: { ...own, from: 'officina', name: 'Geniere', hp: 70, dmg: 6, range: 1.1, speed: 1.5, cooldown: 1.2, cost: { oro: 25, legno: 10 }, siege: 10, structures: true, digger: true },
   scalatore: { ...own, name: 'Scalatore', hp: 60, dmg: 5, range: 1.1, speed: 1.4, cooldown: 1.5, cost: { oro: 15, legno: 8 }, crew: 2, structures: true },
   esploratore: { ...own, name: 'Esploratore', hp: 60, dmg: 7, range: 1.1, speed: 3.4, cooldown: 1, cost: { oro: 10, pane: 8 }, mounted: true, view: 17 },

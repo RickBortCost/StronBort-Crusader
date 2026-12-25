@@ -1,8 +1,9 @@
 /** L'avversario comandato dal computer: usa gli stessi comandi di un giocatore. */
 import { BUILDINGS, EASE, LORDS, MAP, SIEGE, UNITS, BKind, UKind } from './data'
 import type { Bot, Building, Game } from './game'
+import type { Spot, Unit } from './state'
 import { decodePlan } from './plan'
-import { follow, LOBS, rocksError, stack, sendSpy } from './tactics'
+import { callRelief, follow, LOBS, mine, rocksError, stack, sendSpy } from './tactics'
 import { besieger, encircled, hire, might, scheme, sortie } from './world'
 import { castle } from './castle'
 import { idx, inside } from './path'
@@ -11,7 +12,7 @@ export { castle }
 /** Ordine di costruzione: quanti edifici di ogni tipo, un passo alla volta. */
 const PLAN: [BKind, number][] = [
   ['boscaiolo', 1], ['orto', 1], ['casa', 1], ['cava', 1], ['caserma', 1], ['lanciaio', 1], ['arcaio', 1], ['orto', 2], ['casa', 2], ['boscaiolo', 2],
-  ['casa', 3], ['cappella', 1], ['casa', 4], ['orto', 3], ['officina', 1], ['miniera', 1], ['fabbro', 1], ['taverna', 1], ['granaio', 1], ['orto', 4], ['casa', 6], ['cava', 2], ['orto', 6], ['casa', 8], ['orto', 8], ['casa', 10], ['orto', 10], ['casa', 12],
+  ['casa', 3], ['cappella', 1], ['casa', 4], ['orto', 3], ['officina', 1], ['miniera', 1], ['fabbro', 1], ['taverna', 1], ['granaio', 1], ['orto', 4], ['mercato', 1], ['casa', 6], ['cava', 2], ['orto', 6], ['casa', 8], ['orto', 8], ['casa', 10], ['orto', 10], ['casa', 12],
 ]
 
 /** Le arti nuove: dottrina, fuoco, trappole, spie, sabotatori. */
@@ -29,6 +30,8 @@ function craft(g: Game, bot: Bot, own: Building[], keep: Building, gates: { x: n
     if (way === 'fortezza' && count('pali') < 6) for (const dy of [-4, -3, -2, 2, 3, 4]) if (g.build('pali', gate.x + 3 * front, gate.y + dy, p)) break
     if (way === 'assedio' && count('trappola') < 4) for (const dy of [-1, 1, -2, 2]) if (g.build('trappola', gate.x + 5 * front, gate.y + dy, p)) break
   }
+  // circondato da un po', con l'oro in cassa: chiama aiuto
+  if ((me.siege ?? 0) > 20) callRelief(g, p)
   if (me.res.pietra > 60) for (const b of own) if (b.kind === 'porta' && !rocksError(g, b.x, b.y, p)) stack(g, b.x, b.y, p)
   const foe = s.buildings.filter(b => b.kind === 'rocca' && g.hostile(p, b.owner)).sort((a, b) => Math.hypot(a.x - keep.x, a.y - keep.y) - Math.hypot(b.x - keep.x, b.y - keep.y))[0]
   if (!foe) return
@@ -40,23 +43,104 @@ function craft(g: Game, bot: Bot, own: Building[], keep: Building, gates: { x: n
     const doors = s.buildings.filter(b => b.owner === foe.owner && (b.kind === 'porta' || b.kind === 'granaio'))
     if (g.sky.dark > .4 && doors.length) for (const u of men) if (u.goal === null) { const d = doors[Math.floor(g.random() * doors.length)]; g.order([u.id], Math.floor(d.x), Math.floor(d.y), p) }
   }
-  // i trabucchi alternano pietre e fuoco
-  for (const u of s.units) if (u.owner === p && LOBS.includes(u.kind)) { if (!s.rubble?.length && way === 'assedio' && u.id % 2 && me.res.legno > 80) u.ammo = 'fuoco'; else delete u.ammo }
+  // i trabucchi alternano pietre e fuoco, ma non mentre si apre la breccia
+  if (!bot.camp) for (const u of s.units) if (u.owner === p && LOBS.includes(u.kind)) { if (!s.rubble?.length && way === 'assedio' && u.id % 2 && me.res.legno > 80) u.ammo = 'fuoco'; else delete u.ammo }
 }
 
-/** Tenda e salmeria dietro chi assedia, macchine puntate sul muro più vicino. */
-function encamp(g: Game, p: number, keep: Building, prey: Building, army: { id: number; kind: UKind; goal: number | null }[]) {
-  if (!g.s.rules?.tactics) return
-  const dx = keep.x - prey.x, dy = keep.y - prey.y, len = Math.hypot(dx, dy) || 1
-  const at = (r: number): [number, number] => [Math.round(prey.x + 1 + dx / len * r), Math.round(prey.y + 1 + dy / len * r)]
-  if (!g.s.buildings.some(b => b.owner === p && b.kind === 'tenda' && Math.hypot(b.x - prey.x, b.y - prey.y) < 32))
-    search: for (const r of [23, 25, 21, 27]) for (const j of [0, 2, -2, 4, -4]) { const [x, y] = at(r); if (g.build('tenda', x + (dy ? j : 0), y + (dy ? 0 : j), p)) break search }
-  if (g.s.rules.supply && !g.s.units.some(u => u.owner === p && u.kind === 'salmeria')) g.recruit('salmeria', p)
-  const from = at(20)
-  const wall = g.s.buildings.filter(b => b.owner === prey.owner && (b.kind === 'muro' || b.kind === 'porta' || b.kind === 'torre'))
-    .sort((a, b) => Math.hypot(a.x - from[0], a.y - from[1]) - Math.hypot(b.x - from[0], b.y - from[1]))[0]
-  const guns = army.filter(u => UNITS[u.kind].machine && UNITS[u.kind].range > 2)
-  if (wall && guns.length) g.order(guns.map(u => u.id), wall.x, wall.y, p, 'attacca')
+const STONES: BKind[] = ['muro', 'porta', 'torre']
+const far = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y)
+/** Uomini e macchine che aprono le mura. */
+const breaker = (u: Unit) => (UNITS[u.kind].machine && UNITS[u.kind].range > 2) || u.kind === 'geniere'
+/** Il campo: oltre il tiro degli archi sulle mura, ma con le catapulte a portata. */
+const CAMP = { back: 12, near: 9, muster: 160, breach: 170, full: .75, holes: 3 }
+
+/** Sceglie il punto da aprire e raduna tutti lì davanti. */
+function pitch(g: Game, bot: Bot, keep: Building, prey: Building, free: Unit[]) {
+  const p = bot.p, walls = g.s.buildings.filter(b => b.owner === prey.owner && STONES.includes(b.kind))
+  // il tratto più vicino a casa, lontano dalle torri
+  const towers = walls.filter(b => b.kind === 'torre')
+  const score = (b: Building) => far(b, keep) - Math.min(6, ...towers.map(t => far(t, b))) * 1.5 + (b.kind === 'torre' ? 12 : 0)
+  const wall = walls.sort((a, b) => score(a) - score(b))[0]
+  if (!wall) return false
+  const c = { x: prey.x + 1, y: prey.y + 1 }, len = far(wall, c) || 1
+  const spot = (r: number): Spot => [Math.round(wall.x + (wall.x - c.x) / len * r), Math.round(wall.y + (wall.y - c.y) / len * r)]
+  const at = [CAMP.back, CAMP.back + 3, CAMP.back - 3, CAMP.back + 6].map(spot).find(([x, y]) => inside(x, y) && g.walkCost(idx(x, y)) === 1)
+  if (!at || !g.order(free.map(u => u.id), at[0], at[1], p, 'attacca')) return false
+  bot.camp = { x: at[0], y: at[1], wall: wall.id, at: [wall.x, wall.y], step: 0, until: g.s.time + CAMP.muster, men: free.length }
+  if (g.s.rules?.tactics) {
+    const [tx, ty] = spot(CAMP.back + 5)
+    if (!g.s.buildings.some(b => b.owner === p && b.kind === 'tenda' && far(b, { x: tx, y: ty }) < 14))
+      search: for (const i of [0, 2, -2, 4, -4]) for (const j of [0, 2, -2, 4, -4]) if (g.build('tenda', tx + i, ty + j, p)) break search
+    if (g.s.rules.supply && !g.s.units.some(u => u.owner === p && u.kind === 'salmeria')) g.recruit('salmeria', p)
+  }
+  return true
+}
+
+/** Un passo dell'assedio: raduno, breccia, assalto. Torna false quando è finito. */
+function besiege(g: Game, bot: Bot, prey: Building, free: Unit[], open: boolean): boolean {
+  const s = g.s, p = bot.p, camp = bot.camp!, here = { x: camp.x, y: camp.y }
+  const send = (men: Unit[], x: number, y: number) => men.length && g.order(men.map(u => u.id), x, y, p, 'attacca')
+  if (free.length < 5) return false
+  // assalto respinto: si torna al campo, si aspettano i rinforzi e si riprova, senza dar respiro
+  if (camp.step === 2 && (s.time >= camp.until || free.length < camp.men * .4)) {
+    if (camp.tries === 3) return false
+    camp.tries = (camp.tries ?? 0) + 1
+    camp.step = 0; camp.until = s.time + CAMP.muster * .7; camp.men = free.length
+    send(free, camp.x, camp.y)
+    g.speak(bot, 'Al campo! Si riordinano le file e si torna dentro.')
+    return true
+  }
+  const away = free.filter(u => u.goal === null && !u.dig && far(u, here) > CAMP.near + 3)
+  const ready = free.filter(u => far(u, here) <= CAMP.near)
+  if (camp.step === 0) {
+    send(away, camp.x, camp.y)
+    if (ready.length < free.length * CAMP.full && s.time < camp.until) return true
+    camp.step = 1; camp.until = s.time + CAMP.breach
+    g.speak(bot, 'Il campo è pronto. Aprite quelle mura.')
+  }
+  let wall = s.buildings.find(b => b.id === camp.wall)
+  if (!wall) {
+    const spot = { x: camp.at[0], y: camp.at[1] }
+    wall = s.buildings.filter(b => b.owner === prey.owner && STONES.includes(b.kind) && far(b, spot) < 4).sort((a, b) => far(a, spot) - far(b, spot))[0]
+    if (wall) camp.wall = wall.id
+  }
+  // un varco di una casella è una trappola: se ne vogliono tre
+  const holes = s.rubble?.filter(r => far({ x: r.i % MAP, y: Math.floor(r.i / MAP) }, { x: camp.at[0], y: camp.at[1] }) < 6).length ?? 0
+  const through = holes >= CAMP.holes
+  if (camp.step === 1) {
+    const guns = free.filter(u => UNITS[u.kind].machine && UNITS[u.kind].range > 2)
+    const picks = free.filter(u => u.kind === 'geniere')
+    if (!through && wall && s.time < camp.until && guns.length + picks.length) {
+      // tutte le macchine sullo stesso tratto; uno su quattro lancia carogne, se i silos sono pieni
+      const sick = s.rules?.tactics && g.temper(bot).way === 'assedio' && s.players[p].res.pane > 200 ? guns.filter(u => LOBS.includes(u.kind))[3] : undefined
+      for (const u of guns) if (u === sick) u.ammo = 'carogne'; else delete u.ammo
+      const idle = guns.filter(u => u.goal !== idx(Math.floor(wall.x), Math.floor(wall.y)))
+      send(idle, Math.floor(wall.x), Math.floor(wall.y))
+      const free1 = picks.filter(u => !u.dig)
+      if (free1.length) {
+        // uno scava la mina, gli altri aspettano al campo; senza mine picconano
+        if (!s.rules?.tactics) send(free1, Math.floor(wall.x), Math.floor(wall.y))
+        else if (mine(g, free1.map(u => u.id), Math.floor(wall.x), Math.floor(wall.y), p) !== null) send(free1.filter(u => far(u, here) > CAMP.near && u.goal === null), camp.x, camp.y)
+      }
+      send(away.filter(u => !breaker(u)), camp.x, camp.y)
+      return true
+    }
+    camp.step = 2; camp.until = s.time + CAMP.breach; camp.men = free.length
+    for (const u of free) { delete u.dig; if (u.ammo === 'carogne') delete u.ammo }
+    send(free, prey.x + 1, prey.y + 1)
+    bot.sent = free.length
+    g.say(bot, 'attack')
+    if (through || open) g.speak(bot, 'La breccia è aperta. Dentro, tutti insieme!')
+    return true
+  }
+  // assalto: nessuno resta indietro finché dura
+  send(free.filter(u => u.goal === null && far(u, prey) > 5), prey.x + 1, prey.y + 1)
+  return true
+}
+
+/** Il pane che avanza diventa oro: un esercito fermo a contare i silos non vince. */
+function sell(g: Game, p: number, own: Building[]) {
+  if (own.some(b => b.kind === 'mercato') && g.s.players[p].res.pane > 450) g.trade('pane', true, p)
 }
 
 /** Chi non combatte: pochi bastano. */
@@ -84,8 +168,10 @@ export function think(g: Game, bot: Bot, dt: number) {
     ? [idx(w.x, w.y), idx(w.x + 1, w.y), idx(w.x, w.y + 1), idx(w.x + 1, w.y + 1)] : [idx(w.x, w.y)]))
   const next = PLAN.find(([k, n]) => count(k) < n)
   if (next) place(g, p, keep, next[0], reserved)
+  sell(g, p, own)
   // le mura salgono quando c'è già la caserma, poche pietre alla volta
-  if (count('caserma')) {
+  // a guerra logora non c'è più chi muri
+  if (count('caserma') && g.random() >= g.worn() * .93) {
     let laid = 0
     for (const w of walls) {
       if (laid >= 3) break
@@ -100,18 +186,31 @@ export function think(g: Game, bot: Bot, dt: number) {
   }
 
   const army = g.soldiers(p).filter(u => u.kind !== 'signore')
-  const wanted = level.units[army.length % level.units.length]
+  // con il tempo gli eserciti crescono: nessuna partita resta in stallo
+  const size = Math.round(level.army * (easy ? 1 : Math.min(2, 1 + Math.max(0, s.time - 600) / 1200)))
+  const walled = level.level !== 'facile' && s.buildings.filter(b => g.hostile(p, b.owner) && STONES.includes(b.kind)).length >= 12
+  const crews = army.filter(breaker).length
+  // contro le mura servono macchine e genieri, prima della prossima spada
+  const wanted = walled && army.length >= 5 && crews < 6 ? (['catapulta', 'geniere', 'trabucco'] as const)[crews % 3] : level.units[army.length % level.units.length]
   // se la voce di turno costa troppo si ripiega sulle altre
   // prima chi lavora: senza braccia nei campi l'esercito muore di fame
   const demand = own.reduce((n, b) => n + (BUILDINGS[b.kind].workers ?? 0), 0)
   const spare = s.players[p].pop - g.crewUsed(p) - demand
-  if (army.length < level.army * 2 && (spare >= 1 || army.length < 6)) [wanted, ...level.units].some(k => (!helpers.includes(k) || army.filter(u => u.kind === k).length < 3) && g.recruit(k, p) === null)
+  if (army.length < size * 2 && (spare >= 1 || army.length < 6)) [wanted, ...level.units].some(k => (!helpers.includes(k) || army.filter(u => u.kind === k).length < 3) && g.recruit(k, p) === null)
+
+  // oro fermo in cassa: mercenari, e macchine loro contro le mura
+  if (!easy && level.level !== 'facile' && wallet.oro > 450) {
+    const paid = army.filter(u => u.hired)
+    hire(g, walled && paid.filter(u => u.kind === 'mangano').length < 2 ? 'mangano' : walled && !paid.some(u => u.kind === 'ariete') ? 'ariete' : paid.length % 2 ? 'incursore' : 'bruto', p)
+  }
 
   for (const tower of own) if (tower.kind === 'torre') g.arm(tower.x, tower.y, p)
 
   // arcieri di guardia sulle torri
   const guards = new Set<number>()
-  for (const tower of own.filter(b => b.kind === 'torre')) {
+  // quando la guerra ha svuotato i borghi si scende dalle torri e si gioca tutto
+  const allIn = g.worn() > .5 && !easy
+  for (const tower of allIn ? [] : own.filter(b => b.kind === 'torre')) {
     const spot = idx(tower.x, tower.y)
     const guard = army.find(u => u.post === spot) ?? army.find(u => u.kind === 'arciere' && !guards.has(u.id) && u.goal === null)
     if (!guard) continue
@@ -142,8 +241,9 @@ export function think(g: Game, bot: Bot, dt: number) {
   if (near) {
     if (bot.said !== 'threatened' && bot.said !== 'losing') g.say(bot, 'threatened')
     if (wallet.oro > 220) hire(g, 'bruto', p)
-    g.order(free.filter(u => u.goal === null).map(u => u.id), near.tile % MAP, (near.tile / MAP) | 0, p, 'attacca', 'linea')
-    return
+    const home = free.filter(u => u.goal === null && (!bot.camp || far(u, keep) < 32))
+    g.order(home.map(u => u.id), near.tile % MAP, (near.tile / MAP) | 0, p, 'attacca', 'linea')
+    if (!bot.camp) return
   }
   // qualcuno tiene i luoghi contesi, senza sguarnire la rocca
   const idleHome = free.filter(u => u.goal === null && !UNITS[u.kind].machine && Math.hypot(u.x - keep.x, u.y - keep.y) < 20)
@@ -169,6 +269,18 @@ export function think(g: Game, bot: Bot, dt: number) {
   }
   const near2 = (u: { x: number; y: number }, r: number) => Math.hypot(u.x - cx, u.y - cy) < r
   const foot = free.filter(u => !UNITS[u.kind].machine)
+  if (bot.camp) {
+    const gone = !s.buildings.some(b => b.id === prey.id && b.owner === bot.prey)
+    if (!gone && besiege(g, bot, prey, free, !!s.rubble?.some(r => near2({ x: r.i % MAP, y: Math.floor(r.i / MAP) }, 16)))) return
+    delete bot.camp
+    bot.attack = Math.max(bot.attack, level.gap)
+    if (!gone) {
+      delete bot.sent
+      g.order(free.map(u => u.id), Math.floor(keep.x) + 1, Math.floor(keep.y) + 5, p)
+      g.speak(bot, 'Indietro! Torneremo in numero.')
+    }
+    return
+  }
   if (bot.ring !== undefined) {
     // il cerchio si stringe quando dentro si ha fame, si apre una breccia o passa troppo tempo
     const breach = s.rubble?.some(r => near2({ x: r.i % MAP, y: Math.floor(r.i / MAP) }, 16))
@@ -191,19 +303,24 @@ export function think(g: Game, bot: Bot, dt: number) {
   }
   // una breccia ancora aperta affretta l'assalto
   const open = s.rubble?.some(r => near2({ x: r.i % MAP, y: Math.floor(r.i / MAP) }, 16))
-  if (open && bot.attack > 15 && free.length >= level.army * .7) bot.attack = 15
+  if (open && bot.attack > 15 && free.length >= size * .7) bot.attack = 15
   const walls2 = s.buildings.filter(b => b.owner === prey.owner && (b.kind === 'muro' || b.kind === 'porta')).length
-  if (bot.attack <= 0 && s.rules?.war && level.siege && walls2 >= 12 && foot.length >= SIEGE.full && !open && !encircled(g, prey.owner) && g.surround(foot.map(u => u.id), prey.owner, p) === null) {
+  if (bot.attack <= 0 && s.rules?.war && level.siege && walls2 >= 12 && foot.length >= SIEGE.full && !free.some(breaker) && !open && !encircled(g, prey.owner) && g.surround(foot.map(u => u.id), prey.owner, p) === null) {
     bot.ring = s.time + level.siege
     bot.attack = level.gap
-    encamp(g, p, keep, prey, free)
     g.speak(bot, 'Chiudete ogni strada. Usciranno loro da noi.')
     return
   }
-  if (bot.attack <= 0 && free.length >= level.army) {
+  // chi non può più crescere non aspetta oltre
+  if (bot.attack <= 0 && (free.length >= size || (spare < 1 && free.length >= level.army) || (allIn && free.length >= level.army * .8))) {
+    // castello murato e chiuso: prima il campo, poi la breccia, poi tutti insieme
+    if (walled && walls2 >= 12 && !open && free.some(breaker) && pitch(g, bot, keep, prey, free)) {
+      bot.attack = level.gap
+      g.speak(bot, 'In marcia. Ci si ritrova sotto le loro mura.')
+      return
+    }
     bot.sent = free.length
     g.order(free.map(u => u.id), prey.x + 1, prey.y + 1, p, 'attacca')
-    if (walls2 >= 12 && !open) encamp(g, p, keep, prey, free)
     bot.attack = level.gap
     g.say(bot, 'attack')
   } else if (marching.length) {

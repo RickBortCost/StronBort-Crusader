@@ -1,5 +1,5 @@
 /** Arte della guerra: imboscate, viveri, stanchezza, mine, dottrine, spie, soccorsi, vittorie alternative. */
-import { AIMS, AMMO, Ammo, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, FIELD, FLAMMABLE, GEAR, MAP, MINE, RELIEF, ROCKS, SIEGE, SPY, SUPPLY, UNITS } from './data'
+import { AIMS, AMMO, Ammo, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, FIELD, FLAMMABLE, GEAR, MAP, MINE, RELIEF, ROCKS, SIEGE, SPY, SUPPLY, UNITS, WEARY } from './data'
 import { HILL } from './climate'
 import type { Building, Game, Unit } from './game'
 import { idx } from './path'
@@ -57,7 +57,7 @@ export function edge(g: Game, u: Unit, o: Unit) {
 /** Danno a un edificio, contando dottrine e munizioni. */
 export function wear(g: Game, u: Unit, b: Building) {
   const d = UNITS[u.kind]
-  let k = 1
+  let k = 1 + WEARY.stone * g.worn()
   if (d.machine && g.s.players[u.owner]?.doctrine === 'assedio') k *= DOCTRINE.siege
   if (STONE.includes(b.kind) && g.s.players[b.owner]?.doctrine === 'fortezza') k *= DOCTRINE.wall
   if (u.ammo === 'fuoco') k *= .4

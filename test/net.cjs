@@ -13,7 +13,8 @@ async function main() {
     const page = await (await browser.newContext({ viewport: { width: 640, height: 420 } })).newPage()
     page.setDefaultTimeout(20000)
     page.on('pageerror', e => errors.push(e.message))
-    await page.addInitScript(() => localStorage.setItem('regni-di-brace-opzioni', '{"quality":"bassa"}'))
+    // vista fissa: quattro scene 3D senza scheda grafica fermerebbero la macchina. VISTA=3d per provarla
+    await page.addInitScript(view => localStorage.setItem('regni-di-brace-opzioni', JSON.stringify({ quality: 'bassa', view })), process.env.VISTA ?? '2d')
     await page.goto(`http://localhost:${PORT}`)
     await press(page, /^Multigiocatore/)
     return page
@@ -89,6 +90,7 @@ async function main() {
   }
   try {
     for (const [name, run] of Object.entries(tests)) {
+      if (!name.includes(process.env.ONLY ?? '')) continue
       try {
         await run()
         assert.deepEqual(errors, [])

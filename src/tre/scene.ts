@@ -1,0 +1,579 @@
+/** La vista 3D: lo stesso campo di render.ts, con modelli veri, ombre e un occhio che gira. */
+import { BUILDINGS, FIELD, MAP, MINE, setMap, SIEGE, UNITS } from '../data'
+import type { Building, Game, Unit } from '../game'
+import { isFlat, onGrid, rankOf, SHOT_TIME } from '../game'
+import { fullHp } from '../state'
+import { idx, inside } from '../path'
+import { hash, rise } from '../draw'
+import { height, HILL, MUD } from '../climate'
+import { parseColour } from '../glcanvas'
+import { carriers, folkWalkers, walkerOn } from '../citizens'
+import { darkness, precipitation, storm, torchOn } from '../weather'
+import { unknown, unseen, veilBits } from '../fog'
+import { ahead, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
+import { form, shape } from '../land'
+import { advance, buildingName, canal, Camera, colorOf, effects, frostOf, Ghost, HEIGHT, look, OWNER_COLOR, seedOf, stairName, stage } from '../render'
+import { aim, at, eye, LIFT, lookFrom, M4, multiply, project, vp } from './eye'
+import { catalogue, Figure, GL, instanced, loadFigure, loadModel, Model, picture, Program, program } from './gl'
+import * as S from './shaders'
+
+const SHOTS_HIGH = ['catapulta', 'mangano', 'trabucco']
+const SHADOW = 2048, CHUNK = 16, CELLS = 32
+/** Le altre misure della figura rispetto al modello. */
+const MAN = 1.35, FOLK = 1.1
+
+interface Batch { n: number; data: Float32Array }
+const batch = (): Batch => ({ n: 0, data: new Float32Array(256) })
+function put(b: Batch, ...v: number[]) {
+  if (b.n + v.length > b.data.length) { const d = new Float32Array(b.data.length * 2); d.set(b.data); b.data = d }
+  b.data.set(v, b.n); b.n += v.length
+}
+
+/** Cosa ha disegnato l'ultimo fotogramma, per le prove. */
+export const drawn = { tris: 0, calls: 0, figures: 0, models: 0 }
+
+export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasElement, fine: boolean, smooth: boolean) {
+  const got = canvas.getContext('webgl2', { alpha: false, antialias: smooth, powerPreference: 'high-performance' })
+  if (!got) return null
+  const gl: GL = got
+  const list = await catalogue(), side = fine ? 1024 : 512
+  const stream = gl.createBuffer()!
+  const P: Record<string, Program> = {
+    ground: program(gl, S.GROUND_V, S.GROUND_F), water: program(gl, S.WATER_V, S.WATER_F), model: program(gl, S.STATIC_V, S.STATIC_F), modelShadow: program(gl, S.STATIC_SHADOW_V, S.STATIC_SHADOW_F),
+    figure: program(gl, S.FIGURE_V, S.FIGURE_F), figureShadow: program(gl, S.FIGURE_SHADOW_V, S.EMPTY_F), mark: program(gl, S.MARK_V, S.MARK_F), puff: program(gl, S.PUFF_V, S.PUFF_F),
+  }
+
+  // --- immagini comuni ---
+  const sheets = gl.createTexture()!
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, sheets)
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(side) + 1, gl.SRGB8_ALPHA8, side, side, list.sheets.length)
+  await Promise.all(list.sheets.map(async (s, i) => {
+    const im = await picture(s.file, side)
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, sheets)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, side, side, 1, gl.RGBA, gl.UNSIGNED_BYTE, im)
+    im.close()
+  }))
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, sheets)
+  gl.generateMipmap(gl.TEXTURE_2D_ARRAY)
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+  const sharp = gl.getExtension('EXT_texture_filter_anisotropic')
+  if (sharp) gl.texParameterf(gl.TEXTURE_2D_ARRAY, sharp.TEXTURE_MAX_ANISOTROPY_EXT, fine ? 8 : 2)
+  const soil = ['erba', 'secca', 'bosco', 'roccia', 'sabbia'].map(k => list.sheets.findIndex(s => s.file === `suolo-${k}.webp`))
+
+  const plain = (filter: number) => {
+    const t = gl.createTexture()!
+    gl.bindTexture(gl.TEXTURE_2D, t)
+    for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE)
+    for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, filter)
+    return t
+  }
+  const heights = plain(gl.NEAREST), kinds = plain(gl.LINEAR), veil = plain(gl.LINEAR), lamps = plain(gl.LINEAR), depth = plain(gl.LINEAR)
+  gl.bindTexture(gl.TEXTURE_2D, depth)
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SHADOW, SHADOW)
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE)
+  const dim = gl.createFramebuffer()!
+  gl.bindFramebuffer(gl.FRAMEBUFFER, dim)
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0)
+  gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE)
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+
+  // --- griglie ---
+  const grid = (n: number, sets: number) => {
+    const v = new Float32Array((n + 1) ** 2 * 2), e = new Uint16Array(n * n * 6)
+    for (let j = 0, o = 0; j <= n; j++) for (let i = 0; i <= n; i++) { v[o++] = i / n; v[o++] = j / n }
+    for (let j = 0, o = 0; j < n; j++) for (let i = 0; i < n; i++) { const a = j * (n + 1) + i, b = a + n + 1; for (const k of [a, b, a + 1, a + 1, b, b + 1]) e[o++] = k }
+    const vao = gl.createVertexArray()!
+    gl.bindVertexArray(vao)
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW)
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, e, gl.STATIC_DRAW)
+    instanced(gl, vao, stream, 5, sets)
+    return { vao, count: e.length }
+  }
+  const land = grid(CELLS, 1), patch = grid(8, 3), puff = grid(6, 3), sheet = grid(8, 2)
+  gl.bindVertexArray(null)
+
+  // --- modelli, caricati quando servono ---
+  const models = new Map<string, Model | null>(), men = new Map<string, Figure | null>()
+  const known = new Set(list.models), cast = new Set(list.men)
+  let pending = 0
+  const fetchOnce = <T>(map: Map<string, T | null>, name: string, load: () => Promise<T>) => {
+    if (map.has(name)) return map.get(name)!
+    map.set(name, null); pending++
+    load().then(m => map.set(name, m), e => console.warn(e)).finally(() => pending--)
+    return null
+  }
+  const model = (name: string) => known.has(name) ? fetchOnce(models, name, () => loadModel(gl, name, stream)) : null
+  const man = (name: string) => cast.has(name) ? fetchOnce(men, name, () => loadFigure(gl, name, stream, fine ? 1024 : 512)) : null
+
+  // --- il terreno ---
+  let groundKey = '', groundOf: unknown = null, size = 0
+  function landscape(g: Game) {
+    const version = shape(g, true)
+    let key = version + ':'
+    for (const b of g.s.buildings) if (b.kind === 'fossato' || b.kind === 'ponte') key += b.id + ','
+    if (key === groundKey && groundOf === g.terrain) return
+    const n = MAP * 2 + 1, h = new Float32Array(n * n)
+    const low = (x: number, y: number) => inside(x, y) && g.terrain[idx(x, y)] === 'acqua' ? 1 : 0
+    const ditch = new Set<number>()
+    for (const b of g.s.buildings) if (b.kind === 'fossato' || b.kind === 'ponte') ditch.add(idx(b.x, b.y))
+    const dug = (x: number, y: number) => inside(x, y) && ditch.has(idx(x, y))
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const x = i / 2 - .5, y = j / 2 - .5, a = Math.floor(x), b = Math.floor(y), c = Math.ceil(x), d = Math.ceil(y)
+      let v = rise(x, y) / LIFT + (hash(i, j, 5) - .5) * .016
+      const wet = (low(a, b) + low(c, b) + low(a, d) + low(c, d)) / 4
+      if (wet) v = wet === 1 ? -.35 - hash(i >> 2, j >> 2) * .2 : Math.min(v, .02) - wet * .2
+      // il fossato è scavato al centro delle sue caselle e dove due si toccano
+      if (dug(a, b) && dug(c, b) && dug(a, d) && dug(c, d)) v = rise(x, y) / LIFT - .55
+      h[j * n + i] = v
+    }
+    gl.bindTexture(gl.TEXTURE_2D, heights)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, n, n, 0, gl.RED, gl.FLOAT, h)
+    if (groundOf !== g.terrain) {
+      const k = new Uint8Array(MAP * MAP * 4)
+      g.terrain.forEach((t, i) => { k[i * 4] = t === 'bosco' ? 255 : 0; k[i * 4 + 1] = t === 'roccia' ? 255 : 0; k[i * 4 + 2] = t === 'acqua' ? 255 : 0; k[i * 4 + 3] = t === 'oasi' ? 255 : 0 })
+      gl.bindTexture(gl.TEXTURE_2D, kinds)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MAP, MAP, 0, gl.RGBA, gl.UNSIGNED_BYTE, k)
+    }
+    groundKey = key; groundOf = g.terrain; size = MAP
+  }
+
+  /** Alberi, sassi, cespugli e canne: non cambiano mai, si dividono a riquadri. */
+  interface Plant { x: number; y: number; name: string; scale: number; turn: number; sway: number; loose: boolean }
+  const gardens = new WeakMap<object, Plant[][]>()
+  function garden(g: Game) {
+    let out = gardens.get(g.terrain)
+    if (out) return out
+    const wide = Math.ceil(MAP / CHUNK)
+    gardens.set(g.terrain, out = Array.from({ length: wide * wide }, () => []))
+    for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) {
+      const k = g.terrain[idx(x, y)], home = out[Math.floor(y / CHUNK) * wide + Math.floor(x / CHUNK)], turn = hash(x, y, 77) * 6.28
+      if (k === 'bosco') {
+        const name = g.s.desert ? 'palma' + Math.floor(hash(x, y, 4) * 3) : hash(x, y, 4) < .25 ? 'quercia' + Math.floor(hash(x, y, 5) * 2) : 'pino' + Math.floor(hash(x, y, 6) * 4)
+        home.push({ x: x + (hash(x, y, 1) - .5) * .45, y: y + (hash(x, y, 2) - .5) * .45, name, scale: .9 + hash(x, y, 3) * .3, turn, sway: 1, loose: false })
+      } else if (k === 'roccia') home.push({ x: x + (hash(x, y, 5) - .5) * .3, y: y + (hash(x, y, 6) - .5) * .3, name: 'roccia' + Math.floor(hash(x, y, 7) * 3), scale: .8 + hash(x, y, 9) * .4, turn, sway: 0, loose: false })
+      else if (k !== 'acqua' && !(g.s.desert && k === 'erba')) {
+        const shore = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([dx, dy]) => inside(x + dx, y + dy) && g.terrain[idx(x + dx, y + dy)] === 'acqua'), h = hash(x, y, 21)
+        if (h > (shore ? .6 : .11)) continue
+        home.push({ x: x + (shore ? shore[0] * .4 : hash(x, y, 22) - .5), y: y + (shore ? shore[1] * .4 : hash(x, y, 23) - .5), name: (shore ? 'canna' : 'cespuglio') + Math.floor(hash(x, y, 24) * 3), scale: .8 + hash(x, y, 25) * .4, turn, sway: 1.6, loose: true })
+      }
+    }
+    return out
+  }
+
+  // --- lotti del fotogramma ---
+  const solid = new Map<string, Batch>(), troops = new Map<string, Batch>()
+  const marks = batch(), puffs = batch(), waters = batch(), chunks = batch()
+  const into = (map: Map<string, Batch>, name: string) => { let b = map.get(name); if (!b) map.set(name, b = batch()); return b }
+  const rgb = (s: string) => parseColour(s).slice(0, 3).map(v => v ** 1) as [number, number, number]
+  const y0 = (x: number, z: number, lift = 0) => (rise(x, z) + lift) / LIFT
+
+  function add(name: string, x: number, z: number, o: { turn?: number; scale?: number; sink?: number; sway?: number; alpha?: number; lift?: number } = {}) {
+    if (!model(name)) return false
+    put(into(solid, name), x, y0(x, z, o.lift), z, o.turn ?? 0, o.scale ?? 1, o.sink ?? 0, o.sway ?? 0, o.alpha ?? 1)
+    return true
+  }
+  /** Una figura tra due pose. */
+  function stand(name: string, x: number, z: number, lift: number, turn: number, a: number, b: number, f: number, scale: number, lean = 0, alpha = 1, flash = 0) {
+    const m = man(name)
+    if (!m) return void put(marks, x, z, .16, .16, .1, .08, .06, .55, 2, 0, lift ? y0(x, z, lift) : 0, 0)
+    a = Math.min(a, m.poses - 1); b = Math.min(b, m.poses - 1)
+    put(into(troops, name), x, y0(x, z, lift), z, turn, a, b, f, scale, lean, alpha, flash, 0)
+  }
+  const mark = (form: number, x: number, z: number, rx: number, rz: number, c: string, a: number, line = .05, lift = 0) => put(marks, x, z, rx, rz, ...rgb(c), a, form, line, lift ? y0(x, z, lift) : 0, 0)
+  const ball = (x: number, y: number, z: number, r: number, c: [number, number, number], a: number, form = 0) => put(puffs, x, y, z, r, 0, 0, 0, form, ...c, a)
+  const ribbon = (a: number[], b: number[], w: number, c: string, al = 1) => put(puffs, a[0], a[1], a[2], w, b[0], b[1], b[2], 2, ...rgb(c), al)
+  function flag(x: number, y: number, z: number, c: string, pole = 0) {
+    if (pole) ribbon([x, y - pole, z], [x, y + .02, z], .022, '#2c2016')
+    put(puffs, x, y - .14, z, .27, .52 * Math.cos(.6), 0, -.52 * Math.sin(.6), 3, ...rgb(c), 1)
+  }
+  function smoke(x: number, y: number, z: number, t: number, seed: number, thick = 1) {
+    for (let i = 0; i < 6; i++) {
+      const f = (t * .3 + i / 6 + seed) % 1
+      ball(x + f * .4 + Math.sin((f + seed) * 9) * .06, y + f * 1.05, z + f * .12, .08 + f * .24, [.62, .6, .57], .42 * (1 - f) * thick)
+    }
+  }
+  function fire(x: number, y: number, z: number, t: number, seed: number, big = 1) {
+    for (let i = 0; i < 8; i++) {
+      const f = (t * 1.6 + i / 8 + seed) % 1, r = (.2 * (1 - f) + .05) * big
+      ball(x + (hash(i, seed * 99) - .5) * .4 * big + Math.sin(t * 7 + i) * .04, y + f * .52 * big, z + (hash(i, seed * 57) - .5) * .4 * big, r, [1, .55 - f * .3, .14 * (1 - f)], -(1 - f) * .9)
+    }
+    if (big > .5) smoke(x, y + .35, z, t, seed)
+  }
+
+  /** Su che posa sta ognuno, e da quale arriva: i cambi si sfumano. */
+  const poses = new Map<number, { a: number; b: number; f: number; mode: string; was: number; mix: number }>()
+  const STRIKE = [0, .22, .35, .45, .7, .75, .85, 1]
+  function posture(g: Game, u: Unit, dt: number): [number, number, number] {
+    const p = stage().tracks.get(u.id), d = UNITS[u.kind], walking = !!p && p.walk > 0, swing = d.cooldown - u.cd
+    let a = 0, b = 0, f = 0, mode = 'fermo'
+    const between = (v: number) => { let i = 0; while (i < STRIKE.length - 2 && STRIKE[i + 1] <= v) i++; return [i, i + 1, Math.max(0, Math.min(1, (v - STRIKE[i]) / (STRIKE[i + 1] - STRIKE[i])))] }
+    if (d.machine) {
+      if (u.cd > 0 && swing < .9 && d.dmg && u.kind !== 'torreassedio' && !walking) {
+        const v = Math.min(1, swing < .2 ? swing / .2 : 1 - (swing - .2) / .7) * 4
+        a = 9 + Math.floor(Math.min(3.99, v)); b = a + 1; f = v - Math.floor(Math.min(3.99, v)); mode = 'colpo'
+      } else { const v = walking ? p!.walk / 3 * 8 % 8 : 0; a = 1 + Math.floor(v) % 8; b = 1 + (Math.floor(v) + 1) % 8; f = v % 1; mode = 'passo' }
+      return [a, b, f]
+    }
+    if (u.cd > 0 && swing < .44) { const [i, j, k] = between(Math.max(0, 1 - Math.max(0, swing - .06) / .38)); a = 17 + i; b = 17 + j; f = k; mode = 'colpo' }
+    else if (walking) { const v = p!.walk * 2.4 % 16; a = 1 + Math.floor(v); b = 1 + (Math.floor(v) + 1) % 16; f = v % 1; mode = 'passo' }
+    else if (u.cd > 0 && u.cd < .42 && engaged(g, u)) { const [i, j, k] = between(1 - u.cd / .42); a = 17 + i; b = 17 + j; f = k; mode = 'carica' }
+    const s = poses.get(u.id) ?? { a, b, f, mode, was: a, mix: 1 }
+    if (s.mode !== mode && !(s.mode === 'carica' && mode === 'colpo')) { s.was = s.mix < 1 ? s.was : s.f > .5 ? s.b : s.a; s.mix = 0 }
+    s.mode = mode; s.a = a; s.b = b; s.f = f; s.mix = Math.min(1, s.mix + dt / .14)
+    poses.set(u.id, s)
+    return s.mix < 1 ? [s.was, f > .5 ? b : a, s.mix] : [a, b, f]
+  }
+  function engaged(g: Game, u: Unit) {
+    const p = stage().tracks.get(u.id), goal = u.goal !== null ? g.occ.get(u.goal) : undefined
+    let best = UNITS[u.kind].range + 2, found = !!goal && g.hostile(u.owner, goal.owner)
+    for (const o of g.s.units) {
+      const dist = Math.hypot(o.x - u.x, o.y - u.y)
+      if (dist < best && g.hostile(u.owner, o.owner)) { best = dist; found = true; if (p) p.want = Math.atan2(o.y - u.y, o.x - u.x) }
+    }
+    return found
+  }
+
+  let lastLamps = -1, lampBits = new Uint8Array(0)
+  const LIT: Record<string, number> = { rocca: 5, casa: 2.4, caserma: 3, taverna: 3.4, cappella: 2.6, forno: 3.2, fabbro: 3.4, mercato: 2.4, braciere: 5, tenda: 2.8, officina: 2.4, torre: 3.4, granaio: 1.8 }
+  /** Quanta luce di fuochi e finestre cade su ogni casella. */
+  function lanterns(g: Game, dark: number, t: number) {
+    if (lampBits.length !== MAP * MAP * 4) { lampBits = new Uint8Array(MAP * MAP * 4); lastLamps = -1 }
+    const tick = Math.floor(t * 8)
+    if (tick === lastLamps) return
+    lastLamps = tick
+    lampBits.fill(0)
+    const glow = (x: number, z: number, r: number, k: number) => {
+      const X0 = Math.max(0, Math.ceil(x - r)), X1 = Math.min(MAP - 1, x + r), Z1 = Math.min(MAP - 1, z + r)
+      for (let j = Math.max(0, Math.ceil(z - r)); j <= Z1; j++) for (let i = X0; i <= X1; i++) {
+        const f = 1 - Math.hypot(i - x, j - z) / r
+        if (f <= 0) continue
+        const v = f * f * k * 235, o = idx(i, j) * 4
+        lampBits[o] = Math.min(255, lampBits[o] + v); lampBits[o + 1] = Math.min(255, lampBits[o + 1] + v * .56); lampBits[o + 2] = Math.min(255, lampBits[o + 2] + v * .2)
+      }
+    }
+    for (const b of g.s.buildings) {
+      const n = (BUILDINGS[b.kind].size - 1) / 2, x = b.x + n, z = b.y + n, wob = 1 + Math.sin(t * 7 + b.id) * .05
+      if (g.foes(viewerOf, b.owner) && unknown(b.x, b.y)) continue
+      if (dark > .1 && LIT[b.kind]) glow(x, z, LIT[b.kind] * wob, dark * .8)
+      if (dark > .1 && torchOn(b)) glow(x, z, 2.8 * wob, dark * .8)
+      if (b.fire || b.burn !== undefined) glow(x, z, (3 + n * 2) * wob, .9)
+    }
+    if (dark > .1) for (const w of g.s.sites ?? []) glow(w.x + .5, w.y + .5, 3, dark * .7)
+    gl.bindTexture(gl.TEXTURE_2D, lamps)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MAP, MAP, 0, gl.RGBA, gl.UNSIGNED_BYTE, lampBits)
+  }
+
+  let viewerOf = 0, lastT = 0, veilVersion = -1
+  const pen = over.getContext('2d')!
+  const lens = { lowered: false, /** Scheda grafica in affanno: le piante non fanno ombra. */ spare: false }
+
+  function draw(g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghosts: Ghost[], t: number, focus: Building | null = null, viewer = 0) {
+    setMap(g.s.size); viewerOf = viewer
+    const W = Math.round(w * dpr), H = Math.round(h * dpr)
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H }
+    if (over.width !== W || over.height !== H) { over.width = W; over.height = H }
+    advance(g, t)
+    const dt = Math.max(0, Math.min(.1, t - lastT)); lastT = t
+    landscape(g)
+    aim(cam, w, h)
+    for (const m of solid.values()) m.n = 0
+    for (const m of troops.values()) m.n = 0
+    marks.n = puffs.n = waters.n = chunks.n = 0
+    const state = stage(), frost = frostOf(g, t), real = !!g.s.rules?.tactics
+    const dusk = real ? g.sky.dark : effects.weather ? darkness(t) : 0, rain = effects.weather ? real ? g.sky.rain : storm(t) : 0
+
+    // quanto terreno si vede: più in là la foschia chiude
+    const reach = Math.min(110, Math.max(w, h) / at.px * .62 / Math.max(.42, Math.sin(eye.pitch)) + 5)
+    const shown = (x: number, z: number, r = 1.5) => {
+      const Y = at.fy, cw = vp[3] * x + vp[7] * Y + vp[11] * z + vp[15]
+      if (cw < .1 || Math.hypot(x - at.fx, z - at.fz) > reach * 1.6) return false
+      const cx = vp[0] * x + vp[4] * Y + vp[8] * z + vp[12], cy = vp[1] * x + vp[5] * Y + vp[9] * z + vp[13], m = r * at.px * 2 / h * at.dist
+      return Math.abs(cx) < cw + m * h / w && Math.abs(cy) < cw + m * 1.6
+    }
+
+    const wide = Math.ceil(MAP / CHUNK), beds = garden(g)
+    for (let j = 0; j < wide; j++) for (let i = 0; i < wide; i++) {
+      if (!shown((i + .5) * CHUNK, (j + .5) * CHUNK, CHUNK * .75)) continue
+      put(chunks, i * CHUNK, j * CHUNK, CHUNK, 0)
+      for (const p of beds[j * wide + i]) {
+        if ((p.loose && (cam.zoom < .55 || g.occ.has(idx(Math.round(p.x), Math.round(p.y))))) || !shown(p.x, p.y)) continue
+        add(p.name, p.x, p.y, { turn: p.turn, scale: p.scale, sway: effects.ambience ? p.sway : 0 })
+      }
+    }
+
+    // --- edifici ---
+    const wallish = (x: number, y: number) => { const k = g.occ.get(idx(x, y))?.kind; return inside(x, y) && (k === 'muro' || k === 'porta' || k === 'torre' || k === 'palizzata') }
+    const duo = g.s.mode !== 'solo'
+    for (const b of g.s.buildings) {
+      if ((g.foes(viewer, b.owner) && unknown(b.x, b.y)) || !shown(b.x, b.y, 3)) continue
+      const n = BUILDINGS[b.kind].size, mx = b.x + (n - 1) / 2, mz = b.y + (n - 1) / 2, team = duo ? OWNER_COLOR[b.owner] : null, seed = seedOf(b)
+      switch (b.kind) {
+        case 'fossato': case 'ponte': {
+          const ice = (b.thaw ?? 0) > g.s.time ? 0 : frost
+          put(waters, b.x, b.y, y0(b.x, b.y) - .2, 1, ice, 0, 0, 0)
+          if (b.kind === 'ponte') { const m = canal(g, b); add(`ponte${m & 5 ? 5 : 10}${b.raised ? 'su' : ''}`, b.x, b.y) }
+          else if (b.hp < BUILDINGS.fossato.hp / 2) mark(2, b.x, b.y, .45, .45, '#4a3d2c', .8)
+          continue
+        }
+        case 'pece':
+          if (b.burn === undefined && g.hostile(viewer, b.owner)) continue
+          mark(2, b.x, b.y, .5, .5, b.burn !== undefined ? '#3a1606' : '#0a0806', .95)
+          if (b.burn !== undefined) { fire(b.x - .2, y0(b.x, b.y), b.y, t, seed); fire(b.x + .2, y0(b.x, b.y), b.y + .1, t, seed + .4) }
+          continue
+        case 'trappola': if (g.hostile(viewer, b.owner) && !b.seen?.includes(g.team(viewer))) continue; add('trappola', b.x, b.y); continue
+        case 'campo':
+          add('campo', b.x, b.y, { lift: 1.6 })
+          for (const [x, z] of [[b.x - .5, b.y + n - .5], [b.x + n - .5, b.y - .5]]) flag(x, y0(x, z) + .95, z, team ?? '#8c3b22', .95)
+          continue
+      }
+      const links = [wallish(b.x - 1, b.y), wallish(b.x, b.y - 1), wallish(b.x + 1, b.y), wallish(b.x, b.y + 1)], top = fullHp(b)
+      let name = buildingName(b, links, b.kind === 'scala' ? g.stairs.get(idx(b.x, b.y)) : undefined)
+      if (b.hp < top * .55 && known.has(name + 'Rotto')) name += 'Rotto'
+      else if (b.kind === 'porta' && ((b.ajar ?? 0) > g.s.time || g.s.units.some(u => Math.abs(u.x - b.x) < 1.7 && Math.abs(u.y - b.y) < 1.7 && !g.foes(u.owner, b.owner) && !g.wallAt(u.tile, u.owner)))) name += 'A'
+      add(name, b.x, b.y)
+      if (team && !['muro', 'porta', 'torre', 'scala', 'palizzata'].includes(b.kind) && b.owner !== viewer) mark(0, mx, mz, n / 2, n / 2, team, .28)
+      const Y = y0(mx, mz)
+      if (b.kind === 'rocca') flag(mx, Y + 3.05, mz, team ?? '#8c3b22', .7)
+      else if (b.kind === 'caserma') flag(mx, Y + 2.1, mz, team ?? '#5d3f66', .55)
+      else if (b.kind === 'torre') flag(b.x - .2, Y + 2.95, b.y - .2, team ?? '#8c3b22', .8)
+      else if (b.kind === 'porta' && team) flag(b.x, Y + (GATE_TOP + 30) / LIFT, b.y, team, .75)
+      else if (b.kind === 'stendardo') flag(b.x, Y + 1.7, b.y, colorOf(b.owner))
+      else if (b.kind === 'tenda') flag(mx, Y + 1.45, mz, colorOf(b.owner), .4)
+      else if (b.kind === 'casa' && effects.ambience) smoke(b.x + .7, Y + 1.5, b.y + .3, t, seed, .7)
+      else if (b.kind === 'braciere') fire(b.x, Y + .55, b.y, t, seed, .55)
+      if (dusk > .12 && torchOn(b)) fire(b.x + .3, Y + (b.kind === 'porta' ? 1.2 : 1.35), b.y + .3, t, seed, .3)
+      if (b.oil) ball(b.x, Y + GATE_TOP / LIFT + .12, b.y, .13, [.15, .12, .1], 1, 1)
+      if (b.oil && b.burn !== undefined) { fire(b.x - .3, Y, b.y + .3, t, seed); fire(b.x + .3, Y, b.y + .3, t, seed + .5) }
+      if (b.rocks) for (let i = 0; i < Math.min(4, b.rocks.left); i++) ball(mx + (i - 1.5) * .17, Y + (b.kind === 'torre' ? TOWER_TOP : b.kind === 'porta' ? GATE_TOP : WALL_TOP) / LIFT + .08, mz + .1, .1, [.38, .36, .32], 1, 1)
+      if (b.ballista) stand('balista', b.x + .5, b.y + .5, TOWER_TOP, b.ballista.aim * Math.PI / 4, b.ballista.cd > UNITS.balista.cooldown - .4 ? 13 : 0, 0, 0, MAN)
+      if (b.ramp) add('rampa', b.x, b.y)
+      if (b.fire) for (let i = 0; i < n + 1; i++) fire(b.x + hash(b.id, i, 1) * (n - 1), Y + HEIGHT[b.kind] / LIFT * (.25 + hash(b.id, i, 3) * .4), b.y + hash(b.id, i, 2) * (n - 1), t, hash(b.id, i, 4))
+      else if (b.hp < top * .4) fire(mx, Y + HEIGHT[b.kind] / LIFT * .5, mz, t, seed, .8)
+    }
+    for (const r of state.ruins) {
+      const mx = r.x + (r.n - 1) / 2, mz = r.y + (r.n - 1) / 2
+      if (!shown(mx, mz)) continue
+      if (r.age < 1.2) add(r.name, r.x, r.y, { sink: (r.age / 1.2) ** 2, alpha: 1 - (r.age / 1.2) ** 3 })
+      if (['muro0', 'porta0', 'torre'].includes(r.name)) continue
+      mark(2, mx, mz, r.n * .6, r.n * .6, '#120c06', .65)
+      for (let i = 0; i < 5 * r.n; i++) add('roccia' + i % 3, r.x - .4 + hash(i, r.x, 2) * (r.n - .2), r.y - .4 + hash(i, r.y, 3) * (r.n - .2), { scale: .16 + hash(i, r.x, 4) * .14, turn: i })
+    }
+    for (const r of g.s.rubble ?? []) { const x = r.i % MAP, y = (r.i / MAP) | 0; if (shown(x, y)) add('macerie' + Math.floor(hash(x, y, 31) * 3), x, y, { alpha: Math.max(0, Math.min(1, (r.t - g.s.time) / 6)) }) }
+    for (const s of g.s.sites ?? []) if (shown(s.x, s.y, 3)) {
+      add(s.kind, s.x, s.y)
+      flag(s.x + 1.35, y0(s.x + 1.35, s.y - .35) + 1.3, s.y - .35, s.owner >= 0 && !unseen(s.x, s.y) ? colorOf(s.owner) : '#b9b2a0', 1.3)
+    }
+
+    // --- persone ---
+    for (const u of g.s.units) {
+      const p = placeOf(g, u)
+      if (!shown(p.x, p.y) || (g.foes(viewer, u.owner) && (unseen(u.x, u.y) || g.hidden(u, viewer)))) continue
+      const tr = state.tracks.get(u.id), d = UNITS[u.kind], pick = selected.has(u.id), r = d.machine ? .5 : d.mounted ? .36 : .22
+      const [a, b, f] = posture(g, u, dt)
+      stand(look(u.kind), p.x, p.y, p.lift, tr?.face ?? 0, a, b, f, MAN, tr?.hurt ? -Math.sin(tr.hurt / .24 * Math.PI) * .22 : 0, 1, tr?.hurt ? .08 : 0)
+      mark(1, p.x, p.y, pick ? r + .07 + Math.sin(t * 6) * .02 : r, pick ? r + .07 + Math.sin(t * 6) * .02 : r, pick ? '#ffe66d' : colorOf(u.owner), pick ? 1 : .75, pick ? .045 : .03, p.lift)
+      if (pick && u.goal !== null) mark(1, u.goal % MAP, (u.goal / MAP) | 0, .15 + t * .3 % .2, .15 + t * .3 % .2, '#ffe66d', .9, .04)
+      if (u.kind === 'signore') flag(p.x - .18, y0(p.x, p.y, p.lift) + 1.55, p.y - .18, colorOf(u.owner), 1.4)
+    }
+    for (const id of poses.keys()) if (!state.tracks.has(id)) poses.delete(id)
+    const people = effects.citizens ? carriers(g).map(r => walkerOn(r, t)) : []
+    people.push(...folkWalkers(g, t))
+    for (const p of people) {
+      if (!shown(p.gx, p.gy) || unseen(p.gx, p.gy)) continue
+      const v = p.step === undefined ? -1 : p.step % 1 * 16, name = p.name.split('_').slice(0, 2).join('_')
+      stand(name, p.gx, p.gy, 0, p.face, v < 0 ? 0 : 1 + Math.floor(v), v < 0 ? 0 : 1 + (Math.floor(v) + 1) % 16, v < 0 ? 0 : v % 1, MAN * FOLK / 1.2)
+    }
+    for (const k of state.corpses) if (!unseen(k.x, k.y) && shown(k.x, k.y)) {
+      const folk = k.kind.startsWith('popolo'), horse = UNITS[k.kind as keyof typeof UNITS]?.mounted, base = folk ? 17 : 25 + (horse ? 0 : k.way * 3), f = Math.min(1, k.age / .5) ** 1.6 * 3
+      const i = Math.min(2, Math.floor(f))
+      stand(look(k.kind), k.x, k.y, 0, k.face, folk ? 0 : i ? base + i - 1 : 0, folk ? base : base + i, folk ? Math.min(1, f / 3) : Math.min(1, f - i), MAN, 0, Math.min(1, (state.rest - k.age) / 3))
+    }
+
+    // --- effetti ---
+    for (const p of state.particles) ball(p.x, y0(p.x, p.y, p.z), p.y, p.size / 45, rgb(p.color), 1 - p.age / p.life, 1)
+    for (const u of g.s.units) {
+      const o = u.dig && u.goal === null && g.s.buildings.find(b => b.id === u.dig!.to)
+      if (!o || (g.foes(viewer, u.owner) && (unseen(u.x, u.y) || !g.s.units.some(k => !g.foes(viewer, k.owner) && Math.hypot(k.x - u.x, k.y - u.y) < 5)))) continue
+      for (let i = 0; i < 8 * u.dig!.t / MINE.time; i++) mark(2, u.x + (o.x - u.x) * i / 8, u.y + (o.y - u.y) * i / 8, .3, .3, '#4b3825', .9)
+    }
+    for (const s of g.shots) {
+      if (unseen(s.x1, s.y1) && unseen(s.x2, s.y2)) continue
+      const f = Math.min(1, 1 - (s.t - ahead()) / s.max), stone = SHOTS_HIGH.includes(s.kind) || s.kind === 'fromboliere'
+      const k0 = g.occ.get(idx(Math.round(s.x1), Math.round(s.y1)))?.kind, up = k0 === 'muro' ? WALL_TOP : k0 === 'torre' ? TOWER_TOP : 0
+      const arc = s.kind === 'balista' || s.kind === 'balestriere' ? .15 : s.max > SHOT_TIME ? 2.6 : .7, A = y0(s.x1, s.y1, up + 28), B = y0(s.x2, s.y2, 16)
+      const point = (k: number) => [s.x1 + (s.x2 - s.x1) * k, A + (B - A) * k + Math.sin(k * Math.PI) * arc, s.y1 + (s.y2 - s.y1) * k]
+      const [x, y, z] = point(f)
+      if (stone) ball(x, y, z, s.kind === 'fromboliere' ? .045 : s.kind === 'trabucco' ? .15 : .11, [.34, .32, .28], 1, 1)
+      else ribbon(point(Math.max(0, f - .05)), [x, y, z], s.kind === 'balista' ? .028 : .016, '#d8cba6')
+    }
+
+    // --- segni ---
+    if (focus) { const n = BUILDINGS[focus.kind].size; mark(0, focus.x + (n - 1) / 2, focus.y + (n - 1) / 2, n / 2, n / 2, '#ffe66d', .35) }
+    for (const i of g.s.players[viewer]?.plan ?? []) { const n = BUILDINGS[i.kind].size; if (shown(i.x, i.y)) mark(0, i.x + (n - 1) / 2, i.y + (n - 1) / 2, n / 2 - .06, n / 2 - .06, '#cfe4ff', .3) }
+    if (selected.size && real && g.relief) for (let j = Math.max(0, Math.floor(at.fz - 14)); j < Math.min(MAP, at.fz + 14); j++) for (let i = Math.max(0, Math.floor(at.fx - 14)); i < Math.min(MAP, at.fx + 14); i++) {
+      const k = g.relief[idx(i, j)]
+      if (k === HILL || k === MUD) mark(2, i, j, .1, .1, k === HILL ? '#f0d27a' : '#6a4a2c', .55)
+    }
+    if (ghosts.length === 1 && !onGrid(ghosts[0].kind)) { const n = BUILDINGS[ghosts[0].kind].size; mark(3, ghosts[0].x + (n - 1) / 2, ghosts[0].y + (n - 1) / 2, n / 2 + 1.5, n / 2 + 1.5, '#fff0c8', .5) }
+    const hazy: [string, number, number, boolean][] = []
+    for (const o of ghosts) {
+      const n = BUILDINGS[o.kind].size
+      mark(0, o.x + (n - 1) / 2, o.y + (n - 1) / 2, n / 2, n / 2, o.ok ? '#8fe36a' : '#e8572c', .5)
+      if (o.end) mark(1, o.x, o.y, .5, .5, '#ffe66d', 1, .06)
+      const joined = (dx: number, dy: number, bit: number) => ghosts.some(k => k.x === o.x + dx && k.y === o.y + dy) || wallish(o.x + dx, o.y + dy) ? bit : 0
+      if (o.kind !== 'campo') hazy.push([o.kind === 'muro' || o.kind === 'palizzata' ? `${o.kind}${joined(-1, 0, 1) | joined(0, -1, 2) | joined(1, 0, 4) | joined(0, 1, 8)}` : o.kind === 'porta' ? 'porta0' : o.kind === 'scala' ? stairName(g.stairWay(o.x, o.y, viewer)) : o.kind === 'ponte' ? 'ponte5' : o.kind, o.x, o.y, o.ok])
+    }
+
+    lanterns(g, dusk, t)
+    const v = veilBits()
+    if (v.version !== veilVersion) { veilVersion = v.version; gl.bindTexture(gl.TEXTURE_2D, veil); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, v.side, v.side, 0, gl.RGBA, gl.UNSIGNED_BYTE, v.bits) }
+    paint(g, t, W, H, reach, dusk, rain, real ? g.sky.ice : false, hazy)
+    notes(g, w, h, dpr, selected, t, viewer, people, rain, shown)
+  }
+
+  // --- luce ---
+  function paint(g: Game, t: number, W: number, H: number, reach: number, dusk: number, rain: number, cold: boolean, hazy: [string, number, number, boolean][]) {
+    const c = gl, bright = (1 - dusk) * (1 - rain * .45)
+    const toSun = [-.45, 1, -.62 * -1].map((v, _, a) => v / Math.hypot(a[0], a[1], a[2]))
+    const sun = [2.5 * bright + .34 * dusk, 2.2 * bright + .42 * dusk, 1.78 * bright + .72 * dusk], sky = [.42 * bright + .07, .5 * bright + .1, .64 * bright + .2], earth = [.3 * bright + .03, .26 * bright + .035, .2 * bright + .06]
+    const haze = g.s.desert ? [.78 * bright + .05, .68 * bright + .06, .52 * bright + .1] : [.6 * bright + .05, .67 * bright + .07, .74 * bright + .13]
+    // la mappa delle ombre copre quel che si vede, a scatti di un punto perché non tremi
+    const R = Math.min(48, reach), r = [toSun[2], 0, -toSun[0]].map((v, _, a) => v / Math.hypot(a[0], a[2])), f = toSun.map(v => -v)
+    const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]]
+    const step = R * 2 / SHADOW, snap = (a: number[]) => { const d = a[0] * at.fx + a[1] * at.fy + a[2] * at.fz; return Math.round(d / step) * step - d }
+    const sr = snap(r), su = snap(u), base = [0, 1, 2].map(i => [at.fx, at.fy, at.fz][i] + r[i] * sr + u[i] * su - f[i] * 40)
+    const light = multiply(new Float32Array([1 / R, 0, 0, 0, 0, 1 / R, 0, 0, 0, 0, -2 / 80, 0, 0, 0, -1, 1]) as M4, lookFrom(base, r, u, f))
+
+    c.enable(c.DEPTH_TEST); c.disable(c.BLEND); c.depthMask(true)
+    drawn.tris = drawn.calls = drawn.figures = drawn.models = 0
+    const send = (b: Batch) => { c.bindBuffer(c.ARRAY_BUFFER, stream); c.bufferData(c.ARRAY_BUFFER, b.data.subarray(0, b.n), c.STREAM_DRAW) }
+    const unit = (i: number, kind: number, tex: WebGLTexture) => { c.activeTexture(c.TEXTURE0 + i); c.bindTexture(kind, tex) }
+    unit(0, c.TEXTURE_2D_ARRAY, sheets); unit(2, c.TEXTURE_2D, veil); unit(3, c.TEXTURE_2D, lamps); unit(4, c.TEXTURE_2D, heights); unit(5, c.TEXTURE_2D, kinds)
+    const cut = lens.lowered ? .55 : 99, walls = (name: string) => /^(muro|porta|torre|palizzata)/.test(name)
+    const solids = (p: Program, shade: boolean) => {
+      for (const [name, b] of solid) {
+        const m = models.get(name)
+        if (!m || !b.n || (shade && lens.spare && /^(pino|quercia|palma|cesp|canna)/.test(name))) continue
+        send(b)
+        c.uniform1f(p.u.scale, m.scale); c.uniform1f(p.u.cut, walls(name) ? cut : 99)
+        c.bindVertexArray(m.vao)
+        c.drawElementsInstanced(c.TRIANGLES, m.count, m.type, 0, b.n / 8)
+        drawn.calls++; if (!shade) { drawn.tris += m.tris * b.n / 8; drawn.models += b.n / 8 }
+      }
+    }
+    const crowd = (p: Program, shade: boolean) => {
+      for (const [name, b] of troops) {
+        const m = men.get(name)
+        if (!m || !b.n) continue
+        send(b)
+        unit(6, c.TEXTURE_2D, m.data); if (!shade) unit(7, c.TEXTURE_2D, m.skin)
+        c.uniform1f(p.u.scale, m.scale); c.uniform1i(p.u.points, m.points)
+        c.bindVertexArray(m.vao)
+        const few = shade || at.px < 34
+        c.drawElementsInstanced(c.TRIANGLES, few ? m.low : m.count, m.type, few ? m.lowAt : 0, b.n / 12)
+        drawn.calls++; if (!shade) { drawn.tris += (few ? m.low / 3 : m.tris) * b.n / 12; drawn.figures += b.n / 12 }
+      }
+    }
+    // ombre
+    c.bindFramebuffer(c.FRAMEBUFFER, dim); c.viewport(0, 0, SHADOW, SHADOW); c.clear(c.DEPTH_BUFFER_BIT)
+    c.enable(c.POLYGON_OFFSET_FILL); c.polygonOffset(1.6, 3)
+    let p = P.modelShadow
+    c.useProgram(p.p); c.uniformMatrix4fv(p.u.sun, false, light); c.uniform1i(p.u.sheets, 0); c.uniform1f(p.u.time, t); c.uniform3fv(p.u.watch, toSun); c.uniform1f(p.u.lite, 2)
+    solids(p, true)
+    p = P.figureShadow
+    c.useProgram(p.p); c.uniformMatrix4fv(p.u.sun, false, light); c.uniform1i(p.u.poses, 6)
+    crowd(p, true)
+    c.disable(c.POLYGON_OFFSET_FILL)
+
+    c.bindFramebuffer(c.FRAMEBUFFER, null); c.viewport(0, 0, W, H)
+    c.clearColor(haze[0], haze[1], haze[2], 1); c.clear(c.COLOR_BUFFER_BIT | c.DEPTH_BUFFER_BIT)
+    unit(1, c.TEXTURE_2D, depth)
+    const use = (q: Program) => {
+      c.useProgram(q.p)
+      const { u: n } = q
+      c.uniformMatrix4fv(n.vp, false, vp); c.uniformMatrix4fv(n.sun, false, light)
+      c.uniform3f(n.eye, at.x, at.y, at.z); c.uniform3fv(n.toSun, toSun); c.uniform3fv(n.sunColour, sun); c.uniform3fv(n.skyColour, sky); c.uniform3fv(n.earthColour, earth); c.uniform3fv(n.haze, haze)
+      c.uniform2f(n.far, at.dist + reach * .75, at.dist + reach * 1.5); c.uniform1f(n.side, size); c.uniform1f(n.time, t)
+      c.uniform1i(n.sheets, 0); c.uniform1i(n.shadows, 1); c.uniform1i(n.veil, 2); c.uniform1i(n.lamps, 3); c.uniform1i(n.heights, 4); c.uniform1i(n.kinds, 5); c.uniform1i(n.poses, 6); c.uniform1i(n.skin, 7)
+      return q
+    }
+    const snow = cold ? Math.min(1, frostOf(g, t)) : 0
+    p = use(P.figure); crowd(p, false)
+    p = use(P.model); c.uniform1f(p.u.snow, snow * .8); c.uniform4f(p.u.paint, 0, 0, 0, 0)
+    c.uniform3f(p.u.watch, (at.x - at.fx) / at.dist, (at.y - at.fy) / at.dist, (at.z - at.fz) / at.dist)
+    c.uniform1f(p.u.lite, fine ? .5 : eye.pitch > 1 ? .5 : 2); c.uniform1f(p.u.soft, smooth ? .06 : .5)
+    // con l'antialias i bordi delle foglie sfumano
+    if (smooth) c.enable(c.SAMPLE_ALPHA_TO_COVERAGE)
+    solids(p, false); c.disable(c.SAMPLE_ALPHA_TO_COVERAGE)
+    p = use(P.ground); c.uniform1iv(p.u['soil[0]'], soil); c.uniform1f(p.u.desert, g.s.desert ? 1 : 0); c.uniform1f(p.u.snow, snow); c.uniform1f(p.u.wet, cold ? 0 : rain)
+    send(chunks); c.bindVertexArray(land.vao); c.drawElementsInstanced(c.TRIANGLES, land.count, c.UNSIGNED_SHORT, 0, chunks.n / 4)
+    drawn.tris += land.count / 3 * chunks.n / 4
+    c.enable(c.BLEND); c.blendFunc(c.SRC_ALPHA, c.ONE_MINUS_SRC_ALPHA)
+    // laghi: un solo velo d'acqua sotto il livello del prato; i fossati hanno ciascuno il suo
+    put(waters, at.fx, at.fz, -.12, reach * 3.4, -1, 0, 0, 0)
+    use(P.water); send(waters); c.bindVertexArray(sheet.vao); c.drawElementsInstanced(c.TRIANGLES, sheet.count, c.UNSIGNED_SHORT, 0, waters.n / 8)
+    c.depthMask(false)
+    if (marks.n) { use(P.mark); send(marks); c.bindVertexArray(patch.vao); c.drawElementsInstanced(c.TRIANGLES, patch.count, c.UNSIGNED_SHORT, 0, marks.n / 12) }
+    c.depthMask(true)
+    // le sagome da posare
+    if (hazy.length) {
+      p = use(P.model); c.uniform1f(p.u.snow, 0); c.uniform1f(p.u.cut, 99)
+      for (const [name, x, z, ok] of hazy) {
+        const m = model(name)
+        if (!m) continue
+        const b = batch(); put(b, x, y0(x, z), z, 0, 1, 0, 0, .62)
+        c.uniform4f(p.u.paint, ok ? .5 : .85, ok ? .8 : .22, ok ? .35 : .1, .3)
+        send(b); c.uniform1f(p.u.scale, m.scale); c.bindVertexArray(m.vao); c.drawElementsInstanced(c.TRIANGLES, m.count, m.type, 0, 1)
+      }
+    }
+    if (puffs.n) {
+      c.depthMask(false); c.blendFunc(c.ONE, c.ONE_MINUS_SRC_ALPHA)
+      p = use(P.puff)
+      const s = Math.sin(eye.yaw), k = Math.cos(eye.yaw), cp = Math.cos(eye.pitch), sp = Math.sin(eye.pitch)
+      c.uniform3f(p.u.rightWay, k, 0, -s); c.uniform3f(p.u.upWay, -s * sp, cp, -k * sp)
+      send(puffs); c.bindVertexArray(puff.vao); c.drawElementsInstanced(c.TRIANGLES, puff.count, c.UNSIGNED_SHORT, 0, puffs.n / 12)
+      c.depthMask(true)
+    }
+    c.bindVertexArray(null)
+  }
+
+  // --- scritte e barre, sopra a tutto ---
+  function notes(g: Game, w: number, h: number, dpr: number, selected: Set<number>, t: number, viewer: number, people: ReturnType<typeof folkWalkers>, rain: number, shown: (x: number, z: number, r?: number) => boolean) {
+    const c = pen
+    c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h)
+    c.textAlign = 'center'
+    const bar = (x: number, y: number, f: number) => { c.fillStyle = '#000a'; c.fillRect(x - 13, y - 1, 26, 5); c.fillStyle = f > .5 ? '#7bd14f' : '#e8572c'; c.fillRect(x - 12, y, 24 * Math.max(0, Math.min(1, f)), 3) }
+    for (const b of g.s.buildings) {
+      const top = fullHp(b)
+      if ((b.hp >= top && b.active) || isFlat(b.kind) || b.kind === 'fossato' || (g.foes(viewer, b.owner) && unknown(b.x, b.y)) || !shown(b.x, b.y, 2)) continue
+      const n = (BUILDINGS[b.kind].size - 1) / 2, [x, y] = project(b.x + n, b.y + n, HEIGHT[b.kind] + 12)
+      if (!b.active) { c.fillStyle = '#fff'; c.font = 'bold 14px sans-serif'; c.fillText('z', x, y - 8 - t * 8 % 8); c.fillText('z', x + 8, y - 16 - t * 8 % 8) }
+      if (b.hp < top) bar(x, y, b.hp / top)
+    }
+    for (const s of g.s.sites ?? []) if (s.grip > 0 && !unseen(s.x, s.y) && shown(s.x, s.y)) { const [x, y] = project(s.x + .5, s.y + .5, 66); bar(x, y, s.grip / SIEGE.grip) }
+    for (const u of g.s.units) {
+      const d = UNITS[u.kind], rank = rankOf(u), mine = !g.foes(viewer, u.owner)
+      if (u.hp >= d.hp && !rank && u.rout === undefined && !(mine && (u.hungry || (u.tired ?? 0) > 60 || u.dig))) continue
+      const p = placeOf(g, u)
+      if (!shown(p.x, p.y) || (!mine && (unseen(u.x, u.y) || g.hidden(u, viewer)))) continue
+      const [x, y] = project(p.x, p.y, p.lift + (d.machine ? 60 : d.mounted ? 54 : 42))
+      if (u.hp < d.hp) bar(x, y, u.hp / d.hp)
+      if (u.rout !== undefined) { c.fillStyle = '#f4efe2'; c.font = 'bold 13px sans-serif'; c.fillText('⚐', x, y - 4); continue }
+      if (mine && (u.hungry || (u.tired ?? 0) > 60)) { c.fillStyle = u.hungry ? '#e8572c' : '#e0b23c'; c.beginPath(); c.arc(x + 17, y + 1.5, 3.2, 0, 7); c.fill() }
+      if (mine && u.dig && u.goal === null) bar(x, y - 7, u.dig.t / MINE.time)
+      if (rank) { c.fillStyle = '#ffd75e'; c.font = 'bold 10px sans-serif'; c.fillText('★'.repeat(rank), x, y - 3) }
+    }
+    for (const p of people) if (p.say && shown(p.gx, p.gy) && !unseen(p.gx, p.gy)) {
+      const [x, y] = project(p.gx, p.gy, 50)
+      c.fillStyle = '#f6efdce6'; c.beginPath(); c.ellipse(x, y, 10, 8, 0, 0, 7); c.fill(); c.beginPath(); c.moveTo(x - 3, y + 6); c.lineTo(x + 3, y + 6); c.lineTo(x - 1, y + 12); c.fill()
+      c.fillStyle = '#4a3020'; c.font = 'bold 11px sans-serif'; c.fillText(p.say, x, y + 4)
+    }
+    if (effects.weather) precipitation(c, w, h, t, rain, !!g.s.desert, g.sky.ice)
+    void selected; void FIELD; void height
+  }
+
+  return { draw, lens, form, waiting: () => pending, lost: () => gl.isContextLost() }
+}
+export type Scene = NonNullable<Awaited<ReturnType<typeof createScene>>>

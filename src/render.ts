@@ -14,12 +14,14 @@ import { unknown, unseen } from './fog'
 import { ahead, GATE_TOP, glide, placeOf, TOWER_TOP, WALL_TOP } from './smooth'
 
 import { shape } from './land'
+import { eye, ground } from './tre/eye'
 export { toWorld }
 export interface Camera { x: number; y: number; zoom: number }
 export interface Ghost { kind: BKind; x: number; y: number; ok: boolean; /** Un capo da afferrare. */ end?: boolean }
 
 /** Da pixel dello schermo a coordinate di mappa, con la frazione di casella. */
 export function toMap(cam: Camera, w: number, h: number, sx: number, sy: number): [number, number] {
+  if (eye.on) return ground(sx, sy)
   const wx = (sx - w / 2) / cam.zoom + cam.x, wy = (sy - h / 2) / cam.zoom + cam.y
   return toLand(wx, wy)
 }
@@ -41,7 +43,7 @@ export const HEIGHT: Record<BKind, number> = {
 }
 const UNIT_SCALE = 1.35
 /** I minatori nemici hanno l'aspetto dei genieri. */
-const look = (k: string) => k === 'minatore' ? 'geniere' : k === 'esploratore' ? 'incursore' : k === 'salmeria' ? 'carovana' : k
+export const look = (k: string) => k === 'minatore' ? 'geniere' : k === 'esploratore' ? 'incursore' : k === 'salmeria' ? 'carovana' : k
 const CITIZEN_SCALE = 1.1
 /** Quanti effetti disegnare: lo decide la qualità grafica e il tipo di dispositivo. */
 export const effects = { citizens: true, ambience: true, weather: true }
@@ -51,7 +53,7 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
 /** Parapetto liscio, merli, beccatelli. */
 const GRADES = ['', 'm', 'b']
-function buildingName(b: Building, links: boolean[], way?: { dx: number; dy: number; tower: boolean }) {
+export function buildingName(b: Building, links: boolean[], way?: { dx: number; dy: number; tower: boolean }) {
   const grade = GRADES[b.up ?? 0]
   if (b.kind === 'muro') return 'muro' + links.reduce((m, on, i) => m | (on ? 1 << i : 0), 0) + grade
   if (b.kind === 'porta') return 'porta' + (links[0] || links[2] || !(links[1] || links[3]) ? 0 : 1) + grade
@@ -61,7 +63,7 @@ function buildingName(b: Building, links: boolean[], way?: { dx: number; dy: num
   return b.kind
 }
 /** Verso quale lato sale, e se porta a una torre. */
-const stairName = (way?: { dx: number; dy: number; tower: boolean } | null) => way ? `scala${way.dx > 0 ? 0 : way.dx < 0 ? 1 : way.dy > 0 ? 2 : 3}${way.tower ? 't' : ''}` : 'scala2'
+export const stairName = (way?: { dx: number; dy: number; tower: boolean } | null) => way ? `scala${way.dx > 0 ? 0 : way.dx < 0 ? 1 : way.dy > 0 ? 2 : 3}${way.tower ? 't' : ''}` : 'scala2'
 
 /** Parti animate di un edificio. */
 function decorate(c: C, b: Building, t: number, duo: boolean) {
@@ -97,10 +99,10 @@ function decorate(c: C, b: Building, t: number, duo: boolean) {
 // --- effetti visivi, dedotti dai cambiamenti di stato ---
 interface Track { kind: UKind; x: number; y: number; walk: number; dir: number; /** Verso dove è girato e dove vorrebbe esserlo, in radianti. */ face: number; want: number; idle: number; hp: number; /** Da quanto accusa un colpo. */ hurt: number }
 interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; color: string }
-interface Corpse { kind: string; x: number; y: number; age: number; /** Come cade: in avanti, sulla schiena, sul fianco. */ way: number }
+interface Corpse { kind: string; x: number; y: number; age: number; /** Come cade: in avanti, sulla schiena, sul fianco. */ way: number; /** Dov'era voltato. */ face: number }
 /** Per quanto i caduti restano a terra. */
 const REST = 12
-const corpseOf = (kind: string, x: number, y: number): Corpse => ({ kind, x, y, age: 0, way: has(`${look(kind)}_dead2`) ? Math.floor(Math.random() * 3) : 0 })
+const corpseOf = (kind: string, x: number, y: number, face = Math.random() * 6): Corpse => ({ kind, x, y, age: 0, face, way: has(`${look(kind)}_dead2`) ? Math.floor(Math.random() * 3) : 0 })
 const FALL = [['f0', 'f1', 'dead'], ['f2', 'f3', 'dead1'], ['f4', 'f5', 'dead2']]
 
 let owner: Game | null = null
@@ -154,7 +156,7 @@ function update(g: Game, dt: number) {
     tracks.delete(id)
     if (unseen(p.x, p.y)) continue
     play(UNITS[p.kind].machine ? 'crumble' : 'sword')
-    if (!UNITS[p.kind].machine) corpses.push(corpseOf(p.kind, p.x, p.y))
+    if (!UNITS[p.kind].machine) corpses.push(corpseOf(p.kind, p.x, p.y, p.face))
     burst(p.x, p.y, UNITS[p.kind].machine ? 30 : 8, .9, 30, UNITS[p.kind].machine ? '#8b6238' : '#8c1f18')
   }
   for (const p of g.s.folk ?? []) {
@@ -202,7 +204,17 @@ function update(g: Game, dt: number) {
   corpses = corpses.filter(k => k.age < REST).slice(-90)
 }
 
-const seedOf = (b: Building) => hash(b.x, b.y)
+/** Porta avanti passi, polvere e caduti fino a questo fotogramma. */
+export function advance(g: Game, t: number) {
+  if (owner !== g) { tracks.clear(); known.clear(); particles = []; corpses = []; ruins = []; fallen.clear(); heardShots = new WeakSet(); lastT = 0 }
+  glide(g, performance.now() / 1000)
+  update(g, Math.max(0, Math.min(.1, t - lastT)))
+  owner = g; lastT = t
+}
+/** Quel che c'è in scena oltre alla partita: lo leggono entrambe le viste. */
+export const stage = () => ({ tracks, particles, corpses, ruins, rest: REST })
+
+export const seedOf = (b: Building) => hash(b.x, b.y)
 /** Quanto è sollevato chi sta in quella casella. */
 function liftAt(g: Game, x: number, y: number) {
   const k = g.occ.get(idx(Math.round(x), Math.round(y)))?.kind
@@ -224,12 +236,12 @@ function bubble(c: C, x: number, y: number, text: string) {
 }
 
 /** Da che parte proseguono fossati e ponti vicini. */
-const canal = (g: Game, b: Building) => [[-1, 0], [0, -1], [1, 0], [0, 1]].reduce((m, [dx, dy], i) =>
+export const canal = (g: Game, b: Building) => [[-1, 0], [0, -1], [1, 0], [0, 1]].reduce((m, [dx, dy], i) =>
   m | (['fossato', 'ponte'].includes(g.occ.get(idx(b.x + dx, b.y + dy))?.kind ?? '') ? 1 << i : 0), 0)
 
 /** Quanto è spesso il ghiaccio, da 0 a 1: i fossati gelano e sgelano in qualche secondo. */
 const freezing = new WeakMap<Game, { v: number; t: number; born: number }>()
-function frostOf(g: Game, t: number) {
+export function frostOf(g: Game, t: number) {
   const f = freezing.get(g) ?? { v: 0, t, born: t }
   // aprendo una partita già d'inverno il ghiaccio c'è subito
   const step = t - f.born < 1 ? 1 : Math.max(0, Math.min(.2, t - f.t)) / 6
@@ -398,11 +410,7 @@ function bar(c: C, x: number, y: number, f: number) {
 export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghosts: Ghost[], t: number,
   focus: Building | null = null, viewer = 0) {
   setMap(g.s.size)
-  if (owner !== g) { tracks.clear(); known.clear(); particles = []; corpses = []; ruins = []; fallen.clear(); heardShots = new WeakSet(); lastT = 0 }
-  const dt = Math.max(0, Math.min(.1, t - lastT))
-  glide(g, performance.now() / 1000)
-  update(g, dt)
-  owner = g; lastT = t
+  advance(g, t)
 
   c.setTransform(dpr, 0, 0, dpr, 0, 0)
   c.fillStyle = '#17130f'; c.fillRect(0, 0, w, h)

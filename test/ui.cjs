@@ -41,7 +41,7 @@ async function main() {
       await page.addInitScript(([s, o]) => {
         if (s) localStorage.setItem('regni-di-brace', s)
         if (o) localStorage.setItem('regni-di-brace-opzioni', o)
-      }, [state, options])
+      }, [state, JSON.stringify({ view: '2d', ...JSON.parse(options ?? '{}') })])
       await page.goto(URL)
       return page
     }
@@ -415,10 +415,55 @@ async function main() {
           // su una macchina lenta il pulsante si aggiorna dopo: un altro tocco toglierebbe la scelta
           if (await page.waitForFunction(() => document.querySelector('#placeyes').textContent.includes('('), null, { timeout: 1500 }).then(() => true, () => false)) break
         }
+        assert.ok(!await page.locator('#tutorial.tip').isVisible(), 'il consiglio copre il campo mentre si lavora')
         assert.match(await page.locator('#placeyes').innerText(), /\(1\)/)
         assert.equal(await count('casa'), 2)
         await page.locator('#placeyes').tap(); await page.waitForTimeout(300)
         assert.equal(await count('casa'), 1)
+        return page
+      },
+      'vista 3D: si gira e s’inclina, il clic prende rocca e soldati da ogni lato': async () => {
+        const page = await open({ viewport: { width: 900, height: 600 } }, state, '{"view":"3d","quality":"bassa"}')
+        await press(page, /^Continua/)
+        await page.locator('#compass').waitFor({ timeout: 45000 })
+        const needle = () => page.locator('#needle').evaluate(n => n.style.transform)
+        const popup = page.locator('#popup')
+        await page.keyboard.press(' ')
+        for (const key of ['e', 'e', 'r', 'q']) {
+          const before = await needle()
+          await page.keyboard.press(key); await page.waitForTimeout(900)
+          if (key !== 'r') assert.notEqual(await needle(), before)
+          await page.mouse.click(450, 300)
+          await popup.getByText('Rocca').first().waitFor()
+          await page.keyboard.press('Escape')
+        }
+        await page.locator('#needle').click(); await page.waitForTimeout(900)
+        await page.keyboard.down('s'); await page.waitForTimeout(700); await page.keyboard.up('s'); await page.waitForTimeout(300)
+        await page.mouse.move(5, 90); await page.mouse.down(); await page.mouse.move(740, 420, { steps: 5 }); await page.mouse.up()
+        await page.waitForFunction(() => Number(document.querySelector('#army header b')?.textContent) >= 5)
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/tre.png` })
+        return page
+      },
+      'vista 3D col dito: due dita girano il campo, il muro si traccia dove si tocca': async () => {
+        const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, state, '{"view":"3d","quality":"bassa"}')
+        await page.locator('#card').getByRole('button', { name: /^Continua/ }).tap()
+        await page.locator('#compass').waitFor({ timeout: 45000 })
+        const needle = () => page.locator('#needle').evaluate(n => n.style.transform)
+        const cdp = await page.context().newCDPSession(page)
+        const send = (type, ...pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) })
+        const before = await needle()
+        await send('touchStart', [130, 400]); await send('touchStart', [130, 400], [270, 400])
+        for (let i = 1; i <= 6; i++) await send('touchMove', [130, 400 - i * 12], [270, 400 + i * 12])
+        await send('touchEnd'); await page.waitForTimeout(400)
+        assert.notEqual(await needle(), before)
+        await page.locator('#tabs button').filter({ hasText: 'Castello' }).tap()
+        await page.locator('#rows button').filter({ hasText: 'Muro' }).first().tap()
+        await page.locator('#placing').waitFor()
+        await send('touchStart', [60, 170])
+        for (let i = 1; i <= 8; i++) { await send('touchMove', [60 + i * 20, 170 + i * 2]); await page.waitForTimeout(16) }
+        await send('touchEnd')
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/tre-dito.png` })
+        await page.waitForFunction(() => Number(/×(\d+)/.exec(document.querySelector('#placetext').textContent)?.[1]) > 2)
         return page
       },
       'partite rapide, annulla e replay finale': async () => {

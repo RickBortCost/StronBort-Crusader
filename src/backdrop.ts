@@ -77,9 +77,10 @@ export class Backdrop {
 
 const WIDE = 400, HIGH = 180
 /** Ritrae il castello della partita in corso; va chiamato prima di ridisegnare il campo. */
-export function portrait(c: C, canvas: HTMLCanvasElement, g: Game, me: number, w: number, h: number, t: number): string | null {
+const still = (c: C, canvas: HTMLCanvasElement, g: Game, me: number, w: number, h: number, t: number) => (cam: Camera) => draw(c, g, cam, w, h, canvas.width / w, new Set(), [], t, null, me)
+export function portrait(c: C, canvas: HTMLCanvasElement, g: Game, me: number, w: number, h: number, t: number, paint = still(c, canvas, g, me, w, h, t)): string | null {
   const cut = Math.min(w, h * WIDE / HIGH), zoom = cut / 1150, [x, y] = castle(g, me)
-  draw(c, g, { x, y: y - 20, zoom }, w, h, canvas.width / w, new Set(), [], t, null, me)
+  paint({ x, y: y - 20, zoom })
   const small = document.createElement('canvas'), k = canvas.width / w, tall = cut * HIGH / WIDE
   small.width = WIDE; small.height = HIGH
   const to = small.getContext('2d')

@@ -534,15 +534,29 @@ def figure():
     src, big, out = os.environ['SPRITE_DIR'], os.environ['RENDER_DIR'], os.path.join(ROOT, 'public', 'figure')
     os.makedirs(out, exist_ok=True)
     for k in [*PICK, *MEN]:
-        if k == 'demolisci':
+        if k in ('demolisci', 'merli', 'beccatelli'):
             continue
-        im = Image.open(os.path.join(src, PICK[k] + '.png') if k in PICK else os.path.join(big, k + '.png')).convert('RGBA')
+        im = portrait_of(src, big, k)
         im = trimmed(im)
         z = min(1.5 if k in PICK else 1, 420 / max(im.size))
         im = im.resize((max(1, round(im.width * z)), max(1, round(im.height * z))), Image.LANCZOS)
         ImageEnhance.Brightness(im).enhance(1.1).save(os.path.join(out, k + '.webp'), quality=84, method=6)
     for k in LORDS:
         Image.open(os.path.join(big, f'signore-{k}.png')).save(os.path.join(out, f'signore-{k}.webp'), quality=86, method=6)
+
+def portrait_of(src, big, k):
+    """L'immagine resa di un edificio o di un soldato; delle mura un tratto di tre caselle."""
+    from PIL import Image
+    load = lambda n: Image.open(n + '.png').convert('RGBA')
+    if k not in PICK:
+        return load(os.path.join(big, k))
+    if k not in ('muro', 'merli', 'beccatelli'):
+        return load(os.path.join(src, PICK[k]))
+    row = [load(os.path.join(src, f'muro{m}{PICK[k][4:]}')) for m in (4, 5, 1)]
+    out = Image.new('RGBA', (row[0].width + 192, row[0].height + 96))      # una casella: 96 px a destra, 48 in basso
+    for i, im in enumerate(row):
+        out.alpha_composite(im, (96 * i, 48 * i))
+    return out
 
 def trimmed(im):
     """Via l'ombra a terra, nera e trasparente: ritagliata sembrerebbe una macchia."""
@@ -555,7 +569,7 @@ def trimmed(im):
     return im.crop(im.getchannel('A').point(lambda v: 255 if v > 225 else 0).getbbox())
 
 PICK = {k: k for k in 'rocca casa boscaiolo cava orto caserma officina campo taverna cappella giardino gogna prigione granaio fattoria mulino forno miniera arcaio lanciaio fabbro mercato torre pali trappola braciere stendardo tenda'.split()}
-PICK |= {'muro': 'muro10', 'porta': 'porta0', 'fossato': 'fossato0', 'ponte': 'ponte10', 'pece': 'fossato0', 'palizzata': 'palizzata5', 'demolisci': 'macerie0'}
+PICK |= {'muro': 'muro', 'porta': 'porta0', 'merli': 'murom', 'beccatelli': 'murob', 'fossato': 'fossato0', 'ponte': 'ponte10', 'pece': 'fossato0', 'palizzata': 'palizzata5', 'demolisci': 'macerie0'}
 
 def miniature():
     """Un foglio con edifici e truppe, senza l'ombra, per i pulsanti."""
@@ -564,7 +578,7 @@ def miniature():
     names = [*PICK, *MEN]
     sheet = Image.new('RGBA', (wide * cell, math.ceil(len(names) / wide) * cell))
     for i, k in enumerate(names):
-        im = trimmed(Image.open(os.path.join(src, PICK[k] + '.png') if k in PICK else os.path.join(big, k + '.png')).convert('RGBA'))
+        im = trimmed(portrait_of(src, big, k))
         if k == 'pece':
             im = Image.merge('RGBA', (*ImageEnhance.Brightness(im.convert('L').convert('RGB')).enhance(.45).split(), im.getchannel('A')))
         k_ = (cell - 6) / max(im.size)

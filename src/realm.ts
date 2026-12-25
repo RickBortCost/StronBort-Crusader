@@ -1,5 +1,5 @@
-import { PRESSED, STONY, WEARY, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
-import { idx, inside } from './path'
+import { THAW, WORKS, PRESSED, STONY, WEARY, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
+import { DIRS, idx, inside } from './path'
 import { decode } from './maps'
 import { chooseSites } from './world'
 import { decodePlan } from './plan'
@@ -7,7 +7,7 @@ import { SKILL, SkillId, skilled } from './skills'
 import { Sky, reliefOf, skyOf } from './climate'
 import type { QuickState } from './quick'
 import { castle } from './castle'
-import { Rules, Terrain, Building, Bot, KEEPS, Mode, Player, RAIDERS, State, layout, keepsOf, onGrid, corner, enlarge, makeTerrain } from './state'
+import { fullHp, Rules, Terrain, Building, Bot, KEEPS, Mode, Player, RAIDERS, State, layout, keepsOf, onGrid, corner, enlarge, makeTerrain } from './state'
 
 export interface Options {
   lord?: LordId; lords?: LordId[]
@@ -253,7 +253,7 @@ export class Realm {
 
   /** Costruzione con ripensamento: per qualche secondo si può annullare. */
   raiseBy(gesture: number, kind: BKind, x: number, y: number, p: number) {
-    const me = this.s.players[p], walls = this.swapped(kind, x, y, p).map(w => ({ id: w.id, x: w.x, y: w.y, hp: w.hp }))
+    const me = this.s.players[p], walls = this.swapped(kind, x, y, p).map(w => ({ id: w.id, x: w.x, y: w.y, hp: w.hp, up: w.up }))
     const before = { ...me.res }
     if (!this.build(kind, x, y, p)) return false
     const cost: Cost = {}
@@ -274,10 +274,10 @@ export class Realm {
     if (!list.length) return 'Niente da annullare'
     for (const r of list) {
       const b = this.s.buildings.find(b => b.id === r.id)!
-      if (b.hp < BUILDINGS[b.kind].hp || b.ballista || b.oil || b.rocks) continue
+      if (b.hp < fullHp(b) || b.up || b.ballista || b.oil || b.rocks) continue
       this.s.buildings = this.s.buildings.filter(o => o !== b)
       for (const [k, n] of Object.entries(r.cost)) me.res[k as Res] += n
-      for (const w of r.walls ?? []) { this.add('muro', w.x, w.y, p); Object.assign(this.s.buildings[this.s.buildings.length - 1], { id: w.id, hp: w.hp }) }
+      for (const w of r.walls ?? []) { this.add('muro', w.x, w.y, p); Object.assign(this.s.buildings[this.s.buildings.length - 1], { id: w.id, hp: w.hp, up: w.up }) }
     }
     me.recent = me.recent!.filter(r => !list.includes(r) && r.until > this.s.time)
     if (!me.recent.length) delete me.recent
@@ -327,7 +327,7 @@ export class Realm {
     const old = this.swapped(kind, x, y, p)
     if (old.length) {
       // le pietre del muro si riusano; chi c'era sopra resta dov'è
-      for (const w of old) for (const [r, n] of Object.entries(BUILDINGS[w.kind].cost)) this.s.players[p].res[r as Res] += n * w.hp / BUILDINGS[w.kind].hp
+      for (const w of old) for (const [r, n] of Object.entries(BUILDINGS[w.kind].cost)) this.s.players[p].res[r as Res] += n * w.hp / fullHp(w)
       this.s.buildings = this.s.buildings.filter(b => !old.includes(b))
     }
     this.add(kind, x, y, p)
@@ -426,7 +426,7 @@ export class Realm {
 
   /** Costo per rimettere a nuovo: metà del costo, in proporzione al danno. */
   repairCost(b: Building): Cost {
-    const missing = 1 - b.hp / BUILDINGS[b.kind].hp
+    const missing = 1 - b.hp / fullHp(b)
     const base = b.kind === 'rocca' ? { pietra: 200, legno: 100 } : BUILDINGS[b.kind].cost
     const cheap = (skilled(this.s.players[b.owner], 'capomastro') ? SKILL.repair : 1) * (this.s.players[b.owner]?.doctrine === 'fortezza' ? .7 : 1)
     return Object.fromEntries(Object.entries(base).map(([r, n]) => [r, Math.ceil(n * missing / 2 * cheap)]))
@@ -446,7 +446,7 @@ export class Realm {
     const b = this.occ.get(idx(x, y))
     if (this.s.over) return 'Partita finita'
     if (!b || b.owner !== p) return 'Niente da riparare'
-    if (b.hp >= BUILDINGS[b.kind].hp && !b.fire) return 'È integro'
+    if (b.hp >= fullHp(b) && !b.fire) return 'È integro'
     if (this.s.units.some(u => this.hostile(p, u.owner) && Math.hypot(u.x - b.x, u.y - b.y) < (this.sky.dark > .4 ? 3 : 6))) return 'Nemici troppo vicini'
     if (!b.fire && this.pressed(x, y, p)) return 'Nemici troppo vicini'
     if (!this.canAfford(this.repairCost(b), p)) return 'Risorse insufficienti'
@@ -458,8 +458,92 @@ export class Realm {
     if (err) return err
     const b = this.occ.get(idx(x, y))!
     this.pay(this.repairCost(b), p)
-    b.hp = BUILDINGS[b.kind].hp
+    b.hp = fullHp(b)
     delete b.fire
+    return null
+  }
+
+  /** Il giro di mura a cui appartiene un pezzo: muri, porte e torri che si toccano, dal più vicino. */
+  circuit(b: Building): Building[] {
+    const out = [b], met = new Set(out)
+    for (let n = 0; n < out.length; n++) {
+      const w = out[n], size = BUILDINGS[w.kind].size
+      for (let j = -1; j <= size; j++) for (let i = -1; i <= size; i++) {
+        const o = inside(w.x + i, w.y + j) ? this.occ.get(idx(w.x + i, w.y + j)) : undefined
+        if (o && !met.has(o) && o.owner === b.owner && WORKS[o.kind]) { met.add(o); out.push(o) }
+      }
+    }
+    return out
+  }
+
+  /** Che cosa si può aggiungere a un pezzo, o a tutto il giro cominciando dai pezzi rimasti indietro. */
+  worksFor(b: Building, all = false): { name: string; list: Building[]; cost: Cost } | null {
+    if (!WORKS[b.kind]) return null
+    const ring = all ? this.circuit(b) : [b], level = Math.min(...ring.map(w => w.up ?? 0))
+    const list = ring.filter(w => (w.up ?? 0) === level), next = WORKS[b.kind]![level]
+    if (!next) return null
+    const cost: Cost = {}
+    for (const w of list) for (const [r, n] of Object.entries(WORKS[w.kind]![level].cost) as [Res, number][]) cost[r] = (cost[r] ?? 0) + n
+    return { name: next.name, list, cost }
+  }
+
+  improveError(x: number, y: number, p = 0, all = false): string | null {
+    const b = this.occ.get(idx(x, y))
+    if (this.s.over) return 'Partita finita'
+    if (!b || b.owner !== p || !WORKS[b.kind]) return 'Serve un tuo muro, una porta o una torre'
+    const works = this.worksFor(b, all)
+    if (!works) return 'Già al massimo'
+    // con tutto il giro si arriva fin dove bastano le scorte
+    if (!works.list.some(w => this.canAfford(WORKS[w.kind]![w.up ?? 0].cost, p) && !this.pressed(w.x, w.y, p)))
+      return works.list.every(w => this.pressed(w.x, w.y, p)) ? 'Nemici troppo vicini' : 'Risorse insufficienti'
+    return null
+  }
+
+  improve(x: number, y: number, p = 0, all = false): string | null {
+    const err = this.improveError(x, y, p, all)
+    if (err) return err
+    for (const w of this.worksFor(this.occ.get(idx(x, y))!, all)!.list) {
+      const { cost } = WORKS[w.kind]![w.up ?? 0]
+      if (!this.canAfford(cost, p) || this.pressed(w.x, w.y, p)) continue
+      this.pay(cost, p)
+      // il danno resta quello che era
+      const before = fullHp(w)
+      w.up = (w.up ?? 0) + 1
+      w.hp += fullHp(w) - before
+    }
+    this.enemyField = null
+    return null
+  }
+
+  /** Il canale a cui appartiene una casella di fossato, senza quelle su cui c'è qualcuno. */
+  private canalOf(b: Building) {
+    const out = [b], met = new Set(out)
+    for (let n = 0; n < out.length; n++) for (const [dx, dy] of DIRS.slice(0, 4)) {
+      const o = inside(out[n].x + dx, out[n].y + dy) ? this.occ.get(idx(out[n].x + dx, out[n].y + dy)) : undefined
+      if (o && !met.has(o) && o.owner === b.owner && (o.kind === 'fossato' || o.kind === 'ponte')) { met.add(o); out.push(o) }
+    }
+    const busy = new Set(this.s.units.map(u => u.tile))
+    return out.filter(o => o.kind === 'fossato' && !busy.has(idx(o.x, o.y)) && (o.thaw ?? 0) <= this.s.time)
+  }
+  thawing(b: Building): Cost { return { legno: this.canalOf(b).length * THAW.cost } }
+  thawError(x: number, y: number, p = 0): string | null {
+    const b = this.occ.get(idx(x, y))
+    if (this.s.over) return 'Partita finita'
+    if (!b || b.kind !== 'fossato' || b.owner !== p) return 'Serve un tuo fossato'
+    if (!this.sky.ice) return 'Non è gelato'
+    if (!this.canalOf(b).length) return 'Già rotto'
+    if (this.pressed(x, y, p)) return 'Nemici troppo vicini'
+    if (!this.canAfford(this.thawing(b), p)) return 'Risorse insufficienti'
+    return null
+  }
+  /** Rompe il ghiaccio di tutto il canale: per un po' torna a fermare il nemico. */
+  thaw(x: number, y: number, p = 0): string | null {
+    const err = this.thawError(x, y, p)
+    if (err) return err
+    const b = this.occ.get(idx(x, y))!
+    this.pay(this.thawing(b), p)
+    for (const o of this.canalOf(b)) o.thaw = this.s.time + THAW.time
+    this.enemyField = null
     return null
   }
 

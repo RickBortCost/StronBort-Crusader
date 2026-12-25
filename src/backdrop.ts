@@ -1,10 +1,10 @@
 /** Dietro al menu: il castello dell'ultima partita, in pace. E la sua miniatura per "Continua". */
-import { BKind } from './data'
+import { BKind, WORKS } from './data'
 import { C, toWorld } from './draw'
 import { Game } from './game'
 import { Camera, draw } from './render'
 import { safe } from './saves'
-import { keepsOf, State } from './state'
+import { fullHp, keepsOf, State } from './state'
 
 /** Una copia del regno senza nemici, ordini né fuochi: la partita vera non si tocca. */
 function peaceful(last: Game | null): Game {
@@ -34,6 +34,7 @@ function village(): Game {
     if (!g.command(0, { k: 'build', kind, x, y })) { turn += 3; break }
   }
   mine.pop = 40
+  for (const b of g.s.buildings) if (WORKS[b.kind]) { b.up = b.kind === 'muro' ? 1 : 2; b.hp = fullHp(b) }
   for (const kind of ['spadaccino', 'arciere', 'arciere', 'picchiere', 'lanciere', 'cavaliere', 'arciere', 'picchiere'] as const) { wealth(); g.command(0, { k: 'recruit', kind }) }
   return g
 }

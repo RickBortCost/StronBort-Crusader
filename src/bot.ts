@@ -1,6 +1,7 @@
 /** L'avversario comandato dal computer: usa gli stessi comandi di un giocatore. */
-import { BUILDINGS, EASE, LORDS, MAP, SIEGE, UNITS, BKind, UKind } from './data'
+import { BUILDINGS, EASE, LORDS, MAP, SIEGE, UNITS, WORKS, BKind, UKind } from './data'
 import type { Bot, Building, Game } from './game'
+import { fullHp } from './state'
 import type { Spot, Unit } from './state'
 import { decodePlan } from './plan'
 import { callRelief, follow, LOBS, mine, rocksError, stack, sendSpy } from './tactics'
@@ -228,7 +229,12 @@ export function think(g: Game, bot: Bot, dt: number) {
         if (dug < 2 && level.walls !== 'nessuno' && g.build('fossato', keep.x + 1 + front * 14, keep.y + 1 + side, p)) dug++
     for (const gate of own) if (gate.kind === 'porta') g.boil(gate.x, gate.y, p)
   }
-  for (const b of own) if (b.hp < BUILDINGS[b.kind].hp * .6 || b.fire) g.repair(Math.floor(b.x), Math.floor(b.y), p)
+  for (const b of own) if (b.hp < fullHp(b) * .6 || b.fire) g.repair(Math.floor(b.x), Math.floor(b.y), p)
+  // con la pietra che avanza si abbelliscono e si rinforzano le mura, a partire dalle porte
+  if (s.rules?.tactics && wallet.pietra > 160) {
+    const next = own.filter(b => WORKS[b.kind] && (b.up ?? 0) < 2).sort((a, b) => (a.up ?? 0) - (b.up ?? 0) || +(b.kind === 'porta') - +(a.kind === 'porta'))[0]
+    if (next) g.improve(next.x, next.y, p)
+  }
 
   if (keep.hp < BUILDINGS.rocca.hp / 2 && bot.said !== 'losing') g.say(bot, 'losing')
   // chiuso in trappola e con uomini abbastanza, prova a rompere il cerchio

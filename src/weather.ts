@@ -1,6 +1,7 @@
 /** Giorno e notte, pioggia, neve e tempeste di sabbia sopra la scena. Quando arrivano lo dice climate.ts. */
 import { BUILDINGS, BKind } from './data'
 import type { Building, Game } from './game'
+import { fullHp } from './state'
 import { C, ellipse, hash, line, toWorld } from './draw'
 
 export { darkness, storm } from './climate'
@@ -17,12 +18,12 @@ function lamps(g: Game, t: number, visible: (x: number, y: number) => boolean): 
     out.push({ x, y, r: r * (1 + Math.sin(t * 7 + seed) * .035 + Math.sin(t * 13 + seed * 3) * .02), force })
   for (const b of g.s.buildings) {
     const torch = torchOn(b)
-    if (!(LIT[b.kind] || torch || b.fire || b.burn !== undefined || b.hp < BUILDINGS[b.kind].hp * .4) || !visible(b.x, b.y)) continue
+    if (!(LIT[b.kind] || torch || b.fire || b.burn !== undefined || b.hp < fullHp(b) * .4) || !visible(b.x, b.y)) continue
     const n = BUILDINGS[b.kind].size, [x, y] = toWorld(b.x + (n - 1) / 2 + .3, b.y + (n - 1) / 2 + .3)
     if (LIT[b.kind]) add(x, y - 10, LIT[b.kind]!, b.kind === 'braciere' ? 1 : .8, b.id)
-    if (torch) add(x, y - 34, 92, .8, b.id)
+    if (torch) add(x, y - 44, 96, .8, b.id)
     // gli incendi rischiarano tutto intorno
-    if (b.fire || b.burn !== undefined || (b.hp < BUILDINGS[b.kind].hp * .4 && !['fossato', 'ponte', 'pece'].includes(b.kind))) add(x, y - 20, 130 + 70 * n, 1, b.id + .5)
+    if (b.fire || b.burn !== undefined || (b.hp < fullHp(b) * .4 && !['fossato', 'ponte', 'pece'].includes(b.kind))) add(x, y - 20, 130 + 70 * n, 1, b.id + .5)
   }
   for (const w of g.s.sites ?? []) if (visible(w.x, w.y)) { const [x, y] = toWorld(w.x + .5, w.y + .5); add(x, y - 10, 100, .7, w.x) }
   return out

@@ -8,15 +8,15 @@ import bpy
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import render_sprites as rs
+import edifici as ed
 
 RAYS = 28
 INFO = {}                          # materiale -> tinta, lastra, ripetizioni, contrasto…
 SHEETS = ['liscio']                # lastre: la prima è bianca, per i materiali senza scansione
 CUTOUT = set()
 
-# --- modelli leggeri: niente smussi, poche facce tonde ---
-_box, _prim, _mat = rs.box, rs.prim, rs.mat
-rs.box = lambda x, y, z, sx, sy, sz, m, rot=(0, 0, 0), bevel=0: _box(x, y, z, sx, sy, sz, m, rot, 0)
+# --- modelli leggeri: poche facce tonde ---
+_prim, _mat = rs.prim, rs.mat
 def prim(kind, m, loc, scale=(1, 1, 1), rot=(0, 0, 0), smooth=True, **kw):
     if kind == 'uv_sphere':
         kw.update(segments=8, ring_count=5)
@@ -24,6 +24,7 @@ def prim(kind, m, loc, scale=(1, 1, 1), rot=(0, 0, 0), smooth=True, **kw):
         kw['vertices'] = 6 if max(scale[:2]) < .06 else min(kw['vertices'], 12)
     if kind == 'ico_sphere':
         kw['subdivisions'] = 1
+    loc, scale = (*loc[:2], loc[2] * ed.TALL), scale
     return _prim(kind, m, loc, scale, rot, smooth, **kw)
 rs.prim = prim
 def mat(name, color, *a, **kw):
@@ -66,12 +67,15 @@ def scanned(m):
             INFO[m.name] = {'sheet': 0, 'repeat': 1, 'contrast': 0, 'tint': list(c)[:3], 'metal': 0, 'emit': False, 'worn': False, 'turn': None}
     return INFO[m.name]
 IMAGES = {}
+ed.sheet, ed.info = sheet, lambda m: INFO.get(m.name) or scanned(m)
+ed.apply()
 
 def gather(limit):
     """Tutti i triangoli del modello: posizione, normale, uv, lastra, tinta."""
     bpy.context.view_layer.update()
     dg = bpy.context.evaluated_depsgraph_get()
-    P, N, T, L, C = [], [], [], [], []
+    P, N, T, L, C = ([a[i] for a in ed.SOUP] for i in range(5))
+    ed.SOUP.clear()
     for o in rs.OBJS:
         if o.type != 'MESH' or not len(o.data.polygons): continue
         if limit and len(o.data.polygons) > limit and o.data.name not in SCANS:
@@ -101,7 +105,7 @@ def gather(limit):
             m = slots[min(k, len(slots) - 1)]
             i = INFO.get(m.name) or scanned(m)
             at = np.repeat(mi == k, 3)
-            # sei bit per la lastra, uno per il metallo, sette per il contrasto, l'ultimo per le immagini vere
+            # sei bit per la lastra, uno per le lastre a colori (edifici.py), uno per il metallo, sette per il contrasto, l'ultimo per le immagini vere
             layer[at] = i['sheet'] | (32768 if i.get('uv') else (128 if i['metal'] else 0) | int(min(1.2, i['contrast']) * 100) << 8)
             tint[at] = (*i['tint'], 1)
             if i.get('uv') and uv is not None:
@@ -228,10 +232,21 @@ def save(out, name, base, alpha):
     if not base.colorspace_settings.name.startswith('sRGB') : pass
     Image.fromarray((np.clip(c, 0, 1) * 255).astype('u1')).save(path)
 
+# quanto si alzano i modelli rimasti com'erano: le porte devono far passare un uomo
+HIGHER = {n: 1.55 for n in ('caserma', 'officina', 'taverna', 'cappella', 'arcaio', 'lanciaio', 'fabbro', 'forno', 'prigione', 'granaio', 'boscaiolo', 'villaggio', 'dogana', 'miniera', 'scavo', 'mercato', 'cava', 'gogna')} | {'fattoria': 1.0, 'tenda': 1.3}
+
 def export(name, build, out, limit=0):
     rs.LIVE, rs.STATIC = False, True
+    whole = name.removesuffix('Rotto')
+    random.seed(sum(map(ord, whole))); ed.TALL = HIGHER.get(whole, 1.0)
     build()
-    P, N, T, L, C = gather(limit)
+    parts = gather(limit)
+    if name != whole:
+        ed.ruin(rs.RUINED[whole][0], rs.RUINED[whole][1] * (1.5 if whole in HIGHER or whole in ('casa', 'casa1', 'casa2', 'rocca', 'mulino') else 1), parts)
+        for o in rs.OBJS: bpy.data.objects.remove(o)
+        rs.OBJS.clear()
+        parts = gather(limit)
+    P, N, T, L, C = parts
     sky = ambient(P, N)
     seen = np.repeat(sky.reshape(-1, 3).max(1) > .02, 3)
     down = np.repeat((P.reshape(-1, 3, 3)[:, :, 2].max(1) < .003) & (N.reshape(-1, 3, 3)[:, 0, 2] < -.5), 3)
@@ -248,6 +263,11 @@ if __name__ == '__main__':
     os.makedirs(out, exist_ok=True)
     rs.setup()
     jobs = {j[0]: j[5] for j in rs.jobs()}
+    for i in (1, 2):                                   # altri disegni della casa, scelti dal gioco secondo il posto
+        jobs[f'casa{i}'] = jobs[f'casa{i}Rotto'] = lambda i=i: ed.m_casa(i); rs.RUINED[f'casa{i}'] = rs.RUINED['casa']
+    for k in (5, 10):                                  # e tratti di muro che non si ripetono
+        for q in rs.GRADES:
+            for i in (1, 2): jobs[f'muro{k}{q}v{i}'] = jobs[f'muro{k}{q}']
     for n in names:
         if n.startswith('--'): continue
         if os.path.exists(os.path.join(out, n + '.bin')) and '--rifai' not in sys.argv: continue

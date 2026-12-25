@@ -1675,7 +1675,7 @@ canvas.onpointermove = e => {
   const p = pointers.get(e.pointerId)
   if (e.pointerType !== 'mouse') hover = null
   else if (tool) hover = mapAt(e)
-  else canvas.style.cursor = unitAt(e) || buildingAt(e) ? 'pointer' : 'default'
+  else { const o = unitAt(e) || buildingAt(e); canvas.style.cursor = o ? 'pointer' : 'default'; if (scene) scene.lens.over = o ? o.id : 0 }
   if (!p) return
   if (ringOpen()) return ringSlide(e.clientX, e.clientY)
   const before = [...pointers.values()].map(q => ({ x: q.x, y: q.y }))

@@ -9,7 +9,10 @@ PHOTO = os.environ['PHOTO_DIR']
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'public', '3d')
 SIDE = 1024
 # lastra -> (scansione, colore medio)
-SOIL = {'erba': ('grass_ground', (74, 76, 45)), 'secca': ('withered_grass', (112, 97, 70)), 'bosco': ('mud_forest', (72, 60, 45)), 'roccia': ('rocks_ground_02', (104, 98, 88)), 'sabbia': ('sand_01', (148, 126, 96))}
+SOIL = {'erba': ('grass_ground', (74, 76, 45)), 'secca': ('withered_grass', (112, 97, 70)), 'bosco': ('mud_forest', (72, 60, 45)), 'roccia': ('rocks_ground_02', (104, 98, 88)), 'sabbia': ('sand_01', (148, 126, 96)), 'fango': ('brown_mud_02', (92, 78, 60))}
+
+# quanto colore resta alle scansioni di muri e tetti
+COLOUR = {'medieval_blocks_05': .42, 'reed_roof_04': .55, 'castle_wall_slates': .62, 'roof_07': .72, 'stone_wall': .7, 'plaster_stone_wall_02': .7}
 
 def find(name, *kinds):
     d = os.path.join(PHOTO, name)
@@ -24,8 +27,8 @@ def grey(path):
 
 def keep(im, name, quality):
     """In due misure: quella piccola è per i telefoni."""
-    im.save(os.path.join(OUT, name + '.webp'), quality=quality, method=5, exact=True)
-    im.resize((SIDE // 2, SIDE // 2), Image.LANCZOS).save(os.path.join(OUT, name + '-lo.webp'), quality=quality - 4, method=5, exact=True)
+    im.save(os.path.join(OUT, name + '.webp'), quality=quality, alpha_quality=60, method=5, exact=True)
+    im.resize((SIDE // 2, SIDE // 2), Image.LANCZOS).save(os.path.join(OUT, name + '-lo.webp'), quality=quality - 4, alpha_quality=60, method=5, exact=True)
 
 def main():
     models, men = sys.argv[1:3]
@@ -64,6 +67,13 @@ def main():
         elif s.startswith(('img:', 'albero:')):
             im = Image.open(os.path.join(models, s.replace(':', '_').replace('/', '_') + '.png')).convert('RGBA').resize((SIDE, SIDE), Image.LANCZOS)
             cut = im.getextrema()[3][0] < 250
+        elif s.startswith('colore:'):                  # colori veri; il rilievo sta nella trasparenza
+            source = s[7:]
+            im = Image.open(find(source, 'diff', 'col')).convert('RGB').resize((SIDE, SIDE), Image.LANCZOS)
+            g = np.asarray(Image.open(find(source, 'disp', 'height')).convert('L').resize((SIDE, SIDE), Image.LANCZOS)).astype('f')
+            lo, hi = np.percentile(g, (2, 98)); g = np.clip((g - lo) / max(1, hi - lo), 0, 1)
+            im = Image.blend(im.convert('L').convert('RGB'), im, COLOUR.get(source, .85))
+            im.putalpha(Image.fromarray((70 + g * 185).astype('u1')))
         else:
             d, h = find(s, 'diff', 'col'), find(s, 'disp', 'height')
             g = grey(d); im = Image.fromarray(np.stack([g, grey(h or d), g], 2))

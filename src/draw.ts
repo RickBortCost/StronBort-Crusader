@@ -1,5 +1,5 @@
 /** Geometria isometrica e primitive 2D. */
-import { MAP } from './data'
+import { MAP, onMap } from './data'
 
 export const TW = 64, TH = 32
 /** La cima più alta, in pixel del mondo. */
@@ -10,6 +10,8 @@ export type P = [number, number]
 /** Quote del terreno in pixel del mondo, al centro di ogni casella: le mette land.ts, solo per gli occhi. */
 let land: Float32Array | null = null
 export const setLand = (field: Float32Array | null) => { land = field }
+// quote di un'altra misura non valgono più: chi legge prima del prossimo fotogramma trova il piano, non un numero impossibile
+onMap(() => { land = null })
 export const hasLand = () => land !== null
 /** Quota in un punto della mappa, sfumata tra una casella e l'altra. */
 export function rise(x: number, y: number) {

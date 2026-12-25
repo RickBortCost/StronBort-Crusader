@@ -47,6 +47,8 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Partite rapide:** tenere il guado, scortare una carovana, abbattere il signore nemico in dieci minuti, reggere in un castello già in piedi. **Sfida della settimana:** mappa, castello e caso uguali per tutti; i tempi si confrontano con un codice, senza server.
 
+**Mappa:** le partite libere e in rete usano 256 × 256 caselle; *Gioca → Dimensioni* offre anche quella da 128.
+
 **Conquista a mappa:** il proprio signore guadagna esperienza e sceglie una dote per livello.
 
 **Comodità:** porte e torri si mettono sopra i muri; ogni costruzione si annulla per dodici secondi (Ctrl+Z); *Accerchia* dispone gli uomini in cerchio; a fine partita mappa animata e grafici; *Opzioni → Altro dispositivo* porta i progressi altrove con un codice o un file.

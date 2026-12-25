@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { BIG, MAP, setMap, SMALL } from '../src/data'
 import { height } from '../src/climate'
 import { Game, KEEPS, layout } from '../src/game'
+import { setLand, toLand, toWorld } from '../src/draw'
 import { decode, encode, isMap, PRESETS, presetTerrain, sideOf } from '../src/maps'
 import { idx } from '../src/path'
 import { makeTerrain } from '../src/state'
@@ -48,6 +49,11 @@ describe('mappa grande', () => {
     setMap()
     expect(sideOf(encode(presetTerrain('lago', 'conquista', false)))).toBe(SMALL)
     for (const bad of ['', '...', '99999.', '65535.', 7, 'x'.repeat(16384)]) expect(isMap(bad)).toBe(false)
+  })
+  it('cambiando misura le quote vecchie non portano la vista fuori dal mondo', () => {
+    setMap(SMALL); setLand(new Float32Array(SMALL * SMALL)); setMap(BIG)
+    expect(toWorld(200, 200).every(Number.isFinite)).toBe(true)
+    expect(toLand(0, 200 * 32).every(Number.isFinite)).toBe(true)
   })
   it('luoghi contesi al centro e uno vicino a ogni regno', () => {
     const g = big('conquista', { rules: { world: true } }), s = g.s.sites!

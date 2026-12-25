@@ -171,7 +171,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   sell(g, p, own)
   // le mura salgono quando c'è già la caserma, poche pietre alla volta
   // a guerra logora non c'è più chi muri
-  if (count('caserma') && g.random() >= g.worn() * .93) {
+  if (count('caserma') && g.worn() < 1 && g.random() >= g.worn() * .93) {
     let laid = 0
     for (const w of walls) {
       if (laid >= 3) break

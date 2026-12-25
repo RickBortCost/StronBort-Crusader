@@ -31,11 +31,26 @@ export function forgetSheets(idle = 60_000): HTMLImageElement[] {
   return gone
 }
 export const sheetsInMemory = () => sheets.size
-/** Con calma, a gioco avviato, il resto finisce nella cache: serve per giocare senza rete. */
+/** Fogli chiesti dal disegno e non ancora arrivati. */
+export const waiting = () => { let n = 0; for (const img of sheets.values()) if (!img.complete) n++; return n }
+let ready = 0
+/** Immagini pronte sul totale; vuoto prima di cominciare o quando si risparmiano dati. */
+export const loaded = () => ({ done: ready, total: COUNT })
+let started = false
+/** Mentre si guarda il menu il resto arriva in sottofondo, tre fogli per volta. */
 export async function fetchSheets() {
   const saving = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
-  if (saving || !navigator.serviceWorker?.controller) return
-  for (let i = 0; i < COUNT; i++) if (!sheets.has(i)) try { await (await fetch(url(i))).arrayBuffer() } catch { return }
+  if (started || saving) return
+  started = true
+  let next = 0
+  const work = async () => {
+    while (next < COUNT) {
+      const i = next++, img = sheets.get(i)
+      try { if (!(img?.complete && img.naturalWidth)) await (await fetch(url(i))).arrayBuffer() } catch { /* senza rete: ci riprova il disegno */ }
+      ready++
+    }
+  }
+  await Promise.all([work(), work(), work()])
 }
 
 /** Se lo sprite esiste nell'atlante. */

@@ -451,13 +451,13 @@ def fregio():
     bpy.context.scene.render.filepath = os.path.join(OUT, 'fregio.png')
     bpy.ops.render.render(write_still=True)
 
-MEN = 'arciere balestriere lanciere picchiere spadaccino cavaliere balista catapulta trabucco geniere scalatore predone fromboliere incursore bruto ariete torreassedio mangano signore pavese medico arcierecavallo sabotatore'.split()
+MEN = 'arciere balestriere lanciere picchiere spadaccino cavaliere balista catapulta trabucco geniere scalatore predone fromboliere incursore bruto ariete torreassedio mangano signore pavese medico arcierecavallo sabotatore carovana'.split()
 
 def ritratti():
     """Le truppe in grande, dagli stessi modelli del gioco: a schermo sono troppo piccole per ingrandirle. SHARD=0/2 divide il lavoro."""
     import render_sprites as rs
     part, parts = map(int, os.environ.get('SHARD', '0/1').split('/'))
-    todo, q = {j[0]: j for j in rs.jobs()}, 1.8
+    todo, q = {j[0]: j for j in rs.jobs()}, float(os.environ.get('GRANDE', 1.8))
     rs.setup()
     rs.LIVE, rs.STATIC = True, False
     rs.bpy.data.objects['ground'].hide_render = True      # niente ombra a terra
@@ -475,23 +475,96 @@ def ritratti():
         rs.clear()
         print('RITRATTO', k, flush=True)
 
+LORDS = {  # tunica, corporatura, pelle, capelli, barba, elmo, mantello, pelliccia
+    'fango': ((104, 82, 48), 'bruto', 'middleage_caucasian_male', ('long01', 'br'), 'br', 'cuoio', (62, 48, 32), (92, 70, 48)),
+    'ferro': ((120, 128, 140), 'donna', 'young_caucasian_female', ('braid01', 'bl'), None, 'corona', (58, 74, 104), None),
+    'corvo': ((26, 26, 32), 'uomo', 'young_caucasian_male', ('short04', 'bk'), 'bk', None, (20, 20, 26), (24, 22, 24)),
+    'visir': ((176, 150, 96), 'uomo', 'middleage_asian_male', None, 'gr', None, (110, 34, 40), None),
+}
+
+def signori():
+    """I quattro signori a mezzo busto, per le carte di scelta. LORD=nome ne fa uno solo."""
+    import numpy as np
+    import persone as P
+    import render_sprites as rs
+    P.rs, bpy, Vector = rs, rs.bpy, rs.Vector
+    who = os.environ['LORD']
+    dye, body, tone, hair, beard, helm, mantle, pelt = LORDS[who]
+    P.OUTFIT['signore'] = (dye, body, tone, hair, beard)
+    cloth, helmet, collar = P.cloth, P.helmet, P.fur_collar
+    P.cloth = lambda name, c: cloth(name, mantle if name == 'mantosignore' else (206, 194, 164) if name == 'turbante' else c)
+    P.helmet = lambda w, p, kind, m=None: P.turban(w, p) if who == 'visir' else helmet(w, p, helm, P.leather('elmo', (78, 52, 34), .5) if helm == 'cuoio' else None) if helm else None
+    P.fur = lambda: rs.mat('pelliccia', pelt or (200, 196, 190), rough=.8, noise=.6, scale=30, bump=.1)
+    P.fur_collar = lambda *a, **k: collar(*a, **k) if pelt else None
+    # senza armi davanti al viso; il Corvo porta la barba corta
+    beard_ = P.beard
+    P.beard = lambda w, p, c, n=.035, count=2600: beard_(w, p, c, .012 if who == 'corvo' else n, count)
+    P.sword = P.heater = lambda *a: None
+    # da vicino la cornea deve essere trasparente, altrimenti copre l'iride di nero
+    skin = P.pictured
+    P.pictured = lambda name, path, rough=.5, *a, **k: skin(name, path, rough, True) if name == 'occhi' else skin(name, path, rough, *a, **k)
+    rs.setup()
+    rs.LIVE, rs.STATIC = True, False
+    bpy.data.objects['ground'].hide_render = True
+    random.seed(4)
+    P.person('signore', 'idle')
+    bpy.context.view_layer.update()
+    top = max((o.matrix_world @ Vector(c)).z for o in rs.OBJS if o.data.name.startswith('pelle') for c in o.bound_box)
+    sc = bpy.context.scene
+    side = .5 * P.UNIT
+    sc.render.resolution_x, sc.render.resolution_y, sc.cycles.samples = 420, 480, int(os.environ.get('SAMPLES', 96))
+    look = Vector((1, -.42, .1)).normalized()
+    cam = sc.camera
+    cam.data.type, cam.data.lens = 'PERSP', 85
+    cam.location = Vector((0, -.01, top - side * .5)) + look * 1.75 * P.UNIT
+    cam.rotation_euler = look.to_track_quat('Z', 'Y').to_euler()
+    cam.data.clip_start = .01
+    # luce calda di lato, come da un focolare, e un controluce freddo
+    for name, way, power, tint in (('sun', (1, .7, .42), 3.8, (1, .82, .6)), ('rim', (-.6, -.8, .5), 2.6, (.6, .75, 1))):
+        o = bpy.data.objects[name]
+        o.rotation_euler = Vector(way).to_track_quat('Z', 'Y').to_euler()
+        o.data.energy, o.data.color = power, tint
+    bpy.data.worlds['w'].node_tree.nodes['Background'].inputs['Strength'].default_value = .4
+    sc.render.filepath = os.path.join(OUT, f'signore-{who}.png')
+    bpy.ops.render.render(write_still=True)
+
+def figure():
+    """Un'immagine grande per ogni voce dell'enciclopedia e per ogni signore, in public/figure. RENDER_DIR: ritratti fatti con GRANDE=4."""
+    from PIL import Image, ImageEnhance
+    src, big, out = os.environ['SPRITE_DIR'], os.environ['RENDER_DIR'], os.path.join(ROOT, 'public', 'figure')
+    os.makedirs(out, exist_ok=True)
+    for k in [*PICK, *MEN]:
+        if k == 'demolisci':
+            continue
+        im = Image.open(os.path.join(src, PICK[k] + '.png') if k in PICK else os.path.join(big, k + '.png')).convert('RGBA')
+        im = trimmed(im)
+        z = min(1.5 if k in PICK else 1, 420 / max(im.size))
+        im = im.resize((max(1, round(im.width * z)), max(1, round(im.height * z))), Image.LANCZOS)
+        ImageEnhance.Brightness(im).enhance(1.1).save(os.path.join(out, k + '.webp'), quality=84, method=6)
+    for k in LORDS:
+        Image.open(os.path.join(big, f'signore-{k}.png')).save(os.path.join(out, f'signore-{k}.webp'), quality=86, method=6)
+
+def trimmed(im):
+    """Via l'ombra a terra, nera e trasparente: ritagliata sembrerebbe una macchia."""
+    from PIL import Image
+    im = im.crop(im.getbbox())
+    px = np.asarray(im).astype(float)
+    ghost = px[..., :3].max(-1) < 26
+    px[..., 3] = np.where(ghost, np.clip((px[..., 3] - 235) / 20, 0, 1) * 255, px[..., 3])
+    im = Image.fromarray(px.astype('uint8'), 'RGBA')
+    return im.crop(im.getchannel('A').point(lambda v: 255 if v > 225 else 0).getbbox())
+
+PICK = {k: k for k in 'rocca casa boscaiolo cava orto caserma officina campo taverna cappella giardino gogna prigione granaio fattoria mulino forno miniera arcaio lanciaio fabbro mercato torre pali trappola braciere stendardo tenda'.split()}
+PICK |= {'muro': 'muro10', 'porta': 'porta0', 'fossato': 'fossato0', 'ponte': 'ponte10', 'pece': 'fossato0', 'palizzata': 'palizzata5', 'demolisci': 'macerie0'}
+
 def miniature():
     """Un foglio con edifici e truppe, senza l'ombra, per i pulsanti."""
     from PIL import Image, ImageEnhance
     src, big, cell, wide = os.environ['SPRITE_DIR'], os.environ['RENDER_DIR'], 160, 8
-    pick = {k: k for k in 'rocca casa boscaiolo cava orto caserma officina campo taverna cappella giardino gogna prigione granaio fattoria mulino forno miniera arcaio lanciaio fabbro mercato torre pali trappola braciere stendardo tenda'.split()}
-    pick |= {'muro': 'muro10', 'porta': 'porta0', 'fossato': 'fossato0', 'ponte': 'ponte10', 'pece': 'fossato0', 'palizzata': 'palizzata5', 'demolisci': 'macerie0'}
-    names = [*pick, *MEN]
+    names = [*PICK, *MEN]
     sheet = Image.new('RGBA', (wide * cell, math.ceil(len(names) / wide) * cell))
     for i, k in enumerate(names):
-        im = Image.open(os.path.join(src, pick[k] + '.png') if k in pick else os.path.join(big, k + '.png')).convert('RGBA')
-        # via l'ombra a terra, nera e trasparente: ritagliata sembrerebbe una macchia
-        px = np.asarray(im).astype(float)
-        ghost = px[..., :3].max(-1) < 26
-        px[..., 3] = np.where(ghost, np.clip((px[..., 3] - 235) / 20, 0, 1) * 255, px[..., 3])
-        im = Image.fromarray(px.astype('uint8'), 'RGBA')
-        solid = im.getchannel('A').point(lambda v: 255 if v > 225 else 0)
-        im = im.crop(solid.getbbox())
+        im = trimmed(Image.open(os.path.join(src, PICK[k] + '.png') if k in PICK else os.path.join(big, k + '.png')).convert('RGBA'))
         if k == 'pece':
             im = Image.merge('RGBA', (*ImageEnhance.Brightness(im.convert('L').convert('RGB')).enhance(.45).split(), im.getchannel('A')))
         k_ = (cell - 6) / max(im.size)

@@ -3,14 +3,14 @@ import { Game, State } from './game'
 
 export const SLOTS = 3
 const key = (n: number) => `regni-di-brace-slot-${n}`
-export interface Slot { date: string; label: string; state: State }
+export interface Slot { date: string; label: string; state: State; /** Miniatura del castello. */ image?: string }
 
 export function readSlot(n: number): Slot | null {
   try { return JSON.parse(localStorage.getItem(key(n)) ?? 'null') } catch { return null }
 }
-export function writeSlot(n: number, state: State, label: string) {
+export function writeSlot(n: number, state: State, label: string, image?: string | null) {
   try {
-    localStorage.setItem(key(n), JSON.stringify({ date: new Date().toLocaleString('it-IT'), label, state } satisfies Slot))
+    localStorage.setItem(key(n), JSON.stringify({ date: new Date().toLocaleString('it-IT'), label, state, image: image ?? undefined } satisfies Slot))
     return true
   } catch { return false }
 }
@@ -42,4 +42,14 @@ export function upload(most = 2_000_000): Promise<unknown> {
     }
     input.click()
   })
+}
+
+const SHOT = 'regni-di-brace-ritratto'
+/** Finisce nella pagina: si accetta solo un'immagine. */
+export const safe = (v: unknown) => typeof v === 'string' && v.length < 90_000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) ? v : null
+export function keepPortrait(image: string | null) {
+  try { if (image) localStorage.setItem(SHOT, JSON.stringify(image)) } catch { /* archivio pieno: si resta senza */ }
+}
+export function lastPortrait() {
+  try { return safe(JSON.parse(localStorage.getItem(SHOT) ?? 'null')) } catch { return null }
 }

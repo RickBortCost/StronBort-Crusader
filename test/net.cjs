@@ -58,7 +58,7 @@ async function main() {
       assert.ok(!(await goal(back)).includes('giocatore 2'))
     },
     'LAN: si può iniziare e proseguire senza tutti': async () => {
-      const h = await host(3, [/^Avversari/])
+      const h = await host(3, [/Barone Fango/])
       const room = await h.locator('#card h1').nth(1).innerText()
       const a = await join(room)
       await press(h, 'Inizia in 2')

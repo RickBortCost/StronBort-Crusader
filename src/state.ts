@@ -65,6 +65,8 @@ export interface Stats { recruited: number; lost: number; razed: number; /** Mac
 export interface Bot { p: number; lord: LordId; think: number; attack: number; said?: string; /** Quando l'accerchiamento diventa assalto, e quanti erano a partire. */ ring?: number; sent?: number; prey?: number; /** Assedio in corso: campo, muro da aprire, momento (0 raduno, 1 breccia, 2 assalto) e scadenza. */ camp?: Camp }
 export interface Camp { x: number; y: number; wall: number; at: Spot; step: 0 | 1 | 2; until: number; /** Uomini al via. */ men: number; /** Assalti già respinti. */ tries?: number }
 export type Spot = [number, number]
+/** `done` su `n`; `t`: secondi alla prossima; `wait`: cosa manca. */
+export interface Order { kind: UKind; n: number; done: number; t: number; wait?: string }
 export interface Player { res: Record<Res, number>; pop: number; morale: number; tax: number; /** Rocca caduta: è fuori dalla partita. */ out?: boolean; prisoners?: number; /** Dove vanno le reclute; altrimenti al campo di Marte. */ rally?: [number, number]
   /** Secondi di accerchiamento, fine dell'ultima sortita. */
   siege?: number; sortie?: number
@@ -91,6 +93,8 @@ export interface Player { res: Record<Res, number>; pop: number; morale: number;
   reliefBack?: number
   /** Fino a quando dura il rancore verso ogni regno. */
   resent?: Record<number, number>
+  /** Reclute ordinate: una fila per edificio, si pagano quando escono. */
+  queue?: Order[]
   /** Costruzioni ancora annullabili: `g` è il gesto che le ha fatte. */
   recent?: Recent[]
   /** Pianta in costruzione. */
@@ -179,6 +183,7 @@ export type Command =
   | { k: 'demolish'; x: number; y: number }
   | { k: 'prisoners'; v: 'riscatto' | 'accogli' }
   | { k: 'recruit'; kind: UKind }
+  | { k: 'queue'; kind: UKind; /** Quanti in coda; zero la annulla. */ n: number }
   | { k: 'hire'; kind: UKind }
   | { k: 'choice'; v: number }
   | { k: 'talk'; to: number; v: Talk }

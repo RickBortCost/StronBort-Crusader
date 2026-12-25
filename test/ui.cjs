@@ -58,7 +58,7 @@ async function main() {
     }
 
     const first = await open()
-    await press(first, /^Gioca/); await press(first, /^Campagna/); await press(first, /^1\./)
+    await press(first, /^Gioca/); await press(first, /^Campagna/); await press(first, /^1\./); await press(first, /^Iniziate/)
     await first.waitForTimeout(600)
     await read(first)
     const state = await first.evaluate(prepare)
@@ -70,6 +70,91 @@ async function main() {
     }
 
     const tests = {
+      'menu: castello vivo, ritratto, enciclopedia, campagna e battaglia immediata': async () => {
+        const page = await open({}, state)
+        const shot = n => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/menu-${n}.png` })
+        await press(page, /^Continua/)
+        assert.ok(await page.locator('#top').isVisible())
+        await page.waitForTimeout(500)
+        await press(page, /^Menu/); await press(page, /^Menu principale/)
+        const card = page.locator('#card .resume')
+        await card.locator('img').waitFor()
+        assert.match(await card.innerText(), /edifici/)
+        assert.equal(await page.locator('#top').isVisible(), false)
+        // dietro al menu qualcosa si muove
+        const look = () => page.screenshot({ clip: { x: 640, y: 100, width: 600, height: 600 } })
+        const before = await look(); await page.waitForTimeout(1500)
+        assert.ok(!before.equals(await look()), 'lo sfondo è fermo')
+        await shot('titolo')
+        await press(page, /^Enciclopedia/); await press(page, /^Macchine/); await press(page, /^Trabucco/)
+        await page.locator('.facts').getByText('70', { exact: true }).waitFor()
+        await page.waitForFunction(() => document.querySelector('.plate img').naturalWidth > 100)
+        await shot('enciclopedia')
+        await press(page, /^Indietro/); await press(page, /^Gioca/); await press(page, /^Campagna/)
+        await page.locator('.stop').getByText('1. Le prime pietre').waitFor()
+        await press(page, /^Indietro/); await press(page, /^Indietro/)
+        await press(page, /^Subito in battaglia/)
+        const s = await begun(page)
+        assert.deepEqual(s.bots.map(b => b.lord), ['fango'])
+        return page
+      },
+      'coda di reclute, velocità e pausa con ordini': async () => {
+        const s = JSON.parse(state)
+        s.buildings.find(b => b.kind === 'caserma').active = true
+        Object.assign(s.players[0].res, { oro: 500, lance: 30, archi: 30, pane: 500 }); s.players[0].pop = 40
+        const page = await open({}, JSON.stringify(s))
+        await press(page, /^Continua/)
+        const lances = () => read(page).then(s => s.units.filter(u => u.owner === 0 && u.kind === 'lanciere').length)
+        const had = await lances()
+        await page.locator('#speed').click()
+        assert.match(await page.locator('#speed').innerText(), /2×/)
+        await press(page, /^Esercito/)
+        await page.locator('#cat-esercito .batch').click()
+        await page.locator('#cat-esercito button').filter({ hasText: 'Lanciere' }).click()
+        await page.locator('#queue').getByText(/Lanciere \d\/5/).waitFor()
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/coda.png` })
+        await page.locator('#queue').waitFor({ state: 'hidden' })
+        assert.equal(await lances(), had + 5)
+        await page.locator('#pause').click()
+        await page.locator('#halt').waitFor()
+        // l'ultimo stato della simulazione può essere ancora in viaggio: si aspetta che il tempo sia fermo
+        let time = -1
+        for (let i = 0; i < 40; i++) { const t = (await read(page)).time; if (t === time) break; time = t; await page.waitForTimeout(250) }
+        await page.locator('#cat-esercito button').filter({ hasText: 'Lanciere' }).click()
+        await page.waitForTimeout(700)
+        const now = await read(page)
+        assert.equal(now.time, time, 'il tempo scorre in pausa')
+        assert.equal(now.players[0].queue[0].n, 5)
+        await page.locator('#queue button').click()
+        await page.locator('#queue').waitFor({ state: 'hidden' })
+        return page
+      },
+      'col dito: tenendo premuto si apre il menù rapido': async () => {
+        const page = await resume({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+        const cdp = await page.context().newCDPSession(page)
+        const send = (type, ...pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y]) => ({ x, y })) })
+        await send('touchStart', [195, 422])
+        await page.locator('#ring').waitFor()
+        await send('touchEnd')
+        for (const b of await page.locator('#ring button').all()) {
+          const q = await b.boundingBox()
+          assert.ok(q.x >= 0 && q.y >= 0 && q.x + q.width <= 390 && q.y + q.height <= 844, JSON.stringify(q))
+        }
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/cerchio.png` })
+        await page.locator('#ring').getByRole('menuitem', { name: 'Dettagli' }).tap()
+        await page.locator('#popup').getByRole('heading', { name: 'Rocca' }).waitFor()
+        await page.locator('#popup').getByRole('button', { name: 'Chiudi' }).tap()
+        // si scivola su una voce e si lascia: gli uomini partono
+        await page.locator('#tabs button').filter({ hasText: 'Esercito' }).tap()
+        await page.locator('#rows button').filter({ hasText: 'Tutti' }).first().tap()
+        await send('touchStart', [200, 190]); await page.locator('#ring').waitFor()
+        const go = await page.locator('#ring').getByRole('menuitem', { name: 'Attaccate' }).boundingBox()
+        await send('touchMove', [go.x + 35, go.y + 35]); await send('touchEnd')
+        await page.locator('#ring').waitFor({ state: 'detached' })
+        await page.waitForTimeout(400)
+        assert.ok((await read(page)).units.filter(u => u.owner === 0 && u.goal !== null).length > 3)
+        return page
+      },
       'la missione parte con la guida': async () => {
         assert.ok(await first.locator('#tutorial').isVisible())
         assert.match(await first.locator('#stats').innerText(), /Primavera/)
@@ -96,7 +181,8 @@ async function main() {
         const page = await open({}, JSON.stringify(s))
         await press(page, /^Continua/)
         await page.locator('#alarm').waitFor({ state: 'visible', timeout: 10000 })
-        await page.locator('#alarm').click()
+        await page.keyboard.press(' ')
+        await page.locator('#alarm button').filter({ hasText: /Caserma/ }).click()
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-fuoco.png` })
         return page
       },
@@ -114,7 +200,7 @@ async function main() {
       'conquista contro tre signori, molto facile': async () => {
         const page = await open()
         await press(page, /^Gioca/); await press(page, /^Nuova conquista/)
-        await press(page, /^Difficoltà/); await press(page, /^Avversari/); await press(page, /^Avversari/); await press(page, /^Avversario 3/)
+        await press(page, /^Difficoltà/); await press(page, /Dama di Ferro/); await press(page, /Conte Corvo/)
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-signori.png` })
         await press(page, /^Inizia/)
         await page.waitForTimeout(500)

@@ -22,10 +22,14 @@ npm run test:ui # prove dell'interfaccia (dopo la build; serve `npx playwright i
 | Azioni di un edificio | clic sinistro | tocco |
 | Selezionare soldati | clic o riquadro col sinistro (Maiusc aggiunge) | tocco |
 | Muovere / attaccare | clic destro | tocco sulla destinazione |
-| Menu / pausa | Esc, P | pulsanti in alto |
+| Menù rapido | — | tenere premuto su soldato, edificio o terreno |
+| Velocità 1×/2× (in solitaria) | pulsante in alto, `+` e `-` | pulsante in alto |
+| Menu / pausa (si danno ordini) | Esc, P | pulsanti in alto |
 | Categorie / rocca | 1-5 / spazio | schede / minimappa |
 
-Le reclute si schierano al **campo di Marte**. I soldati a piedi salgono su **mura e torri**: lassù tirano più lontano e sono riparati. Le **torri** (2×2) possono montare una **balista** che tira da sola (serve l'officina). Ogni casa ha due popolani: girano per il borgo, scappano in casa davanti al nemico e possono morire. Il **fossato** va riempito per passare, le **porte** possono rovesciare olio bollente, i **genieri** passano il fossato e abbattono le mura, gli **scalatori** aprono un varco con la scala. Il **ponte levatoio** si alza e si abbassa dal suo riquadro. Le macchine possono incendiare gli edifici e il fuoco si propaga: **Ripara** lo spegne.
+**Menu:** dietro c'è il castello dell'ultima partita, fermo in qualità bassa o se il sistema chiede meno animazioni; «Continua» ne mostra il ritratto e «Subito in battaglia» riparte con le ultime scelte. La campagna si percorre su una pergamena, gli avversari si scelgono a carte e l'**enciclopedia** ha una scheda per ogni guerriero, macchina, edificio e signore. Le immagini del gioco arrivano in sottofondo mentre si guarda il menu.
+
+Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una ogni secondo e mezzo, si pagano quando escono e aspettano se mancano i mezzi. Gli **avvisi** d'attacco portano sul posto con un tocco. Le reclute si schierano al **campo di Marte**. I soldati a piedi salgono su **mura e torri**: lassù tirano più lontano e sono riparati. Le **torri** (2×2) possono montare una **balista** che tira da sola (serve l'officina). Ogni casa ha due popolani: girano per il borgo, scappano in casa davanti al nemico e possono morire. Il **fossato** va riempito per passare, le **porte** possono rovesciare olio bollente, i **genieri** passano il fossato e abbattono le mura, gli **scalatori** aprono un varco con la scala. Il **ponte levatoio** si alza e si abbassa dal suo riquadro. Le macchine possono incendiare gli edifici e il fuoco si propaga: **Ripara** lo spegne.
 
 **Comandi militari:** riquadro a destra con i selezionati; doppio clic per tutti quelli di un tipo; `Ctrl+1…5` salva un gruppo, `1…5` lo richiama; `T` avanza attaccando, `G` pattuglia, `X` ferma; formazioni a blocco, linea o larga; `V` porta dove siete attaccati. Da caserma, officina e campo si fissa il **punto di raduno**. Chi abbatte 3 e poi 7 nemici diventa veterano (★) e colpisce più forte. In LAN, se cade il collegamento si ritenta da soli e l'host può riprendere l'ultima partita. Senza pane o con tasse alte la gente se ne va.
 
@@ -86,6 +90,8 @@ for s in 0 1; do for l in 0 1 2 3; do SERIE=$s LATO=$l SAMPLES=64 python tools/r
 python tools/render_menu.py fregio; python tools/render_menu.py ritratti
 unset OUT_DIR; python tools/render_menu.py miniature; python tools/render_menu.py chiudi
 ```
+
+Figure dell'enciclopedia e ritratti dei signori (`public/figure`): `GRANDE=4 python tools/render_menu.py ritratti` e `LORD=fango|ferro|corvo|visir python tools/render_menu.py signori`, con la stessa `OUT_DIR`, poi `figure`. La pergamena della campagna è disegnata da `tools/mappa.py`; le tappe sono in `src/menu/tappe.json`.
 
 ## Multigiocatore (2-4 giocatori)
 

@@ -17,7 +17,7 @@ const TIPS: Tip[] = [
   { id: 'cerchio', when: (g, me) => g.s.mode !== 'solo' && !!g.s.rules?.war && g.soldiers(me).filter(u => !UNITS[u.kind].machine).length >= SIEGE.full, text: 'Avete uomini a sufficienza per un assedio: selezionateli e scegliete “Accerchia”. Chi resta senza pane si arrende.' },
   { id: 'notte', when: (g, me) => !!g.s.rules?.tactics && g.sky.dark > .3 && g.soldiers(me).length > 3, text: 'È notte: si vede e si tira meno lontano. Buon momento per sabotatori, riparazioni e sortite; un braciere fa luce.' },
   { id: 'pioggia', when: g => !!g.s.rules?.tactics && g.sky.rain > .5 && !g.sky.ice, text: 'Piove: gli incendi si spengono, le frecce colpiscono meno, macchine e cavalli rallentano.' },
-  { id: 'gelo', when: g => g.sky.ice, text: 'L’inverno ha gelato i fossati: finché dura, ci si passa sopra.' },
+  { id: 'gelo', when: g => g.sky.ice, text: 'L’inverno ha gelato i fossati: finché dura, ci si passa sopra. Dal riquadro di un fossato si rompe il ghiaccio.' },
   { id: 'viveri', when: (g, me) => g.s.units.some(u => u.owner === me && u.hungry), text: 'Truppe senza viveri: segnate col punto rosso. Una salmeria dall’officina le raggiunge da sola; un accampamento le sfama sul posto.' },
   { id: 'dottrina', when: (g, me) => !!g.s.rules?.tactics && !g.isBot(me) && !doctrineError(g, me), text: 'Potete scegliere una dottrina dal riquadro della rocca: una sola, per tutta la partita.' },
   { id: 'breccia', when: g => !!g.s.rubble?.length, text: 'Un muro è crollato: dalla breccia si passa, piano. Una Porta o una Torre si possono mettere anche sopra un muro già in piedi.' },

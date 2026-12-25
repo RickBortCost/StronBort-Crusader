@@ -1,6 +1,7 @@
 /** Riquadro dell'edificio scelto: stato, reclute, commercio, difese. */
-import { BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, ROCKS, UNITS, BKind, Res, UKind } from './data'
+import { THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, ROCKS, UNITS, BKind, Res, UKind } from './data'
 import type { Building, Command, Game } from './game'
+import { fullHp } from './state'
 import { icon, price } from './icons'
 import { art } from './miniature'
 import { doctrineError, rocksError } from './tactics'
@@ -56,7 +57,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     // i testi sono tutti nostri e possono contenere icone
     popupLive.push(() => { const now = value(); if (now !== was) p.innerHTML = was = now })
   }
-  text(() => `Resistenza ${Math.ceil(cur().hp)}/${d.hp}`)
+  text(() => `Resistenza ${Math.ceil(cur().hp)}/${fullHp(cur())}${cur().up ? ` · ${WORKS[b.kind]![cur().up! - 1].name.toLowerCase()}` : ''}`)
   if (!mine) return
   const grid = document.createElement('div')
   grid.className = 'grid'
@@ -171,7 +172,11 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       })
       break
     case 'fossato':
-      text(() => 'Il nemico deve riempirlo per passare. I genieri lo attraversano.')
+      text(() => !G().sky.ice ? 'Il nemico deve riempirlo per passare. I genieri lo attraversano.'
+        : (cur().thaw ?? 0) > G().s.time ? `Ghiaccio rotto: ferma il nemico ancora per ${Math.ceil(cur().thaw! - G().s.time)} s.` : 'Gelato: ci passa chiunque, finché non sgela o non lo rompete.')
+      popupLive.push(() => { ice.hidden = !G().sky.ice })
+      const ice = add(grid, 'Rompi il ghiaccio', () => act({ k: 'thaw', x: bx, y: by }), () => !G().thawError(bx, by, me()))
+      popupLive.push(() => { const now = `Rompi il ghiaccio<small>tutto il canale, per ${THAW.time} s · ${G().thawing(cur()).legno ? price(G().thawing(cur())) : 'già rotto'}</small>`; if (ice.dataset.now !== now) ice.innerHTML = ice.dataset.now = now })
       break
     case 'muro':
     case 'torre':
@@ -189,6 +194,16 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       break
   }
   if (mine) {
+    // migliorie della pietra: un pezzo solo, o tutto il giro di mura
+    if (WORKS[b.kind]) for (const all of [false, true]) {
+      const btn = add(grid, '', () => act({ k: 'improve', x: bx, y: by, all }), () => !G().improveError(bx, by, me(), all))
+      popupLive.push(() => {
+        const w = G().worksFor(cur(), all), hp = w && WORKS[b.kind]!.find(o => o.name === w.name)!.hp
+        btn.hidden = !w || (all && w.list.length < 2)
+        const now = w ? `${art(w.name === 'Merli' ? 'merli' : 'beccatelli')}${all ? `${w.name} a tutte` : w.name}<small>${price(w.cost)} · ${all ? `${w.list.length} pezzi` : `resistenza ×${String(hp).replace('.', ',')}`}</small>` : ''
+        if (btn.dataset.now !== now) btn.innerHTML = btn.dataset.now = now
+      })
+    }
     if (b.kind === 'porta' || b.kind === 'muro' || b.kind === 'torre') {
       text(() => cur().rocks ? `Massi pronti: ${cur().rocks!.left}.` : '')
       add(grid, `Massi<small>${price(ROCKS.cost)} · cadono su chi è sotto</small>`, () => act({ k: 'rocks', x: bx, y: by }), () => !rocksError(G(), bx, by, me()))
@@ -200,7 +215,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     if (b.kind === 'caserma' || b.kind === 'officina' || b.kind === 'campo')
       add(grid, 'Punto di raduno<small>poi clicca sulla mappa</small>', () => { h.rally(); close(); toast('Scegli dove si raduneranno le reclute') })
     add(grid, 'Ripara', () => act({ k: 'repair', x: bx, y: by }), () => !G().repairError(bx, by, me()))
-    text(() => cur().fire ? 'In fiamme! Ripara per spegnere.' : cur().hp < BUILDINGS[cur().kind].hp ? `Riparazione: ${price(G().repairCost(cur())) || 'gratis'}` : '')
+    text(() => cur().fire ? 'In fiamme! Ripara per spegnere.' : cur().hp < fullHp(cur()) ? `Riparazione: ${price(G().repairCost(cur())) || 'gratis'}` : '')
   }
   if (b.kind !== 'rocca') add(grid, 'Demolisci', () => { act({ k: 'demolish', x: bx, y: by }); close() })
   popup.append(grid)

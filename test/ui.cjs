@@ -2,6 +2,7 @@
 const { chromium, devices } = require('playwright')
 const { spawn } = require('node:child_process')
 const assert = require('node:assert/strict')
+const WINTER = 460   // secondi: il primo inverno
 const PORT = 5199, URL = `http://localhost:${PORT}`
 
 /** Partita preparata: borgo con mercato, ponte, porta, torre ferita e nove soldati. */
@@ -173,6 +174,41 @@ async function main() {
         await page.keyboard.press('Control+1'); await page.keyboard.press('Escape'); await page.keyboard.press('1')
         await page.waitForFunction(() => document.querySelector('#army header b')?.textContent === '3')
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-pc.png` })
+        return page
+      },
+      'mura: merli a tutto il giro, porta aperta agli amici e ghiaccio da rompere': async () => {
+        const s = JSON.parse(state), keep = s.buildings[0]
+        s.buildings = [keep]; s.rules = { ...s.rules, tactics: true, world: false }; s.time = WINTER
+        let id = s.nextId
+        const add = (kind, dx, dy, more = {}) => s.buildings.push({ id: id++, kind, x: keep.x + dx, y: keep.y + dy, hp: 200, active: true, owner: 0, ...more })
+        for (let i = -6; i <= 6; i++) { add(i ? 'muro' : 'porta', i, 6); add(i ? 'fossato' : 'ponte', i, 7) }
+        add('torre', 7, 5)
+        for (let i = 1; i < 6; i++) add('muro', -6, i, { up: 2 })
+        s.units = s.units.slice(0, 1)
+        Object.assign(s.units[0], { x: keep.x, y: keep.y + 5, tile: (keep.y + 5) * 128 + keep.x, post: (keep.y + 5) * 128 + keep.x })
+        s.nextId = id
+        const page = await open({}, JSON.stringify(s))
+        await press(page, /^Continua/)
+        const shot = async n => { if (process.env.SHOTS) { await page.waitForTimeout(500); await page.screenshot({ path: `${process.env.SHOTS}/${n}.png` }) } }
+        const spot = (x, y, up = 0) => page.evaluate(([x, y, up]) => { const z = 1.2; return [innerWidth / 2 + (x - y) * 32 * z, innerHeight / 2 + ((x + y - 2) * 16 - up) * z] }, [x, y, up])
+        await page.waitForTimeout(800)
+        await shot('mura')
+        await page.mouse.click(...await spot(2, 6, 20))
+        const popup = page.locator('#popup')
+        await popup.getByRole('button', { name: /^Merli a tutte/ }).click()
+        await popup.getByText(/· merli/).waitFor()
+        let now = await read(page)
+        assert.ok(now.buildings.filter(b => ['muro', 'porta', 'torre'].includes(b.kind)).every(b => b.up >= 1), 'giro incompleto')
+        await popup.getByRole('button', { name: /^Beccatelli a tutte/ }).click()
+        await popup.getByText(/· beccatelli/).waitFor()
+        await popup.getByRole('button', { name: 'Chiudi' }).click()
+        await shot('beccatelli')
+        await page.mouse.click(...await spot(4, 7))
+        await popup.getByRole('button', { name: /^Rompi il ghiaccio/ }).click()
+        await popup.getByText(/Ghiaccio rotto/).waitFor()
+        now = await read(page)
+        assert.equal(now.buildings.filter(b => b.kind === 'fossato' && b.thaw > now.time).length, 12)
+        await shot('ghiaccio')
         return page
       },
       'un danno fa scattare l’allarme': async () => {

@@ -9,7 +9,7 @@ import { skyOf, HILL, MUD } from './climate'
 import { drill, enlist } from './queue'
 import { callRelief, edge, follow, hiddenFrom, load, loose, mine, sendSpy, stack, topple, wear } from './tactics'
 import { decide, hire, lordFell, note, reply, sortie, talk, tickWorld, usePlan, Talk } from './world'
-import { SHOT_TIME, State, Mode, Building, Unit, Shot, Stance, Formation, RAIDERS, Command, KEEPS, onGrid, corner, rankOf, isFlat, isOpen } from './state'
+import { fullHp, SHOT_TIME, State, Mode, Building, Unit, Shot, Stance, Formation, RAIDERS, Command, KEEPS, onGrid, corner, rankOf, isFlat, isOpen } from './state'
 export * from './state'
 export type { Options }
 
@@ -18,6 +18,7 @@ export class Game extends Realm {
   private paths = new Map<number, { goal: number; path: number[]; age: number }>()
   private taken = new Map<number, Unit>()
   /** Percorsi ancora calcolabili in questo passo: senza limite la partita scatta. */
+  private machines: Unit[] = []
   private budget = 0
   shots: Shot[] = []
   constructor(state?: State, difficulty: Difficulty = 'normale', mode: Mode = 'solo', opts: Options = {}) {
@@ -32,7 +33,7 @@ export class Game extends Realm {
   rank(u: Unit) { return rankOf(u) }
 
   /** Ci si passa sopra: anche il fossato gelato, e i pali per chi va a piedi. */
-  open(b: Building, mounted = false) { return isOpen(b) || (b.kind === 'fossato' && this.sky.ice) || (b.kind === 'pali' && !mounted) }
+  open(b: Building, mounted = false) { return isOpen(b) || (b.kind === 'fossato' && this.sky.ice && (b.thaw ?? 0) <= this.s.time) || (b.kind === 'pali' && !mounted) }
   /** L'unità entra nella casella di un edificio nemico senza abbatterlo? */
   private entry(u: Unit, b: Building) {
     const d = UNITS[u.kind]
@@ -68,6 +69,12 @@ export class Game extends Realm {
       case 'repair':
         if (!tile(c.x, c.y)) break
         return this.repair(c.x, c.y, p)
+      case 'improve':
+        if (!tile(c.x, c.y)) break
+        return this.improve(c.x, c.y, p, c.all === true)
+      case 'thaw':
+        if (!tile(c.x, c.y)) break
+        return this.thaw(c.x, c.y, p)
       case 'rally':
         if (!tile(c.x, c.y)) break
         this.s.players[p].rally = [c.x, c.y]
@@ -264,6 +271,31 @@ export class Game extends Realm {
     return b && (b.kind === 'muro' || b.kind === 'torre') && !this.foes(owner, b.owner) ? b : null
   }
 
+  /** Porte e ponti, e la casella subito fuori: ci si passa, non ci si ferma. Le macchine, larghe, lasciano libero anche di lato. */
+  private doorway(i: number, wide = false) {
+    const x = i % MAP, y = (i / MAP) | 0
+    const door = (dx: number, dy: number) => {
+      const k = inside(x + dx, y + dy) ? this.occ.get(idx(x + dx, y + dy))?.kind : undefined
+      return k === 'porta' || k === 'ponte'
+    }
+    return door(0, 0) || DIRS.slice(0, wide ? 8 : 4).some(([dx, dy]) => door(dx, dy))
+  }
+
+  /** Il posto libero più vicino fuori dal passaggio. */
+  private aside(u: Unit) {
+    const wide = !!UNITS[u.kind].machine, queue = [u.tile], seen = new Set(queue)
+    for (let n = 0; n < queue.length && n < 200; n++) {
+      const i = queue[n]
+      if (i !== u.tile && !this.taken.has(i) && !this.doorway(i, wide)) return i
+      for (const [dx, dy] of DIRS.slice(0, 4)) {
+        const x = i % MAP + dx, y = ((i / MAP) | 0) + dy, j = idx(x, y)
+        if (!inside(x, y) || seen.has(j) || this.walkCost(j) !== 1) continue
+        seen.add(j); queue.push(j)
+      }
+    }
+    return null
+  }
+
   private canClimb(kind: UKind) { return !UNITS[kind].machine && !UNITS[kind].mounted }
 
   /**
@@ -371,8 +403,10 @@ export class Game extends Realm {
       return null
     }
     const slot = (u: Unit): number => {
+      // uno solo può anche fermarsi in un passaggio, se glielo si dice
+      if (units.length === 1 && this.walkCost(target) === 1 && !used.has(target)) return target
       const high = wall && this.canClimb(u.kind)
-      const ok = (i: number) => !used.has(i) && (high && this.wallAt(i, p) ? true : this.walkCost(i) === 1) &&
+      const ok = (i: number) => !used.has(i) && (high && this.wallAt(i, p) ? true : this.walkCost(i) === 1 && !this.doorway(i, UNITS[u.kind].machine)) &&
         (!UNITS[u.kind].machine || !heavy.some(o => near(i, o))) && (form !== 'largo' || !placed.some(o => near(i, o)))
       if (form === 'linea' && !wall) {
         const i = rank(ok)
@@ -474,6 +508,7 @@ export class Game extends Realm {
 
     this.burnPits(dt)
     this.taken = new Map(s.units.map(u => [u.tile, u]))
+    this.machines = s.units.filter(u => UNITS[u.kind].machine)
     this.budget = 3
     for (const b of s.buildings) {
       if (b.ballista) this.defend(b, dt)
@@ -615,15 +650,33 @@ export class Game extends Realm {
   private swap(u: Unit, i: number) {
     const o = this.taken.get(i)
     if (!o || this.hostile(u.owner, o.owner) || o.x !== i % MAP || o.y !== ((i / MAP) | 0)) return
+    // chi va dalla stessa parte ed è in moto passerà da sé: scambiarsi con lui farebbe girare la fila in tondo
+    if (o.goal !== null && this.paths.get(o.id)?.path[0] !== u.tile && o.wait < 2.5) return
+    o.wait = 0
     const mine = u.tile
     this.taken.set(mine, o); this.taken.set(i, u)
     if (o.post === o.tile) o.post = mine
     o.tile = mine; u.tile = i; u.wait = 0
+    // chi era fermo e finisce spinto in un passaggio ne esce
+    if (o.goal === null && this.doorway(mine)) { const free = this.aside(o); if (free !== null) o.goal = o.post = free }
     this.paths.delete(o.id)
   }
 
+  /** Un'altra macchina in marcia è già davanti, a ridosso della casella. */
+  private crowded(u: Unit, next: number) {
+    const gap = (a: number, b: number) => Math.max(Math.abs(a % MAP - b % MAP), Math.abs(((a / MAP) | 0) - ((b / MAP) | 0)))
+    return this.machines.some(o => o !== u && o.goal !== null && !this.hostile(u.owner, o.owner) && gap(o.tile, next) < 2 && gap(o.tile, next) < gap(o.tile, u.tile))
+  }
+
   private travel(u: Unit, goal: number, dt: number, chasing = false) {
-    const stop = () => { if (!chasing) { u.goal = null; u.post = u.tile } this.paths.delete(u.id) }
+    const stop = () => {
+      this.paths.delete(u.id)
+      if (chasing) return
+      // chi si fermerebbe in un passaggio si fa da parte
+      const free = u.tile !== goal && this.doorway(u.tile) ? this.aside(u) : null
+      u.goal = free
+      u.post = free ?? u.tile
+    }
     if (u.tile === goal) return stop()
     let route = this.paths.get(u.id)
     if (route) route.age += dt
@@ -640,6 +693,8 @@ export class Game extends Realm {
     const next = route.path[0]
     const b = this.occ.get(next)
     if (b && this.hostile(u.owner, b.owner) && !this.entry(u, b)) return this.batter(u, b, dt)
+    // le macchine passano una alla volta, senza salirsi addosso
+    if (UNITS[u.kind].machine && u.wait < 2 && this.crowded(u, next)) { u.wait += dt; return }
     if (this.claim(u, next)) { route.path.shift(); this.settle(u, dt); return }
     u.wait += dt
     const other = this.taken.get(next)!
@@ -690,7 +745,7 @@ export class Game extends Realm {
     else if (b.kind === 'granaio' && them) them.res.pane *= .5
     else if (b.kind === 'ponte') delete b.raised
     else if (FLAMMABLE.includes(b.kind) && this.sky.rain < .4) this.ignite(b)
-    else b.hp -= BUILDINGS[b.kind].hp * .2
+    else b.hp -= fullHp(b) * .2
     note(this, b.owner, b.kind === 'porta' ? 'Tradimento! Una porta è stata aperta' : 'Un sabotatore è dentro il castello')
     note(this, u.owner, b.kind === 'porta' ? 'La porta è aperta per quaranta secondi' : 'Il sabotatore ha colpito')
     if (b.hp <= 0) this.remove(b)

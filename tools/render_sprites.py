@@ -182,6 +182,49 @@ def water():
         nt.links.new(b.outputs['Normal'], bsdf.inputs['Normal'])
     return MATS['water']
 
+def ice():
+    """Ghiaccio torbido, con crepe e neve soffiata; la trama si ripete a ogni casella senza giunture."""
+    if 'ice' not in MATS:
+        import numpy as np
+        n = 512
+        rng = np.random.default_rng(9)
+        y, x = np.mgrid[0:n, 0:n] / n
+        cloud = np.zeros((n, n))
+        for _ in range(60):
+            kx, ky = rng.integers(-9, 10, 2)
+            k = math.hypot(kx, ky)
+            if k:
+                cloud += np.sin((kx * x + ky * y) * math.tau + rng.uniform(0, math.tau)) / k ** 1.3
+        cloud = (cloud - cloud.min()) / (cloud.max() - cloud.min())
+        near = np.full((2, n, n), 9.0)          # le crepe sono i confini fra celle, piegati dalle nuvole
+        wx, wy = x + (cloud - .5) * .12, y + (np.roll(cloud, 170, 0) - .5) * .12
+        for px, py in rng.random((7, 2)):
+            dx, dy = (wx - px + .5) % 1 - .5, (wy - py + .5) % 1 - .5
+            d = np.hypot(dx, dy)
+            near[1] = np.minimum(near[1], np.maximum(near[0], d)); near[0] = np.minimum(near[0], d)
+        crack = np.clip(1 - (near[1] - near[0]) / .012, 0, 1)
+        snow = np.clip((cloud - .66) / .18, 0, 1)
+        deep, pale, white = np.array([.05, .1, .13]), np.array([.17, .26, .31]), np.array([.55, .6, .65])
+        col = deep + (pale - deep) * np.clip(cloud * 1.5 - .1, 0, 1)[..., None]
+        col = col + (np.array([.5, .6, .65]) - col) * (crack * .7)[..., None]
+        col = col + (white - col) * (snow * .85)[..., None]
+        im = bpy.data.images.new('ice', n, n, float_buffer=True)
+        im.colorspace_settings.name = 'Non-Color'
+        im.pixels.foreach_set(np.dstack([col, np.ones((n, n))]).astype('f').ravel())
+        m = MATS['ice'] = bpy.data.materials.new('ice')
+        m.use_nodes = True
+        nt = m.node_tree
+        bsdf = nt.nodes['Principled BSDF']
+        where, tex = nt.nodes.new('ShaderNodeNewGeometry'), nt.nodes.new('ShaderNodeTexImage')
+        tex.image = im
+        nt.links.new(where.outputs['Position'], tex.inputs['Vector'])
+        nt.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
+        bsdf.inputs['Roughness'].default_value = .28
+    return MATS['ice']
+
+def snow():
+    return mat('neve', (188, 196, 206), rough=.9, noise=.06, scale=30)
+
 def ripples(n=512):
     """Onde che si ripetono senza giunture: somma di sinusoidi con periodo intero."""
     import numpy as np
@@ -752,58 +795,204 @@ def m_palma(seed):
 
 # coordinate di gioco (gx, gy) -> Blender (gx, -gy). Origine: centro della
 # casella (0, 0) dell'edificio. La facciata visibile guarda -y e +x.
-def m_muro(mask):
+# Mura, porte e torri hanno tre gradi: parapetto liscio, merli, beccatelli con merli a coda di rondine.
+WALK, GATE, KEEPTOP = 1.2, 1.62, 2.12          # altezza dei camminamenti
+GRADES = ('', 'm', 'b')
+
+def place(ax, s, d, z, ls, ld, h, m, bevel=.012):
+    """Blocco in coordinate del muro: `s` lungo il tratto, `d` di traverso."""
+    return box(s, d, z, ls, ld, h, m, bevel=bevel) if ax == 0 else box(d, s, z, ld, ls, h, m, bevel=bevel)
+
+def run(ax, s0, s1, z0, z1, thick, low=False, high=False, d=0, course=.1, length=.2, stonef=None):
+    """Corsi di pietra; dove il muro prosegue i corsi dispari sconfinano, così non si vede la giuntura."""
+    n = max(1, round((z1 - z0) / course))
+    h = (z1 - z0) / n
+    for k in range(n):
+        a = s0 + (.08 if k % 2 and low else 0)
+        end = s1 + (.08 if k % 2 and high else 0)
+        while a < end - 1e-3:
+            b = a + length * random.uniform(.75, 1.4)
+            if end - b < length * .45:
+                b = end
+            place(ax, (a + b) / 2, d, z0 + k * h, b - a - .006, thick + random.uniform(-.014, .014), h - .006, (stonef or stone)(), .014)
+            a = b
+
+def swallow(ax, s, d, z, w, t, h, m):
+    """Merlo a coda di rondine."""
+    pts = [(-w / 2, 0), (w / 2, 0), (w / 2 + .012, h), (w * .24, h * .86), (0, h * .56), (-w * .24, h * .86), (-w / 2 - .012, h)]
+    n = len(pts)
+    v = [(p, q, k) for q in (-t / 2, t / 2) for p, k in pts]
+    if ax:
+        v = [(q, p, k) for p, q, k in v]
+    faces = [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))] + [(i, i + n, (i + 1) % n + n, (i + 1) % n) for i in range(n)]
+    me = mesh_from('coda', v, faces)
+    import bmesh
+    bm = bmesh.new(); bm.from_mesh(me)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    bm.to_mesh(me); bm.free()
+    return link(me, m, (s, d, z) if ax == 0 else (d, s, z))
+
+def parapet(ax, s0, s1, z, grade, half, sides=(-1, 1), merlons=None, step=.25, scale=1.0):
+    """Coronamento sui bordi del camminamento, secondo il grado."""
+    out = half + (.07 if grade == 2 else 0)
+    spots = merlons if merlons is not None else [s0 + step / 2 + i * step for i in range(round((s1 - s0) / step))][::2]
+    for e in sides:
+        if grade == 2:                         # mensole che reggono il parapetto sporgente
+            n = max(1, round((s1 - s0) / .125))
+            for i in range(n):
+                s = s0 + (i + .5) * (s1 - s0) / n
+                if i % 2 == 0:
+                    place(ax, s, e * (half + .02), z - .2, .055, .08, .08, stone(1), .01)
+                    place(ax, s, e * (half + .045), z - .125, .055, .12, .1, stone(4), .01)
+            place(ax, (s0 + s1) / 2, e * (half + .035), z - .035, s1 - s0, .15, .05, stone(2), .008)
+        run(ax, s0, s1, z, z + .09 * scale, .085, d=e * (out - .045), course=.09, length=.17)
+        if grade == 0:
+            place(ax, (s0 + s1) / 2, e * (out - .045), z + .09 * scale, s1 - s0, .105, .025, stone(2), .006)
+        for s in spots if grade else ():
+            if grade == 1:
+                place(ax, s, e * (out - .045), z + .08 * scale, .2 * scale, .1, .19 * scale, stone(), .016)
+                place(ax, s, e * (out - .045), z + .27 * scale, .225 * scale, .125, .03, stone(2), .01)
+            else:
+                swallow(ax, s, e * (out - .045), z + .08 * scale, .2 * scale, .095, .3 * scale, stone(2))
+                place(ax, s, e * (out + .004), z + .12 * scale, .022, .006, .09 * scale, dark(), 0)
+
+def footing(ax, s0, s1, grade, half, low=False, high=False):
+    """Zoccolo; con i beccatelli il muro si allarga al piede in una scarpa."""
+    if grade == 2:
+        for i in range(4):
+            run(ax, s0, s1, i * .085, (i + 1) * .085, half * 2 + .17 - i * .04, low, high, course=.085, length=.24)
+    else:
+        run(ax, s0, s1, 0, .1, half * 2 + .06, low, high, length=.26)
+
+def m_muro(mask, grade=0):
     links = [bool(mask & (1 << i)) for i in range(4)]   # -gx, -gy, +gx, +gy
-    dirs = [(-1, 0), (0, 1), (1, 0), (0, -1)]
-    H = 0.56
-    shell(-.24, -.24, .24, .24, 0, H + .05, t=.09)
-    box(0, 0, H + .03, .46, .46, .05, stone(2))
-    for dx, dy in ((-.17, -.17), (.17, .17), (-.17, .17), (.17, -.17)):
-        box(dx, dy, H + .08, .13, .13, .12, stone(), bevel=.02)
-    for on, (dx, dy) in zip(links, dirs):
+    H, W = WALK, .2
+    if mask in (5, 10):                        # tratto dritto: nessun pilastro, il muro corre liscio
+        ax, flip = (0, 1) if mask == 5 else (1, -1)
+        low, high = (True, True)
+        footing(ax, -.5, .5, grade, W)
+        z0 = .34 if grade == 2 else .1
+        run(ax, -.5, .5, z0, H - .05, W * 2, low, high) if flip == 1 else run(ax, -.5, .5, z0, H - .05, W * 2, low, high)
+        place(ax, 0, 0, H - .05, 1.0, .46, .05, stone(2), .006)
+        parapet(ax, -.5, .5, H, grade, .23)
+        if grade == 2:
+            place(ax, 0, 0, .74, 1.0, .425, .035, stone(2), .006)
+        return
+    # spigoli, incroci e capi: un pilastro un poco più alto
+    P = .27
+    for ax in (0, 1):
+        footing(ax, -P, P, grade, P)
+    shell(-P, -P, P, P, .1, H + .1, t=.09, course=.1, length=.2)
+    box(0, 0, H + .08, P * 2 + .05, P * 2 + .05, .05, stone(2))
+    top = H + .13
+    for ax in (0, 1):
+        parapet(ax, -P, P, top + .004 * ax, grade, P + .02 + .003 * ax, merlons=(-P + .07, P - .07) if grade else (), scale=.9 + .02 * ax)
+    for i, on in enumerate(links):
         if not on:
             continue
-        wall(dx * .22, dy * .22, dx * .5, dy * .5, 0, H - .04, .38)
-        box(dx * .36, dy * .36, H - .05, .28 if dx else .42, .28 if dy else .42, .045, stone(2))
-        for s in (-.155, .155):
-            box(dx * .37 + abs(dy) * s, dy * .37 + abs(dx) * s, H - .01, .13, .13, .12, stone(), bevel=.02)
+        ax = 0 if i in (0, 2) else 1
+        far = {0: -1, 1: 1, 2: 1, 3: -1}[i]     # -gy guarda +y in Blender
+        s0, s1 = (P, .5) if far > 0 else (-.5, -P)
+        footing(ax, s0, s1, grade, W)
+        run(ax, s0, s1, .34 if grade == 2 else .1, H - .05, W * 2, far < 0, far > 0)
+        place(ax, (s0 + s1) / 2, 0, H - .05, s1 - s0, .46, .05, stone(2), .006)
+        parapet(ax, s0, s1, H, grade, .23, merlons=(far * .375,))
 
-def m_porta(axis):
-    ax = (1, 0) if axis == 0 else (0, 1)
-    for s in (-.34, .34):
-        cx, cy = ax[0] * s, ax[1] * s
-        shell(cx - .17, cy - .17, cx + .17, cy + .17, 0, .78, t=.07)
-        box(cx, cy, .76, .4, .4, .05, stone(2))
-        crenels(cx - .2, cy - .2, cx + .2, cy + .2, .81, n=2, t=.12)
-    for i in range(6):
-        s = -.16 + (i + .5) * .32 / 6
-        box(ax[0] * s, ax[1] * s, 0, .05 if ax[0] else .09, .05 if ax[1] else .09, .52, wood(i % 3))
-    for z in (.1, .4):
-        box(0, 0, z, .34 if ax[0] else .11, .34 if ax[1] else .11, .035, iron())
-    wall(-ax[0] * .18, -ax[1] * .18, ax[0] * .18, ax[1] * .18, .54, .72, .24)
+def m_porta(axis, grade=0, opened=False):
+    ax, H, D = axis, GATE, .31                  # il passaggio è largo .56: ci entra una macchina
+    A, SPRING = .29, .74
+    for e in (-1, 1):
+        s = e * .395
+        footing(ax, s - .105, s + .105, grade, D)
+        run(ax, s - .105, s + .105, .1, H - .05, D * 2, length=.16)
+        for d in (-1, 1):                      # contrafforti d'angolo in pietra chiara
+            place(ax, e * .44, d * (D - .02), .1, .115, .12, H - .16, stone(2), .02)
+    run(ax, .3, .5, .34 if grade == 2 else .1, WALK - .05, .4, high=True)   # morso per il muro accanto
+    n = 14                                     # riempimento sopra l'arco, a fette
+    for i in range(n):
+        s = -A + (i + .5) * 2 * A / n
+        z = SPRING + math.sqrt(max(0, A * A - s * s))
+        place(ax, s, 0, z, 2 * A / n + .004, D * 2 - .05, H - .05 - z, stone(3), 0)
+    run(ax, -A, A, SPRING + A + .11, H - .05, D * 2, length=.18)
+    for i in range(11):                        # conci dell'arco
+        a = math.pi * (i + .5) / 11
+        for d in (-1, 1):
+            r = A + .055
+            loc = (math.cos(a) * r, d * (D - .03), SPRING + math.sin(a) * r)
+            o = box(0, 0, 0, .085, .1, .12 if i != 5 else .16, stone(2 if i % 2 else 0), bevel=.012)
+            o.location = loc if ax == 0 else (loc[1], loc[0], loc[2])
+            o.rotation_euler = (0, math.pi / 2 - a, 0) if ax == 0 else (a - math.pi / 2, 0, 0)
+            if ax:
+                o.data = o.data.copy(); o.data.transform(Matrix.Rotation(math.pi / 2, 4, 'Z')); LOOSE.append(o.data)
+    place(ax, 0, 0, H - .05, 1.0, D * 2 + .06, .05, stone(2), .006)
+    parapet(ax, -.5, .5, H, grade, D + .03, merlons=(-.4, -.133, .133, .4))
+    for e in (-1, 1):                          # chiude i lati corti
+        place(ax, e * .465, 0, H, .07, D * 2, .09, stone(), .01)
+    rows = 6
+    if opened:
+        for e in (-1, 1):                      # battenti ripiegati lungo il passaggio
+            for i in range(4):
+                place(ax, e * (A - .025), -D + .1 + i * .11, .02, .035, .105, .78, wood(i % 3), .006)
+            for z in (.14, .56):
+                place(ax, e * (A - .048), -.04, z, .016, .44, .045, iron(), .004)
+        for i in range(5):                     # punte della saracinesca alzata
+            s = -.2 + i * .1
+            place(ax, s, .1, SPRING + .06, .022, .022, math.sqrt(A * A - s * s), iron(), .004)
+        place(ax, 0, .1, SPRING + .13, .46, .02, .022, iron(), .004)
+    else:
+        for d in (-.05,) if ax == 0 else (.05,):
+            for i in range(rows):
+                s = -A + (i + .5) * 2 * A / rows
+                place(ax, s, d, .02, 2 * A / rows - .008, .05, SPRING - .03 + math.sqrt(max(0, A * A - s * s)), wood(i % 3), .006)
+            for z in (.14, .44, .74):
+                place(ax, 0, d, z, 2 * A - .02, .07, .045, iron(), .004)
+                for i in range(rows):
+                    s = -A + (i + .5) * 2 * A / rows
+                    for q in (-1, 1):
+                        x, y = (s, d + q * .037) if ax == 0 else (d + q * .037, s)
+                        sphere(x, y, z + .022, .014, steel())
+    if grade == 2:                             # stemma sopra l'arco, sulle due facciate
+        for d in (-1, 1):
+            place(ax, 0, d * (D + .012), 1.2, .17, .03, .17, mat('stemma', (120, 44, 34), rough=.7), .02)
+            place(ax, 0, d * (D + .03), 1.2, .03, .012, .17, mat('gold', (112, 88, 48), rough=.5, metal=.85), .004)
+            place(ax, 0, d * (D + .03), 1.28, .17, .012, .03, mat('gold', (112, 88, 48), rough=.5, metal=.85), .004)
 
 def banner_pole(x, y, z, h=0.55):
     rod((x, y, z), (x, y, z + h), 0.017, wood(1))
     sphere(x, y, z + h, 0.028, mat('gold', (112, 88, 48), rough=.5, metal=.85))
 
-def m_torre():
+def m_torre(grade=0):
     # impronta 2x2: più larga e più alta di una casa, con spazio per la balista
-    cx, cy = .5, -.5
-    shell(cx - .96, cy - .96, cx + .96, cy + .96, 0, .22, t=.1)
-    shell(cx - .86, cy - .86, cx + .86, cy + .86, .22, 1.64, t=.1)
-    for z in (.6, 1.12):
-        for s in (-.45, .45):
-            box(cx + s, cy - .863, z, .06, .012, .26, dark(), bevel=0)
-            box(cx + .863, cy + s, z, .012, .06, .26, dark(), bevel=0)
-    door(cx, cy - .97, .02, .32, .44)
-    for i in range(8):
-        s = -.77 + i * .22
-        box(cx + s, cy - .91, 1.53, .09, .14, .12, stone(3))
-        box(cx + .91, cy + s, 1.53, .14, .09, .12, stone(3))
-    box(cx, cy, 1.64, 1.96, 1.96, .1, stone(1))
-    box(cx, cy, 1.74, 1.68, 1.68, .012, wood(2))
-    crenels(cx - .98, cy - .98, cx + .98, cy + .98, 1.75, n=6, t=.17, h=.17)
-    banner_pole(cx - .78, cy + .78, 1.75, .6)
+    cx, cy, H = .5, -.5, KEEPTOP
+    lift = Matrix.Translation((cx, cy, 0))
+    first = len(OBJS)
+    for ax in (0, 1):
+        footing(ax, -.96, .96, grade, .94)
+    if grade < 2:
+        shell(-.98, -.98, .98, .98, 0, .22, t=.1)
+    shell(-.94, -.94, .94, .94, .1, H - .08, t=.1)
+    for x in (-.88, .88):                        # cantonali chiari
+        for y in (-.88, .88):
+            for i in range(round((H - .2) / .14)):
+                k = i % 2
+                box(x * (1.0 if k else .985), y * (.985 if k else 1.0), .1 + i * .14, .2 if k else .14, .14 if k else .2, .132, stone(2), bevel=.012)
+    for z in (.62, 1.12, 1.6):
+        for s in (-.42, .42) if z != 1.12 else (0,):
+            for x, y, w, d in ((s, -.943, .055, .012), (.943, s, .012, .055)):
+                box(x, y, z, w, d, .24, dark(), bevel=0)
+                box(x + (0 if w > d else .006), y - (.006 if w > d else 0), z - .035, w + .08 if w > d else .03, .03 if w > d else d + .08, .035, stone(2))
+    door(0, -.985 if grade < 2 else -1.0, .02, .32, .46)
+    box(0, 0, H - .08, 1.94 + .06 * (grade == 2), 1.94 + .06 * (grade == 2), .08, stone(1))
+    box(0, 0, H, 1.76, 1.76, .012, wood(2))
+    if grade:
+        for z in (.88, 1.38):
+            box(0, 0, z, 1.91, 1.91, .035, stone(2), bevel=.006)
+    for ax in (0, 1):
+        parapet(ax, -.96, .96, H + .004 * ax, grade, .95 + .003 * ax, merlons=(-.87, -.52, -.17, .17, .52, .87) if ax == 0 else (-.52, -.17, .17, .52), scale=1.1 + .02 * ax)
+    banner_pole(-.8, .8, H, .6)
+    bpy.context.view_layer.update()
+    for o in OBJS[first:]:
+        o.matrix_world = lift @ o.matrix_world
 
 def m_casa():
     # impronta 2x2: centro in (.5, -.5)
@@ -1062,10 +1251,10 @@ def m_canna(seed):
         plant('grass_medium_02', random.randrange(2, 5), random.gauss(0, .1), random.gauss(0, .07), random.uniform(.7, 1.0), random.random() * 6, squash=1.5)
 
 # ---------------------------------------------------------------- fossati e campo
-def m_fossato(mask):
-    """Canale d'acqua fra argini di terra e sassi; i bit di `mask` dicono dove prosegue."""
+def m_fossato(mask, frozen=False):
+    """Canale d'acqua fra argini di terra e sassi; i bit di `mask` dicono dove prosegue. D'inverno è gelato."""
     random.seed(600 + mask)
-    poly3([(-.5, -.5, .004), (.5, -.5, .004), (.5, .5, .004), (-.5, .5, .004)], water())
+    poly3([(-.5, -.5, .004), (.5, -.5, .004), (.5, .5, .004), (-.5, .5, .004)], ice() if frozen else water())
     sides = ((-1, 0), (0, 1), (1, 0), (0, -1))
     for i, (dx, dy) in enumerate(sides):
         if mask & (1 << i):
@@ -1079,10 +1268,16 @@ def m_fossato(mask):
         for _ in range(3):
             along_ = random.uniform(-.45, .45)
             plant('grass_medium_01', random.randrange(6), dx * .46 if dx else along_, dy * .46 if dy else along_, random.uniform(.3, .5), random.random() * 6, .02)
+        if frozen:                             # neve sull'argine, che sfuma sul ghiaccio
+            for k in range(34):
+                along_, off = -.5 + (k + random.random()) / 34, random.uniform(.36, .5)
+                r = random.uniform(.02, .055)
+                x, y = (dx * off, along_) if dx else (along_, dy * off)
+                prim('ico_sphere', snow(), (x, y, .01 if off < .42 else .03), (r * 1.7, r * 1.2, r * .32), (0, 0, random.random() * 6), subdivisions=2, radius=1)
 
-def m_ponte(mask):
+def m_ponte(mask, frozen=False):
     """Tavolato sul canale; con il bit 16 è alzato. L'asse segue il canale."""
-    m_fossato(mask & 15)
+    m_fossato(mask & 15, frozen)
     across = bool(mask & 5)                    # il canale corre lungo x: si attraversa lungo y
     def lay(o, p, z, l, w, h, m):              # o: lungo il passaggio, p: di traverso
         return box(*((p, o) if across else (o, p)), z, *((w, l) if across else (l, w)), h, m, bevel=.006)
@@ -1578,10 +1773,10 @@ def m_rampa():
         a = side * math.pi / 2
         r = Matrix.Rotation(a, 3, 'Z')
         for s in (-.13, .13):
-            rod(r @ Vector((.6, s, 0)), r @ Vector((.22, s, .68)), .022, wood(0))
-        for i in range(1, 7):
-            f = i / 7
-            rod(r @ Vector((.6 - .38 * f, -.13, .68 * f)), r @ Vector((.6 - .38 * f, .13, .68 * f)), .015, wood(2))
+            rod(r @ Vector((.6, s, 0)), r @ Vector((.22, s, 1.24)), .022, wood(0))
+        for i in range(1, 10):
+            f = i / 10
+            rod(r @ Vector((.6 - .38 * f, -.13, 1.24 * f)), r @ Vector((.6 - .38 * f, .13, 1.24 * f)), .015, wood(2))
 
 def m_officina():
     cx, cy = .5, -.5
@@ -1725,9 +1920,10 @@ def jobs():
     add('cava', 480, 300, 116, 160, m_cava)
     add('orto', 440, 240, 116, 100, m_orto)
     add('caserma', 480, 340, 116, 200, m_caserma)
-    add('torre', 480, 420, 116, 290, m_torre)
+    for g, q in enumerate(GRADES):
+        add('torre' + q, 520, 500, 116, 350, lambda g=g: m_torre(g))
     add('officina', 480, 320, 116, 180, m_officina)
-    add('rampa', 290, 176, 90, 112, m_rampa)
+    add('rampa', 290, 260, 100, 190, m_rampa)
     add('taverna', 480, 320, 116, 180, m_taverna)
     add('cappella', 480, 380, 116, 260, m_cappella)
     for n, f in (('arcaio', m_arcaio), ('lanciaio', m_lanciaio), ('fabbro', m_fabbro), ('miniera', m_miniera),
@@ -1736,9 +1932,12 @@ def jobs():
     add('campo', 780, 480, 330, 110, m_campo, margin=60, res=1.0)
     for k in range(16):
         add(f'fossato{k}', 150, 100, 75, 60, lambda k=k: m_fossato(k), margin=20)
+        add(f'gelo{k}', 150, 100, 75, 60, lambda k=k: m_fossato(k, True), margin=20)
     for k in (5, 10, 15, 0):
         add(f'ponte{k}', 150, 100, 75, 60, lambda k=k: m_ponte(k), margin=20)
         add(f'ponte{k}su', 170, 200, 85, 160, lambda k=k: m_ponte(k | 16), margin=90)
+        add(f'ponte{k}gelo', 150, 100, 75, 60, lambda k=k: m_ponte(k, True), margin=20)
+        add(f'ponte{k}sugelo', 170, 200, 85, 160, lambda k=k: m_ponte(k | 16, True), margin=90)
     for i in range(3):
         add(f'cespuglio{i}', 110, 90, 45, 62, lambda i=i: m_cespuglio(i), margin=25)
         add(f'canna{i}', 110, 120, 45, 92, lambda i=i: m_canna(i), margin=25)
@@ -1760,9 +1959,12 @@ def jobs():
     for i in range(3):
         add(f'palma{i}', 320, 340, 130, 295, lambda i=i: m_palma(i))
     for k in range(16):
-        add(f'muro{k}', 290, 176, 90, 112, lambda k=k: m_muro(k))
+        for g, q in enumerate(GRADES):
+            add(f'muro{k}{q}', 330, 270, 100, 200, lambda k=k, g=g: m_muro(k, g))
     for a in (0, 1):
-        add(f'porta{a}', 330, 200, 100, 130, lambda a=a: m_porta(a))
+        for g, q in enumerate(GRADES):
+            add(f'porta{a}{q}', 390, 310, 110, 230, lambda a=a, g=g: m_porta(a, g))
+            add(f'porta{a}{q}A', 390, 310, 110, 230, lambda a=a, g=g: m_porta(a, g, True))
     for i in range(4):
         add(f'pino{i}', 280, 250, 86, 200, lambda i=i: m_pino(i))
     for i in range(2):
@@ -1845,13 +2047,6 @@ def blow(a, b, f):
     x, y, z = mix(a, b, f)
     k = math.sin(f * math.pi) * .07
     return (x + k * .6, y, z + k)
-
-def raise_walls():
-    """Mura e porte in proporzione con soldati, case e torri."""
-    bpy.context.view_layer.update()
-    tall = Matrix.Scale(1.35, 4, (0, 0, 1))
-    for o in OBJS:
-        o.matrix_world = tall @ o.matrix_world
 
 def settle(objs):
     """Appoggia a terra ciò che è stato ruotato."""
@@ -1954,12 +2149,12 @@ def ruin(size, tall):
     return gone
 
 # nome -> (caselle, altezza): si rendono anche in rovina
-RUINED = {'rocca': (3, .95), 'torre': (2, .95), 'casa': (2, .62), 'boscaiolo': (2, .5), 'caserma': (2, .62), 'officina': (2, .58), 'taverna': (2, .58), 'cappella': (2, .7), 'arcaio': (2, .55),
+RUINED = {'rocca': (3, .95), 'casa': (2, .62), 'boscaiolo': (2, .5), 'caserma': (2, .62), 'officina': (2, .58), 'taverna': (2, .58), 'cappella': (2, .7), 'arcaio': (2, .55),
           'lanciaio': (2, .55), 'fabbro': (2, .55), 'miniera': (2, .4), 'fattoria': (2, .4), 'forno': (2, .45), 'mercato': (2, .45), 'prigione': (2, .5), 'granaio': (2, .55), 'mulino': (2, .85)}
-RUINED |= {f'muro{k}': (1, .56) for k in range(16)} | {f'porta{a}': (1, .7) for a in (0, 1)} | {f'palizzata{k}': (1, .5) for k in range(16)}
+RUINED |= {f'torre{q}': (2, 1.25) for q in GRADES} | {f'muro{k}{q}': (1, 1.05) for k in range(16) for q in GRADES} | {f'porta{a}{q}': (1, 1.35) for a in (0, 1) for q in GRADES} | {f'palizzata{k}': (1, .5) for k in range(16)}
 
 # edificio -> caselle per lato
-GROUNDED = {n: 2 for n in ('torre', 'casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'taverna', 'arcaio', 'lanciaio',
+GROUNDED = {n: 2 for n in ('torre', 'torrem', 'torreb', 'casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'taverna', 'arcaio', 'lanciaio',
                            'fabbro', 'miniera', 'fattoria', 'forno', 'mercato', 'mulino', 'cappella', 'prigione', 'granaio', 'villaggio', 'dogana', 'scavo')}
 
 def clutter(size):
@@ -2004,8 +2199,6 @@ def main():
         make()
         if name.endswith('Rotto'):
             ruin(*RUINED[name[:-5]])
-        if name.startswith(('muro', 'porta', 'rampa')):
-            raise_walls()
         if name.removesuffix('Rotto') in GROUNDED:
             clutter(GROUNDED[name.removesuffix('Rotto')])
         render(path, w, h, ox, oy, res)

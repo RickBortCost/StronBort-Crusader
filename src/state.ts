@@ -1,5 +1,5 @@
 import { Folk } from './folk'
-import { RANKS, MAP, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind, Ammo, Doctrine, Aim } from './data'
+import { BUILDINGS, WORKS, RANKS, MAP, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind, Ammo, Doctrine, Aim } from './data'
 import type { PlanItem } from './plan'
 import type { Talk } from './world'
 import type { SkillId } from './skills'
@@ -8,7 +8,7 @@ import { idx } from './path'
 
 export const SHOT_TIME = 0.3
 export type Terrain = 'erba' | 'oasi' | 'acqua' | 'bosco' | 'roccia'
-export interface Building { id: number; kind: BKind; x: number; y: number; hp: number; active: boolean; ramp?: boolean; /** Balista montata sulla torre: ricarica e direzione. */ ballista?: { cd: number; aim: number }; /** Calderoni d'olio bollente sulla porta. */ oil?: { left: number; cd: number }; /** Ponte alzato. */ raised?: boolean; /** Secondi di incendio rimasti. */ fire?: number; owner: number; /** Secondi di fuoco rimasti (fosse di pece). */ burn?: number; /** Massi pronti a cadere. */ rocks?: { left: number; cd: number }; /** Porta aperta da un sabotatore, fino a quando. */ ajar?: number; /** Squadre che hanno scoperto la trappola. */ seen?: number[] }
+export interface Building { id: number; kind: BKind; x: number; y: number; hp: number; active: boolean; ramp?: boolean; /** Balista montata sulla torre: ricarica e direzione. */ ballista?: { cd: number; aim: number }; /** Calderoni d'olio bollente sulla porta. */ oil?: { left: number; cd: number }; /** Ponte alzato. */ raised?: boolean; /** Migliorie fatte: 1 merli, 2 beccatelli. */ up?: number; /** Fossato col ghiaccio rotto, fino a quando. */ thaw?: number; /** Secondi di incendio rimasti. */ fire?: number; owner: number; /** Secondi di fuoco rimasti (fosse di pece). */ burn?: number; /** Massi pronti a cadere. */ rocks?: { left: number; cd: number }; /** Porta aperta da un sabotatore, fino a quando. */ ajar?: number; /** Squadre che hanno scoperto la trappola. */ seen?: number[] }
 export interface Unit {
   id: number; kind: UKind; x: number; y: number; hp: number; cd: number; goal: number | null; owner: number
   /** Casella occupata: mai due unità sulla stessa. */
@@ -100,7 +100,7 @@ export interface Player { res: Record<Res, number>; pop: number; morale: number;
   /** Pianta in costruzione. */
   plan?: PlanItem[]
 }
-export interface Recent { id: number; g: number; until: number; cost: Partial<Record<Res, number>>; /** Pezzi di muro che c'erano prima. */ walls?: { id: number; x: number; y: number; hp: number }[] }
+export interface Recent { id: number; g: number; until: number; cost: Partial<Record<Res, number>>; /** Pezzi di muro che c'erano prima. */ walls?: { id: number; x: number; y: number; hp: number; up?: number }[] }
 /** Proprietario delle unità dei razziatori. */
 export const RAIDERS = -1
 export interface State {
@@ -179,6 +179,8 @@ export type Command =
   | { k: 'relief' }
   | { k: 'lift'; x: number; y: number }
   | { k: 'repair'; x: number; y: number }
+  | { k: 'improve'; x: number; y: number; all?: boolean }
+  | { k: 'thaw'; x: number; y: number }
   | { k: 'rally'; x: number; y: number }
   | { k: 'demolish'; x: number; y: number }
   | { k: 'prisoners'; v: 'riscatto' | 'accogli' }
@@ -220,6 +222,8 @@ export const rankOf = (u: Unit) => RANKS.filter(n => (u.kills ?? 0) >= n).length
 
 export const isFlat = (k: BKind) => k === 'campo' || k === 'pece' || k === 'trappola'
 /** Ci si passa sopra: gli edifici a filo di terra e i ponti abbassati. */
+/** Resistenza piena, con le migliorie. */
+export const fullHp = (b: Pick<Building, 'kind' | 'up'>) => Math.round(BUILDINGS[b.kind].hp * (b.up ? WORKS[b.kind]?.[b.up - 1]?.hp ?? 1 : 1))
 export const isOpen = (b: Building) => isFlat(b.kind) || (b.kind === 'ponte' && !b.raised)
 
 /** I salvataggi della mappa da 96 si spostano al centro di quella nuova. */

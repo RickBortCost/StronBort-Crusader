@@ -1,7 +1,7 @@
 import { BUILDINGS, MINE, SIEGE, UNITS, MAP, BKind, UKind, UDef } from './data'
 import { Game, Building, Unit, SHOT_TIME, isFlat, onGrid, rankOf } from './game'
 import { idx, inside } from './path'
-import { at, C, ellipse, hash, line, poly, TH, TW, toWorld } from './draw'
+import { at, C, ellipse, hash, line, poly, toLand, TW, TH, toWorld } from './draw'
 import { has, sprite, spriteSlice } from './sprites'
 import { damage, fire, flag, smoke } from './fx'
 import { drawGround } from './ground'
@@ -11,6 +11,7 @@ import { darkness, lights, night, precipitation, storm, torch, torchOn } from '.
 import { play } from './audio'
 import { unknown, unseen } from './fog'
 
+import { shape } from './land'
 export { toWorld }
 export interface Camera { x: number; y: number; zoom: number }
 export interface Ghost { kind: BKind; x: number; y: number; ok: boolean; /** Un capo da afferrare. */ end?: boolean }
@@ -18,7 +19,7 @@ export interface Ghost { kind: BKind; x: number; y: number; ok: boolean; /** Un 
 /** Da pixel dello schermo a coordinate di mappa, con la frazione di casella. */
 export function toMap(cam: Camera, w: number, h: number, sx: number, sy: number): [number, number] {
   const wx = (sx - w / 2) / cam.zoom + cam.x, wy = (sy - h / 2) / cam.zoom + cam.y
-  return [wx / TW + wy / TH, wy / TH - wx / TW]
+  return toLand(wx, wy)
 }
 export function toTile(cam: Camera, w: number, h: number, sx: number, sy: number): [number, number] {
   const [x, y] = toMap(cam, w, h, sx, sy)
@@ -365,7 +366,8 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   c.setTransform(dpr, 0, 0, dpr, 0, 0)
   c.fillStyle = '#17130f'; c.fillRect(0, 0, w, h)
   c.translate(w / 2, h / 2); c.scale(cam.zoom, cam.zoom); c.translate(-cam.x, -cam.y)
-  drawGround(c, g.terrain, cam.x - w / 2 / cam.zoom, cam.y - h / 2 / cam.zoom, w / cam.zoom, h / cam.zoom, g.s.desert, cam.zoom, g.relief)
+  const form = shape(g, 'mesh' in c)
+  drawGround(c, g.terrain, cam.x - w / 2 / cam.zoom, cam.y - h / 2 / cam.zoom, w / cam.zoom, h / cam.zoom, g.s.desert, cam.zoom, g.relief, form)
   const hiddenBuilding = (b: Building) => g.foes(viewer, b.owner) && unknown(b.x, b.y)
   for (const b of g.s.buildings)
     if (hiddenBuilding(b)) continue
@@ -511,7 +513,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   const people = effects.citizens ? routes.map(r => walkerOn(r, t)) : []
   people.push(...folkWalkers(g, t))
   for (const p of people) {
-    const gx = p.x / TW + p.y / TH, gy = p.y / TH - p.x / TW
+    const { gx, gy } = p
     if (!visible(gx, gy)) continue
     items.push([gx + gy, () => sprite(c, p.name, p.x, p.y, CITIZEN_SCALE)])
     if (p.say) items.push([1e6, () => bubble(c, p.x, p.y - 46, p.say!)])

@@ -4,7 +4,7 @@ import type { Terrain } from './game'
 import { idx } from './path'
 import { height, MUD } from './climate'
 import { settings } from './settings'
-import { C, hash, TH, TW } from './draw'
+import { C, hash, hasLand, PEAK, rise, TH, TW } from './draw'
 
 export const GROUND_LEFT = -MAP * TW / 2, GROUND_TOP = -TH / 2
 
@@ -69,12 +69,16 @@ function weigh(terrain: Terrain[], x: number, y: number, desert: boolean, out: W
     // le colline che contano in battaglia: versante al sole, versante in ombra, erba rada in cima
     const i = idx(Math.max(0, Math.min(MAP - 1, Math.round(x))), Math.max(0, Math.min(MAP - 1, Math.round(y)))), h = height(ex, ey)
     if (h > 0) {
-      hill = (height(x + .5, y - .5) - height(x - .5, y + .5)) * -2.6
+      // il sole viene da sinistra e un po' da dietro
+      const gx = height(x + .5, y) - height(x - .5, y), gy = height(x, y + .5) - height(x, y - .5), steep = Math.hypot(gx, gy)
+      hill = (gx - gy) * 1.7 + (gx + gy) * .5
+      // affioramenti dove il pendio è più ripido
+      out[4] = Math.max(out[4], step(.15, .24, steep) * step(.5, .72, noise(x * .9 + 5, y * .9) + fine * .5) * .85)
       out[0] = Math.max(out[0], step(.35, .9, h) * .55 * (.5 + n2 * .8))
     }
     if (relief[i] === MUD && !desert) out[3] = Math.max(out[3], .42 * step(.35, .7, n2 + fine * .4))
   }
-  out[7] = Math.max(0, Math.min(1, .5 + slope * .85 + hill + (noise(x * .3, y * .3) - .5) * .28))
+  out[7] = Math.max(0, Math.min(1, .5 - slope * .85 + hill + (noise(x * .3, y * .3) - .5) * .28))
 }
 
 const plateOf = (layer: (typeof LAYERS)[number]): Soil | null => layer === 'ombra' ? null : layer === 'riva' ? 'roccia' : layer
@@ -178,8 +182,33 @@ function paintChunk(terrain: Terrain[], cx: number, cy: number, desert: boolean,
 interface Layers { low: HTMLCanvasElement; near: Map<number, HTMLCanvasElement>; far: Map<number, HTMLCanvasElement> }
 const cache = new WeakMap<Terrain[], Layers>()
 
+type Net = Float32Array | null
+type Meshed = C & { mesh?: (img: HTMLCanvasElement, net: Float32Array, cols: number, rows: number, u0: number, v0: number, u1: number, v1: number) => void }
+const COLS = 16, ROWS = 16
+let nets = new Map<number, Net>(), netsOf = -1
+/** La griglia di un riquadro sollevata sulle colline; null dove è tutto piano. */
+function netOf(key: number, form: number): Net {
+  if (netsOf !== form) { nets = new Map(); netsOf = form }
+  let net = nets.get(key)
+  if (net !== undefined) return net
+  net = null
+  if (hasLand()) {
+    const i = key % NX, j = (key / NX) | 0, left = GROUND_LEFT + i * CW, top = GROUND_TOP + j * CH
+    const out = new Float32Array((COLS + 1) * (ROWS + 1) * 2)
+    let any = false
+    for (let r = 0, o = 0; r <= ROWS; r++) for (let q = 0; q <= COLS; q++, o += 2) {
+      const wx = left + q * CW / COLS, wy = top + r * CH / ROWS, z = rise(wx / TW + wy / TH, wy / TH - wx / TW)
+      if (z > .01) any = true
+      out[o] = wx; out[o + 1] = wy - z
+    }
+    if (any) net = out
+  }
+  nets.set(key, net)
+  return net
+}
+
 /** Disegna il terreno che cade nel rettangolo (coordinate del mondo). */
-export function drawGround(c: C, terrain: Terrain[], x: number, y: number, w: number, h: number, desert = false, zoom = 1, relief: Uint8Array | null = null) {
+export function drawGround(c: C, terrain: Terrain[], x: number, y: number, w: number, h: number, desert = false, zoom = 1, relief: Uint8Array | null = null, form = 0) {
   if (!groundReady()) return
   let layers = cache.get(terrain)
   if (!layers) cache.set(terrain, layers = { low: paintLow(terrain, 8, desert, relief), near: new Map(), far: new Map() })
@@ -187,7 +216,8 @@ export function drawGround(c: C, terrain: Terrain[], x: number, y: number, w: nu
   const chunks = close ? layers.near : layers.far, low = layers.low
 
   const i0 = Math.max(0, Math.floor((x - GROUND_LEFT) / CW)), i1 = Math.min(NX - 1, Math.floor((x + w - GROUND_LEFT) / CW))
-  const j0 = Math.max(0, Math.floor((y - GROUND_TOP) / CH)), j1 = Math.min(NY - 1, Math.floor((y + h - GROUND_TOP) / CH))
+  // chi sta più in basso può sporgere in alto nella vista
+  const j0 = Math.max(0, Math.floor((y - GROUND_TOP) / CH)), j1 = Math.min(NY - 1, Math.floor((y + h + (hasLand() ? PEAK : 0) - GROUND_TOP) / CH))
   const room = Math.max(close ? 48 : 90, (i1 - i0 + 3) * (j1 - j0 + 3))
   // al massimo un riquadro nuovo per fotogramma, così lo scorrimento resta fluido
   let budget = 1
@@ -207,10 +237,14 @@ export function drawGround(c: C, terrain: Terrain[], x: number, y: number, w: nu
   for (let j = j0; j <= j1; j++)
     for (let i = i0; i <= i1; i++) {
       const key = j * NX + i
-      const chunk = chunks.get(key)
-      if (!chunk) continue
+      const chunk = chunks.get(key), net = netOf(key, form)
+      if (!chunk) {
+        if (net) (c as Meshed).mesh?.(low, net, COLS, ROWS, i * CW / 8 / low.width, j * CH / 8 / low.height, (i + 1) * CW / 8 / low.width, (j + 1) * CH / 8 / low.height)
+        continue
+      }
       // si riinserisce in coda: i primi della mappa sono quelli usati da più tempo
       chunks.delete(key); chunks.set(key, chunk)
+      if (net) { (c as Meshed).mesh?.(chunk, net, COLS, ROWS, 0, 0, 1, 1); continue }
       // mezzo pixel in più: niente righe tra un riquadro e l'altro
       c.drawImage(chunk, GROUND_LEFT + i * CW, GROUND_TOP + j * CH, CW + .5, CH + .5)
     }

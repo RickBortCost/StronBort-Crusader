@@ -6,7 +6,7 @@ import { BKind, MAP } from './data'
 import { Game, isFlat } from './game'
 import { doorstep } from './folk'
 import { findPath } from './path'
-import { hash, P, toWorld } from './draw'
+import { flat, hash, P, rise, TH, TW, toWorld } from './draw'
 
 /** Chi lavora dove: cosa porta e a chi. */
 const ROUTES: Partial<Record<BKind, { load: string; to: BKind[] }>> = {
@@ -24,7 +24,7 @@ const ROUTES: Partial<Record<BKind, { load: string; to: BKind[] }>> = {
 }
 
 export interface Route { points: P[]; length: number; load: string; seed: number }
-export interface Walker { x: number; y: number; name: string; say?: string }
+export interface Walker { x: number; y: number; /** Dove sta sulla mappa. */ gx: number; gy: number; name: string; say?: string }
 
 let known = ''
 const routes = new Map<number, Route | null>()
@@ -46,7 +46,7 @@ export function carriers(g: Game): Route[] {
       return t === 'acqua' || t === 'roccia' || (o && o.kind !== 'porta' && !isFlat(o.kind)) ? Infinity : 1
     }
     const path = [from, ...findPath(from, to, cost)]
-    const points = path.map(i => toWorld(i % MAP, (i / MAP) | 0))
+    const points = path.map(i => flat(i % MAP, (i / MAP) | 0))
     let length = 0
     for (let i = 1; i < points.length; i++) length += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1])
     routes.set(b.id, length > 20 && path.at(-1) === to ? { points, length, load: route.load, seed: hash(b.x, b.y, 3) } : null)
@@ -73,8 +73,9 @@ export function walkerOn(r: Route, t: number): Walker {
   }
   const a = r.points[i - 1], b = r.points[i], f = Math.min(1, left / (seg || 1))
   const load = back ? (r.seed > .65 ? 'donna' : 'uomo') : r.load
+  const x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f, gx = x / TW + y / TH, gy = y / TH - x / TW
   return {
-    x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f,
+    x, y: y - rise(gx, gy), gx, gy,
     name: `popolo_${load}_${facing((b[0] - a[0]) * (back ? -1 : 1), (b[1] - a[1]) * (back ? -1 : 1))}_w${Math.floor(t * 12 + r.seed * 8) % 8}`,
   }
 }
@@ -86,6 +87,6 @@ export function folkWalkers(g: Game, t: number): Walker[] {
     const code = p.path.length && p.chat <= 0 ? `w${Math.floor(t * (p.mode === 'fuga' ? 20 : 10) + i) % 8}` : 'i'
     // parlano a turno
     const talking = p.chat > 0 && (Math.floor(p.chat * 1.5) % 2 === 0) === p.woman
-    return { x, y, name: `popolo_${p.woman ? 'donna' : 'uomo'}_${p.dir}_${code}`, say: talking ? p.say : undefined }
+    return { x, y, gx: p.x, gy: p.y, name: `popolo_${p.woman ? 'donna' : 'uomo'}_${p.dir}_${code}`, say: talking ? p.say : undefined }
   })
 }

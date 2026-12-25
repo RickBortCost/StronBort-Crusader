@@ -583,7 +583,7 @@ function picture() {
   if (!hasGame || net || editor || atHome || game.s.over) return
   // il foglio 3D si può copiare solo subito dopo averlo dipinto
   keepPortrait(eye.on && scene ? portrait(ctx, $('tre') as HTMLCanvasElement, game, me(), innerWidth, innerHeight, clock,
-    cam => scene!.draw(game, cam, innerWidth, innerHeight, pixelRatio() * detail, new Set(), [], clock, null, me())) : portrait(ctx, canvas, game, me(), innerWidth, innerHeight, clock))
+    cam => scene!.draw(game, cam, innerWidth, innerHeight, pixelRatio(), new Set(), [], clock, null, me())) : portrait(ctx, canvas, game, me(), innerWidth, innerHeight, clock))
 }
 interface Setup { small?: boolean; mode: 'conquista' | 'solo'; difficulty: Difficulty; lords: LordId[]; desert: boolean; map: string; aim: Aim }
 function lastSetup(): Setup {
@@ -1984,13 +1984,20 @@ function loadBar() {
 }
 /** Quanti pixel disegna la vista 3D: se la scheda grafica fatica si cala, se avanza si risale. */
 let detail = 1, slow = 0, warned = false
+let stalls = 0
+/** ?fisso nell'indirizzo: dettaglio pieno sempre, per misurare. */
+const FIXED = location.search === '?fisso'
 function adapt(dt: number) {
-  if (dt > .2) return
+  // un singhiozzo non conta; molti di fila sì
+  if (FIXED) return
+  stalls = dt > .2 ? stalls + 1 : 0
+  if (dt > .2 && stalls < 4) return
+  if (stalls) slow = Math.min(40, slow + 9)
   slow = Math.max(-240, Math.min(40, slow + (dt > .03 ? 1 : dt < .019 ? -1 : 0)))
   if (slow >= 40 && detail > .5) { detail = Math.max(.5, detail * .85); slow = 0 }
   else if (slow >= 40 && !warned) { warned = true; toast('Se la vista 3D va a scatti, in Opzioni → Vista c’è quella fissa') }
   else if (slow <= -240 && detail < 1) { detail = Math.min(1, detail * 1.1); slow = 0 }
-  scene!.lens.spare = detail < .7
+  scene!.lens.spare = detail < .7; scene!.lens.detail = detail
 }
 let last = performance.now(), clock = 0, seen = { x: 0, y: 0 }
 function frame(now: number) {
@@ -2029,7 +2036,7 @@ function frame(now: number) {
     // la telecamera si ferma ai bordi della mappa da qualunque lato la si guardi
     const x = Math.max(0, Math.min(MAP, cam.x / 64 + cam.y / 32)), y = Math.max(0, Math.min(MAP, cam.y / 32 - cam.x / 64))
     cam.x = (x - y) * 32; cam.y = (x + y) * 16
-    scene!.draw(game, cam, innerWidth, innerHeight, pixelRatio() * detail, selected, ghosts, clock, focused(), me())
+    scene!.draw(game, cam, innerWidth, innerHeight, pixelRatio(), selected, ghosts, clock, focused(), me())
     $('fog').hidden = true
   } else {
   draw(ctx, game, cam, innerWidth, innerHeight, canvas.width / innerWidth, selected, ghosts, clock, focused(), me())

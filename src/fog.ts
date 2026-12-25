@@ -1,9 +1,10 @@
 /** Nebbia di guerra: si vede attorno ai propri uomini, edifici e alleati. Solo per gli occhi: la simulazione non ne sa nulla. */
 import { BUILDINGS, FIELD, MAP, UNITS } from './data'
 import { HILL } from './climate'
+import { form } from './land'
 import type { Game } from './game'
 import { idx } from './path'
-import { TH, TW } from './draw'
+import { flat, TH, toLand, TW } from './draw'
 import type { Camera } from './render'
 
 const seen = new Uint8Array(MAP * MAP), explored = new Uint8Array(MAP * MAP)
@@ -11,6 +12,11 @@ let on = false, watched: Game | null = null, side = -1, next = 0
 const veil = document.createElement('canvas')
 veil.width = veil.height = MAP
 const ink = veil.getContext('2d')!, image = ink.createImageData(MAP, MAP)
+/** Lo stesso velo visto sulle colline: ogni pixel prende la casella che si vede davvero lì. */
+const draped = document.createElement('canvas')
+draped.width = draped.height = MAP
+const drape = draped.getContext('2d')!, folds = drape.createImageData(MAP, MAP), from = new Uint16Array(MAP * MAP)
+let fold = -1
 
 const at = (x: number, y: number) => idx(Math.max(0, Math.min(MAP - 1, Math.round(x))), Math.max(0, Math.min(MAP - 1, Math.round(y))))
 /** Un'unità nemica fuori vista. */
@@ -42,6 +48,12 @@ export function updateFog(g: Game, me: number) {
   for (const w of g.s.sites ?? []) if (w.owner >= 0 && !g.foes(me, w.owner)) reveal(w.x + .5, w.y + .5, 9)
   for (let i = 0; i < seen.length; i++) image.data[i * 4 + 3] = seen[i] ? 0 : explored[i] ? 105 : 225
   ink.putImageData(image, 0, 0)
+  if (fold !== form()) {
+    fold = form()
+    for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) from[idx(x, y)] = at(...toLand(...flat(x, y)))
+  }
+  for (let i = 0; i < from.length; i++) folds.data[i * 4 + 3] = image.data[from[i] * 4 + 3]
+  drape.putImageData(folds, 0, 0)
 }
 
 /** Il velo sta su un foglio suo, sopra il mondo e sotto i comandi: basta a bassa risoluzione. */
@@ -56,7 +68,7 @@ export function drawFog(canvas: HTMLCanvasElement, cam: Camera, w: number, h: nu
   const k = cam.zoom / 3
   c.setTransform(k * TW / 2, k * TH / 2, -k * TW / 2, k * TH / 2, cw / 2 - cam.x * k, ch / 2 - cam.y * k)
   // i pixel del velo sono caselle, centrate sulle coordinate intere
-  c.drawImage(veil, -.5, -.5)
+  c.drawImage(draped, -.5, -.5)
 }
 /** Lo stesso velo sulla minimappa, che ha già il suo sistema di coordinate. */
 export const veilMap = (c: CanvasRenderingContext2D) => { if (on) c.drawImage(veil, 0, 0) }

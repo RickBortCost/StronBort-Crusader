@@ -1344,7 +1344,7 @@ def sculpt(start, bend=None, voxel=.0075):
         r = o.modifiers.new('r', 'REMESH')
         r.mode, r.voxel_size, r.use_smooth_shade = 'VOXEL', voxel, True
         k = o.modifiers.new('s', 'SMOOTH')
-        k.factor, k.iterations = .5, 3 if name.startswith(('skin', 'beard', 'hair')) else 5
+        k.factor, k.iterations = .5, 3 if name.startswith(('skin', 'beard', 'hair')) else 16 if name.startswith('hide') else 5
         if name.startswith(('cloth', 'hose', 'fur', 'beard', 'hair', 'mane')):
             wrinkle = o.modifiers.new('d', 'DISPLACE')
             wrinkle.texture, wrinkle.strength, wrinkle.mid_level = creases(), .022, .5
@@ -1395,89 +1395,18 @@ def scaled(f, k, offset=(0, 0, 0)):
     for o in OBJS[start:]:
         o.matrix_world = t @ o.matrix_world
 
+COATS = {'cavaliere': ('grigio', (132, 126, 118), (70, 66, 62)), 'incursore': ('baio', (78, 46, 28), (26, 19, 15)), 'arcierecavallo': ('sauro', (128, 78, 42), (112, 66, 36))}
+
 def horse(coat, barding, pose, phase):
-    start = len(OBJS)
-    mare(coat, barding, pose, phase)
-    sculpt(start, voxel=.009)
-    manes(math.sin(phase * math.tau) * .015 if pose == 'walk' else 0, bool(barding), math.sin(phase * math.tau) * .3 if pose == 'walk' else 0)
-
-def manes(nod, covered, sway):
-    """Criniera e coda, crine per crine."""
-    import numpy as np
-    rnd, crin = np.random.default_rng(4), mat('mane', (34, 26, 20), noise=.5, scale=60)
-    def hairs(a, b, n, out, length, width, fall, loose=.2):
-        f = rnd.uniform(0, 1, n)[:, None]
-        p = np.asarray(a) * (1 - f) + np.asarray(b) * f + rnd.normal(0, .006, (n, 3))
-        people().tufts(p, np.tile(out, (n, 1)), length, crin, width, fall, loose)
-    if not covered:
-        hairs((.13, .0, .585), (.3, .0, .665 + nod), 1500, (-.3, -.5, .15), .12, .0022, .75)
-    hairs((.3, 0, .665 + nod), (.36, 0, .755 + nod), 500, (.5, -.3, -.1), .08, .0022, .6)
-    hairs((-.29, 0, .5), (-.31, 0, .46), 1600, (-.45, .12 * sway, -.55), .34, .0026, .3, .07)
-
-def mare(coat, barding, pose, phase):
-    hide = mat('hide' + coat[0], coat[1], rough=.55, noise=.35, scale=9)
-    mane = mat('mane', (34, 26, 20), noise=.5, scale=60)
-    nod = math.sin(phase * math.tau) * .015 if pose == 'walk' else 0
-    prim('uv_sphere', hide, (0, 0, .43), (.25, .108, .125), segments=20, ring_count=12, radius=1)
-    sphere(.17, 0, .435, .115, hide, 1.1)                                          # petto
-    sphere(-.19, 0, .45, .12, hide, 1.02)                                          # groppa
-    for i, (x, y) in enumerate(((.18, .062), (.18, -.062), (-.2, .066), (-.2, -.066))):
-        off = (0, .5, .5, 0)[i]
-        a = math.sin((phase + off) * math.tau) * .11 if pose == 'walk' else 0
-        up = max(0, math.cos((phase + off) * math.tau)) * .07 if pose == 'walk' else 0
-        back = 0 if i < 2 else .03                                                 # il garretto piega all'indietro
-        knee = (x + a * .5 - back, y, .215 + up * .5)
-        fetlock, foot = (x + a - back * .4, y, .055 + up), (x + a + .012, y, .02 + up)
-        capsule((x, y * .9, .4), knee, .068 if i > 1 else .055, hide, .028)
-        sphere(*knee, .031, hide, 1.15)
-        capsule(knee, fetlock, .023, hide, .019)
-        sphere(*fetlock, .025, hide)
-        rod((foot[0] + .006, y, foot[2] - .02), (foot[0], y, foot[2] + .018), .032, dark(), .024, 12)
-    capsule((.2, 0, .47), (.3, 0, .6), .09, hide, .068)                            # collo arcuato
-    capsule((.3, 0, .6), (.35, 0, .7 + nod), .068, hide, .05)
-    capsule((.36, 0, .705 + nod), (.43, 0, .645 + nod), .05, hide, .038)           # testa
-    capsule((.43, 0, .645 + nod), (.5, 0, .575 + nod), .037, hide, .029)
-    sphere(.385, 0, .665 + nod, .044, hide)
-    for s in (-.026, .026):
-        rod((.35, s, .735 + nod), (.348, s * 1.15, .795 + nod), .016, hide, .003, 8)
-        sphere(.415, s * 1.45, .685 + nod, .0075, dark())
-        sphere(.515, s * .5, .572 + nod, .005, dark())
-    strap = mat('leather', (86, 56, 34))
-    rod((.45, -.036, .625 + nod), (.45, .036, .625 + nod), .012, strap)
-    for s in (-1, 1):
-        rod((.45, s * .036, .625 + nod), (.36, s * .05, .74 + nod), .006, strap)
-        rod((.46, s * .036, .61 + nod), (.1, s * .07, .6), .005, strap)            # redini
-    if barding:
-        blue = people().cloth('barding', barding)
-        n, rows = 60, 6
-        verts, faces = [], []
-        for j in range(rows):                                                      # gualdrappa
-            f = j / (rows - 1)
-            for i in range(n):
-                a = i / n * math.tau
-                ripple = 1 + math.sin(a * 13) * .05 * f
-                swell = min(1, .72 + f * 1.4)
-                verts.append((-.01 + math.cos(a) * (.335 + .02 * f) * ripple * swell, math.sin(a) * (.148 + .02 * f) * ripple * swell, .59 - f * .36 - abs(math.cos(a)) * .02))
-        for j in range(rows - 1):
-            for i in range(n):
-                k = (i + 1) % n
-                faces.append((j * n + i, j * n + k, (j + 1) * n + k, (j + 1) * n + i))
-        faces += [tuple(range(n)), tuple(reversed(range((rows - 1) * n, rows * n)))]
-        link(mesh_from('barding', verts, faces), blue, (0, 0, 0))
-        capsule((.2, 0, .5), (.31, 0, .63), .12, blue, .088)
-    box(-.02, 0, .55, .19, .17, .04, strap, bevel=.015)
+    import cavallo
+    cavallo.rs = sys.modules[__name__]
+    cavallo.horse(coat, barding, pose, phase)
 
 def mounted(kind, pose, phase):
-    k = .92
-    if kind == 'arcierecavallo':
-        horse(('b', (120, 88, 58)), None, pose, phase)
-    elif kind == 'cavaliere':
-        horse(('w', (122, 114, 104)), (34, 44, 88), pose, phase)
-    else:
-        horse(('b', (82, 56, 38)), None, pose, phase)
-    bob = abs(math.cos(phase * math.tau)) * .025 if pose == 'walk' else 0
+    import cavallo
+    horse(COATS[kind], (34, 44, 88) if kind == 'cavaliere' else None, pose, phase)
     scaled(lambda: person(kind, pose if pose == 'attack' else 'idle', phase if pose == 'attack' else 0, mounted=True),
-           k, (-.03, 0, .225 + bob))
+           .92, (-.03, 0, .222 + cavallo.lift(pose, phase)))
 
 def wheels(phase, xs, y, r):
     for x in xs:
@@ -1536,7 +1465,7 @@ def m_carovana(phase, attack):
     for x, y, r in ((-.43, .06, .11), (-.3, -.07, .12), (-.17, .05, .1)):
         sphere(x, y, .36, r, canvas, .85)
     barrel(-.47, -.08)
-    scaled(lambda: horse(('b', (104, 68, 42)), None, 'walk' if phase else 'idle', phase), .78, (.34, 0, 0))
+    scaled(lambda: horse(('tiro', (104, 68, 42), (38, 28, 22)), None, 'walk' if phase else 'idle', phase), .78, (.34, 0, 0))
     crewman(-.05, .36, 'uomo')
 
 def m_catapulta(phase, attack, colour=(124, 50, 36)):
@@ -1556,6 +1485,49 @@ def m_catapulta(phase, attack, colour=(124, 50, 36)):
     rod((.36, .17, .19), (.36, .17, .55), .01, wood(1))
     box(.42, .17, .44, .13, .012, .09, cloth('flag' + str(colour[0]), colour), bevel=0)
     crewman(-.5, -.2)
+
+def m_mangano(phase, attack):
+    """Petriera a trazione: niente contrappeso, la trave la tirano gli uomini con le funi."""
+    rope, red = mat('rope', (168, 140, 90), scale=60, noise=.4), cloth('telo mangano', (124, 44, 36))
+    for x in (-.24, .24):                          # ruote piene
+        for s in (-.27, .27):
+            rod((x, s - .03, .1), (x, s + .03, .1), .1, wood(1), verts=20)
+            for r in (.1, .045):
+                prim('torus', iron(), (x, s + math.copysign(.031, s), .1), (r, r, r), (math.pi / 2, 0, 0), major_radius=1, minor_radius=.07, major_segments=24, minor_segments=6)
+    for s in (-.19, .19):
+        box(0, s, .1, .74, .075, .085, wood(0))
+        for x in (-.26, .26):
+            rod((x, s, .17), (0, s * .62, .8), .032, wood(1))
+        rod((-.15, s * .86, .45), (.15, s * .86, .45), .02, wood(2))
+        for i in range(4):
+            rod((-.02 + i * .012, s * .62 - .035, .76), (-.02 + i * .012, s * .62 + .035, .84), .008, rope)
+    for x in (-.32, .32):
+        box(x, 0, .11, .08, .4, .06, wood(2))
+    rod((0, -.2, .8), (0, .2, .8), .034, iron())
+    for s in (-1, 1):                              # teli di pelle contro le frecce
+        poly3([(.21, s * .2, .2), (.05, s * .15, .66), (.05, s * .12, .66), (.21, s * .16, .2)], red)
+        poly3([(.255, -.17, .19), (.255, .17, .19), (.07, .12, .64), (.07, -.12, .64)], red)
+    pivot = Vector((0, 0, .8))
+    arm = arc((-.56, 0, -.46), (.52, 0, .5), attack) if attack else Vector((-.56, 0, -.46))
+    tip, short = pivot + arm, pivot - arm * .62
+    for y in (-.022, .022):
+        rod(short + Vector((0, y, 0)), tip, .021, wood(1), .013)
+    for f in (.15, .35, .6, .8):
+        p = pivot + arm * f
+        rod(p - arm.normalized() * .015, p + arm.normalized() * .015, .036, rope)
+    box(short.x, 0, short.z - .02, .05, .34, .045, wood(0), (0, -math.atan2(arm.z, arm.x), 0))
+    pouch = tip + (Vector((.12, 0, .12)) if attack else Vector((.24, 0, -.12)))
+    for y in (-.02, .02):
+        rod(tip, pouch + Vector((0, y, 0)), .005, rope)
+    if not attack:
+        sphere(pouch.x, pouch.y, pouch.z, .062, stone(1))
+    pull = .5 - attack * .2
+    for y in (-.15, -.05, .05, .15):               # funi agli uomini
+        end = Vector((.42 + abs(y) * .4, y * 1.7, pull))
+        rod(short + Vector((0, y, 0)), end, .006, rope)
+        rod(end, (end.x + .02, end.y, end.z - .16), .006, rope)
+    crewman(.52, .2)
+    crewman(.55, -.2, 'uomo')
 
 def m_trabucco(phase, attack):
     wheels(phase, (-.3, .3), .28, .09)
@@ -1797,6 +1769,8 @@ def jobs():
         add(f'quercia{i}', 320, 230, 106, 170, lambda i=i: m_quercia(i))
     for i in range(3):
         add(f'roccia{i}', 240, 150, 82, 88, lambda i=i: m_roccia(i))
+    for j in [j for j in out if j[0] in RUINED]:
+        out.append((j[0] + 'Rotto', *j[1:]))
     # unità: 8 direzioni. d = angolo nel piano di gioco, 0 = +gx, 2 = +gy
     frames = [('i', 'idle', 0)] + [(f'w{i}', 'walk', i / 8) for i in range(8)] + [(f'a{i}', 'attack', v) for i, v in enumerate((0, .45, 1, .7))]
     for kind in ('arciere', 'balestriere', 'lanciere', 'picchiere', 'spadaccino', 'predone', 'fromboliere', 'bruto', 'geniere', 'scalatore', 'signore', 'medico', 'sabotatore'):
@@ -1808,19 +1782,21 @@ def jobs():
         add(f'{kind}_dead', 200, 140, 100, 80, lambda kind=kind: lying(kind), margin=25, res=MAN)
         for i, v in enumerate((.3, .68)):
             add(f'{kind}_f{i}', 280, 220, 130, 150, lambda kind=kind, v=v: lying(kind, v), margin=25, res=MAN)
+        for way in (1, 2):
+            for code, v in ((f'f{way * 2}', .3), (f'f{way * 2 + 1}', .68), (f'dead{way}', 1)):
+                add(f'{kind}_{code}', 280, 240, 130, 150, lambda kind=kind, v=v, way=way: lying(kind, v, way), margin=25, res=MAN)
     for kind in ('cavaliere', 'incursore', 'arcierecavallo'):
         for d in range(8):
             for code, pose, ph in frames:
                 add(f'{kind}_{d}_{code}', 280, 260, 130, 170,
                     lambda kind=kind, pose=pose, ph=ph, d=d: turned(d, lambda: mounted(kind, pose, ph)), margin=25, res=MAN)
-        add(f'{kind}_dead', 200, 140, 100, 80, lambda kind=kind: lying(kind), margin=25, res=MAN)
-        for i, v in enumerate((.3, .68)):
-            add(f'{kind}_f{i}', 280, 220, 130, 150, lambda kind=kind, v=v: lying(kind, v), margin=25, res=MAN)
+        for code, v in (('f0', .3), ('f1', .68), ('dead', 1)):
+            add(f'{kind}_{code}', 340, 290, 165, 180, lambda kind=kind, v=v: lying_horse(kind, v), margin=30, res=MAN)
     engines = {
         'ariete': (m_ariete, 300, 220, 130, 150),
         'balista': (m_balista, 300, 220, 130, 150),
         'catapulta': (m_catapulta, 340, 500, 150, 420),
-        'mangano': (lambda p, a: m_catapulta(p, a, (150, 40, 34)), 340, 500, 150, 420),
+        'mangano': (m_mangano, 420, 420, 190, 310),
         'trabucco': (m_trabucco, 440, 400, 200, 290),
         'torreassedio': (lambda p, a: m_torreassedio(p), 380, 390, 160, 300),
         'carovana': (m_carovana, 380, 300, 170, 200),
@@ -1877,12 +1853,110 @@ def raise_walls():
     for o in OBJS:
         o.matrix_world = tall @ o.matrix_world
 
-def lying(kind, f=1):
-    person(kind, 'idle')
+def settle(objs):
+    """Appoggia a terra ciò che è stato ruotato."""
+    import numpy as np
     bpy.context.view_layer.update()
-    r = Matrix.Translation((-.25 * f, 0, .09 * f)) @ Matrix.Rotation(math.radians(88 * f), 4, 'Y')
+    low = 9.0
+    for o in objs:
+        co = np.empty(len(o.data.vertices) * 3, 'f')
+        o.data.vertices.foreach_get('co', co)
+        w = np.array(o.matrix_world)
+        low = min(low, float((co.reshape(-1, 3) @ w[2, :3] + w[2, 3]).min()))
+    t = Matrix.Translation((0, 0, .004 - low))
+    for o in objs:
+        o.matrix_world = t @ o.matrix_world
+
+def lying(kind, f=1, way=0):
+    """Caduta: in avanti, sulla schiena o sul fianco. f = quanto è già a terra."""
+    start = len(OBJS)
+    person(kind, 'idle' if way == 0 or f < .5 else f'dead{way}')
+    bpy.context.view_layer.update()
+    a = math.radians(88 * f)
+    r = Matrix.Rotation(a, 4, 'Y') if way == 0 else Matrix.Rotation(-a, 4, 'Y') if way == 1 else Matrix.Rotation(a, 4, 'X') @ Matrix.Rotation(a * .15, 4, 'Y')
+    shift = ((-.25 * f, 0, 0), (.3 * f, 0, 0), (0, .25 * f, 0))[way]
+    r = Matrix.Rotation((0, 2.2, 4.4)[way], 4, 'Z') @ Matrix.Translation(shift) @ r
+    for o in OBJS[start:]:
+        o.matrix_world = r @ o.matrix_world
+    settle(OBJS[start:])
+    if way and f == 1:
+        people().dropped(kind)
+
+def lying_horse(kind, f=1):
+    """Il cavallo si abbatte sul fianco e il cavaliere resta accanto."""
+    horse(COATS[kind], (34, 44, 88) if kind == 'cavaliere' else None, 'idle', 0)
+    bpy.context.view_layer.update()
+    r = Matrix.Translation((0, .2 * f, 0)) @ Matrix.Rotation(math.radians(84 * f), 4, 'X')
     for o in OBJS:
         o.matrix_world = r @ o.matrix_world
+    settle(OBJS)
+    start = len(OBJS)
+    lying(kind, f, 1)
+    bpy.context.view_layer.update()
+    for o in OBJS[start:]:
+        o.matrix_world = Matrix.Translation((.1, -.34 - .1 * f, .3 * (1 - f))) @ o.matrix_world
+
+# ---------------------------------------------------------------- edifici in rovina
+def ruin(size, tall):
+    """Squarcia il modello: conci e tegole mancanti, travi annerite, macerie ai piedi."""
+    bpy.context.view_layer.update()
+    lo, hi = -.5, size - .5
+    at = lambda o: o.matrix_world @ (sum((Vector(v) for v in o.bound_box), Vector()) / 8)
+    # punti colpiti: sulle due facciate in vista e sulla falda del tetto rivolta a chi guarda
+    if size == 1:
+        holes = [(Vector((.06, -.06, tall * 1.1)), .23), (Vector((.2, -.2, tall * .35)), .1)]
+    else:
+        mid = lo + size / 2
+        tiles = [at(o) for o in OBJS if o.material_slots[0].material.name.startswith(('tile', 'roof', 'straw'))]
+        tiles = [c for c in tiles if c.x > mid + .1 * size or c.y < -mid - .1 * size]
+        peak = max((c.z for c in tiles), default=0)
+        slope = [c for c in tiles if .3 * tall + .35 * peak < c.z < .82 * peak and c.y < -mid - .08 * size]
+        roof = random.choice(slope) if slope else Vector((mid + .2 * size, -(mid + .2 * size), tall * 1.02))
+        holes = [(Vector((lo + size * .3, -hi + .08, tall * .5)), .14 + .05 * size), (Vector((hi - .08, -(lo + size * .62), tall * .55)), .14 + .05 * size), (roof, .14 + .06 * size)]
+    soot = mat('fuliggine', (26, 22, 19), rough=.95, noise=.5, scale=20)
+    gone = 0
+    for o in list(OBJS):
+        c = at(o)
+        big = max(o.dimensions)
+        if big > .75 * size and big > .5:
+            if len(o.data.vertices) <= 4 and c.z > .2:
+                o.material_slots[0].material = soot            # il sottotetto si vede attraverso i buchi
+            continue
+        for h, r in holes:
+            d = (c - h).length + random.uniform(-.05, .05)
+            if size == 1 and c.z > h.z - .1 and (c - h).xy.length < r + (.07 if c.z > tall else 0):
+                d = 0                                          # niente conci sospesi sopra lo squarcio
+            if d < r:
+                OBJS.remove(o)
+                bpy.data.objects.remove(o)
+                gone += 1
+                break
+            if d < r + .13 and c.z > .05:
+                if random.random() < .55:
+                    o.material_slots[0].material = soot
+                if big < .4:
+                    o.matrix_world = Matrix.Translation((random.uniform(-.015, .015), random.uniform(-.015, .015), -random.uniform(0, .035))) @ o.matrix_world
+                break
+    top, r = holes[-1]
+    for i in range(5 if size > 1 else 0):                                         # travi rimaste
+        a = i * 1.26 + .4
+        p = top + Vector((math.cos(a) * r, math.sin(a) * r, -.1))
+        rod(tuple(p), tuple(p + Vector((-math.cos(a) * r * random.uniform(.3, .9), -math.sin(a) * r * random.uniform(.3, .9), random.uniform(-.02, .16)))), .022, soot)
+    for _ in range(26 * size):                                 # macerie ai piedi delle due facciate
+        t, out = random.gauss(.35 if _ % 2 else .6, .2), abs(random.gauss(0, .11))
+        x, y = (lo + size * t, -hi - out + .06) if _ % 2 else (hi + out - .06, -(lo + size * t))
+        rubble(x, y, random.uniform(.015, .055))
+    for i in range(3 * size):
+        t = random.uniform(.15, .8)
+        x, y = (lo + size * t, -hi - .06) if i % 2 else (hi + .06, -(lo + size * t))
+        a = random.uniform(0, 3)
+        rod((x, y, .02), (x + math.cos(a) * .22, y + math.sin(a) * .1, random.uniform(.03, .12)), .017, soot if i % 3 else wood(1))
+    return gone
+
+# nome -> (caselle, altezza): si rendono anche in rovina
+RUINED = {'rocca': (3, .95), 'torre': (2, .95), 'casa': (2, .62), 'boscaiolo': (2, .5), 'caserma': (2, .62), 'officina': (2, .58), 'taverna': (2, .58), 'cappella': (2, .7), 'arcaio': (2, .55),
+          'lanciaio': (2, .55), 'fabbro': (2, .55), 'miniera': (2, .4), 'fattoria': (2, .4), 'forno': (2, .45), 'mercato': (2, .45), 'prigione': (2, .5), 'granaio': (2, .55), 'mulino': (2, .85)}
+RUINED |= {f'muro{k}': (1, .56) for k in range(16)} | {f'porta{a}': (1, .7) for a in (0, 1)} | {f'palizzata{k}': (1, .5) for k in range(16)}
 
 # edificio -> caselle per lato
 GROUNDED = {n: 2 for n in ('torre', 'casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'taverna', 'arcaio', 'lanciaio',
@@ -1926,12 +2000,14 @@ def main():
         LIVE = '_' in name
         STATIC = not LIVE
         bpy.context.scene.cycles.samples = 14 if LIVE else SAMPLES
-        random.seed(sum(map(ord, name.split('_')[0])))
+        random.seed(sum(map(ord, name.split('_')[0].removesuffix('Rotto'))))
         make()
+        if name.endswith('Rotto'):
+            ruin(*RUINED[name[:-5]])
         if name.startswith(('muro', 'porta', 'rampa')):
             raise_walls()
-        if name in GROUNDED:
-            clutter(GROUNDED[name])
+        if name.removesuffix('Rotto') in GROUNDED:
+            clutter(GROUNDED[name.removesuffix('Rotto')])
         render(path, w, h, ox, oy, res)
         clear()
         print(f'SPRITE {n + 1}/{len(todo)} {name}', flush=True)

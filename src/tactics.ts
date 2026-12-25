@@ -1,5 +1,5 @@
 /** Arte della guerra: imboscate, viveri, stanchezza, mine, dottrine, spie, soccorsi, vittorie alternative. */
-import { AIMS, AMMO, Ammo, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, FIELD, FLAMMABLE, GEAR, MAP, MINE, RELIEF, ROCKS, SIEGE, SPY, SUPPLY, UNITS } from './data'
+import { AIMS, AMMO, Ammo, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, FIELD, FLAMMABLE, GEAR, MAP, MINE, RELIEF, ROCKS, SIEGE, SPY, SUPPLY, UNITS, WEARY } from './data'
 import { HILL } from './climate'
 import type { Building, Game, Unit } from './game'
 import { idx } from './path'
@@ -57,7 +57,7 @@ export function edge(g: Game, u: Unit, o: Unit) {
 /** Danno a un edificio, contando dottrine e munizioni. */
 export function wear(g: Game, u: Unit, b: Building) {
   const d = UNITS[u.kind]
-  let k = 1
+  let k = 1 + WEARY.stone * g.worn()
   if (d.machine && g.s.players[u.owner]?.doctrine === 'assedio') k *= DOCTRINE.siege
   if (STONE.includes(b.kind) && g.s.players[b.owner]?.doctrine === 'fortezza') k *= DOCTRINE.wall
   if (u.ammo === 'fuoco') k *= .4
@@ -135,7 +135,7 @@ export function mine(g: Game, ids: number[], x: number, y: number, p: number): s
 export function doctrineError(g: Game, p: number): string | null {
   const own = g.owned(p)
   if (g.s.players[p].doctrine) return 'Dottrina già scelta'
-  if (g.s.time < DOCTRINE.after) return `Dal quarto minuto`
+  if (g.s.time < DOCTRINE.after && !g.training()) return `Dal quarto minuto`
   if (!own.some(b => b.kind === 'caserma') || !own.some(b => b.kind === 'officina')) return 'Servono caserma e officina'
   return g.canAfford(DOCTRINE.cost, p) ? null : 'Risorse insufficienti'
 }
@@ -315,6 +315,8 @@ function dig(g: Game, step: number) {
     if ((u.dig.t += step) < MINE.time) continue
     delete u.dig
     const at = middle(b)
+    const tally = g.s.stats[u.owner]
+    if (tally) tally.mines = (tally.mines ?? 0) + 1
     note(g, u.owner, 'La mina ha ceduto: le mura crollano!')
     note(g, b.owner, 'Le mura crollano: scavavano sotto di voi')
     for (const o of g.s.buildings.filter(o => o.owner === b.owner && STONE.includes(o.kind) && far(middle(o), at) <= MINE.blast)) { o.hp = 0; g.remove(o) }

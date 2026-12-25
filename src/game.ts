@@ -1,5 +1,5 @@
 import { tickFolk } from './folk'
-import { BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, JAIL, RUBBLE, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind } from './data'
+import { BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, JAIL, RUBBLE, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY } from './data'
 import { distanceField, findPath, nextStep, idx, inside, DIRS } from './path'
 import { think } from './bot'
 import { Realm, Options } from './realm'
@@ -241,7 +241,7 @@ export class Game extends Realm {
   }
 
   /** Casella a terra libera per chiunque: niente edifici tranne porte e campo. */
-  private walkCost = (i: number) => {
+  walkCost = (i: number) => {
     if (this.blockedTerrain(i)) return Infinity
     const b = this.occ.get(i)
     return !b || b.kind === 'porta' || this.open(b) ? 1 : Infinity
@@ -479,6 +479,9 @@ export class Game extends Realm {
     for (const u of s.units) if (u.hp > 0) this.act(u, dt)
     for (const u of s.units) if (u.hp <= 0) {
       if (s.stats[u.owner]) s.stats[u.owner].lost++
+      // chi cade era un abitante: il vuoto si riempie solo con il tempo
+      const home = s.rules?.tactics && !u.hired && u.kind !== 'signore' && u.kind !== 'carovana' ? s.players[u.owner] : undefined
+      if (home) home.pop = Math.max(8, home.pop - (UNITS[u.kind].crew ?? 1))
       if (u.kind === 'signore') lordFell(this, u.owner)
     }
     s.units = s.units.filter(u => u.hp > 0)
@@ -700,7 +703,7 @@ export class Game extends Realm {
       const t = UNITS[o.kind]
       // le mura riparano; dall'alto, in mischia, si colpisce a metà
       const wall = this.wallAt(o.tile, o.owner)
-      const cover = wall && !high ? (wall.kind === 'torre' ? 0.35 : 0.5) : d.range < 2 && high && !wall ? 0.5 : 1
+      const cover = wall && !high ? (wall.kind === 'torre' ? 0.35 : 0.5) + WEARY.cover * this.worn() : d.range < 2 && high && !wall ? 0.5 : 1
       const alive = o.hp > 0, hand = d.range <= 2 && !d.machine && !!this.s.players[u.owner]
       const dmg = d.dmg * edge(this, u, o) * (1 + RANK_BONUS * rankOf(u)) * cover * (this.inspired.has(u.id) ? LORD.edge + (skilled(this.s.players[u.owner], 'stendardo') ? SKILL.edge : 0) : 1) * ((this.s.players[u.owner]?.sortie ?? 0) > this.s.time ? SIEGE.edge : 1) * (d.pierce ? 1 : 1 - (t.armor ?? 0)) * (t.mounted ? d.antiCavalry ?? 1 : 1)
       // una macchina malridotta, raggiunta a piedi, cambia padrone

@@ -108,7 +108,8 @@ export function createGL(canvas: HTMLCanvasElement): C | null {
     if (!count) return
     gl!.viewport(0, 0, canvas.width, canvas.height)
     gl!.uniform2f(gl!.getUniformLocation(program, 'size'), canvas.width, canvas.height)
-    gl!.blendFunc(gl!.ONE, blended === 'lighter' ? gl!.ONE : gl!.ONE_MINUS_SRC_ALPHA)
+    if (blended === 'multiply') gl!.blendFunc(gl!.DST_COLOR, gl!.ZERO)
+    else gl!.blendFunc(gl!.ONE, blended === 'lighter' ? gl!.ONE : gl!.ONE_MINUS_SRC_ALPHA)
     bound.forEach((t, i) => { gl!.activeTexture(gl!.TEXTURE0 + i); gl!.bindTexture(gl!.TEXTURE_2D, t) })
     gl!.bufferSubData(gl!.ARRAY_BUFFER, 0, data, 0, count * STRIDE)
     gl!.drawArrays(gl!.TRIANGLES, 0, count)
@@ -258,6 +259,16 @@ export function createGL(canvas: HTMLCanvasElement): C | null {
       const u0 = sx / w, v0 = sy / h, u1 = (sx + sw) / w, v1 = (sy + sh) / h
       vertex(dx, dy, u0, v0, c, unit); vertex(dx + dw, dy, u1, v0, c, unit); vertex(dx + dw, dy + dh, u1, v1, c, unit)
       vertex(dx, dy, u0, v0, c, unit); vertex(dx + dw, dy + dh, u1, v1, c, unit); vertex(dx, dy + dh, u0, v1, c, unit)
+    },
+    /** Un'immagine stesa su una griglia già deformata: `net` ha (cols+1)×(rows+1) punti x, y. */
+    mesh(img: Source, net: Float32Array, cols: number, rows: number, u0: number, v0: number, u1: number, v1: number) {
+      const t = texture(img), c: Colour = [1, 1, 1, 1], row = cols + 1
+      for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+        const unit = room(t, 6), o = (j * row + i) * 2, d = o + row * 2
+        const a = u0 + (u1 - u0) * i / cols, b = u0 + (u1 - u0) * (i + 1) / cols, e = v0 + (v1 - v0) * j / rows, f = v0 + (v1 - v0) * (j + 1) / rows
+        vertex(net[o], net[o + 1], a, e, c, unit); vertex(net[o + 2], net[o + 3], b, e, c, unit); vertex(net[d + 2], net[d + 3], b, f, c, unit)
+        vertex(net[o], net[o + 1], a, e, c, unit); vertex(net[d + 2], net[d + 3], b, f, c, unit); vertex(net[d], net[d + 1], a, f, c, unit)
+      }
     },
     createRadialGradient(x: number, y: number) { return new Gradient(x, y) },
     fillText(text: string, x: number, y: number) {

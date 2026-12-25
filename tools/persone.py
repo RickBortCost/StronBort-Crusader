@@ -703,6 +703,22 @@ def crossbow(cocked=True):
     tube([(-.02, 0, -.02), (-.1, 0, -.065), (-.17, 0, -.06)], .006, iron(), 6)
 
 # --- pose ---
+def dropped(kind):
+    """L'arma caduta accanto al corpo, sdraiata a terra."""
+    make = {'arciere': longbow, 'arcierecavallo': longbow, 'balestriere': crossbow, 'lanciere': lambda: spear(.75, 1.15), 'picchiere': lambda: spear(.85, 1.75, .28), 'spadaccino': sword,
+            'cavaliere': sword, 'signore': sword, 'predone': axe, 'incursore': scimitar, 'bruto': maul, 'geniere': pick, 'sabotatore': dagger}.get(kind)
+    start = len(rs.OBJS)
+    if make:
+        with On(at=(.1, -.62, .03), up=(.8, -.45, 0), front=(.2, .3, .8)):
+            make()
+    if kind in ('lanciere', 'predone', 'incursore'):
+        with On(at=(.35, .62, .06), up=(1, .2, 0), front=(.1, .05, 1)):
+            buckler(stuff('asse blu' if kind == 'lanciere' else 'asse rossa', (60, 76, 112) if kind == 'lanciere' else (124, 52, 36), 'rough_wood', 1.0, .7, .002, .8), .32)
+    bpy.context.view_layer.update()
+    m = rs.Matrix.Scale(UNIT, 4)
+    for o in rs.OBJS[start:]:
+        o.matrix_world = m @ o.matrix_world
+
 def yaw(d): return about((0, 0, 1), d)
 def pitch(d): return about((0, 1, 0), d)
 def roll(d): return about((1, 0, 0), d)
@@ -726,6 +742,12 @@ def stance(who, pose, phase, mounted=False, chest=(0, 0, 0), look=(0, 0), lunge=
         p = U.Pose(b, (0, 0, 0), pitch(-6), C(pitch(2)), L)
         for s, y in (('L', 1), ('R', -1)):
             p.leg(s, (.14 * k, y * (.36 + .13 * wide), .42 * k), -14, 12, (1, y * (.75 + .5 * wide), .1))
+        return p, 0
+    if pose.startswith('dead'):                    # a terra: la rotazione la dà chi chiama
+        back = pose == 'dead1'
+        p = U.Pose(b, (0, 0, 0), yaw(0), yaw(14 if back else -10) @ pitch(-4 if back else 16), yaw(38 if back else 10) @ pitch(-10 if back else 14))
+        for s, x, y, z in (('L', .16, .2, .3), ('R', .02, -.2, .09)) if back else (('L', .42, .06, .42), ('R', .2, -.05, .22)):
+            p.leg(s, (x * k, y, z * k), 24, 18)
         return p, 0
     if pose == 'walk':
         t = phase * math.tau
@@ -841,7 +863,11 @@ def build(kind, pose, phase, mounted, carry):
     facing = (1, .34, 0) if not hit else (1, .15, 0)
 
     # --- cosa fanno le mani ---
-    if kind in ('spadaccino', 'signore', 'cavaliere', 'incursore', 'predone', 'sabotatore'):
+    if pose.startswith('dead'):
+        back = pose == 'dead1'
+        p.arm('R', sR + ([.05, -.42, .3] if back else [.3, .16, -.34]), curl=.45, palm=(1, 0, .2))
+        p.arm('L', sL + ([.1, .5, -.16] if back else [.4, -.02, .22]), curl=.4, palm=(1, 0, .2))
+    elif kind in ('spadaccino', 'signore', 'cavaliere', 'incursore', 'predone', 'sabotatore'):
         if hit:
             goal = key(f, (0, sR + [-.12, -.1, .36]), (.45, sR + [.3, .02, .27]), (.7, sR + [.45, .1, 0.]), (1, sR + [.4, .2, -.24]))
             up = key(f, (0, (-.75, -.1, .75)), (.45, (.35, .1, 1)), (.7, (1, .15, .25)), (1, (.9, .3, -.5)))
@@ -995,6 +1021,8 @@ def build(kind, pose, phase, mounted, carry):
         # il busto è coperto dalla sopravveste: restano le maniche
         used, fm, _ = U.part([(x, x) for x in m['faces']], m['arm'] > .02)
         place(mesh('usbergo', c[used], fm), mailed(), ('SOLIDIFY', {'thickness': .004}), ('SUBSURF', {'render_levels': 1, 'levels': 0}), ('DISPLACE', {'texture': rs.creases(), 'strength': .02, 'mid_level': .5}))
+        torso = group(b, 'spine', 'clavicle', 'shoulder', 'upperarm', 'breast') > .5
+        shell(who, co, torso[:len(co)] if len(torso) != len(co) else torso, mailed(), .007, 2, .003)     # maglia anche sotto le aperture
         cut = garment(who, .46, 0, .036, 1.5)
         top = drape(cut, p, belt=.16, collider=solid, gap=.022)
     else:
@@ -1089,18 +1117,50 @@ def held(p, s, up, front, make):
         make()
 
 def footwear(who, co, z, steel=False):
+    """Gambale aderente, scarpa costruita sulla forma del piede, suola e risvolto."""
     b = body(who)
-    foot = group(b, 'foot', 'toe')
-    p = co.copy()
-    used, f, _ = U.part(U.base()['g']['body'], z < .36)
-    q = p[used]
-    toes = group(b, 'toe')[used]
-    q = U.relax(q, f, 60, .5, hold=foot[used] < .5)        # niente dita: è uno stivale
-    q = U.relax(q, f, 6, .5)
+    m = polished() if steel else leather('stivale', (52, 34, 21), .5)
+    used, f, _ = U.part(U.base()['g']['body'], (z < .37) & (z > .075))
+    q = U.relax(co[used], f, 5, .5)
     n = U.normals(q, f)
-    q = q + n * ((.011 + .012 * toes) * np.clip((.37 - z[used]) / .06, .5, 1))[:, None]
-    m = leather('stivale', (74, 50, 32), .5)
-    place(mesh('stivali', q, f), polished() if steel else m, ('SOLIDIFY', {'thickness': .005, 'offset': 1}), ('SUBSURF', {'render_levels': 1, 'levels': 0}))
+    place(mesh('gambale', q + n * .011, f), m, ('SOLIDIFY', {'thickness': .005, 'offset': 1}), ('SUBSURF', {'render_levels': 1, 'levels': 0}))
+    if not steel:                                          # risvolto
+        used, f, _ = U.part(U.base()['g']['body'], (z < .385) & (z > .325))
+        q = U.relax(co[used], f, 8, .5)
+        place(mesh('risvolto', q + U.normals(q, f) * .021, f), leather('risvolto', (112, 76, 46), .7), ('SOLIDIFY', {'thickness': .006, 'offset': 1}))
+    foot = group(b, 'foot', 'toe') > .5
+    n = len(co)
+    for side in (1, -1):
+        pick = np.flatnonzero(foot[:n] & (b.v[:n, 1] * side > 0))
+        rest, now = b.v[pick], co[pick]
+        # dalla posa di riposo a quella attuale, come corpo rigido
+        c0, c1 = rest.mean(0), now.mean(0)
+        u, _, vt = np.linalg.svd((rest - c0).T @ (now - c1))
+        R = (u @ np.diag([1, 1, np.sign(np.linalg.det(u @ vt))]) @ vt).T
+        to = lambda p: (np.asarray(p) - c0) @ R.T + c1
+        flat = rest[:, :2] - rest[:, :2].mean(0)
+        ax = np.linalg.eigh(flat.T @ flat)[1][:, 1]
+        ax = ax * np.sign(ax[0])
+        across = np.array([-ax[1], ax[0]])
+        t, w = flat @ ax, flat @ across
+        lo, L, wide, mid = t.min() - .012, np.ptp(t) + .034, np.ptp(w) / 2 + .006, (w.max() + w.min()) / 2
+        base = rest[:, 2].min() - .012
+        at = lambda a, y, h: to([*(rest[:, :2].mean(0) + ax * (lo + L * a) + across * (mid + y)), base + h])
+        rows = ((0, .3, .05), (.03, .58, .085), (.12, .74, .115), (.26, .74, .125), (.4, .76, .105), (.54, .9, .078), (.68, 1, .062), (.82, .92, .052), (.93, .64, .044), (1, .2, .032))
+        k, pts, faces = 18, [], []
+        for a, h, top in rows:
+            for i in range(k):
+                g = i / k * math.tau
+                y, e = math.copysign(abs(math.cos(g)) ** .8, math.cos(g)) * wide * h, math.sin(g)
+                pts.append(at(a, y, .014 + (top - .014) * (e if e > 0 else 0)))
+        for r in range(len(rows) - 1):
+            faces += [(r * k + i, r * k + (i + 1) % k, (r + 1) * k + (i + 1) % k, (r + 1) * k + i) for i in range(k)]
+        faces += [tuple(range(k)), tuple(reversed(range((len(rows) - 1) * k, len(rows) * k)))]
+        place(mesh('scarpa', np.array(pts), faces), m, ('SUBSURF', {'render_levels': 1, 'levels': 0}))
+        rim = [(a, s_ * h * wide * 1.07) for s_ in (1, -1) for a, h, _ in (rows if s_ == 1 else rows[::-1])]
+        e = len(rim)
+        sole = np.array([at(a, y, 0) for a, y in rim] + [at(a, y, .016) for a, y in rim])
+        place(mesh('suola', sole, [tuple(range(e)), tuple(reversed(range(e, 2 * e)))] + [(i, (i + 1) % e, e + (i + 1) % e, e + i) for i in range(e)], smooth=False), leather('suola', (22, 16, 12), .8))
 
 def strap(p, C):
     """Bandoliera dalla spalla sinistra al fianco destro, appoggiata sul busto."""

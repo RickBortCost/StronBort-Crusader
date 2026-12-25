@@ -38,6 +38,9 @@ export async function fetchSheets() {
   for (let i = 0; i < COUNT; i++) if (!sheets.has(i)) try { await (await fetch(url(i))).arrayBuffer() } catch { return }
 }
 
+/** Se lo sprite esiste nell'atlante. */
+export const has = (name: string) => name in frames
+
 /** Disegna lo spicchio verticale `i` di `n` dello sprite, con l'origine in (x, y). */
 export function spriteSlice(c: C, name: string, x: number, y: number, i: number, n: number, scale = 1) {
   const f = frames[name]

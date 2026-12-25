@@ -40,10 +40,10 @@ export function fire(c: C, x: number, y: number, t: number, seed: number) {
 }
 
 /** Crepe e incendi sugli edifici danneggiati. */
-export function damage(c: C, b: Building, size: number, height: number, maxHp: number, t: number) {
+export function damage(c: C, b: Building, size: number, height: number, maxHp: number, t: number, cracks = true) {
   const f = b.hp / maxHp, x = b.x - .5, y = b.y - .5
   if (f > .66) return
-  for (let i = 0; i < 3 * size; i++) {
+  for (let i = 0; cracks && i < 3 * size; i++) {
     const [px, py] = at(x + .2 + hash(b.x, i, 1) * (size - .4), y + .2 + hash(b.y, i, 2) * (size - .4), 4 + hash(i, b.x, 3) * height * .4)
     line(c, [px, py], [px + 3, py + 6], '#140e08cc', 1.5)
     line(c, [px + 3, py + 6], [px + 1, py + 11], '#140e08aa', 1)

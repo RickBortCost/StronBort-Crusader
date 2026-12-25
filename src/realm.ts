@@ -21,6 +21,8 @@ export interface Options {
   fort?: string
   /** Dalla mappa delle province. */
   army?: { kind: UKind; kills: number }[]; gold?: number; province?: string; waves?: number; skills?: SkillId[]
+  /** Cielo fisso; castelli avversari già in piedi. */
+  sky?: 'notte' | 'inverno'; walled?: boolean
   quick?: QuickState; week?: number; seed?: number
   aim?: Aim
   /** Il giocatore parte dentro il castello di quel signore. */
@@ -62,7 +64,7 @@ export class Realm {
       v: 4, mode, players: keeps.map(player), humans, keeps: usual ? undefined : keeps, training: opts.training,
       bots: lords.length ? lords.map((lord, i) => ({ p: humans + i, lord, think: 0,
         attack: opts.training ? 1e9 : LORDS[lord].firstAttack * (easy ? EASE.wait : 1) + i * 90 })) : undefined,
-      time: 0, lord: lords[0], desert: opts.desert, mission: opts.mission, map: opts.map,
+      time: 0, lord: lords[0], desert: opts.desert, mission: opts.mission, map: opts.map, sky: opts.sky,
       stats: keeps.map(() => ({ recruited: 0, lost: 0, razed: 0 })),
       buildings: [], units: [], wave: 0, timer: d.firstWave, nextId: 1, over: null, difficulty,
       rules: opts.rules, aim: opts.aim, province: opts.province, waves: opts.waves, quick: opts.quick && structuredClone(opts.quick), week: opts.week, seed: opts.seed,
@@ -94,6 +96,11 @@ export class Realm {
     })
     if (!state && opts.rules?.world) this.s.sites = chooseSites(this.terrain, keepsOf(this.s)).map(w => ({ ...w, owner: -2, by: -2, grip: 0 }))
     if (!state && this.s.fort) this.fortify(humans)
+    if (!state && opts.walled) for (const b of this.s.bots ?? []) {
+      this.reindex()
+      const keep = this.s.buildings.find(k => k.kind === 'rocca' && k.owner === b.p)!
+      for (const w of castle(b.lord, keep)) if (!this.buildError(w.kind, w.x, w.y, b.p)?.startsWith('Spazio')) this.add(w.kind, w.x, w.y, b.p)
+    }
     // nella lezione sugli assedi il Barone ha poco pane
     if (!state && opts.training && opts.rules?.war) this.s.players[1].res.pane = 30
     if (!state && opts.stronghold) {
@@ -230,7 +237,7 @@ export class Realm {
     if (!b) return false
     const st = this.s.stats[p], me = this.s.players[p]
     return this.s.time <= (b.time ?? Infinity) && st.lost <= (b.lost ?? Infinity) && st.razed <= (b.razed ?? Infinity) &&
-      (st.seized ?? 0) >= (b.catture ?? 0) && (st.jailed ?? 0) >= (b.prigionieri ?? 0) && me.res.oro >= (b.oro ?? 0) && me.pop >= (b.pop ?? 0)
+      (st.seized ?? 0) >= (b.catture ?? 0) && (st.jailed ?? 0) >= (b.prigionieri ?? 0) && (st.mines ?? 0) >= (b.mine ?? 0) && me.res.oro >= (b.oro ?? 0) && me.pop >= (b.pop ?? 0)
   }
 
   /** Pezzi di muro propri che una porta o una torre prenderebbe il posto di. */

@@ -2,11 +2,12 @@ import { BUILDINGS, MINE, SIEGE, UNITS, MAP, BKind, UKind, UDef } from './data'
 import { Game, Building, Unit, SHOT_TIME, isFlat, onGrid, rankOf } from './game'
 import { idx, inside } from './path'
 import { at, C, ellipse, hash, line, poly, TH, TW, toWorld } from './draw'
-import { sprite, spriteSlice } from './sprites'
+import { has, sprite, spriteSlice } from './sprites'
 import { damage, fire, flag, smoke } from './fx'
 import { drawGround } from './ground'
 import { carriers, folkWalkers, walkerOn } from './citizens'
-import { darkness, lights, nightTint, precipitation, storm } from './weather'
+import { HILL, MUD } from './climate'
+import { darkness, lights, night, precipitation, storm, torch, torchOn } from './weather'
 import { play } from './audio'
 import { unknown, unseen } from './fog'
 
@@ -82,9 +83,13 @@ function decorate(c: C, b: Building, t: number, duo: boolean) {
 }
 
 // --- effetti visivi, dedotti dai cambiamenti di stato ---
-interface Track { kind: UKind; x: number; y: number; walk: number; dir: number; idle: number }
+interface Track { kind: UKind; x: number; y: number; walk: number; dir: number; idle: number; hp: number; /** Da quanto accusa un colpo. */ hurt: number }
 interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; color: string }
-interface Corpse { kind: string; x: number; y: number; age: number }
+interface Corpse { kind: string; x: number; y: number; age: number; /** Come cade: in avanti, sulla schiena, sul fianco. */ way: number }
+/** Per quanto i caduti restano a terra. */
+const REST = 12
+const corpseOf = (kind: string, x: number, y: number): Corpse => ({ kind, x, y, age: 0, way: has(`${look(kind)}_dead2`) ? Math.floor(Math.random() * 3) : 0 })
+const FALL = [['f0', 'f1', 'dead'], ['f2', 'f3', 'dead1'], ['f4', 'f5', 'dead2']]
 
 let owner: Game | null = null
 let lastT = 0
@@ -113,7 +118,11 @@ function update(g: Game, dt: number) {
   const alive = new Set<number>()
   for (const u of g.s.units) {
     alive.add(u.id)
-    const p = tracks.get(u.id) ?? { kind: u.kind, x: u.x, y: u.y, walk: 0, dir: 1, idle: 0 }
+    const p = tracks.get(u.id) ?? { kind: u.kind, x: u.x, y: u.y, walk: 0, dir: 1, idle: 0, hp: u.hp, hurt: 0 }
+    p.hurt = Math.max(0, p.hurt - dt)
+    // un colpo serio lo fa vacillare
+    if (p.hp - u.hp > 3 && !UNITS[u.kind].machine) { p.hurt = .24; if (!unseen(u.x, u.y)) burst(u.x, u.y, 3, .5, 26, '#7c1a14') }
+    p.hp = u.hp
     const dx = u.x - p.x, dy = u.y - p.y, moved = Math.hypot(dx, dy)
     if (moved > 1e-4) {
       p.walk += moved * 9
@@ -129,7 +138,7 @@ function update(g: Game, dt: number) {
     tracks.delete(id)
     if (unseen(p.x, p.y)) continue
     play(UNITS[p.kind].machine ? 'crumble' : 'sword')
-    if (!UNITS[p.kind].machine) corpses.push({ kind: p.kind, x: p.x, y: p.y, age: 0 })
+    if (!UNITS[p.kind].machine) corpses.push(corpseOf(p.kind, p.x, p.y))
     burst(p.x, p.y, UNITS[p.kind].machine ? 30 : 8, .9, 30, UNITS[p.kind].machine ? '#8b6238' : '#8c1f18')
   }
   for (const p of g.s.folk ?? []) {
@@ -137,7 +146,7 @@ function update(g: Game, dt: number) {
     if (dead && !was) {
       fallen.add(p.key)
       // alla prima occhiata chi era già caduto non ricompare
-      if (lastT > 0) corpses.push({ kind: `popolo_${p.woman ? 'donna' : 'uomo'}`, x: p.x, y: p.y, age: 0 })
+      if (lastT > 0) corpses.push(corpseOf(`popolo_${p.woman ? 'donna' : 'uomo'}`, p.x, p.y))
     } else if (!dead && was) fallen.delete(p.key)
   }
   const standing = new Set<number>()
@@ -174,7 +183,7 @@ function update(g: Game, dt: number) {
     play(s.kind === 'catapulta' || s.kind === 'trabucco' || s.kind === 'mangano' ? 'stone' : 'arrow')
   }
   for (const k of corpses) k.age += dt
-  corpses = corpses.filter(k => k.age < 4)
+  corpses = corpses.filter(k => k.age < REST).slice(-90)
 }
 
 const seedOf = (b: Building) => hash(b.x, b.y)
@@ -279,7 +288,14 @@ function unit(c: C, g: Game, u: Unit, t: number, selected: boolean, mine: boolea
   else if (u.cd > 0 && swing < .42) frame = swing < .2 ? 'a2' : 'a3'
   else if (u.cd > 0 && u.cd < .36 && engaged && !walking) frame = u.cd > .17 ? 'a0' : 'a1'
   else frame = walking ? 'w' + Math.floor(p.walk * 1.2) % 8 : 'i'
-  sprite(c, `${look(u.kind)}_${dir}_${frame}`, x, y, UNIT_SCALE)
+  if (p?.hurt) {
+    // si piega dalla parte opposta a dove guarda
+    const k = Math.sin(p.hurt / .24 * Math.PI) * .2 * ([7, 0, 1].includes(dir) || dir === 6 ? -1 : 1)
+    c.save(); c.translate(x, y); c.transform(1, 0, -k, 1, 0, 0)
+    sprite(c, `${look(u.kind)}_${dir}_${frame}`, 0, 0, UNIT_SCALE)
+    c.restore()
+  } else sprite(c, `${look(u.kind)}_${dir}_${frame}`, x, y, UNIT_SCALE)
+  if (mine && selected) vantage(c, g, u, x + 15, y - barHeight(u.kind, d) - 3)
   if (u.hp < d.hp) bar(c, x, y - barHeight(u.kind, d), u.hp / d.hp)
   if (u.kind === 'signore') {
     // lo stendardo lo fa riconoscere nella mischia
@@ -300,6 +316,38 @@ function unit(c: C, g: Game, u: Unit, t: number, selected: boolean, mine: boolea
     c.fillStyle = '#ffd75e'; c.font = 'bold 10px sans-serif'; c.textAlign = 'center'
     c.fillText('★'.repeat(rank), x, y - barHeight(u.kind, d) - 3)
   }
+}
+
+/** In altura, nel fango o nascosto: si vede accanto a chi è selezionato. */
+function vantage(c: C, g: Game, u: Unit, x: number, y: number) {
+  const ground = g.relief?.[u.tile], foe = g.s.players.findIndex((o, p) => !o.out && g.foes(u.owner, p))
+  if (foe >= 0 && g.hidden(u, foe)) {
+    ellipse(c, x, y, 7.5, 7.5, '#12200fdd')
+    poly(c, [[x - 5, y + 3.5], [x, y - 6], [x + 5, y + 3.5]], '#7fc05a'); line(c, [x, y + 3], [x, y + 6], '#8a6a42', 2)
+  } else if (ground === HILL && !UNITS[u.kind].machine) {
+    ellipse(c, x, y, 7.5, 7.5, '#2a2110dd')
+    poly(c, [[x - 5.5, y + 4], [x - 1, y - 5], [x + 5.5, y + 4]], '#f0c95a')
+  } else if (ground === MUD) {
+    ellipse(c, x, y, 7.5, 7.5, '#1d1610dd'); ellipse(c, x, y + 1, 5, 2.6, '#a07a4c')
+  }
+}
+
+/** Bordi delle colline e del fango, casella per casella. */
+const rims = new WeakMap<Uint8Array, [number, number, number, number, number][]>()
+function rim(c: C, relief: Uint8Array, visible: (x: number, y: number) => boolean) {
+  let edges = rims.get(relief)
+  if (!edges) {
+    rims.set(relief, edges = [])
+    for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) {
+      const k = relief[idx(x, y)]
+      if (k) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]])
+        if (!inside(x + dx, y + dy) || relief[idx(x + dx, y + dy)] !== k) {
+          const mx = x + dx / 2, my = y + dy / 2, ax = dy ? .5 : 0, ay = dx ? .5 : 0
+          edges.push([mx - ax, my - ay, mx + ax, my + ay, k])
+        }
+    }
+  }
+  for (const [x0, y0, x1, y1, k] of edges) if (visible(x0, y0)) line(c, at(x0, y0), at(x1, y1), k === HILL ? '#f0d27a66' : '#6a4a2c55', 1.4)
 }
 
 function bar(c: C, x: number, y: number, f: number) {
@@ -337,6 +385,9 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     return Math.abs(wx - cam.x) < w / 2 / cam.zoom + TW * 2 && Math.abs(wy - cam.y) < h / 2 / cam.zoom + TW * 3
   }
 
+  // con qualcuno da muovere si vede dove conviene metterlo
+  if (selected.size && g.s.rules?.tactics && g.relief) rim(c, g.relief, visible)
+
   const routes = effects.citizens ? carriers(g) : []
   // terra bruciata e sassi dei crolli
   for (const r of ruins) {
@@ -351,6 +402,8 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     }
   }
 
+  // con le regole tattiche il cielo è quello della partita, uguale per tutti
+  const real = !!g.s.rules?.tactics, dusk = real ? g.sky.dark : effects.weather ? darkness(t) : 0
   const items: [number, () => void][] = []
   for (let y = 0; y < MAP; y++)
     for (let x = 0; x < MAP; x++) {
@@ -401,7 +454,9 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
         for (const [px, py] of [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)]) c.lineTo(px, py)
         c.closePath(); c.stroke()
       }
-      sprite(c, buildingName(b, links), ox, oy)
+      const name = buildingName(b, links), broken = b.hp < d.hp * .55 && has(name + 'Rotto')
+      sprite(c, broken ? name + 'Rotto' : name, ox, oy)
+      if (dusk > .12 && torchOn(b)) torch(c, ...at(b.x + .3, b.y + .3, b.kind === 'porta' ? 40 : 46), t, seedOf(b))
       if (b.oil) {
         // il calderone, e l'olio che cola quando viene rovesciato
         const [px, py] = at(b.x, b.y, HEIGHT.porta + 2)
@@ -421,7 +476,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
         sprite(c, `balista_${b.ballista.aim}_${fired ? 'a1' : 'w0'}`, ...at(b.x + .5, b.y + .5, TOWER_TOP), UNIT_SCALE)
       }
       if (b.ramp) sprite(c, 'rampa', ox, oy)
-      damage(c, b, n, HEIGHT[b.kind], d.hp, t)
+      damage(c, b, n, HEIGHT[b.kind], d.hp, t, !broken)
       if (b.fire) for (let i = 0; i < n + 1; i++) {
         const [px, py] = at(b.x + hash(b.id, i, 1) * (n - 1), b.y + hash(b.id, i, 2) * (n - 1), HEIGHT[b.kind] * (.25 + hash(b.id, i, 3) * .4))
         fire(c, px, py, t, hash(b.id, i, 4))
@@ -489,9 +544,9 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   for (const k of corpses) if (!unseen(k.x, k.y))
     items.push([k.x + k.y - .2, () => {
       const [x, y] = toWorld(k.x, k.y)
-      c.globalAlpha = Math.min(1, (4 - k.age) / 1.5)
+      c.globalAlpha = Math.min(1, (REST - k.age) / 3)
       const folk = k.kind.startsWith('popolo')
-      sprite(c, `${look(k.kind)}_${folk || k.age > .3 ? 'dead' : k.age < .14 ? 'f0' : 'f1'}`, x, y, UNIT_SCALE)
+      sprite(c, `${look(k.kind)}_${FALL[k.way][folk || k.age > .34 ? 2 : k.age < .16 ? 0 : 1]}`, x, y, UNIT_SCALE)
       c.globalAlpha = 1
     }])
   items.sort((a, b) => a[0] - b[0]).forEach(([, f]) => f())
@@ -543,21 +598,13 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     ellipse(c, x, hash(i, 2) * MAP * TH, 220 + i * 30, 90 + i * 12, '#00000012')
   }
 
-  if (!effects.weather && g.sky.dark > 0) {
-    // sul telefono basta un velo: di notte si vede e si tira meno, e deve capirsi
-    c.save(); c.setTransform(dpr, 0, 0, dpr, 0, 0)
-    c.fillStyle = nightTint(g.sky.dark * .8); c.fillRect(0, 0, w, h)
-    c.restore()
-  }
-  if (effects.weather) {
-    // con le regole tattiche il cielo è quello della partita, uguale per tutti
-    const real = !!g.s.rules?.tactics, dark = real ? g.sky.dark : darkness(t)
+  if (dusk > 0 || effects.weather) {
     c.save()
     c.setTransform(dpr, 0, 0, dpr, 0, 0)
-    if (dark > 0) { c.fillStyle = nightTint(dark); c.fillRect(0, 0, w, h) }
-    precipitation(c, w, h, t, real ? g.sky.rain : storm(t), !!g.s.desert, g.sky.ice)
+    if (dusk > 0) night(c, g, w, h, t, dusk, cam, visible)
+    if (effects.weather) precipitation(c, w, h, t, real ? g.sky.rain : storm(t), !!g.s.desert, g.sky.ice)
     c.restore()
-    if (dark > 0) lights(c, g, t, dark, visible)
+    if (dusk > 0 && effects.weather) lights(c, g, t, dusk, visible)
   }
 
   // la pianta che si sta costruendo

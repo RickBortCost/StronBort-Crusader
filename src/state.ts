@@ -60,7 +60,7 @@ export interface Shot { x1: number; y1: number; x2: number; y2: number; t: numbe
 export type Stance = 'attacca' | 'pattuglia'
 export type Formation = 'blocco' | 'linea' | 'largo'
 export type Mode = 'solo' | 'conquista' | 'coop' | 'sfida'
-export interface Stats { recruited: number; lost: number; razed: number; /** Macchine catturate e prigionieri presi. */ seized?: number; jailed?: number }
+export interface Stats { recruited: number; lost: number; razed: number; /** Macchine catturate e prigionieri presi. */ seized?: number; jailed?: number; /** Mine riuscite. */ mines?: number }
 /** Un avversario comandato dal computer: `said` è l'ultima battuta. */
 export interface Bot { p: number; lord: LordId; think: number; attack: number; said?: string; /** Quando l'accerchiamento diventa assalto, e quanti erano a partire. */ ring?: number; sent?: number; prey?: number; /** Assedio in corso: campo, muro da aprire, momento (0 raduno, 1 breccia, 2 assalto) e scadenza. */ camp?: Camp }
 export interface Camp { x: number; y: number; wall: number; at: Spot; step: 0 | 1 | 2; until: number; /** Uomini al via. */ men: number; /** Assalti già respinti. */ tries?: number }
@@ -135,6 +135,8 @@ export interface State {
   map?: string
   /** Indice della missione della campagna. */
   mission?: number
+  /** Cielo fisso, voluto dalla missione. */
+  sky?: 'notte' | 'inverno'
   desert?: boolean
   /** L'ultimo messaggio del signore avversario. */
   say?: { n: number; text: string; lord?: LordId }

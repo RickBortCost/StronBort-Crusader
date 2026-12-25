@@ -22,7 +22,7 @@ export interface Sky { dark: number; rain: number; ice: boolean }
 const CLEAR: Sky = { dark: 0, rain: 0, ice: false }
 /** Il cielo che conta per la battaglia: sereno se le regole non lo prevedono. Nel deserto piove sabbia e non gela. */
 export const skyOf = (s: State): Sky => !s.rules?.tactics ? CLEAR
-  : { dark: darkness(s.time), rain: storm(s.time), ice: winter(s.time) && !s.desert }
+  : { dark: s.sky === 'notte' ? .9 : darkness(s.time), rain: storm(s.time), ice: (s.sky === 'inverno' || winter(s.time)) && !s.desert }
 
 // --- rilievo ---
 

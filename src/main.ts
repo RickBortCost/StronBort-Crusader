@@ -4,7 +4,7 @@ import { createGL } from './glcanvas'
 import { settings, saveSettings } from './settings'
 import { play, speak, unlock } from './audio'
 import { PRESETS, presetTerrain, encode, customMaps, storeMaps, clearKeeps, isMap, decode as decodeMap } from './maps'
-import { startTutorial, stopTutorial, tutorial, tutorialMoved } from './tutorial'
+import { THIRD_ARMY, startTutorial, stopTutorial, tutorial, tutorialMoved } from './tutorial'
 import { SLOTS, readSlot, writeSlot, restore, download, upload } from './saves'
 import type { FromSim, ToSim } from './sim.worker'
 import { idx, inside } from './path'
@@ -518,7 +518,8 @@ function start(difficulty: Difficulty, lords: LordId[] = []) {
 function startMission(n: number) {
   const m = MISSIONS[n], mode: Mode = m.goal.conquest ? 'conquista' : 'solo'
   const map = m.map && encode(presetTerrain(m.map, layoutFor(mode, 1 + (m.lords?.length ?? 0)), !!m.desert))
-  launch(new Game(undefined, m.difficulty ?? 'normale', mode, { lords: m.lords, desert: m.desert, mission: n, map, treasure: bonusCount(), rules: { war: n > 1, world: n > 2, fog: settings.fog && n > 1, tactics: n > 3, supply: settings.supply && n > 8 } }))
+  launch(new Game(undefined, m.difficulty ?? 'normale', mode, { lords: m.lords, desert: m.desert, mission: n, map, treasure: bonusCount(), rules: { war: n > 1, world: n > 2, fog: settings.fog && n > 1, tactics: n > 3, supply: settings.supply && n > 8 },
+    sky: m.sky, walled: m.walled, army: m.army && men(m.army) }))
   if (n === 0) startTutorial(game)
   toast(m.brief)
 }
@@ -555,10 +556,15 @@ function startTraining() {
   launch(new Game(undefined, 'facilissimo', 'conquista', { lord: 'fango', training: true }))
   startTutorial(game)
 }
+const men = (army: Partial<Record<UKind, number>>) => Object.entries(army).flatMap(([kind, n]) => Array.from({ length: n }, () => ({ kind: kind as UKind, kills: 0 })))
+/** Terza lezione: dottrine, terreno, viveri, spie e mine contro mura già in piedi. */
+function startThird() {
+  launch(new Game(undefined, 'facilissimo', 'conquista', { lord: 'fango', training: true, walled: true, rules: { war: true, world: true, tactics: true, supply: true }, army: men(THIRD_ARMY) }))
+  startTutorial(game)
+}
 /** Seconda lezione: assedio, luoghi contesi e trattative, con un esercito già pronto. */
 function startLesson() {
-  const men = (kind: UKind, n: number) => Array.from({ length: n }, () => ({ kind, kills: 0 }))
-  launch(new Game(undefined, 'facilissimo', 'conquista', { lord: 'fango', training: true, rules: { war: true, world: true }, army: [...men('spadaccino', 8), ...men('picchiere', 8), ...men('arciere', 8)] }))
+  launch(new Game(undefined, 'facilissimo', 'conquista', { lord: 'fango', training: true, rules: { war: true, world: true }, army: men({ spadaccino: 8, picchiere: 8, arciere: 8 }) }))
   startTutorial(game)
 }
 
@@ -897,6 +903,7 @@ function renderMenu() {
     heading('Imparare')
     menuButton('Addestramento', startTraining, 'guida completa, senza attacchi nemici')
     menuButton('Seconda lezione', startLesson, 'il signore, i luoghi contesi, le trattative e l’assedio')
+    menuButton('Terza lezione', startThird, 'dottrine, boschi e colline, viveri, spie e mine')
     heading('Avventura')
     menuButton('Campagna', () => show('campagna'), `${Math.min(unlocked(), MISSIONS.length)}/${MISSIONS.length} missioni · ${bonusCount()} obiettivi secondari`)
     menuButton('Le dodici province', () => show('province'), `conquista a mappa · ${readMarch().own.length}/${PROVINCES.length}`)
@@ -985,7 +992,8 @@ function renderMenu() {
     paragraph('Taverne (consumano pane) e cappelle alzano l’animo. I giardini pure, ma si lavora meno; le gogne al contrario.')
     paragraph('Fossa di pece: invisibile al nemico, prende fuoco quando ci passa sopra e hai un arciere o balestriere a tiro.')
     paragraph('I soldati salgono su mura e torri: ordina loro di andarci. Lassù tirano più lontano e sono riparati.')
-    paragraph('Notte, pioggia e inverno contano: al buio si vede e si tira meno, la pioggia spegne il fuoco e rallenta macchine e cavalli, il gelo rende i fossati attraversabili. Dalle colline si tira più lontano; nel bosco non si è visti e il primo colpo vale di più; il fango rallenta.')
+    paragraph('Notte, pioggia e inverno contano: al buio si vede e si tira meno, la pioggia spegne il fuoco e rallenta macchine e cavalli, il gelo rende i fossati attraversabili. Dalle colline si tira più lontano; nel bosco non si è visti e il primo colpo vale di più; il fango rallenta. Con uomini selezionati le colline hanno il bordo chiaro; accanto a ciascuno un segno dice se è in altura, nascosto o nel fango.')
+    paragraph('Con i nemici a pochi passi non si alzano né si riparano mura e torri. Chi cade in battaglia manca al borgo, e dopo un quarto d’ora la guerra logora: la gente torna più piano e le pietre cedono prima. Il computer si accampa fuori tiro, apre una breccia e assalta tutto insieme.')
     paragraph('Lontano da casa l’esercito mangia da un accampamento o da una salmeria, che fa la spola da sola. Chi non mangia si indebolisce; chi combatte a lungo si stanca e va fatto riposare.')
     paragraph('Assedio: il pavese ripara dai tiri, il geniere scava una mina sotto le mura (30 secondi, ma un geniere avversario la scopre), catapulte e trabucchi cambiano munizioni. Il sabotatore passa le mura di notte e apre una porta. Il difensore ha massi, olio, pali, trappole, bracieri e soccorsi.')
     paragraph('Dal quarto minuto la rocca offre una dottrina, una sola per partita. Se il signore cade gli succede un erede con una dote diversa. Le spie si mandano da Trattative e partono da una taverna.')
@@ -1156,7 +1164,7 @@ $('again').onclick = () => {
     forget(); centre()
     for (const seat of net.seats.keys()) welcome(seat)
   } else if (!net && game.s.mission !== undefined) { startMission(game.s.mission)
-  } else if (!net && game.s.training) { if (game.s.rules?.war) startLesson(); else startTraining()
+  } else if (!net && game.s.training) { if (game.s.rules?.tactics) startThird(); else if (game.s.rules?.war) startLesson(); else startTraining()
   } else if (!net && game.s.quick) { startQuick(game.s.quick.id)
   } else if (!net && game.s.week !== undefined) { hasGame = false; game = new Game(); show('sfida')
   } else if (!net && game.s.province) { hasGame = false; game = new Game(); show('province')

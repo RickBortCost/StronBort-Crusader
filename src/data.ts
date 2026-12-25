@@ -332,8 +332,11 @@ export const EASE = { think: 1.8, army: .5, wait: 1.7 }
 /** Traguardi di una missione; le ondate vanno superate tutte. */
 export interface Goal { pop?: number; pane?: number; oro?: number; spade?: number; catture?: number; prigionieri?: number; waves?: number; conquest?: boolean }
 /** Obiettivo secondario: tutte le condizioni date vanno rispettate alla vittoria. */
-export interface Bonus { text: string; time?: number; lost?: number; razed?: number; catture?: number; prigionieri?: number; oro?: number; pop?: number }
-export interface Mission { name: string; brief: string; goal: Goal; bonus: Bonus; lords?: LordId[]; difficulty?: Difficulty; desert?: boolean; map?: string }
+export interface Bonus { text: string; time?: number; lost?: number; razed?: number; catture?: number; prigionieri?: number; oro?: number; pop?: number; mine?: number }
+export interface Mission { name: string; brief: string; goal: Goal; bonus: Bonus; lords?: LordId[]; difficulty?: Difficulty; desert?: boolean; map?: string
+  /** Notte o inverno per tutta la missione. */ sky?: 'notte' | 'inverno'
+  /** Il castello avversario è già in piedi. */ walled?: boolean
+  /** Uomini già ai vostri ordini. */ army?: Partial<Record<UKind, number>> }
 /** Risorse di partenza in più per ogni obiettivo secondario già raggiunto. */
 export const TREASURE = .04
 
@@ -372,6 +375,12 @@ export const MISSIONS: Mission[] = [
     bonus: { text: 'perdete al massimo 10 edifici', razed: 10 } },
   { name: 'La selva nera', brief: 'Il Visir si nasconde oltre la foresta.', goal: { conquest: true }, lords: ['visir'], map: 'selva',
     bonus: { text: 'catturate due macchine', catture: 2 } },
-  { name: 'Tre corone', brief: 'Ferro, Corvo e Visir insieme. L’ultimo assedio.', goal: { conquest: true }, lords: ['ferro', 'corvo', 'visir'],
+  { name: 'Tre corone', brief: 'Ferro, Corvo e Visir insieme.', goal: { conquest: true }, lords: ['ferro', 'corvo', 'visir'],
     bonus: { text: 'finite in meno di un’ora', time: 3600 } },
+  { name: 'Notte senza luna', brief: 'Buio fino alla fine: si vede e si tira meno. Avvicinatevi dai boschi, lontano dai bracieri.', goal: { conquest: true }, lords: ['ferro'], sky: 'notte', walled: true,
+    army: { spadaccino: 8, scalatore: 4, arciere: 6, sabotatore: 2 }, bonus: { text: 'perdete al massimo 25 soldati', lost: 25 } },
+  { name: 'Il fossato di ghiaccio', brief: 'L’acqua è gelata: i fossati del Visir si passano a piedi. Anche i vostri.', goal: { conquest: true }, lords: ['visir'], sky: 'inverno', walled: true,
+    army: { picchiere: 8, balestriere: 6, medico: 2 }, bonus: { text: 'finite in meno di 35 minuti', time: 2100 } },
+  { name: 'Sotto le fondamenta', brief: 'Il castello è già in piedi e i vostri sono genieri: selezionatene uno, premete Mina e toccate un muro.', goal: { conquest: true }, lords: ['ferro'], walled: true,
+    army: { geniere: 6, lanciere: 8, arciere: 6 }, bonus: { text: 'fate crollare le mura con cinque mine', mine: 5 } },
 ]

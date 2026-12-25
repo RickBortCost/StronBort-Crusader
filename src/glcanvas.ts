@@ -108,7 +108,8 @@ export function createGL(canvas: HTMLCanvasElement): C | null {
     if (!count) return
     gl!.viewport(0, 0, canvas.width, canvas.height)
     gl!.uniform2f(gl!.getUniformLocation(program, 'size'), canvas.width, canvas.height)
-    gl!.blendFunc(gl!.ONE, blended === 'lighter' ? gl!.ONE : gl!.ONE_MINUS_SRC_ALPHA)
+    if (blended === 'multiply') gl!.blendFunc(gl!.DST_COLOR, gl!.ZERO)
+    else gl!.blendFunc(gl!.ONE, blended === 'lighter' ? gl!.ONE : gl!.ONE_MINUS_SRC_ALPHA)
     bound.forEach((t, i) => { gl!.activeTexture(gl!.TEXTURE0 + i); gl!.bindTexture(gl!.TEXTURE_2D, t) })
     gl!.bufferSubData(gl!.ARRAY_BUFFER, 0, data, 0, count * STRIDE)
     gl!.drawArrays(gl!.TRIANGLES, 0, count)

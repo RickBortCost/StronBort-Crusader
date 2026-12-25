@@ -1,6 +1,7 @@
 /** Guide passo passo: quella breve della prima missione e l'addestramento completo. */
 import type { BKind } from './data'
 import { LORD, UNITS } from './data'
+import { HILL } from './climate'
 import type { Game } from './game'
 
 /** Cosa può sapere un passo oltre allo stato della partita. */
@@ -56,8 +57,24 @@ const SIEGE_LESSON: Step[] = [
   { text: 'È chiuso dentro: campi e carovane fermi. Restate in cerchio finché il pane finisce, poi accettate la resa nel riquadro a sinistra. O assalite.', done: g => !!g.s.over },
 ]
 
+/** Con cosa si comincia la terza lezione. */
+export const THIRD_ARMY = { spadaccino: 8, arciere: 8, picchiere: 6, geniere: 4 }
+const foe = (g: Game) => g.s.players.findIndex((_, p) => g.foes(0, p))
+/** Terza lezione: l'arte della guerra. */
+const ART: Step[] = [
+  { text: 'Servono una caserma e un’officina (schede Esercito e Macchine): costruitele.', tab: 'esercito', tool: 'caserma', done: g => has('caserma')(g) && has('officina')(g) },
+  { text: 'Toccate la rocca e scegliete una dottrina. Se ne ha una sola per tutta la partita: Assedio rende più forti le macchine.', done: g => !!g.s.players[0].doctrine },
+  { text: 'Le colline hanno il bordo chiaro quando avete uomini selezionati. Mandatene qualcuno in cima: un triangolo dorato dice che tira e vede più lontano.', done: g => troops(g).some(u => g.relief?.[u.tile] === HILL) },
+  { text: 'Mandate tre uomini nel bosco e lasciateli fermi: con l’albero verde accanto sono nascosti, il nemico li scopre solo da vicino.', done: g => troops(g).filter(u => g.hidden(u, foe(g))).length >= 3 },
+  { text: 'Lontano da casa gli uomini hanno fame (punto rosso) e si stancano (punto giallo). Esercito → Accampamento: piantatene uno verso il nemico.', tab: 'esercito', tool: 'tenda', done: has('tenda') },
+  { text: 'Popolo → Taverna: è da lì che partono le spie. Quando è in piedi, Menu → Trattative: mandatene una dal Barone. Al ritorno saprete quanti uomini e quanto pane ha.', done: g => !!g.s.players[0].spy || !!g.s.players[0].news || g.s.players[0].spyBack !== undefined },
+  { text: 'Portate tutti davanti alle mura del Barone, fuori tiro. Poi selezionate un geniere, premete Mina e toccate il muro.', done: g => g.s.units.some(u => u.owner === 0 && u.dig) || !!g.s.stats[0].mines },
+  { text: 'La galleria richiede trenta secondi: tenete il geniere al sicuro. La terra smossa mostra a che punto è.', done: g => !!g.s.stats[0].mines },
+  { text: 'La breccia è aperta e per ora nessuno può rialzare il muro: ci siete troppo vicini. Dentro tutti insieme, fino alla rocca.', done: g => !!g.s.over },
+]
+
 let steps: Step[] = FIRST, step = 0, moved = 0, owner: Game | null = null
-export function startTutorial(g: Game) { owner = g; step = 0; moved = 0; steps = !g.s.training ? FIRST : g.s.rules?.war ? SIEGE_LESSON : FULL }
+export function startTutorial(g: Game) { owner = g; step = 0; moved = 0; steps = !g.s.training ? FIRST : g.s.rules?.tactics ? ART : g.s.rules?.war ? SIEGE_LESSON : FULL }
 export function stopTutorial() { owner = null }
 export const tutorialMoved = (d: number) => { moved += d }
 

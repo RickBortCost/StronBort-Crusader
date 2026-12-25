@@ -282,6 +282,8 @@ export const LORD = { aura: 7, edge: 1.1, heal: 5, back: 120, mood: -25, shock: 
 export const UNDO = 12
 /** Coraggio: la paura sale da 0 a 100 quando i nemici vicini superano di troppo i compagni. */
 export const NERVE = { near: 5, odds: 1.4, each: 4, most: 16, flank: 4, hurt: 4, calm: 8, lord: 7, vet: 4, wall: 8, time: 7 }
+/** Reclute in coda: secondi tra l'una e l'altra, e quante al massimo in tutto. */
+export const QUEUE = { each: 1.5, most: 40 }
 /** Mercenari: subito e senza abitanti, ma a paga doppia. */
 export const HIRE = { most: 12, wage: .1, patience: 8,
   cost: { predone: 16, fromboliere: 18, incursore: 38, bruto: 55, ariete: 90, mangano: 150 } as Partial<Record<UKind, number>> }

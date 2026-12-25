@@ -5,20 +5,24 @@ import { settings, saveSettings } from './settings'
 import { play, speak, unlock } from './audio'
 import { PRESETS, presetTerrain, encode, customMaps, storeMaps, clearKeeps, isMap, decode as decodeMap } from './maps'
 import { THIRD_ARMY, startTutorial, stopTutorial, tutorial, tutorialMoved } from './tutorial'
-import { SLOTS, readSlot, writeSlot, restore, download, upload } from './saves'
+import { SLOTS, readSlot, writeSlot, restore, download, upload, keepPortrait, lastPortrait, safe } from './saves'
 import type { FromSim, ToSim } from './sim.worker'
 import { idx, inside } from './path'
 import { Camera, draw, effects, HEIGHT, toMap, toTile, toWorld, unitSpot } from './render'
 import { drawMinimap, minimapToWorld } from './minimap'
 import { icon, price, Icon } from './icons'
 import { Host, TAXES, updatePopup } from './popup'
-import { attacked, watch } from './alarm'
-import { bonusCount, clockText, hasBonus, keepBonus, keepRecord, medal, records } from './records'
+import { attacked, paintAlerts, recent, watch } from './alarm'
+import { bonusCount, clockText, keepBonus, keepRecord, records } from './records'
 import { PHASES, aimProgress, siegePhase, spyError } from './tactics'
 import { Army, GROUPS, armyPanel, saveGroup, recallGroup } from './army'
 import { Link, lanLink, rtcHost, rtcJoin, roomCode } from './net'
 import { colorOf } from './render'
-import { fetchSheets, forgetSheets } from './sprites'
+import { fetchSheets, forgetSheets, loaded, waiting } from './sprites'
+import { Backdrop, portrait } from './backdrop'
+import { lookUp, lordCards, renderCodex } from './codex'
+import { renderJourney } from './journey'
+import { Choice, closeRing, openRing, ringDrop, ringOpen, ringSlide } from './ring'
 import { drawFog, unknown, unseen, updateFog } from './fog'
 import { council, foes as enemies, realmName } from './council'
 import { decodePlan, encodePlan, savedPlans, storePlans } from './plan'
@@ -57,8 +61,16 @@ let speed = 1
 /** Menu aperto: il gioco è fermo. */
 type Screen = 'titolo' | 'campagna' | 'salvataggi' | 'difficolta' | 'pausa' | 'aiuto' | 'opzioni' | 'rapporto' |
   'trattative' | 'piante' | 'province' | 'gioca' | 'crea' | 'rapide' | 'sfida' | 'rivedi' | 'dispositivi' |
-  'multi' | 'ospita' | 'partecipa' | 'attesa' | 'persa' | null
+  'enciclopedia' | 'multi' | 'ospita' | 'partecipa' | 'attesa' | 'persa' | null
 let screen = 'titolo' as Screen
+/** Si è nei menu iniziali: dietro c'è il castello di prima, non la partita. */
+let atHome = true
+const home = () => !!screen && !editor && !net?.started && (atHome || !hasGame)
+let backdrop: Backdrop | null = null
+/** Quante reclute per tocco. */
+let batch = 1
+/** Le scelte dell'ultima battaglia, per "Subito in battaglia". */
+const LAST = 'regni-di-brace-ultima'
 let back = null as Screen
 /** Da dove si torna indietro, menu per menu. */
 const PARENT: Partial<Record<NonNullable<Screen>, Screen>> = { gioca: 'titolo', crea: 'titolo', campagna: 'gioca', province: 'gioca', difficolta: 'gioca', rapide: 'gioca', sfida: 'gioca', titolo: 'titolo', dispositivi: 'opzioni' }
@@ -175,6 +187,7 @@ function act(c: Command, quiet = false) {
 function setPaused(v: boolean) {
   paused = v
   $('pause').classList.toggle('on', v)
+  $('halt').hidden = !v
 }
 
 function leave() {
@@ -464,7 +477,39 @@ for (const [k, d] of Object.entries(UNITS)) {
   if (!d.from) continue
   if (d.enemy) continue
   const row = d.from === 'officina' ? 'cat-macchine' : 'cat-esercito'
-  priced.push({ b: button(row, '+ ' + d.name, price(d.cost), () => act({ k: 'recruit', kind: k as UKind }), k), ok: () => canRecruit(k as UKind) })
+  priced.push({ b: button(row, '+ ' + d.name, price(d.cost), () => enlist(k as UKind), k), ok: () => canRecruit(k as UKind) })
+}
+/** Uno solo esce subito; di più si mettono in coda. */
+function enlist(kind: UKind) {
+  if (batch === 1) return act({ k: 'recruit', kind })
+  play('recruit')
+  act({ k: 'queue', kind, n: batch })
+}
+const batches: HTMLButtonElement[] = []
+function setBatch(n: number) {
+  batch = n
+  for (const b of batches) { b.querySelector('b')!.textContent = `×${n}`; b.classList.toggle('on', n > 1) }
+}
+for (const row of ['cat-esercito', 'cat-macchine']) {
+  const b = button(row, '<b>×1</b>', 'per tocco', () => setBatch(batch === 1 ? 5 : batch === 5 ? 10 : 1))
+  b.setAttribute('aria-label', 'Quante reclute per tocco')
+  b.classList.add('batch')
+  $(row).prepend(b)
+  batches.push(b)
+}
+let queueShown = ''
+/** La coda di reclutamento, sopra al pannello: un tocco la annulla. */
+function paintQueue(covered: boolean) {
+  const queue = covered ? [] : game.s.players[me()].queue ?? []
+  $('queue').hidden = !queue.length
+  const key = queue.map(o => `${o.kind}${o.done}/${o.n}${o.wait ?? ''}`).join()
+  if (key === queueShown) return
+  queueShown = key
+  $('queue').innerHTML = queue.map(o => `<button data-kind="${o.kind}" aria-label="Annulla la coda: ${UNITS[o.kind].name}">${art(o.kind)}<span>${UNITS[o.kind].name} ${o.done}/${o.n} ✕${o.wait ? `<small>${o.wait}</small>` : ''}</span><i style="width:${o.done / o.n * 100}%"></i></button>`).join('')
+}
+$('queue').onclick = e => {
+  const kind = (e.target as HTMLElement).closest('button')?.dataset.kind as UKind | undefined
+  if (kind) act({ k: 'queue', kind, n: 0 })
 }
 function selectArmy() {
   setTool(null)
@@ -486,14 +531,20 @@ const focused = () => game.s.buildings.find(b => b.id === focus) ?? null
 const popupHost: Host = {
   game: () => game, me, act, toast, selected, focused, selectArmy, canRecruit,
   close: () => { focus = null },
+  enlist, batch: () => batch, setBatch,
+  about: k => { focus = null; lookUp(k); show('enciclopedia') },
   rally: () => { rallying = true },
   plans: () => show('piante'),
 }
 
 // --- menu ---
 function show(next: Screen) {
-  if (next === 'aiuto' || (next === 'opzioni' && screen !== 'dispositivi') || next === 'piante') back = screen
+  if (next === 'aiuto' || next === 'enciclopedia' || (next === 'opzioni' && screen !== 'dispositivi') || next === 'piante') back = screen
   stopReplay()
+  closeRing()
+  if (next === 'pausa' || (next === 'titolo' && !atHome)) picture()
+  if (next === 'titolo') atHome = true
+  if (!next) { atHome = false; backdrop = null }
   screen = next
   if (next) setTool(null)
   renderMenu()
@@ -511,7 +562,31 @@ function launch(next: Game) {
   save()
   show(null)
 }
+/** Il ritratto del castello, per "Continua". */
+function picture() {
+  if (!hasGame || net || editor || atHome || game.s.over) return
+  keepPortrait(portrait(ctx, canvas, game, me(), innerWidth, innerHeight, clock))
+}
+interface Setup { mode: 'conquista' | 'solo'; difficulty: Difficulty; lords: LordId[]; desert: boolean; map: string; aim: Aim }
+function lastSetup(): Setup {
+  const base: Setup = { mode: 'conquista', difficulty: 'facile', lords: ['fango'], desert: false, map: 'pianura', aim: 'rocche' }
+  try {
+    const v = JSON.parse(localStorage.getItem(LAST) ?? 'null') as Partial<Setup> | null
+    if (!v || (v.mode !== 'conquista' && v.mode !== 'solo') || !Object.hasOwn(DIFFICULTY, v.difficulty!) || !Object.hasOwn(AIMS, v.aim!)) return base
+    const lords = (Array.isArray(v.lords) ? v.lords : []).filter(l => ALL_LORDS.includes(l)).slice(0, 3)
+    if (v.mode === 'conquista' && !lords.length) return base
+    return { mode: v.mode, difficulty: v.difficulty!, lords, desert: !!v.desert, map: mapList().some(m => m.id === v.map) ? v.map! : 'pianura', aim: v.aim! }
+  } catch { return base }
+}
+/** Un tocco e si gioca, con le ultime scelte. */
+function playNow() {
+  const l = lastSetup()
+  newMode = l.mode; desert = l.desert; mapChoice = l.map; aim = l.aim
+  if (l.mode === 'conquista') { foes = [...l.lords]; easy = l.difficulty === 'facilissimo' }
+  start(l.difficulty, l.lords)
+}
 function start(difficulty: Difficulty, lords: LordId[] = []) {
+  try { localStorage.setItem(LAST, JSON.stringify({ mode: newMode === 'solo' ? 'solo' : 'conquista', difficulty, lords, desert, map: mapChoice, aim } satisfies Setup)) } catch { /* archivio non disponibile */ }
   launch(new Game(undefined, difficulty, newMode, { lords, desert, map: chosenMap(1 + lords.length), rules: rules(difficulty), aim: newMode === 'solo' ? undefined : aim }))
 }
 
@@ -571,6 +646,16 @@ function startLesson() {
 function menuButton(text: string, onClick: () => void, sub = '', picture = MENU_ART[text]) {
   button('card', text, sub, onClick, picture)
 }
+/** "Continua", con il castello com'era. */
+function resumeCard() {
+  const s = game.s, image = lastPortrait(), b = document.createElement('button')
+  const where = s.province ? provinceOf(s.province)?.name : s.mission !== undefined ? MISSIONS[s.mission].name : s.quick ? QUICK[s.quick.id].name : s.training ? 'Addestramento' : ''
+  const against = s.bots?.length ? 'contro ' + s.bots.map(o => LORDS[o.lord].name).join(', ') : 'assedio a ondate'
+  b.className = 'resume'
+  b.innerHTML = `${image ? `<img src="${image}" alt="">` : art('rocca')}<span class="label">Continua<small>${[where, against].filter(Boolean).join(' · ')}</small><small>${Math.floor(s.time / 60)} min · ${game.season()[0].toLowerCase()} · ${game.owned(0).length} edifici · soldati ${game.soldiers(0).filter(u => u.kind !== 'signore').length}</small></span>`
+  b.onclick = () => show(null)
+  $('card').append(b)
+}
 function heading(text: string) {
   $('card').append(Object.assign(document.createElement('h2'), { textContent: text }))
 }
@@ -615,14 +700,10 @@ function chosenMap(realms: number): string | undefined {
 
 const terrainName = () => desert ? 'deserto: orti solo nelle oasi' : 'prateria'
 
-/** Quanti signori affrontare, e quali. */
+/** Quali signori affrontare. */
 function lordChoices(list: LordId[], max: number) {
-  choice('Avversari', String(list.length), () => {
-    if (list.length >= max) list.length = 1
-    else list.push(ALL_LORDS.find(l => !list.includes(l)) ?? 'fango')
-  })
-  list.forEach((l, i) => choice(list.length > 1 ? `Avversario ${i + 1}` : 'Avversario', `${LORDS[l].name} · ${LORDS[l].about}`,
-    () => list[i] = ALL_LORDS[(ALL_LORDS.indexOf(l) + 1) % ALL_LORDS.length]))
+  paragraph(max > 1 ? `Avversari: toccate le carte, fino a ${max}.` : 'Toccate la carta dell’avversario.')
+  lordCards($('card'), list, max, renderMenu, l => { const t = records()[l]; return t && !net ? `<small>Record ${clockText(t)}</small>` : '' })
 }
 
 function aimChoice() {
@@ -885,19 +966,23 @@ function renderLobby() {
 
 function renderMenu() {
   $('overlay').hidden = !screen
-  const card = $('card')
+  const card = $('card'), scrolled = card.dataset.screen === screen ? card.scrollTop : 0
   card.innerHTML = ''
-  card.classList.remove('wide')
+  card.classList.remove('wide', 'two')
+  card.dataset.screen = screen ?? ''
+  document.body.classList.toggle('home', home())
   if (!screen) return
   const title = document.createElement('h1')
   title.textContent = {
     titolo: 'Regni di Brace', campagna: 'Campagna', salvataggi: 'Salvataggi', difficolta: newMode === 'solo' ? 'Scegli il grado' : 'Scegli l’avversario', pausa: 'Pausa',
-    aiuto: 'Come si gioca', opzioni: 'Opzioni', rapporto: 'Rapporto del regno',
+    enciclopedia: 'Enciclopedia', aiuto: 'Come si gioca', opzioni: 'Opzioni', rapporto: 'Rapporto del regno',
     trattative: 'Trattative', piante: 'Piante di castello', province: 'Le dodici province',
     gioca: 'Gioca', crea: 'Crea', rapide: 'Partite rapide', sfida: 'Sfida della settimana', rivedi: 'Com’è andata', dispositivi: 'Altro dispositivo',
     multi: 'Multigiocatore', ospita: 'Nuova stanza', partecipa: 'Partecipa', attesa: 'In attesa', persa: 'Collegamento perso',
   }[screen]
   card.append(title)
+  // cambiando una scelta la pagina resta dov'era
+  if (scrolled) queueMicrotask(() => card.scrollTop = scrolled)
 
   if (screen === 'gioca') {
     heading('Imparare')
@@ -929,14 +1014,23 @@ function renderMenu() {
     renderReplay(card, game, me())
     menuButton('Chiudi', () => show(null))
   } else if (screen === 'titolo') {
-    if (hasGame) menuButton('Continua', () => show(null))
+    if (hasGame) resumeCard()
+    const l = lastSetup()
+    menuButton('Subito in battaglia', playNow, l.mode === 'solo' ? `assedio a ondate, ${DIFFICULTY[l.difficulty].name.toLowerCase()}` : `contro ${l.lords.map(k => LORDS[k].name).join(', ')}${l.desert ? ', nel deserto' : ''}`)
     menuButton('Gioca', () => show('gioca'), 'addestramento, campagna, province, battaglie')
     // data-solo: pagine che bloccano rete e WebRTC
     if (!('solo' in document.documentElement.dataset)) menuButton('Multigiocatore', () => show('multi'))
-    menuButton('Crea', () => show('crea'), 'piante di castello e mappe')
+    menuButton('Crea', () => show('crea'), 'castelli e mappe')
     menuButton('Salvataggi', () => { savedFrom = 'titolo'; show('salvataggi') })
+    menuButton('Enciclopedia', () => show('enciclopedia'))
     menuButton('Come si gioca', () => show('aiuto'))
     menuButton('Opzioni', () => show('opzioni'))
+    // le voci minori stanno a due a due
+    ;[...card.querySelectorAll('button')].slice(-4).forEach(b => b.classList.add('half'))
+    card.classList.add('two')
+  } else if (screen === 'enciclopedia') {
+    renderCodex(card)
+    menuButton('Indietro', () => show(back))
   } else if (screen === 'salvataggi') {
     renderSaves()
   } else if (screen === 'trattative') {
@@ -946,34 +1040,36 @@ function renderMenu() {
   } else if (screen === 'province') {
     renderMarch()
   } else if (screen === 'campagna') {
-    paragraph('Ogni obiettivo secondario raggiunto dà il 4% di scorte in più nelle missioni.')
-    MISSIONS.forEach((m, i) => {
-      const best = records()[`m${i}`]
-      if (i <= unlocked()) menuButton(`${i + 1}. ${m.name}`, () => startMission(i), `${m.brief}<br>${hasBonus(i) ? '★' : '☆'} ${m.bonus.text}${best ? ` — ${medal(i, best)}, ${clockText(best)}` : ''}`)
-      else menuButton(`${i + 1}. Bloccata`, () => toast('Vinci la missione precedente'))
-    })
+    renderJourney(card, unlocked(), startMission)
     menuButton('Indietro', () => show('gioca'))
   } else if (screen === 'difficolta') {
+    if (newMode === 'solo')
+      for (const [k, d] of Object.entries(DIFFICULTY)) menuButton(d.name, () => start(k as Difficulty), d.about)
+    else {
+      card.classList.add('wide')
+      lordChoices(foes, 3)
+      menuButton('Inizia', () => start(easy ? 'facilissimo' : LORDS[foes[0]].level, [...foes]), `contro ${foes.map(l => LORDS[l].name).join(', ')}`, 'catapulta')
+      card.lastElementChild!.classList.add('begin')
+    }
+    heading('Regole')
+    const from = card.childElementCount, all = mapList(), now = all.find(m => m.id === mapChoice) ?? all[0]
+    if (newMode !== 'solo') {
+      choice('Difficoltà', easy ? 'molto facile: avversari lenti, scorte abbondanti' : 'quella del signore', () => easy = !easy)
+      aimChoice()
+    }
     choice('Terreno', terrainName(), () => desert = !desert)
-    const all = mapList(), now = all.find(m => m.id === mapChoice) ?? all[0]
     choice('Mappa', now.name, () => mapChoice = all[(all.indexOf(now) + 1) % all.length].id)
     fogChoice()
     supplyChoice()
-    if (newMode === 'solo')
-      for (const [k, d] of Object.entries(DIFFICULTY)) menuButton(d.name, () => start(k as Difficulty), d.about)
-    else
-    {
-      choice('Difficoltà', easy ? 'molto facile: avversari lenti, scorte abbondanti' : 'quella del signore', () => easy = !easy)
-      lordChoices(foes, 3)
-      aimChoice()
-      const best = foes.length === 1 && records()[foes[0]]
-      menuButton('Inizia', () => start(easy ? 'facilissimo' : LORDS[foes[0]].level, foes), best ? `record ${clockText(best)}` : '')
-    }
+    // le regole a due a due, sotto alle scelte che contano
+    card.classList.add('two')
+    ;[...card.children].slice(from).forEach(b => b.classList.add('half'))
     menuButton('Indietro', () => show('gioca'))
   } else if (screen === 'pausa') {
     menuButton('Riprendi', () => show(null))
     if (enemies(game, me()).length) menuButton('Trattative', () => show('trattative'), 'tregue, tributi e aiuti')
     if (!net) menuButton('Salvataggi', () => { savedFrom = 'pausa'; show('salvataggi') })
+    menuButton('Enciclopedia', () => show('enciclopedia'))
     menuButton('Come si gioca', () => show('aiuto'))
     menuButton('Opzioni', () => show('opzioni'))
     menuButton(net ? 'Abbandona la partita' : 'Menu principale', () => { if (net) leave(); else save(); show('titolo') })
@@ -987,6 +1083,8 @@ function renderMenu() {
     paragraph('Il vostro signore dà forza e coraggio a chi gli sta vicino: se cade, l’animo crolla per due minuti. Chi è circondato e in minoranza fugge verso la rocca; i veterani e chi sta sulle mura resistono.')
     paragraph('Assedio: una dozzina di uomini disposti in cerchio attorno a un castello taglia raccolti e carovane. Chi è dentro resiste col granaio, tenta una sortita o tratta. I signori affamati si arrendono.')
     paragraph('Villaggi, dogane e scavi rendono a chi li tiene: portateci qualche soldato e restate soli per dieci secondi. Le trattative sono nel menu di pausa, i mercenari e le piante nel riquadro della rocca. L’esploratore vede lontano nella nebbia.')
+    paragraph('Reclute: “×1” passa a 5 o 10 per tocco. Escono una alla volta, si pagano quando escono e la coda si annulla toccandola. In solitaria “1×” raddoppia la velocità; in pausa si possono dare ordini.')
+    paragraph('Gli avvisi rossi portano dove si combatte. Sul telefono, tenendo premuto su un soldato, un edificio o il terreno i comandi si aprono attorno al dito.')
     paragraph('Porte e torri si possono mettere anche sopra un muro già in piedi. Ogni costruzione si annulla per dodici secondi, con rimborso pieno: pulsante Annulla, o Ctrl+Z.')
     paragraph('“Accerchia” dispone gli uomini in cerchio attorno alla rocca nemica: ne servono tredici. A fine partita “Rivedi la partita” mostra mappa e grafici.')
     paragraph('Taverne (consumano pane) e cappelle alzano l’animo. I giardini pure, ma si lavora meno; le gogne al contrario.')
@@ -1001,7 +1099,7 @@ function renderMenu() {
     paragraph('Telefono: tocca un soldato, poi la destinazione; trascina e pizzica per la vista. Per costruire scegli l’edificio, spostalo col dito e conferma. Mura, fossati e pece si tracciano trascinando: i due capi si correggono, e con due dita si sposta la vista.')
     menuButton('Indietro', () => show(back))
   } else if (screen === 'opzioni') {
-    menuButton('Velocità', () => { speed = speed === 1 ? 2 : speed === 2 ? 0.5 : 1; renderMenu() }, `×${speed}`)
+    if (!net) menuButton('Velocità', () => { setSpeed(speed === 1 ? 2 : speed === 2 ? .5 : 1); renderMenu() }, `×${speed}`)
     menuButton('Minimappa', () => { showMap = !showMap; $('minimap').hidden = !showMap; renderMenu() }, showMap ? 'visibile' : 'nascosta')
     const toggle = (name: string, key: 'music' | 'sfx' | 'voices') =>
       choice(name, settings[key] ? 'sì' : 'no', () => { settings[key] = !settings[key]; saveSettings() })
@@ -1048,9 +1146,11 @@ function renderSaves() {
   for (let n = 1; n <= SLOTS; n++) {
     const slot = readSlot(n)
     paragraph(`Casella ${n}: ${slot ? `${slot.label}, ${slot.date}` : 'vuota'}`)
+    const image = safe(slot?.image)
+    if (image) $('card').append(Object.assign(document.createElement('img'), { src: image, alt: '', className: 'shot' }))
     if (slot) menuButton(`Carica la casella ${n}`, () => loadGame(restore(slot.state)))
     if (hasGame) menuButton(`Salva nella casella ${n}`, () => {
-      toast(writeSlot(n, game.s, label()) ? 'Partita salvata' : 'Archivio pieno o non disponibile')
+      toast(writeSlot(n, game.s, label(), lastPortrait()) ? 'Partita salvata' : 'Archivio pieno o non disponibile')
       renderMenu()
     })
   }
@@ -1156,6 +1256,14 @@ button('menu', 'Pausa', '', () => {
   setPaused(!paused)
   if (net?.role === 'client') net.link.send({ t: 'pause', v: paused })
 }).id = 'pause'
+function setSpeed(v: number) {
+  speed = v
+  $('speed').innerHTML = `${String(v).replace('0.5', '½')}×<small></small>`
+  $('speed').classList.toggle('on', v !== 1)
+}
+const pace = button('menu', '1×', '', () => setSpeed(speed === 2 ? 1 : 2))
+pace.id = 'speed'
+pace.setAttribute('aria-label', 'Velocità')
 button('menu', 'Menu', '', () => show('pausa'))
 $('again').onclick = () => {
   if (net?.role === 'host') {
@@ -1443,13 +1551,80 @@ let dragged = false
 const painting = () => tool === 'ponte' || tool === 'fossato' || tool === 'muro' || tool === 'pece' || tool === 'palizzata' || tool === 'pali' || tool === 'demolisci'
 const boxing = (p: { button: number; mouse: boolean }) => p.button === 0 && !tool && (p.mouse || boxMode)
 
+/** Ciò che si può fare qui, da mostrare attorno al dito. */
+function choicesAt(e: PointerEvent): [string, Choice[]] {
+  const u = unitAt(e), b = u ? null : buildingAt(e), [tx, ty] = tileAt(e), mine = b?.owner === me()
+  const men = game.soldiers(me()), some = selected.size > 0
+  const stance = (v: Army['stance'], name: string, sign: string): Choice => ({ name, sign, run: () => { army.stance = v; march(tx, ty) } })
+  if (u) {
+    if (!selected.has(u.id)) { selected.clear(); selected.add(u.id) }
+    focus = null
+    const same = men.filter(o => o.kind === u.kind)
+    return [UNITS[u.kind].name, [
+      { name: `Tutti (${same.length})`, picture: u.kind, run: () => { selected.clear(); same.forEach(o => selected.add(o.id)) } },
+      { name: 'Vicini', sign: '◎', run: () => men.forEach(o => { if (o.kind !== 'signore' && Math.hypot(o.x - u.x, o.y - u.y) < 6) selected.add(o.id) }) },
+      { name: 'Fermi', sign: '■', run: () => act({ k: 'stop', ids: [...selected] }) },
+      { name: 'Attacca…', sign: '⚔', run: () => { army.stance = 'attacca'; toast('Toccate dove avanzare attaccando') } },
+      { name: 'Pattuglia…', sign: '⇄', run: () => { army.stance = 'pattuglia'; toast('Toccate dove pattugliare') } },
+      { name: 'Alla rocca', picture: 'rocca', run: () => { const [x, y] = keepsOf(game.s)[me()]; march(x + 1, y + 4) } },
+      { name: 'Scheda', sign: '?', run: () => { lookUp(u.kind); show('enciclopedia') } },
+    ]]
+  }
+  if (b && mine) {
+    const x = Math.floor(b.x), y = Math.floor(b.y), out: Choice[] = []
+    const troops = (Object.keys(UNITS) as UKind[]).filter(k => UNITS[k].from === b.kind && !UNITS[k].enemy)
+    // prima chi si può reclutare adesso
+    for (const k of troops.sort((p, q) => +canRecruit(q) - +canRecruit(p)).slice(0, 5)) out.push({ name: `${UNITS[k].name}${batch > 1 ? ` ×${batch}` : ''}`, picture: k, ok: canRecruit(k), run: () => enlist(k) })
+    if (b.kind === 'torre' && !b.ballista) out.push({ name: 'Balista', picture: 'balista', ok: !game.armError(x, y, me()), run: () => act({ k: 'arm', x, y }) })
+    if (some && ['muro', 'torre', 'porta', 'campo'].includes(b.kind)) out.push({ name: b.kind === 'campo' ? 'Qui' : 'Salite', sign: '⚑', run: () => march(x, y) })
+    if (b.kind === 'campo') out.push({ name: 'Adunata', sign: '⚑', run: () => act({ k: 'order', ids: men.map(o => o.id), x: x + 2, y: y + 2 }) }, { name: 'Scegli tutti', picture: 'spadaccino', run: selectArmy })
+    if (b.kind === 'porta') out.push({ name: 'Olio', sign: '♨', ok: !game.oilError(x, y, me()), run: () => act({ k: 'oil', x, y }) })
+    if (b.kind === 'ponte') out.push({ name: b.raised ? 'Abbassa' : 'Alza', picture: 'ponte', run: () => act({ k: 'lift', x, y }) })
+    if (b.kind === 'caserma' || b.kind === 'officina') out.push({ name: 'Raduno', sign: '⚑', run: () => { rallying = true; toast('Toccate dove si raduneranno le reclute') } })
+    if (b.kind === 'rocca') out.push({ name: 'Adunata', sign: '⚑', ok: men.length > 0, run: () => act({ k: 'order', ids: men.map(o => o.id), x: x + 1, y: y + 4 }) }, { name: 'Tasse', sign: '%', run: () => show('rapporto') }, { name: 'Piante', picture: 'muro', run: () => show('piante') })
+    out.push({ name: 'Ripara', sign: '⚒', ok: !game.repairError(x, y, me()), run: () => act({ k: 'repair', x, y }) })
+    if (b.kind !== 'rocca') out.push({ name: 'Demolisci', picture: 'demolisci', run: () => act({ k: 'demolish', x, y }) })
+    out.push({ name: 'Dettagli', sign: '…', run: () => { selected.clear(); focus = b.id } })
+    return [BUILDINGS[b.kind].name, out]
+  }
+  if (some) return [b ? BUILDINGS[b.kind].name : `${selected.size} scelti`, [
+    { name: b ? 'Colpite' : 'Marciate', sign: '➜', run: () => { army.stance = null; command(e) } },
+    ...b ? [] : [stance('attacca', 'Attaccate', '⚔'), stance('pattuglia', 'Pattuglia', '⇄')],
+    { name: 'Fermi', sign: '■', run: () => act({ k: 'stop', ids: [...selected] }) },
+    { name: 'Lasciate', sign: '✕', run: () => { selected.clear(); army.stance = null } },
+  ]]
+  if (b) return [BUILDINGS[b.kind].name, []]
+  const build = (k: BKind): Choice => ({ name: BUILDINGS[k].name, picture: k, ok: game.canAfford(BUILDINGS[k].cost, me()), run: () => setTool(k) })
+  return ['Qui', [
+    { name: 'Esercito qui', picture: 'spadaccino', ok: men.length > 0, run: () => { selectArmy(); march(tx, ty) } },
+    build('casa'), build('muro'), build('torre'),
+    { name: 'Rocca', picture: 'rocca', run: centre },
+  ]]
+}
+let holding = 0
+/** Tenendo premuto il dito fermo si apre il menù rapido. */
+function hold(e: PointerEvent) {
+  clearTimeout(holding)
+  if (e.pointerType === 'mouse' || tool || editor || screen || game.s.over || boxMode || rallying || army.mining || army.stance || pointers.size !== 1) return
+  holding = window.setTimeout(() => {
+    if (dragged || pointers.size !== 1 || tool || screen) return
+    const [title, list] = choicesAt(e)
+    if (!list.length) return
+    dragged = true
+    navigator.vibrate?.(12)
+    openRing(e.clientX, e.clientY, title, list)
+  }, 430)
+}
+
 canvas.onpointerdown = e => {
+  closeRing()
   canvas.setPointerCapture(e.pointerId)
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, button: e.button, mouse: e.pointerType === 'mouse' })
   if (pointers.size === 1) { dragged = false; gesture++ }
   else { dragged = true; if (fresh) { draft = null; fresh = false } grip = null }
   if (tool && e.pointerType !== 'mouse' && pointers.size === 1) touchDown(e.clientX, e.clientY)
   if (editor && e.button === 0 && pointers.size === 1) brush(e)
+  hold(e)
 }
 
 canvas.onpointermove = e => {
@@ -1458,6 +1633,7 @@ canvas.onpointermove = e => {
   else if (tool) hover = mapAt(e)
   else canvas.style.cursor = unitAt(e) || buildingAt(e) ? 'pointer' : 'default'
   if (!p) return
+  if (ringOpen()) return ringSlide(e.clientX, e.clientY)
   const before = [...pointers.values()].map(q => ({ x: q.x, y: q.y }))
   const dx = e.clientX - p.x, dy = e.clientY - p.y
   p.x = e.clientX; p.y = e.clientY
@@ -1495,7 +1671,9 @@ canvas.onpointerup = e => {
   const p = pointers.get(e.pointerId)
   pointers.delete(e.pointerId)
   $('box').hidden = true
+  clearTimeout(holding)
   if (!p) return
+  if (ringOpen()) return ringDrop(e.clientX, e.clientY)
   if (editor) { if (p.button === 0) endStroke(); return }
   if (tool && !p.mouse) { if (dragged) touchEnd(); else touchTap(e); grip = null; return }
   if (dragged) {
@@ -1507,7 +1685,7 @@ canvas.onpointerup = e => {
     else command(e)
   } else if (p.button === 0) tap(e)
 }
-canvas.onpointercancel = e => { grip = null; pointers.delete(e.pointerId); $('box').hidden = true }
+canvas.onpointercancel = e => { clearTimeout(holding); grip = null; pointers.delete(e.pointerId); $('box').hidden = true }
 canvas.oncontextmenu = e => e.preventDefault()
 
 function zoom(f: number) { cam.zoom = Math.min(2.6, Math.max(0.35, cam.zoom * f)) }
@@ -1519,13 +1697,14 @@ onkeydown = e => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
   if (screen) {
     if (['multi', 'ospita', 'partecipa', 'attesa', 'persa'].includes(screen)) return
-    if (e.key === 'Escape') show(screen === 'aiuto' || screen === 'opzioni' || (screen === 'piante' && back === 'crea') ? back : screen === 'salvataggi' ? savedFrom : PARENT[screen] ?? null)
+    if (e.key === 'Escape') show(screen === 'aiuto' || screen === 'enciclopedia' || screen === 'opzioni' || (screen === 'piante' && back === 'crea') ? back : screen === 'salvataggi' ? savedFrom : PARENT[screen] ?? null)
     return
   }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (!editor) act({ k: 'undo' }); return }
   keys.add(e.key)
   if (editor) return
   if (e.key === 'Escape') {
+    if (ringOpen()) return closeRing()
     if (tool || selected.size || focus !== null) { setTool(null); selected.clear(); focus = null }
     else show('pausa')
   }
@@ -1542,6 +1721,8 @@ onkeydown = e => {
   if (e.key === 'g' && selected.size) army.stance = army.stance === 'pattuglia' ? null : 'pattuglia'
   if (e.key === 'x' && selected.size) act({ k: 'stop', ids: [...selected] })
   if (e.key === 'p') $('pause').click()
+  if (e.key === '+' && !net) setSpeed(2)
+  if (e.key === '-' && !net) setSpeed(1)
   if (e.key === ' ') { e.preventDefault(); centre() }
 }
 onkeyup = e => keys.delete(e.key)
@@ -1611,10 +1792,13 @@ function rivals() {
 
 let shownStats = ''
 function goToAlarm() {
-  const at = attacked()
+  const at = recent()[0] ?? attacked()
   if (at) [cam.x, cam.y] = toWorld(at.x, at.y)
 }
-$('alarm').onclick = goToAlarm
+$('alarm').onclick = e => {
+  const id = (e.target as HTMLElement).dataset.alert, at = recent().find(a => a.id === id)
+  if (at) [cam.x, cam.y] = toWorld(at.x, at.y)
+}
 
 for (const el of document.querySelectorAll<HTMLElement>('[data-ico]'))
   el.insertAdjacentHTML('afterbegin', icon(el.dataset.ico as Icon) + ' ')
@@ -1728,6 +1912,16 @@ function simulate() {
 }
 setInterval(simulate, 33)
 
+let barShown = ''
+/** Quante immagini mancano: nel menu tutte, in partita solo quelle che servono adesso. */
+function loadBar() {
+  const { done, total } = loaded(), left = waiting(), menu = !!screen
+  const text = menu ? done && done < total ? `Immagini ${done}/${total}` : '' : left ? `Immagini in arrivo: ${left}` : ''
+  if (text === barShown) return
+  barShown = text
+  $('loading').hidden = !text
+  $('loading').innerHTML = `<span>${text}</span><i style="width:${menu ? done / total * 100 : 100 / (1 + left)}%"></i>`
+}
 let last = performance.now(), clock = 0, seen = { x: 0, y: 0 }
 function frame(now: number) {
   const dt = Math.min(0.25, (now - last) / 1000)
@@ -1749,14 +1943,24 @@ function frame(now: number) {
     const [x, y] = anchor(tool, hover)
     ghosts = [{ kind: tool, x, y, ok: !game.buildError(tool, x, y, me()) }]
   }
+  if (home()) {
+    backdrop ??= new Backdrop(hasGame ? game : load())
+    const calm = settings.quality === 'bassa' || matchMedia('(prefers-reduced-motion: reduce)').matches
+    $('fog').hidden = true
+    backdrop.paint(ctx, innerWidth, innerHeight, canvas.width / innerWidth, calm ? 0 : coarse ? 12 : 24)
+  } else {
   updateFog(game, me())
   draw(ctx, game, cam, innerWidth, innerHeight, canvas.width / innerWidth, selected, ghosts, clock, focused(), me())
   drawFog($('fog') as HTMLCanvasElement, cam, innerWidth, innerHeight)
-  if (showMap) drawMinimap(miniCtx, game, cam, innerWidth, innerHeight, attacked(), me())
+  }
+  if (showMap && !home()) drawMinimap(miniCtx, game, cam, innerWidth, innerHeight, attacked(), me())
   council($('council'), game, me(), !!screen || !!editor || !!game.s.over)
   hud()
   watch(game, me(), toast)
-  $('alarm').hidden = !attacked() || !!screen
+  paintAlerts($('alarm'), !!screen || !!editor)
+  paintQueue(!!screen || !!editor || !!tool)
+  $('speed').hidden = !!net
+  loadBar()
   const thumbs = touching || coarse
   armyPanel($('army'), army, game, me(), thumbs)
   document.body.classList.toggle('commanding', thumbs && $('army').classList.contains('bar') && !$('army').hidden && !screen && !editor)
@@ -1775,10 +1979,11 @@ function frame(now: number) {
 }
 // ogni tanto si liberano i fogli delle truppe che non ci sono più
 setInterval(() => { for (const img of forgetSheets()) (ctx as { release?: (i: HTMLImageElement) => void }).release?.(img) }, 15000)
-setTimeout(() => void fetchSheets(), 20000)
+setTimeout(() => void fetchSheets(), 1200)
 centre()
 renderMenu()
 addEventListener('pagehide', save)
+document.addEventListener('visibilitychange', () => { if (document.hidden && !screen) picture() })
 requestAnimationFrame(frame)
 
 // installabile e giocabile senza rete (solo nella versione pubblicata)

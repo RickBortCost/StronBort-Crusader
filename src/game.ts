@@ -1,11 +1,12 @@
 import { tickFolk } from './folk'
-import { BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, JAIL, RUBBLE, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY } from './data'
+import { BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, JAIL, QUEUE, RUBBLE, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY } from './data'
 import { distanceField, findPath, nextStep, idx, inside, DIRS } from './path'
 import { think } from './bot'
 import { Realm, Options } from './realm'
 import { quickStart, tickQuick } from './quick'
 import { SKILL, skilled } from './skills'
 import { skyOf, HILL, MUD } from './climate'
+import { drill, enlist } from './queue'
 import { callRelief, edge, follow, hiddenFrom, load, loose, mine, sendSpy, stack, topple, wear } from './tactics'
 import { decide, hire, lordFell, note, reply, sortie, talk, tickWorld, usePlan, Talk } from './world'
 import { SHOT_TIME, State, Mode, Building, Unit, Shot, Stance, Formation, RAIDERS, Command, KEEPS, onGrid, corner, rankOf, isFlat, isOpen } from './state'
@@ -103,6 +104,9 @@ export class Game extends Realm {
       case 'recruit':
         if (!Object.hasOwn(UNITS, c.kind) || UNITS[c.kind].enemy || !UNITS[c.kind].from) break
         return this.recruit(c.kind, p)
+      case 'queue':
+        if (!Object.hasOwn(UNITS, c.kind) || UNITS[c.kind].enemy || !UNITS[c.kind].from || !Number.isInteger(c.n) || c.n < 0 || c.n > QUEUE.most) break
+        return enlist(this, c.kind, c.n, p)
       case 'hire':
         if (!Object.hasOwn(HIRE.cost, c.kind)) break
         return hire(this, c.kind, p)
@@ -455,6 +459,7 @@ export class Game extends Realm {
     s.players.forEach((_, p) => this.economy(p, dt))
     for (const b of s.bots ?? []) if (!s.players[b.p].out) think(this, b, dt)
     tickWorld(this, dt)
+    drill(this, dt)
     if (s.rubble?.some(r => r.t < s.time)) { s.rubble = s.rubble.filter(r => r.t >= s.time); this.reindex() }
 
     const waves = s.mode === 'solo'

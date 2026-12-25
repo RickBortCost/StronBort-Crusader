@@ -21,6 +21,12 @@ export interface Host {
   selectArmy(): void
   plans(): void
   canRecruit(kind: UKind): boolean
+  /** Recluta quanti ne prevede la scelta ×1, ×5, ×10. */
+  enlist(kind: UKind): void
+  batch(): number
+  setBatch(n: number): void
+  /** Apre la scheda dell'enciclopedia. */
+  about(kind: string): void
 }
 
 let popupKey = ''
@@ -39,6 +45,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     if (ok) popupLive.push(() => btn.classList.toggle('poor', !ok()))
     return btn
   }
+  add(popup.querySelector('header')!, '?', () => h.about(b.kind)).setAttribute('aria-label', 'Scheda')
   add(popup.querySelector('header')!, '✕', () => close()).setAttribute('aria-label', 'Chiudi')
   const cur = () => h.focused() ?? b
   const bx = Math.floor(b.x), by = Math.floor(b.y)
@@ -54,10 +61,17 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
   const grid = document.createElement('div')
   grid.className = 'grid'
   const troops = (from: BKind) => {
+    const many = document.createElement('div')
+    many.className = 'many'
+    for (const n of [1, 5, 10]) {
+      const btn = add(many, `×${n}`, () => h.setBatch(n))
+      popupLive.push(() => btn.classList.toggle('on', h.batch() === n))
+    }
+    popup.append(many)
     for (const [k, u] of Object.entries(UNITS))
       if (!u.enemy && u.from === from)
         add(grid, `${art(k)}${u.name}<small>${price(u.cost)}${u.crew ? ` · ${icon('abitanti')}${u.crew}` : ''}</small>`,
-          () => act({ k: 'recruit', kind: k as UKind }), () => h.canRecruit(k as UKind))
+          () => h.enlist(k as UKind), () => h.canRecruit(k as UKind))
   }
   const free = () => Math.max(0, Math.floor(G().s.players[me()].pop - G().workers(me()) - G().crewUsed(me())))
   switch (b.kind) {

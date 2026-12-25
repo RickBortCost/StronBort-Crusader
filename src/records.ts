@@ -1,7 +1,7 @@
 /** Medaglia e tempo migliore di ogni missione e di ogni signore. */
 const RECORDS = 'regni-di-brace-primati'
 /** Secondi entro cui vale l'oro; fino al doppio l'argento. */
-const PAR = [240, 360, 420, 600, 600, 540, 900, 900, 1200, 540, 1200, 660, 1500, 900, 1500, 1200, 1500, 2700]
+const PAR = [240, 360, 420, 600, 600, 540, 900, 900, 1200, 540, 1200, 660, 1500, 900, 1500, 1200, 1500, 2700, 1200, 1500, 1200]
 export function records(): Record<string, number> {
   try { return JSON.parse(localStorage.getItem(RECORDS) ?? '{}') } catch { return {} }
 }
@@ -12,7 +12,9 @@ export function keepRecord(key: string, time: number) {
   try { localStorage.setItem(RECORDS, JSON.stringify(all)) } catch { /* archivio non disponibile */ }
 }
 export const clockText = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`
-export const medal = (i: number, t: number) => t <= PAR[i] ? 'oro' : t <= PAR[i] * 2 ? 'argento' : 'bronzo'
+export const medal = (i: number, t: number) => t <= parOf(i) ? 'oro' : t <= parOf(i) * 2 ? 'argento' : 'bronzo'
+
+export const parOf = (i: number) => PAR[i] ?? 1200
 
 /** Obiettivi secondari raggiunti, uno per missione. */
 export const hasBonus = (i: number) => records()[`b${i}`] !== undefined

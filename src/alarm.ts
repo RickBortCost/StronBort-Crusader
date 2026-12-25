@@ -1,37 +1,90 @@
 /** Avvisi: attacchi, carestie e carovane. */
 import { play, setBattle } from './audio'
-import type { Game } from './game'
+import { BUILDINGS, UNITS } from './data'
+import type { Building, Game, Unit } from './game'
 
+/** Un avviso ancora caldo; toccandolo la vista va lì. */
+export interface Alert { id: string; text: string; x: number; y: number; at: number; bad: boolean }
 /** Salute di ciò che è nostro al giro precedente: se cala, ci stanno attaccando. */
 const health = new Map<number, number>()
+const alerts = new Map<string, Alert>()
 let watched: Game | null = null, alarmAt = 0, hitAt = -1e9, ping: { x: number; y: number } | null = null
 /** Dove stanno attaccando, se stanno attaccando. */
 export const attacked = () => ping
+/** Gli avvisi da mostrare, dal più recente. */
+export const recent = () => [...alerts.values()].sort((a, b) => b.at - a.at).slice(0, 3)
 let famineSeen = 0, caravanSeen = 0
+
+const WALLS = ['muro', 'porta', 'torre', 'palizzata', 'ponte']
+function wording(o: Building | Unit, lost: boolean): [string, string] {
+  if (!(o.kind in BUILDINGS)) return o.kind === 'signore' ? ['signore', 'Il signore è in pericolo'] : o.kind === 'carovana' ? ['carovana', 'La carovana è attaccata'] : ['truppe', `${UNITS[(o as Unit).kind].name}: sotto attacco`]
+  const b = o as Building
+  if (b.kind === 'rocca') return ['rocca', 'La rocca è sotto attacco']
+  if (WALLS.includes(b.kind)) return ['mura', lost ? 'Breccia nelle mura' : 'Mura sotto attacco']
+  return ['borgo', `${BUILDINGS[b.kind].name}: ${lost ? 'perduto' : b.fire ? 'in fiamme' : 'sotto attacco'}`]
+}
+const last = new Map<number, Building | Unit>()
+
 export function watch(game: Game, me: number, toast: (text: string) => void) {
   if (watched !== game) {
-    watched = game; health.clear(); ping = null; hitAt = -1e9
+    watched = game; health.clear(); alerts.clear(); last.clear(); ping = null; hitAt = -1e9
     famineSeen = game.s.famine ?? 0
     caravanSeen = game.s.units.find(u => u.kind === 'carovana' && u.owner === me)?.id ?? 0
   }
-  const now = performance.now()
+  const now = performance.now(), here = new Set<number>()
+  const warn = (o: Building | Unit, lost = false) => {
+    const [id, text] = wording(o, lost)
+    // la breccia resta scritta anche se si continua a colpire
+    const old = alerts.get(id)
+    if (old && !lost && old.text.startsWith('Breccia') && now - old.at < 6000) { old.x = o.x; old.y = o.y; return }
+    alerts.set(id, { id, text, x: o.x, y: o.y, at: now, bad: true })
+  }
   for (const o of [...game.s.buildings, ...game.s.units]) {
     if (o.owner !== me) continue
+    here.add(o.id)
+    last.set(o.id, o)
     const before = health.get(o.id)
     health.set(o.id, o.hp)
     if (before === undefined || o.hp >= before - .01) continue
     hitAt = now
     ping = { x: o.x, y: o.y }
+    warn(o)
     if (now > alarmAt) {
       alarmAt = now + 20000
       toast('Sotto attacco!')
       play('horn')
     }
   }
+  // un muro sparito durante uno scontro è una breccia; se lo si demolisce in pace no
+  for (const [id, o] of last) if (!here.has(id)) {
+    if (WALLS.includes(o.kind) && health.get(id)! < BUILDINGS[(o as Building).kind].hp * .5 && now - hitAt < 4000) warn(o, true)
+    last.delete(id); health.delete(id)
+  }
   if (now - hitAt > 8000) ping = null
   setBattle(now - hitAt < 8000)
   const s = game.s
   if (s.famine && s.famine !== famineSeen) { famineSeen = s.famine; toast('Carestia: i raccolti si dimezzano') }
   const cart = s.units.find(u => u.kind === 'carovana' && u.owner === me)
-  if (cart && cart.id !== caravanSeen) { caravanSeen = cart.id; toast('Una carovana è in arrivo: difendetela') }
+  if (cart && cart.id !== caravanSeen) {
+    caravanSeen = cart.id
+    toast('Una carovana è in arrivo: difendetela')
+    alerts.set('arrivo', { id: 'arrivo', text: 'Carovana in arrivo', x: cart.x, y: cart.y, at: now, bad: false })
+  }
+  for (const [id, a] of alerts) if (now - a.at > (a.bad ? 8000 : 12000)) alerts.delete(id)
+}
+
+let shown = ''
+/** I pulsanti degli avvisi, sotto alle risorse. */
+export function paintAlerts(el: HTMLElement, covered: boolean) {
+  const list = covered ? [] : recent()
+  el.hidden = !list.length
+  const key = list.map(a => a.id + a.text).join('|')
+  if (key === shown) return
+  shown = key
+  el.replaceChildren(...list.map(a => {
+    const b = document.createElement('button')
+    b.textContent = a.text; b.dataset.alert = a.id
+    b.classList.toggle('calm', !a.bad)
+    return b
+  }))
 }

@@ -410,7 +410,11 @@ async function main() {
         await page.locator('#placeno').tap()
         // demolire chiede conferma: si tocca un muro sullo schermo
         await page.locator('#tabs button').filter({ hasText: 'Demolisci' }).tap()
-        for (const p of [[120, 240], [120, 250], [130, 235], [110, 235]]) { await page.touchscreen.tap(...p); await page.waitForTimeout(80); if (/\(/.test(await page.locator('#placeyes').innerText())) break }
+        for (const p of [[120, 240], [120, 250], [130, 235], [110, 235]]) { 
+          await page.touchscreen.tap(...p)
+          // su una macchina lenta il pulsante si aggiorna dopo: un altro tocco toglierebbe la scelta
+          if (await page.waitForFunction(() => document.querySelector('#placeyes').textContent.includes('('), null, { timeout: 1500 }).then(() => true, () => false)) break
+        }
         assert.match(await page.locator('#placeyes').innerText(), /\(1\)/)
         assert.equal(await count('casa'), 2)
         await page.locator('#placeyes').tap(); await page.waitForTimeout(300)

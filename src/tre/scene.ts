@@ -1,5 +1,5 @@
 /** La vista 3D: lo stesso campo di render.ts, con modelli veri, ombre e un occhio che gira. */
-import { BUILDINGS, FIELD, MAP, MINE, setMap, SIEGE, UNITS } from '../data'
+import { BKind, BUILDINGS, FIELD, MAP, MINE, setMap, SIEGE, UNITS } from '../data'
 import type { Building, Game, Unit } from '../game'
 import { isFlat, onGrid, rankOf, SHOT_TIME } from '../game'
 import { fullHp } from '../state'
@@ -21,7 +21,11 @@ import * as S from './shaders'
 const SHOTS_HIGH = ['catapulta', 'mangano', 'trabucco']
 const SHADOW = 2048, CHUNK = 16, CELLS = 32
 /** Le altre misure della figura rispetto al modello. */
-const MAN = 1.35, FOLK = 1.1
+/** Una casella è circa tre metri: un uomo ne occupa sei decimi in altezza. */
+const MAN = .95, FOLK = 1.15
+/** Quanto sono alti i modelli 3D, dove differiscono dai disegni della vista 2D. */
+const TALL: Partial<Record<BKind, number>> = { rocca: 135, casa: 76, mulino: 98, caserma: 74, officina: 62, taverna: 62, cappella: 96, forno: 52, prigione: 44 }
+const tallOf = (k: BKind) => TALL[k] ?? HEIGHT[k]
 
 interface Batch { n: number; data: Float32Array; /** Da che byte comincia nell'invio del fotogramma. */ at: number }
 const batch = (): Batch => ({ n: 0, data: new Float32Array(256), at: 0 })
@@ -44,9 +48,9 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   const list = await catalogue(), side = fine ? 1024 : 512
   const stream = gl.createBuffer()!
   const P: Record<string, Program> = {
-    ground: program(gl, S.GROUND_V, S.GROUND_F), water: program(gl, S.WATER_V, S.WATER_F), model: program(gl, S.STATIC_V, S.STATIC_F), modelShadow: program(gl, S.STATIC_SHADOW_V, S.STATIC_SHADOW_F),
+    ground: program(gl, S.GROUND_V, S.GROUND_F), grass: program(gl, S.GRASS_V, S.GRASS_F), water: program(gl, S.WATER_V, S.WATER_F), model: program(gl, S.STATIC_V, S.STATIC_F), modelShadow: program(gl, S.STATIC_SHADOW_V, S.STATIC_SHADOW_F),
     figure: program(gl, S.FIGURE_V, S.FIGURE_F), figureShadow: program(gl, S.FIGURE_SHADOW_V, S.EMPTY_F), mark: program(gl, S.MARK_V, S.MARK_F), puff: program(gl, S.PUFF_V, S.PUFF_F), sky: program(gl, S.FULL_V, S.SKY_F),
-    leafDepth: program(gl, S.STATIC_V, S.LEAF_DEPTH_F), leaf: program(gl, S.STATIC_V, '#define READY\n' + S.STATIC_F),
+    leafDepth: program(gl, S.STATIC_V, S.LEAF_DEPTH_F), leaf: program(gl, S.STATIC_V, '#define READY\n' + (fine ? '#define FINE\n' : '') + S.STATIC_F),
   }
 
   const post = fine ? createPost(gl) : null, bare = gl.createVertexArray()!
@@ -67,7 +71,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
   const sharp = gl.getExtension('EXT_texture_filter_anisotropic')
   if (sharp) gl.texParameterf(gl.TEXTURE_2D_ARRAY, sharp.TEXTURE_MAX_ANISOTROPY_EXT, fine ? 4 : 2)
-  const soil = ['erba', 'secca', 'bosco', 'roccia', 'sabbia'].map(k => list.sheets.findIndex(s => s.file === `suolo-${k}.webp`))
+  const soil = ['erba', 'secca', 'bosco', 'roccia', 'sabbia', 'fango'].map(k => list.sheets.findIndex(s => s.file === `suolo-${k}.webp`))
 
   const plain = (filter: number) => {
     const t = gl.createTexture()!
@@ -90,7 +94,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE)
     return f
   })
-  const cover = plain(gl.LINEAR), grain = plain(gl.LINEAR)
+  const cover = plain(gl.LINEAR), worn = plain(gl.LINEAR), grain = plain(gl.LINEAR)
   for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.REPEAT)
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 256, 256, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(65536).map((_, i) => hash(i & 255, i >> 8, 91) * 256))
   gl.bindFramebuffer(gl.FRAMEBUFFER, null)
@@ -167,6 +171,45 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     groundKey = key; groundOf = g.terrain; size = MAP
   }
 
+  /** Terra calpestata: un alone attorno agli edifici e un sentiero da ognuno alla rocca, due punti per casella. */
+  let wornKey = ''
+  function footpaths(g: Game) {
+    const own = g.s.buildings.filter(b => !isFlat(b.kind) && b.kind !== 'fossato' && b.kind !== 'fattoria')
+    let sum = MAP
+    for (const b of own) sum = (sum * 31 + b.id * 7 + b.x * 263 + b.y) | 0
+    const key = own.length + ':' + sum
+    if (key === wornKey) return
+    wornKey = key
+    const n = MAP * 2, k = new Uint8Array(n * n)
+    const spot = (x: number, y: number, r: number, v: number, half = 0) => {   // coordinate in caselle
+      for (let j = Math.max(0, Math.floor((y - half - r + .5) * 2)); j <= Math.min(n - 1, (y + half + r + .5) * 2); j++) for (let i = Math.max(0, Math.floor((x - half - r + .5) * 2)); i <= Math.min(n - 1, (x + half + r + .5) * 2); i++) {
+        const d = Math.hypot(Math.max(0, Math.abs(i / 2 - .25 - x) - half), Math.max(0, Math.abs(j / 2 - .25 - y) - half)), a = 255 * v * Math.max(0, 1 - d / r)
+        if (a > k[j * n + i]) k[j * n + i] = a
+      }
+    }
+    const path = (x0: number, y0: number, x1: number, y1: number, v: number) => {
+      const L = Math.hypot(x1 - x0, y1 - y0), s = hash(x0, y1, 5) * 6
+      for (let d = 0; d <= L; d += .4) { const f = d / L, w = Math.sin(f * Math.PI) * Math.sin(d * .55 + s) * .5; spot(x0 + (x1 - x0) * f - (y1 - y0) / L * w, y0 + (y1 - y0) * f + (x1 - x0) / L * w, .8, v) }
+    }
+    for (const b of own) {
+      const size = BUILDINGS[b.kind].size, half = size / 2, x = b.x + half - .5, y = b.y + half - .5, thin = ['muro', 'torre', 'palizzata', 'scala'].includes(b.kind)
+      spot(x, y, thin ? .8 : 1.15, thin ? .62 : .95, half)
+      if (thin || b.kind === 'rocca') continue
+      const home = own.find(o => o.kind === 'rocca' && o.owner === b.owner), door: [number, number] = [x, b.y + size - .1]
+      if (b.kind === 'porta') for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!own.some(o => o.x === b.x + i && o.y === b.y + j)) path(x, y, x + i * 4, y + j * 4, .8)
+      if (home && Math.hypot(home.x - b.x, home.y - b.y) < 22) path(...door, home.x + 1, home.y + 3.1, .72)
+    }
+    gl.bindTexture(gl.TEXTURE_2D, worn)
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, n, n, 0, gl.RED, gl.UNSIGNED_BYTE, k)
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4)
+  }
+  // un ciuffo: nove fili, ognuno un triangolo
+  const tuft = gl.createVertexArray()!
+  gl.bindVertexArray(tuft); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(Array.from({ length: 9 }, (_, i) => { const x = (hash(i, 1) - .5) * .3, y = (hash(i, 2) - .5) * .3; return [x, y, 0, -1, x, y, 0, 1, x, y, 1, 0] }).flat()), gl.STATIC_DRAW)
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null)
+
   /** Alberi, sassi, cespugli e canne: non cambiano mai, si dividono a riquadri. */
   interface Plant { x: number; y: number; name: string; scale: number; turn: number; sway: number; loose: boolean }
   const gardens = new WeakMap<object, Plant[][]>()
@@ -235,7 +278,9 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   const ribbon = (a: number[], b: number[], w: number, c: string, al = 1) => put(puffs, a[0], a[1], a[2], w, b[0], b[1], b[2], 2, ...rgb(c), al)
   function flag(x: number, y: number, z: number, c: string, pole = 0) {
     if (pole) ribbon([x, y - pole, z], [x, y + .02, z], .022, '#2c2016')
-    put(puffs, x, y - .14, z, .27, .52 * Math.cos(.6), 0, -.52 * Math.sin(.6), 3, ...rgb(c), 1)
+    // panno tinto: smorto, e di notte in ombra come il resto
+    const [r, v, b] = rgb(c), grey = (r + v + b) / 3, light = .62 * (1 - .6 * shadeNow)
+    put(puffs, x, y - .14, z, .27, .52 * Math.cos(.6), 0, -.52 * Math.sin(.6), 3, (grey + (r - grey) * .72) * light, (grey + (v - grey) * .72) * light, (grey + (b - grey) * .72) * light, 1)
   }
   function smoke(x: number, y: number, z: number, t: number, seed: number, thick = 1) {
     for (let i = 0; i < 6; i++) {
@@ -319,10 +364,11 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MAP, MAP, 0, gl.RGBA, gl.UNSIGNED_BYTE, lampBits)
   }
 
+  let shadeNow = 0
   let packed = new Float32Array(65536), samples = 4
   let viewerOf = 0, lastT = 0, veilVersion = -1
   const pen = over.getContext('2d')!
-  const lens = { lowered: false, /** Quanti dei punti dello schermo si disegnano davvero, da mezzo a uno. */ detail: 1, /** Scheda grafica in affanno: le piante non fanno ombra, niente ritocchi. */ spare: false }
+  const lens = { lowered: false, /** Chi sta sotto il puntatore: solo lui, chi è scelto e chi è ferito mostrano i segni. */ over: 0, /** Quanti dei punti dello schermo si disegnano davvero, da mezzo a uno. */ detail: 1, /** Scheda grafica in affanno: le piante non fanno ombra, niente ritocchi. */ spare: false }
 
   function draw(g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghosts: Ghost[], t: number, focus: Building | null = null, viewer = 0) {
     setMap(g.s.size); viewerOf = viewer
@@ -333,7 +379,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     samples = dpr > 1.4 ? 2 : 4   // su schermi fitti i bordi si vedono meno
     advance(g, t)
     const dt = Math.max(0, Math.min(.1, t - lastT)); lastT = t
-    landscape(g)
+    landscape(g); footpaths(g)
     aim(cam, w, h)
     for (const k of [solid, plants, cast]) for (const m of k.values()) m.n = 0
     ghostly.n = 0
@@ -342,11 +388,13 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const state = stage(), frost = frostOf(g, t), real = !!g.s.rules?.tactics
     const dusk = real ? g.sky.dark : effects.weather ? darkness(t) : 0, rain = effects.weather ? real ? g.sky.rain : storm(t) : 0
 
+    shadeNow = Math.max(dusk, rain * .4)
     // quanto terreno si vede: più in là la foschia chiude
     const reach = Math.min(110, Math.max(w, h) / at.px * .62 / Math.max(.32, Math.sin(eye.pitch)) + 5)
     const shown = (x: number, z: number, r = 1.5) => {
       const Y = at.fy, cw = vp[3] * x + vp[7] * Y + vp[11] * z + vp[15]
-      if (cw < .1 || Math.hypot(x - at.fx, z - at.fz) > reach * 1.6) return false
+      if (Math.hypot(x - at.fx, z - at.fz) > reach * 1.6) return false
+      if (cw < .1) return cw > -r   // il centro è dietro all'occhio, ma un riquadro grande può sporgere davanti
       const cx = vp[0] * x + vp[4] * Y + vp[8] * z + vp[12], cy = vp[1] * x + vp[5] * Y + vp[9] * z + vp[13], m = r * at.px * 2 / h * at.dist
       return Math.abs(cx) < cw + m * h / w && Math.abs(cy) < cw + m * 1.6
     }
@@ -402,7 +450,10 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       }
       const links = [wallish(b.x - 1, b.y), wallish(b.x, b.y - 1), wallish(b.x + 1, b.y), wallish(b.x, b.y + 1)], top = fullHp(b)
       let name = buildingName(b, links, b.kind === 'scala' ? g.stairs.get(idx(b.x, b.y)) : undefined)
-      if (b.hp < top * .55 && known.has(name + 'Rotto')) name += 'Rotto'
+      const v = Math.floor(hash(b.x, b.y, 61) * 3), hurt = b.hp < top * .55
+      if (v && b.kind === 'casa') name += v
+      else if (v && !hurt && known.has(name + 'v' + v)) name += 'v' + v   // tratti di muro diversi, a caso
+      if (hurt && known.has(name + 'Rotto')) name += 'Rotto'
       else if (b.kind === 'porta' && ((b.ajar ?? 0) > g.s.time || g.s.units.some(u => Math.abs(u.x - b.x) < 1.7 && Math.abs(u.y - b.y) < 1.7 && !g.foes(u.owner, b.owner) && !g.wallAt(u.tile, u.owner)))) name += 'A'
       if (shaded(b.x, b.y)) {
         // cosa getta ombra: se cambia, la lastra si rifà al fotogramma dopo
@@ -414,8 +465,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       add(name, b.x, b.y)
       if (team && !['muro', 'porta', 'torre', 'scala', 'palizzata'].includes(b.kind) && b.owner !== viewer) mark(0, mx, mz, n / 2, n / 2, team, .28)
       const Y = y0(mx, mz)
-      if (b.kind === 'rocca') flag(mx, Y + 3.05, mz, team ?? '#8c3b22', .7)
-      else if (b.kind === 'caserma') flag(mx, Y + 2.1, mz, team ?? '#5d3f66', .55)
+      if (b.kind === 'rocca') flag(mx, Y + 3.78, mz, team ?? '#8c3b22', .7)
+      else if (b.kind === 'caserma') flag(mx, Y + 2.3, mz, team ?? '#5d3f66', .55)
       else if (b.kind === 'torre') flag(b.x - .2, Y + 2.95, b.y - .2, team ?? '#8c3b22', .8)
       else if (b.kind === 'porta' && team) flag(b.x, Y + (GATE_TOP + 30) / LIFT, b.y, team, .75)
       else if (b.kind === 'stendardo') flag(b.x, Y + 1.7, b.y, colorOf(b.owner))
@@ -428,8 +479,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       if (b.rocks) for (let i = 0; i < Math.min(4, b.rocks.left); i++) ball(mx + (i - 1.5) * .17, Y + (b.kind === 'torre' ? TOWER_TOP : b.kind === 'porta' ? GATE_TOP : WALL_TOP) / LIFT + .08, mz + .1, .1, [.38, .36, .32], 1, 1)
       if (b.ballista) stand('balista', b.x + .5, b.y + .5, TOWER_TOP, b.ballista.aim * Math.PI / 4, b.ballista.cd > UNITS.balista.cooldown - .4 ? 13 : 0, 0, 0, MAN)
       if (b.ramp) add('rampa', b.x, b.y)
-      if (b.fire) for (let i = 0; i < n + 1; i++) fire(b.x + hash(b.id, i, 1) * (n - 1), Y + HEIGHT[b.kind] / LIFT * (.25 + hash(b.id, i, 3) * .4), b.y + hash(b.id, i, 2) * (n - 1), t, hash(b.id, i, 4))
-      else if (b.hp < top * .4) fire(mx, Y + HEIGHT[b.kind] / LIFT * .5, mz, t, seed, .8)
+      if (b.fire) for (let i = 0; i < n + 1; i++) fire(b.x + hash(b.id, i, 1) * (n - 1), Y + tallOf(b.kind) / LIFT * (.25 + hash(b.id, i, 3) * .4), b.y + hash(b.id, i, 2) * (n - 1), t, hash(b.id, i, 4))
+      else if (b.hp < top * .4) fire(mx, Y + tallOf(b.kind) / LIFT * .5, mz, t, seed, .8)
     }
     castKey = sum
     if (redo) shade.key = keyNow()   // spostandosi cambia l'elenco: è già quello nuovo
@@ -452,12 +503,12 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     for (const u of g.s.units) {
       const p = placeOf(g, u)
       if (!shown(p.x, p.y) || (g.foes(viewer, u.owner) && (unseen(u.x, u.y) || g.hidden(u, viewer)))) continue
-      const tr = state.tracks.get(u.id), d = UNITS[u.kind], pick = selected.has(u.id), r = d.machine ? .5 : d.mounted ? .36 : .22
+      const tr = state.tracks.get(u.id), d = UNITS[u.kind], pick = selected.has(u.id), r = d.machine ? .38 : d.mounted ? .27 : .17
       const [a, b, f] = posture(g, u, dt)
       stand(look(u.kind), p.x, p.y, p.lift, tr?.face ?? 0, a, b, f, MAN, tr?.hurt ? -Math.sin(tr.hurt / .24 * Math.PI) * .22 : 0, 1, tr?.hurt ? .08 : 0)
-      mark(1, p.x, p.y, pick ? r + .07 + Math.sin(t * 6) * .02 : r, pick ? r + .07 + Math.sin(t * 6) * .02 : r, pick ? '#ffe66d' : colorOf(u.owner), pick ? 1 : .75, pick ? .045 : .03, p.lift)
+      if (pick || lens.over === u.id) mark(1, p.x, p.y, pick ? r + .07 + Math.sin(t * 6) * .02 : r, pick ? r + .07 + Math.sin(t * 6) * .02 : r, pick ? '#ffe66d' : colorOf(u.owner), pick ? 1 : .75, pick ? .045 : .03, p.lift)
       if (pick && u.goal !== null) mark(1, u.goal % MAP, (u.goal / MAP) | 0, .15 + t * .3 % .2, .15 + t * .3 % .2, '#ffe66d', .9, .04)
-      if (u.kind === 'signore') flag(p.x - .18, y0(p.x, p.y, p.lift) + 1.55, p.y - .18, colorOf(u.owner), 1.4)
+      if (u.kind === 'signore') flag(p.x - .14, y0(p.x, p.y, p.lift) + 1.15, p.y - .14, colorOf(u.owner), 1.05)
     }
     for (const id of poses.keys()) if (!state.tracks.has(id)) poses.delete(id)
     const people = effects.citizens ? carriers(g).map(r => walkerOn(r, t)) : []
@@ -512,7 +563,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const v = veilBits()
     if (v.version !== veilVersion) { veilVersion = v.version; gl.bindTexture(gl.TEXTURE_2D, veil); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, v.side, v.side, 0, gl.RGBA, gl.UNSIGNED_BYTE, v.bits) }
     paint(g, t, W, H, reach, dusk, rain, real ? g.sky.ice : false, hazy)
-    notes(g, w, h, dpr, selected, t, viewer, people, rain, shown)
+    notes(g, w, h, dpr, selected, t, viewer, people, rain, focus, shown)
   }
 
   // --- luce ---
@@ -546,7 +597,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     c.enable(c.DEPTH_TEST); c.disable(c.BLEND); c.depthMask(true)
     drawn.tris = drawn.calls = drawn.figures = drawn.models = 0
     const unit = (i: number, kind: number, tex: WebGLTexture) => { c.activeTexture(c.TEXTURE0 + i); c.bindTexture(kind, tex) }
-    unit(0, c.TEXTURE_2D_ARRAY, sheets); unit(2, c.TEXTURE_2D, veil); unit(3, c.TEXTURE_2D, lamps); unit(4, c.TEXTURE_2D, heights); unit(5, c.TEXTURE_2D, kinds); unit(12, c.TEXTURE_2D, cover); unit(13, c.TEXTURE_2D, grain)
+    unit(0, c.TEXTURE_2D_ARRAY, sheets); unit(2, c.TEXTURE_2D, veil); unit(3, c.TEXTURE_2D, lamps); unit(4, c.TEXTURE_2D, heights); unit(5, c.TEXTURE_2D, kinds); unit(12, c.TEXTURE_2D, cover); unit(14, c.TEXTURE_2D, worn); unit(13, c.TEXTURE_2D, grain)
     const cut = lens.lowered ? .55 : 99, walls = (name: string) => /^(muro|porta|torre|palizzata)/.test(name)
     const solids = (p: Program, shade: boolean, of = solid) => {
       for (const [name, b] of of) {
@@ -598,7 +649,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       c.uniformMatrix4fv(n.vp, false, vp); c.uniformMatrix4fv(n.sun, false, light)
       c.uniform3f(n.eye, at.x, at.y, at.z); c.uniform3fv(n.toSun, toSun); c.uniform3fv(n.sunColour, sun); c.uniform3fv(n.skyColour, sky); c.uniform3fv(n.earthColour, earth); c.uniform3fv(n.haze, haze)
       c.uniform2f(n.far, at.dist + reach * .75, at.dist + reach * 1.5); c.uniform1f(n.side, size); c.uniform1f(n.time, t)
-      c.uniform1i(n.sheets, 0); c.uniform1i(n.shadows, 1); c.uniform1i(n.veil, 2); c.uniform1i(n.lamps, 3); c.uniform1i(n.heights, 4); c.uniform1i(n.kinds, 5); c.uniform1i(n.poses, 6); c.uniform1i(n.skin, 7); c.uniform1i(n.cover, 12); c.uniform1i(n.grain, 13)
+      c.uniform1i(n.sheets, 0); c.uniform1i(n.shadows, 1); c.uniform1i(n.veil, 2); c.uniform1i(n.lamps, 3); c.uniform1i(n.heights, 4); c.uniform1i(n.kinds, 5); c.uniform1i(n.poses, 6); c.uniform1i(n.skin, 7); c.uniform1i(n.cover, 12); c.uniform1i(n.grain, 13); c.uniform1i(n.worn, 14)
       return q
     }
     const snow = cold ? Math.min(1, frostOf(g, t)) : 0
@@ -624,6 +675,12 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     p = use(P.ground); c.uniform1iv(p.u['soil[0]'], soil); c.uniform1f(p.u.desert, g.s.desert ? 1 : 0); c.uniform1f(p.u.snow, snow); c.uniform1f(p.u.wet, cold ? 0 : rain)
     from(land.vao, 1, chunks.at); c.drawElementsInstanced(c.TRIANGLES, land.count, c.UNSIGNED_SHORT, 0, chunks.n / 4)
     drawn.tris += land.count / 3 * chunks.n / 4
+    // erba vera solo da vicino e a qualità alta: da lontano basta la lastra del prato
+    if (fine && !lens.spare && !g.s.desert && at.px > 30) {
+      const step = .24, wide = Math.min(108, Math.ceil(reach * 2.2 / step))
+      p = use(P.grass); c.uniform1iv(p.u['soil[0]'], soil); c.uniform1f(p.u.snow, snow); c.uniform3f(p.u.field, at.fx, at.fz, step); c.uniform1i(p.u.wide, wide); c.uniform1f(p.u.reachOut, wide * step / 2)
+      c.bindVertexArray(tuft); c.drawArraysInstanced(c.TRIANGLES, 0, 27, wide * wide); drawn.tris += 9 * wide * wide; drawn.calls++
+    }
     c.enable(c.BLEND); c.blendFunc(c.SRC_ALPHA, c.ONE_MINUS_SRC_ALPHA)
     // laghi: un solo velo d'acqua sotto il livello del prato; i fossati hanno ciascuno il suo
     use(P.water); from(sheet.vao, 2, waters.at); c.drawElementsInstanced(c.TRIANGLES, sheet.count, c.UNSIGNED_SHORT, 0, waters.n / 8)
@@ -651,25 +708,27 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   }
 
   // --- scritte e barre, sopra a tutto ---
-  function notes(g: Game, w: number, h: number, dpr: number, selected: Set<number>, t: number, viewer: number, people: ReturnType<typeof folkWalkers>, rain: number, shown: (x: number, z: number, r?: number) => boolean) {
+  function notes(g: Game, w: number, h: number, dpr: number, selected: Set<number>, t: number, viewer: number, people: ReturnType<typeof folkWalkers>, rain: number, focus: Building | null, shown: (x: number, z: number, r?: number) => boolean) {
     const c = pen
     c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h)
     c.textAlign = 'center'
     const bar = (x: number, y: number, f: number) => { c.fillStyle = '#000a'; c.fillRect(x - 13, y - 1, 26, 5); c.fillStyle = f > .5 ? '#7bd14f' : '#e8572c'; c.fillRect(x - 12, y, 24 * Math.max(0, Math.min(1, f)), 3) }
     for (const b of g.s.buildings) {
       const top = fullHp(b)
-      if ((b.hp >= top && b.active) || isFlat(b.kind) || b.kind === 'fossato' || (g.foes(viewer, b.owner) && unknown(b.x, b.y)) || !shown(b.x, b.y, 2)) continue
-      const n = (BUILDINGS[b.kind].size - 1) / 2, [x, y] = project(b.x + n, b.y + n, HEIGHT[b.kind] + 12)
-      if (!b.active) { c.fillStyle = '#fff'; c.font = 'bold 14px sans-serif'; c.fillText('z', x, y - 8 - t * 8 % 8); c.fillText('z', x + 8, y - 16 - t * 8 % 8) }
+      const near = b.id === lens.over || b === focus
+      if ((b.hp >= top && b.active) || (!near && b.hp > top * .6) || isFlat(b.kind) || b.kind === 'fossato' || (g.foes(viewer, b.owner) && unknown(b.x, b.y)) || !shown(b.x, b.y, 2)) continue
+      const n = (BUILDINGS[b.kind].size - 1) / 2, [x, y] = project(b.x + n, b.y + n, tallOf(b.kind) + 12)
+      if (!b.active && near) { c.fillStyle = '#fff'; c.font = 'bold 14px sans-serif'; c.fillText('z', x, y - 8 - t * 8 % 8); c.fillText('z', x + 8, y - 16 - t * 8 % 8) }
       if (b.hp < top) bar(x, y, b.hp / top)
     }
     for (const s of g.s.sites ?? []) if (s.grip > 0 && !unseen(s.x, s.y) && shown(s.x, s.y)) { const [x, y] = project(s.x + .5, s.y + .5, 66); bar(x, y, s.grip / SIEGE.grip) }
     for (const u of g.s.units) {
       const d = UNITS[u.kind], rank = rankOf(u), mine = !g.foes(viewer, u.owner)
       if (u.hp >= d.hp && !rank && u.rout === undefined && !(mine && (u.hungry || (u.tired ?? 0) > 60 || u.dig))) continue
+      if (!selected.has(u.id) && lens.over !== u.id && u.rout === undefined && !u.dig && u.hp > d.hp * .6) continue
       const p = placeOf(g, u)
       if (!shown(p.x, p.y) || (!mine && (unseen(u.x, u.y) || g.hidden(u, viewer)))) continue
-      const [x, y] = project(p.x, p.y, p.lift + (d.machine ? 60 : d.mounted ? 54 : 42))
+      const [x, y] = project(p.x, p.y, p.lift + (d.machine ? 50 : d.mounted ? 42 : 33))
       if (u.hp < d.hp) bar(x, y, u.hp / d.hp)
       if (u.rout !== undefined) { c.fillStyle = '#f4efe2'; c.font = 'bold 13px sans-serif'; c.fillText('⚐', x, y - 4); continue }
       if (mine && (u.hungry || (u.tired ?? 0) > 60)) { c.fillStyle = u.hungry ? '#e8572c' : '#e0b23c'; c.beginPath(); c.arc(x + 17, y + 1.5, 3.2, 0, 7); c.fill() }
@@ -677,12 +736,12 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       if (rank) { c.fillStyle = '#ffd75e'; c.font = 'bold 10px sans-serif'; c.fillText('★'.repeat(rank), x, y - 3) }
     }
     for (const p of people) if (p.say && shown(p.gx, p.gy) && !unseen(p.gx, p.gy)) {
-      const [x, y] = project(p.gx, p.gy, 50)
+      const [x, y] = project(p.gx, p.gy, 42)
       c.fillStyle = '#f6efdce6'; c.beginPath(); c.ellipse(x, y, 10, 8, 0, 0, 7); c.fill(); c.beginPath(); c.moveTo(x - 3, y + 6); c.lineTo(x + 3, y + 6); c.lineTo(x - 1, y + 12); c.fill()
       c.fillStyle = '#4a3020'; c.font = 'bold 11px sans-serif'; c.fillText(p.say, x, y + 4)
     }
     if (effects.weather) precipitation(c, w, h, t, rain, !!g.s.desert, g.sky.ice)
-    void selected; void FIELD; void height
+    void FIELD; void height
   }
 
   return { draw, lens, form, waiting: () => pending, lost: () => gl.isContextLost() }

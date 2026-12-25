@@ -120,6 +120,6 @@ I suoni in `public/suoni` sono registrazioni CC0: autori in `public/suoni/CREDIT
 
 Ombre di contatto, bagliore e resa del colore (`src/tre/post.ts`) valgono solo a qualità alta su PC.
 
-Modelli 3D (`public/3d`): gli stessi di `render_sprites.py`. `export3d.py` per edifici e rocce, `export3d_trees.py` per le piante (fette fotografate), `export3d_men.py` per figure e macchine (una maglia, tutte le pose), poi `pack3d.py`. Il motore sta in `src/tre`.
+Modelli 3D (`public/3d`): gli stessi di `render_sprites.py`. `export3d.py` per edifici e rocce (le forme degli edifici stanno in `edifici.py`: superfici irregolari con scansioni a colori), `export3d_trees.py` per le piante (fette fotografate), `export3d_men.py` per figure e macchine (una maglia, tutte le pose), poi `pack3d.py`. Il motore sta in `src/tre`.
 
 Resa della vista 3D: ombre di ciò che sta fermo tenute pronte, un solo invio di dati per fotogramma, prima la profondità e poi la luce, ingrandimento bicubico quando il dettaglio scende da solo. Luce sotto le chiome e foglie in controluce seguono le tecniche descritte nella documentazione pubblica di [komorebi](https://github.com/Leonxlnx/komorebi); il codice è nostro. `?fisso` nell'indirizzo tiene il dettaglio pieno, per misurare.

@@ -1,7 +1,7 @@
 /** I programmi della vista 3D. Le coordinate del mondo sono caselle: x e z sulla mappa, y in alto. */
 const COMMON = `
 uniform mat4 vp, sun; uniform vec3 eye, toSun, sunColour, skyColour, earthColour, haze; uniform vec2 far; uniform float side, time;
-uniform sampler2DShadow shadows; uniform sampler2D veil, lamps, cover, grain;
+uniform sampler2DShadow shadows; uniform sampler2D veil, lamps, cover, grain, worn;
 `
 /** Luce: sole con ombre, cielo, lanterne, foschia lontana e nebbia di guerra. */
 const LIGHT = `
@@ -33,7 +33,7 @@ vec4 shade(vec3 albedo, vec3 n, float sky, float metal, float gloss, float alpha
   c += albedo * vec3(1.15, 1.2, .45) * sunColour * through * s;
   c += sunColour * shine * s * mix(vec3(1), albedo * 2.2, metal) * sky + metal * skyColour * albedo * .5 * sky;
   float d = smoothstep(far.x, far.y, length(eye.xz - vAt.xz));
-  c = tone(c);
+  c = tone(c); c = mix(vec3(dot(c, vec3(.3, .59, .11))), c, .8);   // tinte di campagna, non da scatola di colori
   c = mix(c, haze + sunColour * .035 * pow(max(0., dot(-look, toSun)), 3.), d);   // l'aria si schiarisce verso il sole
   float hidden = (m.x < 0. || m.y < 0. || m.x > 1. || m.y > 1.) ? 0. : texture(veil, m).a;
   c *= 1. - hidden;
@@ -65,7 +65,7 @@ void main() {
 }`
 export const GROUND_F = `${COMMON}${NOISE}
 in vec3 vN;
-uniform sampler2D kinds; uniform sampler2DArray sheets; uniform int soil[5]; uniform float desert, snow, wet;
+uniform sampler2D kinds; uniform sampler2DArray sheets; uniform int soil[6]; uniform float desert, snow, wet;
 ${LIGHT}
 vec4 lay(int i, vec2 p) {
   vec3 a = texture(sheets, vec3(p * .25, soil[i])).rgb;
@@ -86,6 +86,10 @@ void main() {
   float forest = smoothstep(.1, .8, k.r) * (desert > .5 ? .35 : .9);
   if (forest > .01) c = mix(c, lay(2, p).rgb, forest);
   float steep = 1. - normalize(vN).y;
+  // terra calpestata: attorno agli edifici e lungo i sentieri, a chiazze, più scura e bagnata dove si passa di più
+  float trod = texture(worn, (p + w * .35 + .5) / side).r;
+  if (trod > .02) trod = smoothstep(.22, .62, trod + (noise(p * 3.7) - .5) * .3 + (noise(p * 13.) - .5) * .22);
+  if (trod > .01) { vec4 m = lay(desert > .5 ? 1 : 5, p * 1.3); c = mix(c, m.rgb * mix(.8, 1.12, noise(p * 1.1 + 3.)), trod * (desert > .5 ? .5 : .92)); rough = mix(rough, m.a, trod); }
   float rock = max(smoothstep(.15, .65, k.g), smoothstep(.05, .16, steep) * smoothstep(.42, .7, noise(p * .9 + 5.)));
   float shore = smoothstep(.08, .3, k.b);
   rock = max(max(rock, shore * .8), smoothstep(-.03, -.16, vAt.y));
@@ -98,6 +102,36 @@ void main() {
   g = sign(det) * (g.x * r1 + g.y * r2) * .09 / max(abs(det), 1e-9); n = normalize(n - g / max(1., length(g) * 1.3));
   if (vAt.x < -.5 || vAt.z < -.5 || vAt.x > side - .5 || vAt.z > side - .5) discard;
   colour = shade(c, n, .85 + .15 * noise(p * .6), 0., wet * .5, 1.);
+}`
+
+// --- erba: ciuffi di fili veri vicino a chi guarda; il posto lo calcola la scheda grafica ---
+export const GRASS_V = `${COMMON}${NOISE}${HEIGHTS}
+layout(location=0) in vec4 blade;     // piede x z, altezza lungo il filo, lato
+uniform sampler2D kinds; uniform vec3 field;   // centro x z, passo
+uniform int wide; uniform float reachOut;
+out vec3 vAt; out vec4 vSun; out float vUp; flat out float vHue;
+void main() {
+  vec2 cell = floor(field.xy / field.z) + vec2(gl_InstanceID % wide, gl_InstanceID / wide) - float(wide / 2);
+  float a = hash(cell * .731 + 3.1), b = hash(cell * .517 + 9.7), k = float(gl_VertexID / 3);
+  vec2 p = (cell + vec2(a, b)) * field.z, m = (p + .5) / side;
+  float r = a * 6.28 + k * 2.4; vec2 d = vec2(cos(r), sin(r));
+  vec4 g = texture(kinds, m); float n = noise(p * .42 + 9.);
+  float grow = (1. - smoothstep(.02, .3, max(max(g.r, g.g), g.b))) * (1. - smoothstep(.12, .34, texture(worn, m).r)) * (1. - smoothstep(.55, .78, n)) * smoothstep(.28, .6, noise(p * 1.3 + 31.) + b * .2);
+  grow *= 1. - smoothstep(reachOut * .6, reachOut, distance(p, field.xy));
+  if (grow < .08 || m.x < 0. || m.y < 0. || m.x > 1. || m.y > 1.) { gl_Position = vec4(2, 2, 2, 1); vAt = vec3(0); vSun = vec4(0); vUp = vHue = 0.; return; }
+  float h = (.1 + .14 * hash(cell + k * .37)) * grow, u = blade.z;
+  vec2 q = p + blade.x * d + blade.y * vec2(-d.y, d.x) + vec2(-d.y, d.x) * blade.w * .011 * (1. - u);
+  q += (d * .45 + vec2(sin(time * 1.6 + p.x * .8 + p.y * .5), cos(time * 1.2 + p.x)) * .14) * h * u * u;
+  vAt = vec3(q.x, tall(p) + h * u, q.y); vUp = u; vHue = b; vSun = sun * vec4(vAt + vec3(0, .05, 0), 1); gl_Position = vp * vec4(vAt, 1);
+}`
+export const GRASS_F = `${COMMON}${NOISE}
+in float vUp; flat in float vHue; uniform sampler2DArray sheets; uniform int soil[6]; uniform float snow;
+${LIGHT}
+void main() {
+  vec3 c = textureLod(sheets, vec3(vAt.xz * .25, soil[0]), 5.).rgb;
+  c = mix(c, textureLod(sheets, vec3(.5, .5, soil[1]), 9.).rgb, vHue * vHue * .6) * mix(.62, 1.5, vUp);
+  c = mix(c, vec3(.6, .65, .72), snow * .7 * vUp);
+  colour = shade(c, normalize(vec3(0, 1, 0) + (toSun - .5) * .15), mix(.6, 1., vUp), 0., 0., 1.);
 }`
 
 // --- acqua ---
@@ -158,6 +192,10 @@ void main() {
   vSheet = int(sheet & 63u); vContrast = sheet >= 32768u ? -1. : float((sheet >> 8) & 127u) / 100.; vAlpha = more.w; vHigh = pos.z * scale;
   vec2 seed = floor(where.xz + .5); vLuck = fract(sin(dot(seed, vec2(12.99, 78.23)) + vec4(0, 1.7, 3.1, 5.3)) * 43758.5);
   if ((sheet & 128u) != 0u) vContrast -= 10.;   // metallo
+  if ((sheet & 64u) != 0u && sheet < 32768u) {   // lastra a colori: la trama scorre col posto, così i muri vicini combaciano
+    float r = vContrast * 100. / 32.; vContrast = 30.;
+    vUv += r > 0. ? r * (abs(n.y) > .7 ? vec2(where.x, -where.z) : abs(n.x) > abs(n.z) ? vec2(-where.z, 0) : vec2(where.x, 0)) : vec2(vLuck.x, 0);
+  }
   vSun = sun * vec4(vAt + n * .02, 1); gl_Position = vp * vec4(vAt, 1);
 }`
 /** Quanto è piena la foglia in questo punto. Da lontano la media delle lastre la dirada: si compensa. */
@@ -186,16 +224,25 @@ void main() {
 #endif
     c = t.rgb * vTint.rgb * 1.15; n = normalize(n + vec3(0, .3, 0));
   } else {
-    float k = t.r / .214;                              // la lastra è grigia, con media un mezzo
-    c = vTint.rgb * (k * contrast + 1. - contrast);
-    float bump = t.g;
+    bool full = contrast > 20.; float k = full ? t.g * 4. : t.r / .214;   // le lastre grigie hanno media un mezzo
+    c = full ? t.rgb * vTint.rgb / .7 : vTint.rgb * (k * contrast + 1. - contrast);
+    float bump = full ? t.a : t.g;
     vec3 dx = dFdx(vAt), dy = dFdy(vAt), r1 = cross(dy, n), r2 = cross(n, dx); float det = dot(dx, r1);
-    vec3 g = sign(det) * (dFdx(bump) * r1 + dFdy(bump) * r2);
-    if (abs(det) > 1e-9) { g *= .035 / abs(det); n = normalize(n - g / max(1., length(g) * 1.6)); }
-    c *= mix(.62, 1.1, smoothstep(.3, .7, noise(vAt.xz * 2.6 + vAt.y * 2.1) * .6 + noise(vAt.xy * 6. + vAt.z * 5.) * .4)) * mix(.55, 1., smoothstep(0., .34, vHigh));
+#ifdef FINE
+    // il rilievo letto a passo di pixel; con le sole derivate, da vicino, si vedono i quadratini
+    vec4 tx = texture(sheets, vec3(vUv + dFdx(vUv), vSheet)), ty = texture(sheets, vec3(vUv + dFdy(vUv), vSheet));
+    vec2 rise = (full ? vec2(tx.a, ty.a) : vec2(tx.g, ty.g)) - bump;
+#else
+    vec2 rise = vec2(dFdx(bump), dFdy(bump)) * (full ? .45 : 1.);
+#endif
+    vec3 g = sign(det) * (rise.x * r1 + rise.y * r2);
+    if (full) c *= mix(.5, 1.12, smoothstep(.3, .85, bump));   // le fughe restano in ombra
+    if (abs(det) > 1e-9) { g *= (full ? .05 : .035) / abs(det); n = normalize(n - g / max(1., length(g) * 1.6)); }
+    c *= mix(full ? .8 : .62, full ? 1.06 : 1.1, smoothstep(.3, .7, noise(vAt.xz * 2.6 + vAt.y * 2.1) * .6 + noise(vAt.xy * 6. + vAt.z * 5.) * .4)) * mix(.55, 1., smoothstep(0., .34, vHigh));
     if (wear > 0.) {
       vec3 m = normalize(vN); float wall = 1. - smoothstep(.25, .6, abs(m.y)), l = dot(vTint.rgb, vec3(.333));
-      if (wear > .6) {   // ogni casa ha il suo intonaco e il suo tetto
+      if (full) c *= mix(vec3(.9, .94, 1.), vec3(1.08, 1., .9), vLuck.x) * (.92 + .16 * vLuck.z);
+      else if (wear > .6) {   // ogni casa ha il suo intonaco e il suo tetto
         float plaster = wall * smoothstep(.16, .3, l), red = smoothstep(1.25, 1.7, vTint.r / max(.01, vTint.b)) * smoothstep(.3, .7, m.y);
         vec3 paintwork = vLuck.x < .25 ? vec3(1.06, .86, .56) : vLuck.x < .45 ? vec3(1.04, .74, .62) : vLuck.x < .7 ? vec3(1.04, .98, .86) : vec3(.86, .88, .86);
         c *= mix(vec3(1), paintwork, plaster * .8) * mix(vec3(1), mix(vec3(.72, .74, .78), vec3(1.14, .98, .86), vLuck.y), red);
@@ -288,8 +335,9 @@ export const PUFF_F = `in vec2 vP; flat in vec4 vTint; flat in float vForm; in f
 void main() {
   float a = 1.;
   if (vForm < 1.5) { float r = length(vP); if (r > 1.) discard; a = vForm < .5 ? (1. - r) * (1. - r) * (1. + 2. * r) : 1.; }
+  float k = 1.; if (vForm > 2.5) { vec2 q = vP * vec2(46., 26.), f = fwidth(q); k = (.9 + .1 * mix(sin(q.x) * sin(q.y), 0., min(1., max(f.x, f.y)))) * (1. - .3 * smoothstep(.8, .98, abs(vP.y))); if (vP.x > .86 + .1 * sin(vP.y * 19.) * sin(vP.y * 7.)) discard; }   // tela grezza, orlo, sfilacciature
   // forma 0 con alfa negativa: luce che si somma
-  float A = abs(vTint.a) * a; colour = vec4(vTint.rgb * vShade * A, vTint.a < 0. ? 0. : A);
+  float A = abs(vTint.a) * a; colour = vec4(vTint.rgb * vShade * k * A, vTint.a < 0. ? 0. : A);
 }`
 
 

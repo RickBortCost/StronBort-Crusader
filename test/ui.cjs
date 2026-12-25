@@ -14,7 +14,7 @@ const prepare = () => {
   add('caserma', -4, 6, 300); add('ponte', 0, 7, 300); add('torre', 3, 7, 200); add('mercato', -5, 0, 150)
   const kinds = ['arciere', 'arciere', 'arciere', 'lanciere', 'lanciere', 'spadaccino', 'cavaliere', 'balista', 'catapulta']
   kinds.forEach((kind, i) => {
-    const x = kx - 4 + i % 5 * 2, y = ky + 10 + Math.floor(i / 5) * 2, tile = y * 128 + x
+    const x = kx - 4 + i % 5 * 2, y = ky + 10 + Math.floor(i / 5) * 2, tile = y * (s.size ?? 128) + x
     s.units.push({ id: id++, kind, x, y, hp: 40, cd: 0, goal: null, owner: 0, tile, post: tile, wait: 0, kills: i ? 0 : 3 })
   })
   Object.assign(s.players[0].res, { legno: 500, pietra: 500, oro: 500, pane: 500 })
@@ -185,7 +185,7 @@ async function main() {
         add('torre', 7, 5)
         for (let i = 1; i < 6; i++) add('muro', -6, i, { up: 2 })
         s.units = s.units.slice(0, 1)
-        Object.assign(s.units[0], { x: keep.x, y: keep.y + 5, tile: (keep.y + 5) * 128 + keep.x, post: (keep.y + 5) * 128 + keep.x })
+        Object.assign(s.units[0], { x: keep.x, y: keep.y + 5, tile: (keep.y + 5) * (s.size ?? 128) + keep.x, post: (keep.y + 5) * (s.size ?? 128) + keep.x })
         s.nextId = id
         const page = await open({}, JSON.stringify(s))
         await press(page, /^Continua/)
@@ -216,7 +216,7 @@ async function main() {
         s.buildings = [keep]; s.rules = { ...s.rules, tactics: false, world: false }
         let id = s.nextId
         for (let i = -5; i <= 5; i++) s.buildings.push({ id: id++, kind: 'muro', x: keep.x + i, y: keep.y + 7, hp: 300, active: true, owner: 0 })
-        const tile = (keep.y + 5) * 128 + keep.x + 3
+        const tile = (keep.y + 5) * (s.size ?? 128) + keep.x + 3
         s.units = s.units.slice(0, 1)
         Object.assign(s.units[0], { kind: 'arciere', x: keep.x + 3, y: keep.y + 5, tile, post: tile, goal: null })
         s.nextId = id
@@ -329,7 +329,7 @@ async function main() {
         s.rules.supply = true
         s.time = 300; me.eventAt = 1e9; Object.assign(me.res, { oro: 900, legno: 900, pietra: 900 })
         const base = s.units.find(u => u.owner === 0)
-        const man = (kind, x, y) => { const i = y * 128 + x; s.units.push({ ...base, id: s.nextId++, kind, x, y, tile: i, post: i, goal: null, hungry: true }) }
+        const man = (kind, x, y) => { const i = y * (s.size ?? 128) + x; s.units.push({ ...base, id: s.nextId++, kind, x, y, tile: i, post: i, goal: null, hungry: true }) }
         s.units = s.units.filter(u => u.owner !== 0)
         man('geniere', kx + 1, ky + 5); man('trabucco', kx + 3, ky + 5); man('medico', kx + 5, ky + 5)
         for (const [kind, x, y] of [['caserma', -5, -4], ['officina', -5, 0], ['taverna', -5, 5], ['braciere', 5, 2], ['tenda', 5, -3], ['stendardo', 6, 0], ['palizzata', 7, 3], ['palizzata', 7, 4], ['pali', 8, 1]])
@@ -482,7 +482,7 @@ async function main() {
         const s = JSON.parse(state), [kx, ky] = [s.buildings[0].x, s.buildings[0].y]
         s.mission = 2; s.players[0].prisoners = 3
         s.buildings.push({ id: s.nextId++, kind: 'prigione', x: kx - 2, y: ky - 5, hp: 300, active: true, owner: 0 })
-        s.rubble = [{ i: (ky + 9) * 128 + kx + 1, t: 9999 }, { i: (ky + 9) * 128 + kx + 2, t: 9999 }]
+        s.rubble = [{ i: (ky + 9) * (s.size ?? 128) + kx + 1, t: 9999 }, { i: (ky + 9) * (s.size ?? 128) + kx + 2, t: 9999 }]
         const page = await open({}, JSON.stringify(s))
         await press(page, /^Continua/)
         await page.waitForTimeout(800)

@@ -1,5 +1,5 @@
 /** Nebbia di guerra: si vede attorno ai propri uomini, edifici e alleati. Solo per gli occhi: la simulazione non ne sa nulla. */
-import { BUILDINGS, FIELD, MAP, UNITS } from './data'
+import { BUILDINGS, FIELD, MAP, onMap, UNITS } from './data'
 import { HILL } from './climate'
 import { form } from './land'
 import type { Game } from './game'
@@ -7,16 +7,21 @@ import { idx } from './path'
 import { flat, TH, toLand, TW } from './draw'
 import type { Camera } from './render'
 
-const seen = new Uint8Array(MAP * MAP), explored = new Uint8Array(MAP * MAP)
+let seen: Uint8Array, explored: Uint8Array
 let on = false, watched: Game | null = null, side = -1, next = 0
 const veil = document.createElement('canvas')
-veil.width = veil.height = MAP
-const ink = veil.getContext('2d')!, image = ink.createImageData(MAP, MAP)
+const ink = veil.getContext('2d')!
+let image: ImageData
 /** Lo stesso velo visto sulle colline: ogni pixel prende la casella che si vede davvero lì. */
 const draped = document.createElement('canvas')
-draped.width = draped.height = MAP
-const drape = draped.getContext('2d')!, folds = drape.createImageData(MAP, MAP), from = new Uint16Array(MAP * MAP)
-let fold = -1
+const drape = draped.getContext('2d')!
+let folds: ImageData, from: Uint16Array, fold = -1
+onMap(() => {
+  seen = new Uint8Array(MAP * MAP); explored = new Uint8Array(MAP * MAP); from = new Uint16Array(MAP * MAP)
+  veil.width = veil.height = draped.width = draped.height = MAP
+  image = ink.createImageData(MAP, MAP); folds = drape.createImageData(MAP, MAP)
+  fold = -1
+})
 
 const at = (x: number, y: number) => idx(Math.max(0, Math.min(MAP - 1, Math.round(x))), Math.max(0, Math.min(MAP - 1, Math.round(y))))
 /** Un'unità nemica fuori vista. */

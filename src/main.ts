@@ -1,9 +1,9 @@
-import { BUILDINGS, PACT, SITES, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, AIMS, Aim, Ammo, SPY, LORDS, LordId, MISSIONS, RESOURCES, BKind, UKind } from './data'
+import { BIG, SMALL, setMap, BUILDINGS, PACT, SITES, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, AIMS, Aim, Ammo, SPY, LORDS, LordId, MISSIONS, RESOURCES, BKind, UKind } from './data'
 import { Building, Command, Game, Unit, MAX_REALMS, Mode, State, Terrain, keepsOf, layout, onGrid } from './game'
 import { createGL } from './glcanvas'
 import { settings, saveSettings } from './settings'
 import { play, speak, unlock } from './audio'
-import { PRESETS, presetTerrain, encode, customMaps, storeMaps, clearKeeps, isMap, decode as decodeMap } from './maps'
+import { PRESETS, presetTerrain, encode, sideOf, customMaps, storeMaps, clearKeeps, isMap, decode as decodeMap } from './maps'
 import { THIRD_ARMY, startTutorial, stopTutorial, tutorial, tutorialMoved } from './tutorial'
 import { SLOTS, readSlot, writeSlot, restore, download, upload, keepPortrait, lastPortrait, safe } from './saves'
 import type { FromSim, ToSim } from './sim.worker'
@@ -96,6 +96,8 @@ const rules = (level: Difficulty = 'normale') => ({ war: true, world: true, fog:
 let aim: Aim = 'rocche'
 /** Mappa della prossima partita: id di una predefinita, oppure "tua:nome". */
 let mapChoice = 'pianura'
+/** Le partite nuove usano la mappa grande, se non si chiede altro. */
+let wide = true
 let paused = false
 let showMap = true
 const cam: Camera = { x: 0, y: 0, zoom: innerWidth < 700 ? 0.85 : 1.2 }
@@ -242,7 +244,7 @@ function onMessage(msg: any, seat: number) {
 function begin() {
   if (net?.role !== 'host' || !net.peers.size) return
   const humans = resume?.s.humans ?? net.peers.size + 1
-  game = resume ?? new Game(undefined, 'normale', lobby.mode, { humans, lords: lobby.mode === 'coop' ? lobby.lords : undefined, desert, rules: rules(), aim })
+  game = resume ?? new Game(undefined, 'normale', lobby.mode, { humans, lords: lobby.mode === 'coop' ? lobby.lords : undefined, desert, rules: rules(), aim, size: BIG })
   resume = null
   net.seats.clear()
   ;[...net.peers].sort().slice(0, humans - 1).forEach((seat, i) => net!.seats.set(seat, i + 1))
@@ -567,7 +569,7 @@ function picture() {
   if (!hasGame || net || editor || atHome || game.s.over) return
   keepPortrait(portrait(ctx, canvas, game, me(), innerWidth, innerHeight, clock))
 }
-interface Setup { mode: 'conquista' | 'solo'; difficulty: Difficulty; lords: LordId[]; desert: boolean; map: string; aim: Aim }
+interface Setup { small?: boolean; mode: 'conquista' | 'solo'; difficulty: Difficulty; lords: LordId[]; desert: boolean; map: string; aim: Aim }
 function lastSetup(): Setup {
   const base: Setup = { mode: 'conquista', difficulty: 'facile', lords: ['fango'], desert: false, map: 'pianura', aim: 'rocche' }
   try {
@@ -575,19 +577,19 @@ function lastSetup(): Setup {
     if (!v || (v.mode !== 'conquista' && v.mode !== 'solo') || !Object.hasOwn(DIFFICULTY, v.difficulty!) || !Object.hasOwn(AIMS, v.aim!)) return base
     const lords = (Array.isArray(v.lords) ? v.lords : []).filter(l => ALL_LORDS.includes(l)).slice(0, 3)
     if (v.mode === 'conquista' && !lords.length) return base
-    return { mode: v.mode, difficulty: v.difficulty!, lords, desert: !!v.desert, map: mapList().some(m => m.id === v.map) ? v.map! : 'pianura', aim: v.aim! }
+    return { mode: v.mode, difficulty: v.difficulty!, lords, desert: !!v.desert, map: mapList().some(m => m.id === v.map) ? v.map! : 'pianura', aim: v.aim!, small: !!v.small }
   } catch { return base }
 }
 /** Un tocco e si gioca, con le ultime scelte. */
 function playNow() {
   const l = lastSetup()
-  newMode = l.mode; desert = l.desert; mapChoice = l.map; aim = l.aim
+  newMode = l.mode; desert = l.desert; mapChoice = l.map; aim = l.aim; wide = !l.small
   if (l.mode === 'conquista') { foes = [...l.lords]; easy = l.difficulty === 'facilissimo' }
   start(l.difficulty, l.lords)
 }
 function start(difficulty: Difficulty, lords: LordId[] = []) {
-  try { localStorage.setItem(LAST, JSON.stringify({ mode: newMode === 'solo' ? 'solo' : 'conquista', difficulty, lords, desert, map: mapChoice, aim } satisfies Setup)) } catch { /* archivio non disponibile */ }
-  launch(new Game(undefined, difficulty, newMode, { lords, desert, map: chosenMap(1 + lords.length), rules: rules(difficulty), aim: newMode === 'solo' ? undefined : aim }))
+  try { localStorage.setItem(LAST, JSON.stringify({ mode: newMode === 'solo' ? 'solo' : 'conquista', difficulty, lords, desert, map: mapChoice, aim, small: !wide || undefined } satisfies Setup)) } catch { /* archivio non disponibile */ }
+  launch(new Game(undefined, difficulty, newMode, { lords, desert, ...ground(1 + lords.length), rules: rules(difficulty), aim: newMode === 'solo' ? undefined : aim }))
 }
 
 function startMission(n: number) {
@@ -687,15 +689,15 @@ const layoutFor = (mode: Mode, n: number) => {
   const spots = layout(mode, n)
   return spots === layout(mode, mode === 'coop' ? 3 : mode === 'solo' ? 1 : 2) ? mode : spots
 }
-/** La mappa scelta in forma compatta; la pianura è quella di sempre e non serve. */
-function chosenMap(realms: number): string | undefined {
+/** La mappa scelta, in forma compatta, e il suo lato; la pianura è quella di sempre e non serve scriverla. */
+function ground(realms: number): { map?: string; size?: number } {
+  const own = mapChoice.startsWith('tua:') ? customMaps().find(m => 'tua:' + m.name === mapChoice) : undefined
+  const side = own ? sideOf(own.data) : wide ? BIG : SMALL, size = side > SMALL ? side : undefined
+  setMap(side)
   const where = layoutFor(newMode, realms)
-  if (mapChoice === 'pianura') return undefined
-  if (mapChoice.startsWith('tua:')) {
-    const own = customMaps().find(m => 'tua:' + m.name === mapChoice)
-    return own && encode(clearKeeps(decodeMap(own.data), where))
-  }
-  return encode(presetTerrain(mapChoice, where, desert))
+  if (own) return { size, map: encode(clearKeeps(decodeMap(own.data), where)) }
+  if (mapChoice === 'pianura' || mapChoice.startsWith('tua:')) return { size }
+  return { size, map: encode(presetTerrain(mapChoice, where, desert)) }
 }
 
 const terrainName = () => desert ? 'deserto: orti solo nelle oasi' : 'prateria'
@@ -1059,6 +1061,7 @@ function renderMenu() {
     }
     choice('Terreno', terrainName(), () => desert = !desert)
     choice('Mappa', now.name, () => mapChoice = all[(all.indexOf(now) + 1) % all.length].id)
+    if (!mapChoice.startsWith('tua:')) choice('Dimensioni', wide ? 'grande: 256 × 256 caselle, regni lontani e più luoghi da contendere' : 'piccola: 128 × 128, partite più brevi', () => wide = !wide)
     fogChoice()
     supplyChoice()
     // le regole a due a due, sotto alle scelte che contano
@@ -1170,6 +1173,7 @@ function openEditor(terrain?: Terrain[]) {
   save()
   stopTutorial()
   editor = { paint: 'acqua', size: 3, changed: false }
+  setMap(wide ? BIG : SMALL)
   showTerrain(terrain ?? presetTerrain('pianura', 'conquista', false))
   setPaused(false)
   forget()
@@ -1180,7 +1184,7 @@ function openEditor(terrain?: Terrain[]) {
   show(null)
 }
 function showTerrain(t: Terrain[]) {
-  game = new Game(undefined, 'normale', 'conquista', { map: encode(t) })
+  game = new Game(undefined, 'normale', 'conquista', { map: encode(t), size: t.length > SMALL * SMALL ? BIG : undefined })
 }
 function brush(e: PointerEvent) {
   const [x, y] = tileAt(e), r = editor!.size >> 1
@@ -1240,6 +1244,7 @@ function renderEditor() {
     const next = all[(at + 1) % all.length]
     mapChoice = next.id
     const own = customMaps().find(m => 'tua:' + m.name === next.id)
+    setMap(own ? sideOf(own.data) : wide ? BIG : SMALL)
     showTerrain(own ? decodeMap(own.data) : presetTerrain(next.id, 'conquista', false))
     renderEditor()
     toast(next.name)
@@ -1248,6 +1253,7 @@ function renderEditor() {
   add(files, 'Importa', () => void upload().then(file => {
     const data = (file as { data?: unknown } | null)?.data
     if (!editor || !isMap(data)) return toast('File non valido')
+    setMap(sideOf(data))
     showTerrain(clearKeeps(decodeMap(data), 'conquista'))
   }))
   add(files, 'Esci', closeEditor)
@@ -1269,7 +1275,7 @@ pace.setAttribute('aria-label', 'Velocità')
 button('menu', 'Menu', '', () => show('pausa'))
 $('again').onclick = () => {
   if (net?.role === 'host') {
-    game = new Game(undefined, game.s.difficulty, game.s.mode, { lords: game.s.bots?.map(b => b.lord), humans: game.s.humans, desert: game.s.desert, rules: game.s.rules, aim: game.s.aim })
+    game = new Game(undefined, game.s.difficulty, game.s.mode, { lords: game.s.bots?.map(b => b.lord), humans: game.s.humans, desert: game.s.desert, size: game.s.size, rules: game.s.rules, aim: game.s.aim })
     net.id = Math.random()
     forget(); centre()
     for (const seat of net.seats.keys()) welcome(seat)
@@ -1952,7 +1958,9 @@ function frame(now: number) {
     backdrop ??= new Backdrop(hasGame ? game : load())
     const calm = settings.quality === 'bassa' || matchMedia('(prefers-reduced-motion: reduce)').matches
     $('fog').hidden = true
+    setMap(backdrop.side)
     backdrop.paint(ctx, innerWidth, innerHeight, canvas.width / innerWidth, calm ? 0 : coarse ? 12 : 24)
+    setMap(game.s.size)
   } else {
   updateFog(game, me())
   draw(ctx, game, cam, innerWidth, innerHeight, canvas.width / innerWidth, selected, ghosts, clock, focused(), me())

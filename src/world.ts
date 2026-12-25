@@ -1,5 +1,5 @@
 /** Oltre le mura: accerchiamenti, signori in campo, coraggio, luoghi contesi, eventi, trattative, piante. */
-import { BUILDINGS, HEIRS, CHOICES, ChoiceId, FLAMMABLE, GEAR, HIRE, LORD, MAP, NERVE, PACT, SIEGE, SITES, UNITS, Res, SiteKind, UKind } from './data'
+import { BUILDINGS, HEIRS, CHOICES, ChoiceId, FLAMMABLE, GEAR, HIRE, LORD, MAP, SMALL, NERVE, PACT, SIEGE, SITES, UNITS, Res, SiteKind, UKind } from './data'
 import type { Game, Bot, Spot, Offer, Terrain } from './game'
 import { RAIDERS } from './state'
 import { decodePlan } from './plan'
@@ -41,6 +41,12 @@ export function chooseSites(terrain: Terrain[], keeps: Spot[]): { x: number; y: 
   for (const [, x, y] of spots.sort((a, b) => a[0] - b[0] || a[2] - b[2] || a[1] - b[1])) {
     if (out.length >= Math.min(6, keeps.length + 1)) break
     if (out.every(o => Math.hypot(o.x - x, o.y - y) > 20)) out.push({ x, y, kind: kinds[out.length % kinds.length] })
+  }
+  if (MAP > SMALL) for (const [kx, ky] of keeps) {
+    // nella mappa grande ogni regno ne ha anche uno vicino a casa
+    const from = ([, x, y]: [number, number, number]) => Math.hypot(x - kx - .5, y - ky - .5)
+    const own = spots.filter(s => from(s) < 46 && from(s) > 32 && out.every(o => Math.hypot(o.x - s[1], o.y - s[2]) > 20)).sort((a, b) => Math.abs(from(a) - 38) - Math.abs(from(b) - 38))[0]
+    if (own) out.push({ x: own[1], y: own[2], kind: kinds[out.length % kinds.length] })
   }
   return out
 }
@@ -270,7 +276,7 @@ export function decide(g: Game, p: number, v: number): string | null {
     if (wood.length) g.ignite(wood[Math.floor(g.random() * wood.length)])
   }
   if (o.bandits) for (let i = 0; i < o.bandits; i++) {
-    const side = keep.x > MAP / 2 ? MAP - 4 : 3, spot = g.freeNear(side, keep.y + i - 2, new Set(s.units.map(u => u.tile)))
+    const side = keep.x > MAP / 2 ? Math.min(MAP - 4, keep.x + 62) : Math.max(3, keep.x - 62), spot = g.freeNear(side, keep.y + i - 2, new Set(s.units.map(u => u.tile)))
     g.spawn('predone', spot % MAP, (spot / MAP) | 0)
   }
   if (o.men) for (let i = 0; i < o.men; i++) {

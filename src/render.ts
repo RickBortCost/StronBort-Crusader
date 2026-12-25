@@ -1,8 +1,8 @@
-import { BUILDINGS, MINE, SIEGE, UNITS, MAP, BKind, UKind, UDef } from './data'
+import { BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, BKind, UKind, UDef } from './data'
 import { Game, Building, Unit, SHOT_TIME, isFlat, onGrid, rankOf } from './game'
 import { fullHp } from './state'
 import { idx, inside } from './path'
-import { at, C, ellipse, hash, line, poly, toLand, TW, TH, toWorld } from './draw'
+import { at, C, ellipse, hash, line, PEAK, poly, toLand, TW, TH, toWorld } from './draw'
 import { has, sprite, spriteSlice } from './sprites'
 import { damage, fire, flag, smoke } from './fx'
 import { drawGround } from './ground'
@@ -397,6 +397,7 @@ function bar(c: C, x: number, y: number, f: number) {
 
 export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghosts: Ghost[], t: number,
   focus: Building | null = null, viewer = 0) {
+  setMap(g.s.size)
   if (owner !== g) { tracks.clear(); known.clear(); particles = []; corpses = []; ruins = []; fallen.clear(); heardShots = new WeakSet(); lastT = 0 }
   const dt = Math.max(0, Math.min(.1, t - lastT))
   glide(g, performance.now() / 1000)
@@ -448,8 +449,11 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   // con le regole tattiche il cielo è quello della partita, uguale per tutti
   const real = !!g.s.rules?.tactics, dusk = real ? g.sky.dark : effects.weather ? darkness(t) : 0
   const items: [number, () => void][] = []
-  for (let y = 0; y < MAP; y++)
-    for (let x = 0; x < MAP; x++) {
+  // si scorrono solo le caselle nella vista: x - y e x + y stanno tra questi limiti
+  const across = w / cam.zoom / TW + 4, down = h / cam.zoom / TH + 6
+  const d0 = cam.x / (TW / 2) - across, d1 = cam.x / (TW / 2) + across, s0 = cam.y / (TH / 2) - down, s1 = (cam.y + PEAK) / (TH / 2) + down
+  for (let y = Math.max(0, Math.floor((s0 - d1) / 2)), last = Math.min(MAP - 1, (s1 - d0) / 2); y <= last; y++)
+    for (let x = Math.max(0, Math.ceil(Math.max(d0 + y, s0 - y))), end = Math.min(MAP - 1, d1 + y, s1 - y); x <= end; x++) {
       const k = g.terrain[idx(x, y)]
       if (!visible(x, y)) continue
       if (k === 'erba' || k === 'oasi') {

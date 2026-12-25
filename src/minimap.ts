@@ -31,6 +31,8 @@ export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: nu
   const { width: w, height: h } = c.canvas
   c.setTransform(1, 0, 0, 1, 0, 0)
   c.clearRect(0, 0, w, h)
+  // i segni restano grandi uguali sul foglietto
+  const k = MAP / 128
   c.setTransform(w / (MAP * 2), h / (MAP * 2), -w / (MAP * 2), h / (MAP * 2), w / 2, 0)
   c.drawImage(terrainLayer(g.terrain, g.s.desert), 0, 0)
   for (const b of g.s.buildings) {
@@ -41,19 +43,19 @@ export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: nu
     c.fillRect(b.x, b.y, n, n)
   }
   for (const w of g.s.sites ?? []) {
-    c.fillStyle = '#17130f'; c.fillRect(w.x - 1.5, w.y - 1.5, 5, 5)
-    c.fillStyle = w.owner >= 0 && !unseen(w.x, w.y) ? colorOf(w.owner) : '#f4efe2'; c.fillRect(w.x - .7, w.y - .7, 3.4, 3.4)
+    c.fillStyle = '#17130f'; c.fillRect(w.x + 1 - 2.5 * k, w.y + 1 - 2.5 * k, 5 * k, 5 * k)
+    c.fillStyle = w.owner >= 0 && !unseen(w.x, w.y) ? colorOf(w.owner) : '#f4efe2'; c.fillRect(w.x + 1 - 1.7 * k, w.y + 1 - 1.7 * k, 3.4 * k, 3.4 * k)
   }
   for (const u of g.s.units) {
     if (g.foes(me, u.owner) && (unseen(u.x, u.y) || g.hidden(u, me))) continue
     c.fillStyle = colorOf(u.owner)
-    c.fillRect(u.x - .3, u.y - .3, 1.6, 1.6)
+    c.fillRect(u.x + .5 - .8 * k, u.y + .5 - .8 * k, 1.6 * k, 1.6 * k)
   }
   veilMap(c)
   // dove stanno attaccando: un cerchio che pulsa
   if (ping) {
-    const r = 4 + (performance.now() / 60 % 8)
-    c.strokeStyle = '#ff3b2f'; c.lineWidth = 2
+    const r = (4 + (performance.now() / 60 % 8)) * k
+    c.strokeStyle = '#ff3b2f'; c.lineWidth = 2 * k
     c.beginPath(); c.arc(ping.x + .5, ping.y + .5, r, 0, Math.PI * 2); c.stroke()
   }
   // riquadro della visuale

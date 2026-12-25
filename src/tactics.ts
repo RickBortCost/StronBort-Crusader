@@ -4,6 +4,7 @@ import { HILL } from './climate'
 import type { Building, Game, Unit } from './game'
 import { idx } from './path'
 import { mood, note } from './world'
+import { edges } from './state'
 
 const far = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y)
 const middle = (b: Building) => { const c = (BUILDINGS[b.kind].size - 1) / 2; return { x: b.x + c, y: b.y + c } }
@@ -226,8 +227,7 @@ function arrive(g: Game, p: number) {
   if (me.relief === undefined || me.relief > g.s.time) return
   delete me.relief
   if (!keep) return
-  const edges: [number, number][] = [[2, keep.y], [MAP - 3, keep.y], [keep.x, 2], [keep.x, MAP - 3]]
-  const [x, y] = edges.sort((a, b) => Math.hypot(a[0] - keep.x, a[1] - keep.y) - Math.hypot(b[0] - keep.x, b[1] - keep.y))[0]
+  const [x, y] = edges(keep)[0]
   const ids: number[] = []
   for (let i = 0; i < RELIEF.men; i++) {
     const spot = g.freeNear(x, y, new Set(g.s.units.map(u => u.tile)))

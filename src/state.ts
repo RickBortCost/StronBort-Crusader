@@ -1,5 +1,5 @@
 import { Folk } from './folk'
-import { BUILDINGS, WORKS, RANKS, MAP, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind, Ammo, Doctrine, Aim } from './data'
+import { BUILDINGS, WORKS, RANKS, MAP, SMALL, onMap, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind, Ammo, Doctrine, Aim } from './data'
 import type { PlanItem } from './plan'
 import type { Talk } from './world'
 import type { SkillId } from './skills'
@@ -106,6 +106,8 @@ export const RAIDERS = -1
 export interface State {
   /** Versione del formato: la mappa di prima non è compatibile. */
   v: 5
+  /** Lato della mappa; senza, 128. */
+  size?: number
   mode: Mode
   /** I signori comandati dal computer vengono dopo i giocatori. */
   bots?: Bot[]
@@ -198,16 +200,20 @@ export type Command =
   | { k: 'trade'; res: Res; sell: boolean }
 
 /** Angolo delle rocche; l'ultima, in conquista e coop, è del computer. */
-export const KEEPS: Record<Mode, Spot[]> = {
-  solo: [[62, 62]], conquista: [[32, 62], [93, 62]], coop: [[32, 46], [32, 78], [93, 62]], sfida: [[32, 62], [93, 62]],
+const SEATS: Record<'small' | 'big', Record<Mode, Spot[]>> = {
+  small: { solo: [[62, 62]], conquista: [[32, 62], [93, 62]], coop: [[32, 46], [32, 78], [93, 62]], sfida: [[32, 62], [93, 62]] },
+  big: { solo: [[126, 126]], conquista: [[78, 126], [175, 126]], coop: [[76, 100], [76, 152], [175, 126]], sfida: [[78, 126], [175, 126]] },
 }
+export let KEEPS = SEATS.small
+onMap(() => { KEEPS = MAP > SMALL ? SEATS.big : SEATS.small })
 
 /** Quanti regni al massimo in una partita. */
 export const MAX_REALMS = 6
 /** Le rocche per `n` regni: gli alleati, che vengono prima, stanno a sinistra. */
 export function layout(mode: Mode, n: number): Spot[] {
   if (n === KEEPS[mode].length) return KEEPS[mode]
-  const grid: Spot[] = n <= 4 ? [[32, 32], [32, 93], [93, 32], [93, 93]] : [[24, 32], [24, 93], [63, 32], [63, 93], [102, 32], [102, 93]]
+  const grid: Spot[] = MAP > SMALL ? n <= 4 ? [[66, 66], [66, 187], [187, 66], [187, 187]] : [[52, 66], [52, 187], [126, 66], [126, 187], [201, 66], [201, 187]]
+    : n <= 4 ? [[32, 32], [32, 93], [93, 32], [93, 93]] : [[24, 32], [24, 93], [63, 32], [63, 93], [102, 32], [102, 93]]
   return grid.slice(0, n)
 }
 export const keepsOf = (s: State) => s.keeps ?? KEEPS[s.mode]
@@ -226,6 +232,12 @@ export const isFlat = (k: BKind) => k === 'campo' || k === 'pece' || k === 'trap
 export const fullHp = (b: Pick<Building, 'kind' | 'up'>) => Math.round(BUILDINGS[b.kind].hp * (b.up ? WORKS[b.kind]?.[b.up - 1]?.hp ?? 1 : 1))
 export const isOpen = (b: Building) => isFlat(b.kind) || (b.kind === 'ponte' && !b.raised)
 
+/** I bordi della mappa davanti a una rocca, dal più vicino; nella mappa grande chi arriva da fuori parte più vicino. */
+export function edges(keep: { x: number; y: number }, far = 62): Spot[] {
+  const list: Spot[] = [[Math.max(1, keep.x - far), keep.y], [Math.min(MAP - 2, keep.x + far), keep.y], [keep.x, Math.max(1, keep.y - far)], [keep.x, Math.min(MAP - 2, keep.y + far)]]
+  return list.sort((a, b) => Math.hypot(a[0] - keep.x, a[1] - keep.y) - Math.hypot(b[0] - keep.x, b[1] - keep.y))
+}
+
 /** I salvataggi della mappa da 96 si spostano al centro di quella nuova. */
 export function enlarge(s: State) {
   const tile = (i: number) => idx(i % 96 + 16, Math.floor(i / 96) + 16)
@@ -238,19 +250,34 @@ export function enlarge(s: State) {
   ;(s as { v: number }).v = 3
 }
 
+/** Numero stabile tra 0 e 1. */
+const dice = (x: number, y: number, k: number) => { const n = Math.sin(x * 127.1 + y * 311.7 + k * 74.7) * 43758.5453; return n - Math.floor(n) }
+
 export function makeTerrain(where: Mode | Spot[] = 'solo', desert = false): Terrain[] {
   const keeps = typeof where === 'string' ? KEEPS[where] : where
   const t: Terrain[] = Array(MAP * MAP).fill('erba')
   const blob = (cx: number, cy: number, r: number, kind: Terrain) => {
-    for (let y = 0; y < MAP; y++)
-      for (let x = 0; x < MAP; x++)
+    for (let y = Math.max(0, Math.ceil(cy - r)); y <= Math.min(MAP - 1, cy + r); y++)
+      for (let x = Math.max(0, Math.ceil(cx - r)); x <= Math.min(MAP - 1, cx + r); x++)
         if (Math.hypot(x - cx, y - cy) + ((x * 7 + y * 13) % 3) * 0.5 < r) t[idx(x, y)] = kind
   }
+  if (MAP > SMALL) {
+    // la mappa grande si riempie a coppie speculari rispetto al centro: nessun regno è favorito
+    const lots: [Terrain, number, number, number][] = [['bosco', 26, 5, 5], ['roccia', 11, 3, 2.5], ['acqua', 8, 3.5, 4]]
+    lots.forEach(([kind, n, least, more], k) => {
+      for (let i = 0; i < n; i++) {
+        const x = 6 + dice(i, k, 1) * (MAP - 12), y = 6 + dice(i, k, 2) * (MAP - 12), r = least + dice(i, k, 3) * more
+        for (const [cx, cy] of [[x, y], [MAP - 1 - x, MAP - 1 - y]])
+          if (keeps.every(([kx, ky]) => Math.hypot(cx - kx - 1, cy - ky - 1) > r + 24)) blob(cx, cy, r, kind)
+      }
+    })
+  } else {
   // boschi, rocce e laghi sparsi: quelli di mezzo e la corona esterna
   for (const [x, y, r] of [[64, 24, 7], [46, 34, 4], [82, 96, 5], [64, 104, 7], [24, 24, 6], [104, 102, 6], [102, 26, 5], [26, 102, 5],
     [20, 7, 5], [64, 6, 6], [110, 9, 5], [6, 66, 5], [122, 60, 5], [18, 120, 5], [62, 122, 6], [112, 118, 5]]) blob(x, y, r, 'bosco')
   for (const [x, y, r] of [[78, 32, 4], [50, 96, 4], [10, 40, 3], [116, 88, 3], [92, 7, 3], [36, 120, 3]]) blob(x, y, r, 'roccia')
   for (const [x, y, r] of [[64, 40, 5], [64, 86, 5], [42, 9, 3], [86, 116, 3]]) blob(x, y, r, 'acqua')
+  }
   // con più regni del solito boschi e laghi possono cadere sulle rocche
   if (typeof where !== 'string')
     for (const [kx, ky] of keeps)
@@ -265,8 +292,8 @@ export function makeTerrain(where: Mode | Spot[] = 'solo', desert = false): Terr
   if (!desert) return t
   // oasi: il solo terreno dove crescono gli orti
   const oasis = (cx: number, cy: number, r: number) => {
-    for (let y = 0; y < MAP; y++)
-      for (let x = 0; x < MAP; x++)
+    for (let y = Math.max(0, Math.ceil(cy - r)); y <= Math.min(MAP - 1, cy + r); y++)
+      for (let x = Math.max(0, Math.ceil(cx - r)); x <= Math.min(MAP - 1, cx + r); x++)
         if (t[idx(x, y)] === 'erba' && Math.hypot(x - cx, y - cy) + ((x * 5 + y * 3) % 4) * 0.4 < r) t[idx(x, y)] = 'oasi'
   }
   for (const [kx, ky] of keeps) {
@@ -274,6 +301,8 @@ export function makeTerrain(where: Mode | Spot[] = 'solo', desert = false): Terr
     blob(kx + 1 - s * 19, ky + 11, 2.2, 'acqua')
     oasis(kx + 1 - s * 15, ky + 11, 8)
   }
-  oasis(64, 46, 9); oasis(64, 80, 9)
+  const mid = MAP / 2
+  oasis(mid, mid - 18, 9); oasis(mid, mid + 16, 9)
+  if (MAP > SMALL) for (const [x, y] of [[60, 40], [40, 90], [100, 30]]) { oasis(x, y, 10); oasis(MAP - 1 - x, MAP - 1 - y, 10) }
   return t
 }

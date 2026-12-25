@@ -1,14 +1,26 @@
 /** Mappe: quelle predefinite, quelle disegnate nell'editor e la loro forma compatta. */
-import { MAP } from './data'
+import { BIG, MAP, SMALL } from './data'
 import { KEEPS, makeTerrain, Mode, Spot, Terrain } from './game'
 import { idx, inside } from './path'
 
 const CODE: Record<Terrain, string> = { erba: '.', oasi: 'o', acqua: '~', bosco: 'b', roccia: 'r' }
 const KIND = Object.fromEntries(Object.entries(CODE).map(([k, v]) => [v, k as Terrain]))
 
-export const encode = (t: Terrain[]) => t.map(k => CODE[k]).join('')
-export const decode = (s: string): Terrain[] => Array.from(s, c => KIND[c] ?? 'erba')
-export const isMap = (s: unknown): s is string => typeof s === 'string' && s.length === MAP * MAP && /^[.o~br]+$/.test(s)
+/** Le mappe grandi si scrivono contando le caselle uguali di fila: "12.3b". */
+export const encode = (t: Terrain[]) => {
+  const s = t.map(k => CODE[k]).join('')
+  return t.length === SMALL * SMALL ? s : s.replace(/(.)\1*/g, (run, c) => (run.length > 1 ? run.length : '') + c)
+}
+const unroll = (s: string) => /\d/.test(s) ? s.replace(/(\d+)(.)/g, (_, n, c) => c.repeat(Math.min(+n, BIG * BIG))) : s
+export const decode = (s: string): Terrain[] => Array.from(unroll(s), c => KIND[c] ?? 'erba')
+/** Il lato di una mappa scritta, o zero se non è valida. */
+export function sideOf(s: unknown): number {
+  if (typeof s !== 'string' || s.length > BIG * BIG || !/^(\d{0,5}[.o~br])+$/.test(s)) return 0
+  let n = 0
+  for (const [, run] of s.matchAll(/(\d*)[.o~br]/g)) n += run ? +run : 1
+  return n === SMALL * SMALL ? SMALL : n === BIG * BIG ? BIG : 0
+}
+export const isMap = (s: unknown): s is string => sideOf(s) > 0
 
 type Where = Mode | Spot[]
 const spots = (w: Where) => typeof w === 'string' ? KEEPS[w] : w
@@ -28,7 +40,8 @@ function scatter(t: Terrain[], mode: Where, kind: Terrain, where: (x: number, y:
   const nearKeep = (x: number, y: number) => spots(mode).some(([kx, ky]) => Math.hypot(x - kx - 1, y - ky - 1) < 24)
   for (let y = 0; y < MAP; y++)
     for (let x = 0; x < MAP; x++)
-      if (where(x, y) && !nearKeep(x, y)) t[idx(x, y)] = kind
+      // le forme sono disegnate per 128 caselle: su quella grande si allargano
+      if (where(x * SMALL / MAP, y * SMALL / MAP) && !nearKeep(x, y)) t[idx(x, y)] = kind
 }
 const wobble = (v: number) => Math.sin(v / 7) * 3 + Math.sin(v / 3) * 1.2
 

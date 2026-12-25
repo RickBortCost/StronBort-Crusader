@@ -1,4 +1,4 @@
-import { THAW, WORKS, PRESSED, STONY, WEARY, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
+import { THAW, WORKS, PRESSED, STONY, WEARY, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
 import { DIRS, idx, inside } from './path'
 import { decode } from './maps'
 import { chooseSites } from './world'
@@ -25,6 +25,8 @@ export interface Options {
   sky?: 'notte' | 'inverno'; walled?: boolean
   quick?: QuickState; week?: number; seed?: number
   aim?: Aim
+  /** Lato della mappa: 128 se non detto. */
+  size?: number
   /** Il giocatore parte dentro il castello di quel signore. */
   stronghold?: LordId
 }
@@ -53,6 +55,7 @@ export class Realm {
   temper(bot: Bot) { return LORDS[bot.lord].temper }
 
   constructor(state?: State, difficulty: Difficulty = 'normale', mode: Mode = 'solo', opts: Options = {}) {
+    setMap(state ? state.size : opts.size)
     const vsBot = mode === 'conquista' || mode === 'coop'
     const lords = !vsBot ? [] : opts.lords?.length ? opts.lords
       : [opts.lord ?? (Object.keys(LORDS) as LordId[]).find(k => LORDS[k].level === difficulty) ?? 'fango']
@@ -67,7 +70,7 @@ export class Realm {
       pop: 8, morale: 60, tax: 1,
     })
     this.s = state ?? {
-      v: 5, mode, players: keeps.map(player), humans, keeps: usual ? undefined : keeps, training: opts.training,
+      v: 5, mode, players: keeps.map(player), humans, size: opts.size, keeps: usual && !opts.size ? undefined : keeps, training: opts.training,
       bots: lords.length ? lords.map((lord, i) => ({ p: humans + i, lord, think: 0,
         attack: opts.training ? 1e9 : LORDS[lord].firstAttack * (easy ? EASE.wait : 1) + i * 90 })) : undefined,
       time: 0, lord: lords[0], desert: opts.desert, mission: opts.mission, map: opts.map, sky: opts.sky,

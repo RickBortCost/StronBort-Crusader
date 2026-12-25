@@ -23,6 +23,9 @@ import { Backdrop, portrait } from './backdrop'
 import { lookUp, lordCards, renderCodex } from './codex'
 import { renderJourney } from './journey'
 import { Choice, closeRing, openRing, ringDrop, ringOpen, ringSlide } from './ring'
+import { aim as look3d, descent, drag, eye, project, reset as resetEye, swing, tilt, turn } from './tre/eye'
+import type { Scene } from './tre/scene'
+import { placeOf } from './smooth'
 import { drawFog, unknown, unseen, updateFog } from './fog'
 import { council, foes as enemies, realmName } from './council'
 import { decodePlan, encodePlan, savedPlans, storePlans } from './plan'
@@ -49,6 +52,17 @@ function unlocked() {
 const canvas = document.querySelector<HTMLCanvasElement>('#world')!
 // con la qualità alta si disegna in WebGL; altrimenti, o se manca, con il canvas normale
 const ctx = (settings.quality === 'alta' && createGL(canvas)) || canvas.getContext('2d', { alpha: false })!
+/** La vista 3D arriva a parte, quando serve; finché non c'è, o se la scheda grafica non la regge, si gioca con quella fissa. */
+let scene: Scene | null = null, asked3d = false
+async function open3d() {
+  if (asked3d) return
+  asked3d = true
+  try {
+    const { createScene } = await import('./tre/scene')
+    scene = await createScene($('tre') as HTMLCanvasElement, $('note') as HTMLCanvasElement, settings.quality === 'alta' && !coarse, settings.quality === 'alta')
+  } catch (e) { console.warn(e) }
+  if (!scene) toast('La vista 3D non è disponibile su questo dispositivo: resta quella fissa')
+}
 const coarse = matchMedia('(pointer: coarse)').matches
 effects.citizens = effects.ambience = settings.quality === 'alta'
 effects.weather = settings.quality === 'alta' && !coarse
@@ -567,7 +581,9 @@ function launch(next: Game) {
 /** Il ritratto del castello, per "Continua". */
 function picture() {
   if (!hasGame || net || editor || atHome || game.s.over) return
-  keepPortrait(portrait(ctx, canvas, game, me(), innerWidth, innerHeight, clock))
+  // il foglio 3D si può copiare solo subito dopo averlo dipinto
+  keepPortrait(eye.on && scene ? portrait(ctx, $('tre') as HTMLCanvasElement, game, me(), innerWidth, innerHeight, clock,
+    cam => scene!.draw(game, cam, innerWidth, innerHeight, pixelRatio() * detail, new Set(), [], clock, null, me())) : portrait(ctx, canvas, game, me(), innerWidth, innerHeight, clock))
 }
 interface Setup { small?: boolean; mode: 'conquista' | 'solo'; difficulty: Difficulty; lords: LordId[]; desert: boolean; map: string; aim: Aim }
 function lastSetup(): Setup {
@@ -1100,8 +1116,8 @@ function renderMenu() {
     paragraph('Lontano da casa l’esercito mangia da un accampamento o da una salmeria, che fa la spola da sola. Chi non mangia si indebolisce; chi combatte a lungo si stanca e va fatto riposare.')
     paragraph('Assedio: il pavese ripara dai tiri, il geniere scava una mina sotto le mura (30 secondi, ma un geniere avversario la scopre), catapulte e trabucchi cambiano munizioni. Il sabotatore passa le mura di notte e apre una porta. Il difensore ha massi, olio, pali, trappole, bracieri e soccorsi.')
     paragraph('Dal quarto minuto la rocca offre una dottrina, una sola per partita. Se il signore cade gli succede un erede con una dote diversa. Le spie si mandano da Trattative e partono da una taverna.')
-    paragraph('PC: clic sinistro o riquadro per selezionare, clic destro per muovere e attaccare; trascina col destro (o WASD) per la vista, rotella per lo zoom, spazio sulla rocca, P pausa.')
-    paragraph('Telefono: tocca un soldato, poi la destinazione; trascina e pizzica per la vista. Per costruire scegli l’edificio, spostalo col dito e conferma. Mura, fossati e pece si tracciano trascinando: i due capi si correggono, e con due dita si sposta la vista.')
+    paragraph('PC: clic sinistro o riquadro per selezionare, clic destro per muovere e attaccare; trascina col destro (o WASD) per la vista, rotella per lo zoom, Q ed E per girare la vista, R ed F per inclinarla (o trascina con la rotella premuta), H per abbassare le mura, spazio sulla rocca, P pausa.')
+    paragraph('Telefono: tocca un soldato, poi la destinazione; trascina e pizzica per la vista, gira due dita per ruotarla. Per costruire scegli l’edificio, spostalo col dito e conferma. Mura, fossati e pece si tracciano trascinando: i due capi si correggono, e con due dita si sposta la vista.')
     menuButton('Indietro', () => show(back))
   } else if (screen === 'opzioni') {
     if (!net) menuButton('Velocità', () => { setSpeed(speed === 1 ? 2 : speed === 2 ? .5 : 1); renderMenu() }, `×${speed}`)
@@ -1111,6 +1127,7 @@ function renderMenu() {
     toggle('Musica', 'music')
     toggle('Effetti sonori', 'sfx')
     toggle('Voci dei signori', 'voices')
+    choice('Vista', settings.view === '3d' ? '3D: si gira e s’inclina' : 'fissa', () => { settings.view = settings.view === '3d' ? '2d' : '3d'; saveSettings() })
     menuButton('Qualità grafica', () => {
       settings.quality = settings.quality === 'alta' ? 'bassa' : 'alta'
       saveSettings(); save()
@@ -1319,6 +1336,13 @@ function tileAt(e: { clientX: number; clientY: number }) { return toTile(cam, in
 
 /** L'edificio sotto il puntatore, contando anche la sua altezza. */
 function buildingAt(e: PointerEvent): Building | null {
+  if (eye.on) {
+    for (const [x, y, z] of descent(e.clientX, e.clientY)) {
+      const i = Math.round(x), j = Math.round(y), b = i >= 0 && j >= 0 && i < MAP && j < MAP ? game.occ.get(j * MAP + i) : undefined
+      if (b && HEIGHT[b.kind] >= z && !(game.foes(me(), b.owner) && unknown(b.x, b.y))) return b
+    }
+    return null
+  }
   for (let z = 100; z >= 0; z -= 10) {
     const [x, y] = tileAt({ clientX: e.clientX, clientY: e.clientY + z * cam.zoom })
     const b = x >= 0 && y >= 0 && x < MAP && y < MAP ? game.occ.get(y * MAP + x) : undefined
@@ -1330,13 +1354,24 @@ function buildingAt(e: PointerEvent): Building | null {
 const toScreen = (x: number, y: number): [number, number] =>
   [(x - cam.x) * cam.zoom + innerWidth / 2, (y - cam.y) * cam.zoom + innerHeight / 2]
 
+/** I piedi di un'unità sullo schermo. */
+function feet(u: Unit): [number, number] {
+  if (eye.on) { const p = placeOf(game, u), [x, y] = project(p.x, p.y, p.lift); return [x, y] }
+  const spot = unitSpot(game, u)
+  return toScreen(spot.x, spot.y)
+}
+/** Sposta la vista di tanti pixel dello schermo. */
+function pan(dx: number, dy: number) {
+  if (eye.on) drag(cam, dx, dy)
+  else { cam.x += dx / cam.zoom; cam.y += dy / cam.zoom }
+}
+
 function unitAt(e: PointerEvent) {
   // il dito è largo: attorno al soldato c'è un margine, e vince il più vicino
   const slack = e.pointerType === 'mouse' ? 0 : 14
   let best: Unit | undefined, near = Infinity
   for (const u of game.soldiers(me())) {
-    const spot = unitSpot(game, u)
-    const [sx, sy] = toScreen(spot.x, spot.y)
+    const [sx, sy] = feet(u)
     const dx = Math.abs(e.clientX - sx), up = sy - e.clientY
     if (dx >= 16 * cam.zoom + slack || up >= 30 * cam.zoom + slack || up <= -8 * cam.zoom - slack) continue
     const d = Math.hypot(dx, up - 12 * cam.zoom)
@@ -1395,7 +1430,7 @@ function command(e: PointerEvent) {
 let fresh = false
 let grip: { what: 'uno' | 'from' | 'to'; dx: number; dy: number } | null = null
 const roundSpot = ([x, y]: [number, number]): [number, number] => [Math.max(0, Math.min(MAP - 1, Math.round(x))), Math.max(0, Math.min(MAP - 1, Math.round(y)))]
-const onScreen = (x: number, y: number) => toScreen(...toWorld(x, y))
+const onScreen = (x: number, y: number): [number, number] => { if (!eye.on) return toScreen(...toWorld(x, y)); const [sx, sy] = project(x, y); return [sx, sy] }
 
 function touchDown(x: number, y: number) {
   grip = null
@@ -1476,7 +1511,7 @@ function edgeScroll(dt: number) {
   const edge = 46, push = (v: number, max: number) => v < edge ? -(edge - v) / edge : v > max - edge ? (v - max + edge) / edge : 0
   const vx = push(p.x, innerWidth), vy = push(p.y, innerHeight - 90)
   if (!vx && !vy) return
-  cam.x += vx * 420 * dt / cam.zoom; cam.y += vy * 420 * dt / cam.zoom
+  pan(vx * 420 * dt, vy * 420 * dt)
   touchDrag(p.x, p.y, p.sx, p.sy)
 }
 let placeShown = ''
@@ -1523,8 +1558,7 @@ function tap(e: PointerEvent) {
     if (!e.shiftKey) selected.clear()
     if (twice)
       for (const u of game.soldiers(me())) {
-        const spot = unitSpot(game, u)
-        const [sx, sy] = toScreen(spot.x, spot.y)
+        const [sx, sy] = feet(u)
         if (u.kind === hit.kind && sx >= 0 && sx <= innerWidth && sy >= 0 && sy <= innerHeight) selected.add(u.id)
       }
     selected.add(hit.id)
@@ -1546,8 +1580,7 @@ function tap(e: PointerEvent) {
 function boxSelect(x0: number, y0: number, x1: number, y1: number, add: boolean) {
   if (!add) selected.clear()
   for (const u of game.soldiers(me())) {
-    const spot = unitSpot(game, u)
-    const [sx, sy] = toScreen(spot.x, spot.y - 12)
+    const [sx, foot] = feet(u), sy = foot - 12 * cam.zoom
     if (sx >= Math.min(x0, x1) && sx <= Math.max(x0, x1) && sy >= Math.min(y0, y1) && sy <= Math.max(y0, y1)) selected.add(u.id)
   }
   focus = null
@@ -1653,14 +1686,16 @@ canvas.onpointermove = e => {
     const d0 = Math.hypot(before[0].x - before[1].x, before[0].y - before[1].y)
     const d1 = Math.hypot(a.x - b.x, a.y - b.y)
     if (d0 > 0) zoom(d1 / d0)
-    cam.x -= dx / 2 / cam.zoom; cam.y -= dy / 2 / cam.zoom
+    // girando le due dita gira anche il campo
+    if (eye.on && d0 > 40) { const was = Math.atan2(before[1].y - before[0].y, before[1].x - before[0].x), now = Math.atan2(b.y - a.y, b.x - a.x); swing(Math.atan2(Math.sin(now - was), Math.cos(now - was)), 0) }
+    pan(-dx / 2, -dy / 2)
     return
   }
   if (editor && p.button === 0) return brush(e)
   if (!dragged && Math.hypot(p.x - p.sx, p.y - p.sy) < (p.mouse ? 8 : 14)) return
   // col dito si posa un'anteprima; dopo un pizzico il dito rimasto sposta soltanto
   if (tool && !p.mouse) {
-    if ((dragged && !grip) || !touchDrag(p.x, p.y, p.sx, p.sy)) { cam.x -= dx / cam.zoom; cam.y -= dy / cam.zoom }
+    if ((dragged && !grip) || !touchDrag(p.x, p.y, p.sx, p.sy)) pan(-dx, -dy)
     dragged = true
     return
   }
@@ -1672,9 +1707,8 @@ canvas.onpointermove = e => {
     box.hidden = false
     Object.assign(box.style, { left: Math.min(p.x, p.sx) + 'px', top: Math.min(p.y, p.sy) + 'px',
       width: Math.abs(p.x - p.sx) + 'px', height: Math.abs(p.y - p.sy) + 'px' })
-  } else {
-    cam.x -= dx / cam.zoom; cam.y -= dy / cam.zoom
-  }
+  } else if (eye.on && p.button === 1) swing(-dx * .006, dy * .005)
+  else pan(-dx, -dy)
   dragged = true
 }
 
@@ -1723,6 +1757,14 @@ onkeydown = e => {
   // Ctrl + numero salva il gruppo; il numero lo richiama, se c'è, altrimenti apre la scheda
   if (n >= 1 && n <= GROUPS && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (selected.size) saveGroup(army, n - 1) }
   else if (n >= 1 && n <= 7 && !(n <= GROUPS && recallGroup(army, n - 1))) openTab(n - 1)
+  if (eye.on) {
+    if (e.key === 'q') turn(-1)
+    if (e.key === 'e') turn(1)
+    if (e.key === 'r') tilt(1)
+    if (e.key === 'f') tilt(-1)
+    if (e.key === 'n') resetEye()
+    if (e.key === 'h') lowerWalls()
+  }
   if (e.key === 'v') goToAlarm()
   if (e.key === 'c') {
     const lord = game.s.units.find(u => u.owner === me() && u.kind === 'signore')
@@ -1749,6 +1791,12 @@ function resize() {
   canvas.width = innerWidth * dpr
   canvas.height = innerHeight * dpr
 }
+function lowerWalls() { if (scene) $('lower').classList.toggle('on', scene.lens.lowered = !scene.lens.lowered) }
+$('left').onclick = () => turn(-1)
+$('right').onclick = () => turn(1)
+$('needle').onclick = resetEye
+$('steep').onclick = () => tilt(eye.toPitch > 1.5 ? -3 : 1)
+$('lower').onclick = lowerWalls
 onresize = resize
 resize()
 function setBoxMode(on: boolean) {
@@ -1873,6 +1921,7 @@ function hud() {
   const words = guide?.text ?? advice
   tipping = !guide && !!advice
   $('tutorial').hidden = !words
+  $('tutorial').classList.toggle('tip', tipping)
   if (words && $('tutorialtext').textContent !== words) { $('tutorialtext').textContent = words; $('skip').textContent = tipping ? 'Capito' : 'Salta la guida' }
   if (s.say && s.say.n !== heard) {
     heard = s.say.n
@@ -1933,15 +1982,22 @@ function loadBar() {
   $('loading').hidden = !text
   $('loading').innerHTML = `<span>${text}</span><i style="width:${menu ? done / total * 100 : 100 / (1 + left)}%"></i>`
 }
+/** Quanti pixel disegna la vista 3D: se la scheda grafica fatica si cala, se avanza si risale. */
+let detail = 1, slow = 0, warned = false
+function adapt(dt: number) {
+  if (dt > .2) return
+  slow = Math.max(-240, Math.min(40, slow + (dt > .03 ? 1 : dt < .019 ? -1 : 0)))
+  if (slow >= 40 && detail > .5) { detail = Math.max(.5, detail * .85); slow = 0 }
+  else if (slow >= 40 && !warned) { warned = true; toast('Se la vista 3D va a scatti, in Opzioni → Vista c’è quella fissa') }
+  else if (slow <= -240 && detail < 1) { detail = Math.min(1, detail * 1.1); slow = 0 }
+  scene!.lens.spare = detail < .7
+}
 let last = performance.now(), clock = 0, seen = { x: 0, y: 0 }
 function frame(now: number) {
   const dt = Math.min(0.25, (now - last) / 1000)
   last = now
-  const pan = 500 * dt / cam.zoom
-  if (keys.has('ArrowLeft') || keys.has('a')) cam.x -= pan
-  if (keys.has('ArrowRight') || keys.has('d')) cam.x += pan
-  if (keys.has('ArrowUp') || keys.has('w')) cam.y -= pan
-  if (keys.has('ArrowDown') || keys.has('s')) cam.y += pan
+  const on = (...k: string[]) => k.some(k => keys.has(k)) ? 500 * dt : 0
+  pan(on('ArrowRight', 'd') - on('ArrowLeft', 'a'), on('ArrowDown', 's') - on('ArrowUp', 'w'))
   tutorialMoved(Math.hypot(cam.x - seen.x, cam.y - seen.y))
   seen = { x: cam.x, y: cam.y }
   cam.x = Math.max(-MAP * 32, Math.min(MAP * 32, cam.x))
@@ -1949,6 +2005,12 @@ function frame(now: number) {
 
   if (!paused && (net || !screen)) clock += dt * (net ? 1 : speed)
   edgeScroll(dt)
+  if (settings.view === '3d' && !asked3d) void open3d()
+  eye.on = !!scene && !scene.lost() && settings.view === '3d' && !home() && !editor
+  if (eye.on) { adapt(dt); look3d(cam, innerWidth, innerHeight, dt) }
+  $('tre').hidden = $('note').hidden = !eye.on
+  $('compass').hidden = !eye.on || !!screen
+  $('needle').style.transform = `rotate(${eye.yaw - Math.PI / 4}rad)`
   let ghosts = placeBar()
   if (tool && tool !== 'demolisci' && hover && !touching) {
     const [x, y] = anchor(tool, hover)
@@ -1963,8 +2025,16 @@ function frame(now: number) {
     setMap(game.s.size)
   } else {
   updateFog(game, me())
+  if (eye.on) {
+    // la telecamera si ferma ai bordi della mappa da qualunque lato la si guardi
+    const x = Math.max(0, Math.min(MAP, cam.x / 64 + cam.y / 32)), y = Math.max(0, Math.min(MAP, cam.y / 32 - cam.x / 64))
+    cam.x = (x - y) * 32; cam.y = (x + y) * 16
+    scene!.draw(game, cam, innerWidth, innerHeight, pixelRatio() * detail, selected, ghosts, clock, focused(), me())
+    $('fog').hidden = true
+  } else {
   draw(ctx, game, cam, innerWidth, innerHeight, canvas.width / innerWidth, selected, ghosts, clock, focused(), me())
   drawFog($('fog') as HTMLCanvasElement, cam, innerWidth, innerHeight)
+  }
   }
   if (showMap && !home()) drawMinimap(miniCtx, game, cam, innerWidth, innerHeight, attacked(), me())
   council($('council'), game, me(), !!screen || !!editor || !!game.s.over)

@@ -4,6 +4,7 @@ import type { Game } from './game'
 import { idx } from './path'
 import { C, TH, TW } from './draw'
 import { Camera, colorOf } from './render'
+import { eye, ground } from './tre/eye'
 import { unknown, unseen, veilMap } from './fog'
 
 const COLOR = { erba: '#5d7f3a', oasi: '#5d7f3a', acqua: '#2f6690', bosco: '#2c5222', roccia: '#8a867c' }
@@ -62,6 +63,13 @@ export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: nu
   const sx = w / (MAP * TW), sy = h / (MAP * TH)
   c.setTransform(1, 0, 0, 1, 0, 0)
   c.strokeStyle = '#fff'; c.lineWidth = 2
+  if (eye.on) {
+    // in 3D si vede un trapezio, girato come lo sguardo
+    c.beginPath()
+    for (const [px, py] of [[0, 0], [viewW, 0], [viewW, viewH], [0, viewH]]) { const [x, y] = ground(px, py); c.lineTo(w / 2 + (x - y) * w / (MAP * 2), (x + y) * h / (MAP * 2)) }
+    c.closePath(); c.stroke()
+    return
+  }
   c.strokeRect(w / 2 + (cam.x - viewW / 2 / cam.zoom) * sx, (cam.y - viewH / 2 / cam.zoom) * sy,
     viewW / cam.zoom * sx, viewH / cam.zoom * sy)
 }

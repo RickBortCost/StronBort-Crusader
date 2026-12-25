@@ -15,6 +15,7 @@ let image: ImageData
 /** Lo stesso velo visto sulle colline: ogni pixel prende la casella che si vede davvero lì. */
 const draped = document.createElement('canvas')
 const drape = draped.getContext('2d')!
+let version = 0, clear = new Uint8ClampedArray(0)
 let folds: ImageData, from: Uint16Array, fold = -1
 onMap(() => {
   seen = new Uint8Array(MAP * MAP); explored = new Uint8Array(MAP * MAP); from = new Uint16Array(MAP * MAP)
@@ -53,6 +54,7 @@ export function updateFog(g: Game, me: number) {
   for (const w of g.s.sites ?? []) if (w.owner >= 0 && !g.foes(me, w.owner)) reveal(w.x + .5, w.y + .5, 9)
   for (let i = 0; i < seen.length; i++) image.data[i * 4 + 3] = seen[i] ? 0 : explored[i] ? 105 : 225
   ink.putImageData(image, 0, 0)
+  version++
   if (fold !== form()) {
     fold = form()
     for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) from[idx(x, y)] = at(...toLand(...flat(x, y)))
@@ -77,3 +79,9 @@ export function drawFog(canvas: HTMLCanvasElement, cam: Camera, w: number, h: nu
 }
 /** Lo stesso velo sulla minimappa, che ha già il suo sistema di coordinate. */
 export const veilMap = (c: CanvasRenderingContext2D) => { if (on) c.drawImage(veil, 0, 0) }
+/** Il velo casella per casella, per la vista 3D. */
+export function veilBits() {
+  if (on) return { bits: image.data, side: MAP, version }
+  if (clear.length !== MAP * MAP * 4) clear = new Uint8ClampedArray(MAP * MAP * 4)
+  return { bits: clear, side: MAP, version: -MAP }
+}

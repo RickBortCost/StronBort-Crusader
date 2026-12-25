@@ -1,0 +1,251 @@
+/** I programmi della vista 3D. Le coordinate del mondo sono caselle: x e z sulla mappa, y in alto. */
+const COMMON = `
+uniform mat4 vp, sun; uniform vec3 eye, toSun, sunColour, skyColour, earthColour, haze; uniform vec2 far; uniform float side, time;
+uniform sampler2DShadow shadows; uniform sampler2D veil, lamps;
+`
+/** Luce: sole con ombre, cielo, lanterne, foschia lontana e nebbia di guerra. */
+const LIGHT = `
+in vec3 vAt; in vec4 vSun;
+out vec4 colour;
+float lit() {
+  vec3 p = vSun.xyz * .5 + .5;
+  if (p.x < 0. || p.y < 0. || p.x > 1. || p.y > 1. || p.z > 1.) return 1.;
+  float d = 1. / float(textureSize(shadows, 0).x), s = 0.;
+  for (int i = 0; i < 4; i++) s += texture(shadows, vec3(p.xy + (vec2(i & 1, i >> 1) * 1.6 - .8) * d, p.z));
+  return s / 4.;
+}
+vec3 tone(vec3 c) { c *= .92; return pow(clamp((c * (2.51 * c + .03)) / (c * (2.43 * c + .59) + .14), 0., 1.), vec3(1. / 2.2)); }
+vec4 shade(vec3 albedo, vec3 n, float sky, float metal, float gloss, float alpha) {
+  vec3 look = normalize(eye - vAt);
+  float s = lit(), l = max(0., dot(n, toSun));
+  vec2 m = (vAt.xz + .5) / side;
+  vec3 lamp = texture(lamps, m).rgb * 2.2 * (.45 + .55 * max(0., 1. - vAt.y * .5));
+  vec3 ambient = mix(earthColour, skyColour, n.y * .5 + .5) * sky;
+  vec3 h = normalize(look + toSun);
+  float shine = pow(max(0., dot(n, h)), mix(12., 90., max(0., gloss))) * max(0., mix(.05, 1.6, gloss)) * (l > 0. ? 1. : 0.);
+  vec3 c = albedo * (sunColour * l * s * mix(.55, 1., sky) + ambient + lamp * sky);
+  c += sunColour * shine * s * mix(vec3(1), albedo * 2.2, metal) * sky + metal * skyColour * albedo * .5 * sky;
+  float d = smoothstep(far.x, far.y, length(eye.xz - vAt.xz));
+  c = tone(c);
+  c = mix(c, haze, d);
+  float hidden = (m.x < 0. || m.y < 0. || m.x > 1. || m.y > 1.) ? 0. : texture(veil, m).a;
+  c *= 1. - hidden;
+  return vec4(c, alpha);
+}
+`
+const NOISE = `
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + 1.), f.x), f.y); }
+`
+
+// --- terreno ---
+const HEIGHTS = `
+uniform sampler2D heights;
+float tall(vec2 p) { vec2 q = (p + .5) * 2.; ivec2 most = textureSize(heights, 0) - 2; ivec2 i = clamp(ivec2(floor(q)), ivec2(0), most); vec2 f = clamp(q - vec2(i), 0., 1.);
+  return mix(mix(texelFetch(heights, i, 0).r, texelFetch(heights, i + ivec2(1, 0), 0).r, f.x), mix(texelFetch(heights, i + ivec2(0, 1), 0).r, texelFetch(heights, i + ivec2(1), 0).r, f.x), f.y); }
+`
+export const GROUND_V = `${COMMON}${HEIGHTS}
+layout(location=0) in vec2 grid; layout(location=5) in vec4 chunk;
+out vec3 vAt; out vec4 vSun; out vec3 vN;
+void main() {
+  vec2 p = grid * chunk.z + chunk.xy - .5;
+  float h = tall(p), e = .5;
+  vN = normalize(vec3(tall(p - vec2(e, 0)) - tall(p + vec2(e, 0)), 2. * e, tall(p - vec2(0, e)) - tall(p + vec2(0, e))));
+  vAt = vec3(p.x, h, p.y);
+  vSun = sun * vec4(vAt + vN * .03, 1);
+  gl_Position = vp * vec4(vAt, 1);
+}`
+export const GROUND_F = `${COMMON}${NOISE}
+in vec3 vN;
+uniform sampler2D kinds; uniform sampler2DArray sheets; uniform int soil[5]; uniform float desert, snow, wet;
+${LIGHT}
+vec4 lay(int i, vec2 p) {
+  vec3 a = texture(sheets, vec3(p * .25, soil[i])).rgb;
+  // una seconda misura, girata, nasconde la ripetizione
+  vec3 b = texture(sheets, vec3(vec2(p.y, -p.x) * .061 + .37, soil[i])).rgb;
+  vec3 c = a * (.5 + .5 * dot(b, vec3(.333)) / max(.02, dot(textureLod(sheets, vec3(.5, .5, soil[i]), 9.).rgb, vec3(.333))));
+  if (i == 3) c = mix(textureLod(sheets, vec3(.5, .5, soil[i]), 9.).rgb, c, .55) * .8;   // la roccia nuda è cruda: si smorza
+  return vec4(c, dot(a, vec3(.333)));
+}
+void main() {
+  vec2 p = vAt.xz, w = (vec2(noise(p * 2.3), noise(p * 2.3 + 40.)) - .5) * .9 + (noise(p * 9.) - .5) * .28;
+  vec4 k = texture(kinds, (p + w + .5) / side);          // bosco, roccia, acqua, oasi
+  float n2 = noise(p * 1.7), dry = smoothstep(.5, .8, noise(p * .42 + 9.) + (n2 - .5) * .35);
+  vec4 base = lay(desert > .5 ? 4 : 0, p);
+  vec3 c = base.rgb; float rough = base.a;
+  if (desert > .5) c = mix(c, lay(0, p).rgb, smoothstep(.2, .7, k.a));
+  else c = mix(c, lay(1, p).rgb, dry * .85);
+  float forest = smoothstep(.1, .8, k.r) * (desert > .5 ? .35 : .9);
+  if (forest > .01) c = mix(c, lay(2, p).rgb, forest);
+  float steep = 1. - normalize(vN).y;
+  float rock = max(smoothstep(.15, .65, k.g), smoothstep(.05, .16, steep) * smoothstep(.42, .7, noise(p * .9 + 5.)));
+  float shore = smoothstep(.08, .3, k.b);
+  rock = max(max(rock, shore * .8), smoothstep(-.03, -.16, vAt.y));
+  if (rock > .01) { vec4 r = lay(3, p); c = mix(c, r.rgb, rock); rough = mix(rough, r.a, rock); }
+  c *= 1. - .55 * smoothstep(-.02, -.12, vAt.y);
+  c = mix(c, vec3(.62, .67, .74) * (.8 + .4 * noise(p * 6.)), snow * smoothstep(.62, .95, noise(p * .8) * .5 + noise(p * 3.1) * .22 + normalize(vN).y * .45 + (.4 - rough) * .5) * .9 * step(-.02, vAt.y));
+  c *= 1. - wet * .3;
+  vec3 g = vec3(dFdx(rough), dFdy(rough), 0.), n = normalize(vN);
+  vec3 dx = dFdx(vAt), dy = dFdy(vAt), r1 = cross(dy, n), r2 = cross(n, dx); float det = dot(dx, r1);
+  g = sign(det) * (g.x * r1 + g.y * r2) * .09 / max(abs(det), 1e-9); n = normalize(n - g / max(1., length(g) * 1.3));
+  if (vAt.x < -.5 || vAt.z < -.5 || vAt.x > side - .5 || vAt.z > side - .5) discard;
+  colour = shade(c, n, .85 + .15 * noise(p * .6), 0., wet * .5, 1.);
+}`
+
+// --- acqua ---
+export const WATER_V = `${COMMON}
+layout(location=0) in vec2 grid; layout(location=5) in vec4 chunk;   // x, z, quota, ampiezza
+out vec3 vAt; out vec4 vSun; out float vIce;
+layout(location=6) in vec4 more;
+void main() { vAt = vec3(chunk.x + (grid.x - .5) * chunk.w, chunk.z, chunk.y + (grid.y - .5) * chunk.w); vIce = more.x; vSun = sun * vec4(vAt, 1); gl_Position = vp * vec4(vAt, 1); }`
+export const WATER_F = `${COMMON}${NOISE}
+in float vIce; uniform sampler2D kinds;
+${LIGHT}
+void main() {
+  vec2 p = vAt.xz;
+  if (vIce < 0. && texture(kinds, (p + .5) / side).b < .01) discard;   // il piano dei laghi non entra nei fossati
+  float t = time * .5, e = .04;
+  #define WAVE(q) (noise((q) * 7. + vec2(t, t * .7)) + noise((q) * 17. - vec2(t * .8, t)) * .4)
+  float h = WAVE(p); vec3 n = normalize(vec3(h - WAVE(p + vec2(e, 0)), 2.6, h - WAVE(p + vec2(0, e))));
+  n = normalize(mix(n, vec3(0, 1, 0), clamp(length(fwidth(p)) * 22., .15, .95)));   // da lontano le onde si spianano, senza luccichio
+  vec3 look = normalize(eye - vAt); float f = .04 + .96 * pow(1. - max(0., dot(look, n)), 5.);
+  vec3 r = reflect(-look, n); float up = clamp(r.y, 0., 1.);
+  vec3 sky = mix(haze * haze * .8, skyColour * .45, up);
+  vec4 water = shade(vec3(.014, .026, .024), n, 1., 0., 1., .9);
+  water.rgb = mix(water.rgb, sqrt(sky) * (1. - texture(veil, (p + .5) / side).a), f * .8);
+  if (vIce > .0) {
+    float cloud = noise(p * 1.6) * .6 + noise(p * 5.) * .3 + noise(p * 17.) * .1;
+    float a = abs(noise(p * 2.7 + cloud) - .5), b = abs(noise(p * 6.1 + 9. - cloud) - .5), crack = smoothstep(.016, .0, a) * .8 + smoothstep(.02, .0, b) * .45;
+    vec3 c = mix(vec3(.10, .19, .24), vec3(.33, .46, .52), cloud); c = mix(c, vec3(.72, .8, .85), clamp(crack, 0., 1.) * .7);
+    c = mix(c, vec3(.72, .76, .82), smoothstep(.52, .72, cloud + noise(p * 40.) * .08));
+    vec4 ice = shade(c, normalize(vec3((noise(p * 8.) - .5) * .1, 1, (noise(p * 8. + 5.) - .5) * .1)), 1., 0., .7, .97);
+    water = mix(water, ice, smoothstep(cloud * .8, cloud * .8 + .2, vIce * 1.05));
+  }
+  colour = water;
+}`
+
+// --- edifici, alberi, sassi ---
+const STATIC_IN = `
+layout(location=0) in vec3 pos; layout(location=1) in uint sheet; layout(location=2) in vec4 side4; layout(location=3) in vec2 uv; layout(location=4) in vec4 tint;
+layout(location=5) in vec4 where; layout(location=6) in vec4 more;    // x y z verso | ampiezza, quanto è crollato, quanto si piega al vento, trasparenza
+uniform float scale, lite; uniform vec3 watch;
+vec3 stand(out vec3 n) {
+  float s = sin(where.w), c = cos(where.w); vec3 normal = side4.xyz / 127.;
+  vec3 p = pos * scale * more.x;
+  p.z *= 1. - more.y; p.xy += normal.xy * more.y * .25;
+  p.xy += more.z * p.z * p.z * vec2(sin(time * 1.3 + where.x * .7 + where.z * .4), cos(time * 1.1 + where.x)) * .02;
+  n = vec3(normal.x * c + normal.y * s, normal.z, normal.x * s - normal.y * c);
+  // le fette di una pianta viste di taglio non servono: si buttano prima di disegnarle
+  if (side4.w > .5) { vec3 d = side4.w < 1.5 ? vec3(c, 0, s) : side4.w < 2.5 ? vec3(s, 0, -c) : vec3(0, 1, 0); if (abs(dot(d, watch)) < (side4.w > 2.5 ? lite : .36)) p = vec3(0); }
+  return where.xyz + vec3(p.x * c + p.y * s, p.z, p.x * s - p.y * c);
+}`
+export const STATIC_V = `${COMMON}${STATIC_IN}
+out vec3 vAt; out vec4 vSun; out vec3 vN; out vec2 vUv; out vec4 vTint; flat out int vSheet; flat out float vContrast; flat out float vAlpha; out float vHigh; uniform vec4 paint;
+void main() {
+  vec3 n; vAt = stand(n); vN = n; vUv = uv / 4096.; vTint = vec4(tint.rgb * tint.rgb, tint.a);
+  vSheet = int(sheet & 63u); vContrast = sheet >= 32768u ? -1. : float((sheet >> 8) & 127u) / 100.; vAlpha = more.w; vHigh = pos.z * scale;
+  if ((sheet & 128u) != 0u) vContrast -= 10.;   // metallo
+  vSun = sun * vec4(vAt + n * .02, 1); gl_Position = vp * vec4(vAt, 1);
+}`
+export const STATIC_F = `${COMMON}${NOISE}
+in vec3 vN; in vec2 vUv; in vec4 vTint; flat in int vSheet; flat in float vContrast; flat in float vAlpha; in float vHigh;
+uniform sampler2DArray sheets; uniform float snow, soft, cut; uniform vec4 paint;
+${LIGHT}
+void main() {
+  float contrast = vContrast; bool metal = contrast < -5.; if (metal) contrast += 10.;
+  if (vAlpha < 1. && paint.a == 0. && hash(floor(gl_FragCoord.xy)) > vAlpha) discard;
+  if (vHigh > cut) discard;
+  vec4 t = texture(sheets, vec3(contrast < 0. && !metal ? vec2(vUv.x, 1. - vUv.y) : vUv, vSheet));
+  vec3 n = normalize(vN), c; float seen = 1.; bool leaf = contrast < 0. && !metal; if (!leaf && !gl_FrontFacing) n = -n;
+  if (contrast < 0. && !metal) {
+    seen = clamp((t.a - .5) / max(fwidth(t.a), .001) + .5, 0., 1.); if (seen < soft) discard;
+    c = t.rgb * vTint.rgb * 1.15; n = normalize(n + vec3(0, .3, 0));
+  } else {
+    float k = t.r / .214;                              // la lastra è grigia, con media un mezzo
+    c = vTint.rgb * (k * contrast + 1. - contrast);
+    float bump = t.g;
+    vec3 dx = dFdx(vAt), dy = dFdy(vAt), r1 = cross(dy, n), r2 = cross(n, dx); float det = dot(dx, r1);
+    vec3 g = sign(det) * (dFdx(bump) * r1 + dFdy(bump) * r2);
+    if (abs(det) > 1e-9) { g *= .035 / abs(det); n = normalize(n - g / max(1., length(g) * 1.6)); }
+    c *= mix(.62, 1.1, smoothstep(.3, .7, noise(vAt.xz * 2.6 + vAt.y * 2.1) * .6 + noise(vAt.xy * 6. + vAt.z * 5.) * .4)) * mix(.55, 1., smoothstep(0., .34, vHigh));
+  }
+  c = mix(c, vec3(.66, .71, .78), snow * smoothstep(.45, .8, n.y) * .85);
+  c = mix(c, paint.rgb, paint.a);
+  colour = shade(c, n, max(vTint.a, .2), metal ? .8 : 0., metal ? .55 : leaf ? -1. : .06, seen * (paint.a > 0. ? vAlpha : 1.));
+}`
+export const STATIC_SHADOW_V = `uniform mat4 sun; uniform float time;${STATIC_IN}
+out vec2 vUv; flat out int vSheet; flat out float vCut; out float vHigh;
+void main() { vec3 n; vec3 p = stand(n); vUv = uv / 4096.; vSheet = int(sheet & 63u); vCut = sheet >= 32768u ? 1. : 0.; vHigh = pos.z * scale; if (more.w < .7) p.y -= 100.; gl_Position = sun * vec4(p, 1); }`
+export const STATIC_SHADOW_F = `in vec2 vUv; flat in int vSheet; flat in float vCut; in float vHigh; uniform sampler2DArray sheets; uniform float cut;
+void main() { if (vHigh > cut) discard; if (vCut > .5 && texture(sheets, vec3(vUv.x, 1. - vUv.y, vSheet)).a < .42) discard; }`
+
+// --- figure ---
+const FIGURE_IN = `
+layout(location=0) in vec2 uv; layout(location=5) in vec4 where; layout(location=6) in vec4 more; layout(location=7) in vec4 last;  // x y z verso | posa, posa, quanto tra le due, ampiezza | inclinazione, trasparenza, luce
+uniform isampler2D poses; uniform int points; uniform float scale;
+vec3 bump(int bits) { vec2 o = vec2(float((bits + 32768) >> 8), float((bits + 32768) & 255)) / 255. * 2. - 1.; vec3 n = vec3(o, 1. - abs(o.x) - abs(o.y)); if (n.z < 0.) n.xy = (1. - abs(n.yx)) * vec2(n.x >= 0. ? 1. : -1., n.y >= 0. ? 1. : -1.); return normalize(n); }
+vec3 stand(out vec3 n) {
+  int a = int(more.x) * points + gl_VertexID, b = int(more.y) * points + gl_VertexID;
+  ivec4 A = texelFetch(poses, ivec2(a & 2047, a >> 11), 0), B = texelFetch(poses, ivec2(b & 2047, b >> 11), 0);
+  vec3 p = mix(vec3(A.xyz), vec3(B.xyz), more.z) / 32767. * scale * more.w, m = mix(bump(A.w), bump(B.w), more.z);
+  p.x += last.x * p.z;
+  float s = sin(where.w), c = cos(where.w);
+  n = normalize(vec3(m.x * c + m.y * s, m.z, m.x * s - m.y * c));
+  return where.xyz + vec3(p.x * c + p.y * s, p.z, p.x * s - p.y * c);
+}`
+export const FIGURE_V = `precision highp isampler2D;${COMMON}${FIGURE_IN}
+out vec3 vAt; out vec4 vSun; out vec3 vN; out vec2 vUv; flat out vec2 vLast;
+void main() { vec3 n; vAt = stand(n); vN = n; vUv = vec2(uv.x, 4095. - uv.y) / 4095.; vLast = last.yz; vSun = sun * vec4(vAt + n * .025, 1); gl_Position = vp * vec4(vAt, 1); }`
+export const FIGURE_F = `${COMMON}${NOISE}
+in vec3 vN; in vec2 vUv; flat in vec2 vLast; uniform sampler2D skin;
+${LIGHT}
+void main() {
+  if (vLast.x < 1. && hash(floor(gl_FragCoord.xy)) > vLast.x) discard;
+  vec3 c = texture(skin, vUv).rgb, n = normalize(vN);
+  float rim = pow(1. - max(0., dot(n, normalize(eye - vAt))), 3.);
+  colour = shade(c * 1.25 + vLast.y, n, 1., 0., .12, 1.);
+  colour.rgb += rim * .05 * colour.rgb;
+}`
+export const FIGURE_SHADOW_V = `precision highp isampler2D; uniform mat4 sun;${FIGURE_IN}
+void main() { vec3 n; vec3 p = stand(n); if (last.y < .7) p.y -= 100.; gl_Position = sun * vec4(p, 1); }`
+export const EMPTY_F = `void main() {}`
+
+// --- segni per terra: cerchi, caselle, griglie ---
+export const MARK_V = `${COMMON}${HEIGHTS}
+layout(location=0) in vec2 grid; layout(location=5) in vec4 where; layout(location=6) in vec4 tint; layout(location=7) in vec4 last;   // x z raggio-x raggio-z | colore | forma, spessore, quota
+out vec2 vP; flat out vec4 vTint, vLast; flat out vec2 vSize;
+void main() {
+  vec2 q = grid * 2. - 1., p = where.xy + q * where.zw; vP = q; vTint = tint; vLast = last; vSize = where.zw;
+  float y = last.z > 0. ? last.z : tall(p); 
+  vec4 c = vp * vec4(p.x, y + .025, p.y, 1); c.z -= .0006 * c.w; gl_Position = c;
+}`
+export const MARK_F = `in vec2 vP; flat in vec4 vTint, vLast; flat in vec2 vSize; out vec4 colour;
+void main() {
+  float a = 1.; int form = int(vLast.x);
+  if (form > 0) { float r = length(vP), w = fwidth(r) * 1.3; a = smoothstep(1., 1. - w, r); if (form == 1) a *= smoothstep(1. - vLast.y / vSize.x - w, 1. - vLast.y / vSize.x, r); if (form == 2) a *= 1. - r * r * .7; }
+  if (form == 3) { vec2 g = abs(fract(vP * vSize * 2. + .5) - .5) / fwidth(vP * vSize * 2.); a = (1. - min(1., min(g.x, g.y))) * (1. - smoothstep(.5, 1., length(vP))); }
+  if (a < .01) discard; colour = vec4(vTint.rgb, vTint.a * a);
+}`
+
+// --- fumo, fuoco, scintille, frecce, bandiere ---
+export const PUFF_V = `uniform mat4 vp; uniform vec3 eye, rightWay, upWay; uniform float time;
+layout(location=0) in vec2 grid; layout(location=5) in vec4 from; layout(location=6) in vec4 to; layout(location=7) in vec4 tint;   // x y z larghezza | x y z forma | colore
+out vec2 vP; flat out vec4 vTint; flat out float vForm; out float vShade;
+void main() {
+  vec2 q = grid * 2. - 1.; vP = q; vTint = tint; vForm = to.w; vShade = 1.; vec3 p;
+  if (to.w > 2.5) {            // bandiera: dall'asta verso il vento
+    float u = grid.x, a = time * 6. + from.x * 3. + from.z * 5., wave = sin(a - u * 6.6) * u * .07;
+    p = from.xyz + vec3(to.x * u + to.z * wave * 1.4, (grid.y - .5) * from.w * (1. - .35 * u) + wave * .5 - u * u * .06, to.z * u - to.x * wave * 1.4);
+    vShade = .82 + .3 * cos(a - u * 6.6);
+  } else if (to.w > 1.5) {     // asta o freccia: un nastro voltato verso chi guarda
+    vec3 d = to.xyz - from.xyz, s = normalize(cross(d, eye - from.xyz)); p = mix(from.xyz, to.xyz, grid.y) + s * q.x * from.w;
+  } else p = from.xyz + (rightWay * q.x + upWay * q.y) * from.w;
+  gl_Position = vp * vec4(p, 1);
+}`
+export const PUFF_F = `in vec2 vP; flat in vec4 vTint; flat in float vForm; in float vShade; out vec4 colour;
+void main() {
+  float a = 1.;
+  if (vForm < 1.5) { float r = length(vP); if (r > 1.) discard; a = vForm < .5 ? (1. - r) * (1. - r) * (1. + 2. * r) : 1.; }
+  // forma 0 con alfa negativa: luce che si somma
+  float A = abs(vTint.a) * a; colour = vec4(vTint.rgb * vShade * A, vTint.a < 0. ? 0. : A);
+}`

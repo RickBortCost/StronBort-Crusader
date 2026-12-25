@@ -25,7 +25,7 @@ const ROUTES: Partial<Record<BKind, { load: string; to: BKind[] }>> = {
 }
 
 export interface Route { points: P[]; length: number; load: string; seed: number }
-export interface Walker { x: number; y: number; /** Dove sta sulla mappa. */ gx: number; gy: number; name: string; say?: string }
+export interface Walker { x: number; y: number; /** Dove sta sulla mappa. */ gx: number; gy: number; name: string; say?: string; /** Verso sulla mappa e giri di passo, per la vista 3D. */ face: number; step?: number }
 
 let known = ''
 const routes = new Map<number, Route | null>()
@@ -55,10 +55,11 @@ export function carriers(g: Game): Route[] {
   return g.s.buildings.flatMap(b => b.active && routes.get(b.id) ? [routes.get(b.id)!] : [])
 }
 
+/** Verso sulla mappa, da uno spostamento sullo schermo. */
+const heading = (dx: number, dy: number) => Math.atan2(dy / 32 - dx / 64, dx / 64 + dy / 32)
 /** Direzione 0..7 dello sprite, da uno spostamento sullo schermo. */
 function facing(dx: number, dy: number) {
-  const gx = dx / 64 + dy / 32, gy = dy / 32 - dx / 64
-  return (Math.round(Math.atan2(gy, gx) / (Math.PI / 4)) + 8) % 8
+  return (Math.round(heading(dx, dy) / (Math.PI / 4)) + 8) % 8
 }
 
 /** Dov'è il portatore adesso: all'andata carico, al ritorno a mani vuote. */
@@ -76,7 +77,7 @@ export function walkerOn(r: Route, t: number): Walker {
   const load = back ? (r.seed > .65 ? 'donna' : 'uomo') : r.load
   const x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f, gx = x / TW + y / TH, gy = y / TH - x / TW
   return {
-    x, y: y - rise(gx, gy), gx, gy,
+    x, y: y - rise(gx, gy), gx, gy, face: heading((b[0] - a[0]) * (back ? -1 : 1), (b[1] - a[1]) * (back ? -1 : 1)), step: t * 1.5 + r.seed,
     name: `popolo_${load}_${facing((b[0] - a[0]) * (back ? -1 : 1), (b[1] - a[1]) * (back ? -1 : 1))}_w${Math.floor(t * 12 + r.seed * 8) % 8}`,
   }
 }
@@ -85,9 +86,10 @@ export function walkerOn(r: Route, t: number): Walker {
 export function folkWalkers(g: Game, t: number): Walker[] {
   return (g.s.folk ?? []).filter(p => p.back === undefined && p.mode !== 'riparo').map((p, i) => {
     const at = spotOf(g, p), [x, y] = toWorld(at.x, at.y)
-    const code = p.path.length && p.chat <= 0 ? `w${Math.floor(t * (p.mode === 'fuga' ? 20 : 10) + i) % 8}` : 'i'
+    const step = p.path.length && p.chat <= 0 ? t * (p.mode === 'fuga' ? 2.5 : 1.25) + i / 8 : undefined
+    const code = step !== undefined ? `w${Math.floor(t * (p.mode === 'fuga' ? 20 : 10) + i) % 8}` : 'i'
     // parlano a turno
     const talking = p.chat > 0 && (Math.floor(p.chat * 1.5) % 2 === 0) === p.woman
-    return { x, y, gx: at.x, gy: at.y, name: `popolo_${p.woman ? 'donna' : 'uomo'}_${p.dir}_${code}`, say: talking ? p.say : undefined }
+    return { x, y, gx: at.x, gy: at.y, face: p.dir * Math.PI / 4, step, name: `popolo_${p.woman ? 'donna' : 'uomo'}_${p.dir}_${code}`, say: talking ? p.say : undefined }
   })
 }

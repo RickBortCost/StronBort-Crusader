@@ -214,7 +214,17 @@ export const WORKS: Partial<Record<BKind, { name: string; cost: Cost; hp: number
 }
 /** Ghiaccio rotto a colpi di mazza: legno per casella e secondi prima che richiuda. */
 export const THAW = { cost: 1, time: 60 }
-export const MAP = 128
+/** Lato della mappa in uso: le partite nuove sono grandi, lezioni, missioni e partite vecchie restano piccole. */
+export const SMALL = 128, BIG = 256
+export let MAP = SMALL
+const resized: (() => void)[] = []
+/** Chiama subito `f`, e di nuovo a ogni cambio di lato. */
+export function onMap(f: () => void) { resized.push(f); f() }
+export function setMap(n = SMALL) {
+  if (n === MAP) return
+  MAP = n
+  for (const f of resized) f()
+}
 export const WAVES = 8
 export const FIRST_WAVE = 120
 export const WAVE_GAP = 75

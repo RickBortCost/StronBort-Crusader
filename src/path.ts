@@ -1,4 +1,4 @@
-import { MAP } from './data'
+import { BIG, MAP } from './data'
 
 export const idx = (x: number, y: number) => y * MAP + x
 export const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < MAP && y < MAP
@@ -82,7 +82,7 @@ export function nextStep(dist: Float64Array, x: number, y: number, cost: (i: num
 }
 
 /** Memoria di lavoro di A*, riusata da una chiamata all'altra. */
-const HF = new Float64Array(MAP * MAP * 8), HI = new Int32Array(MAP * MAP * 8)
+const HF = new Float64Array(BIG * BIG * 8), HI = new Int32Array(BIG * BIG * 8)
 let hs = 0
 function put(f: number, i: number) {
   let n = hs++
@@ -108,7 +108,7 @@ function drop() {
   }
   HF[n] = f; HI[n] = i
 }
-const G = new Float64Array(MAP * MAP), PREV = new Int32Array(MAP * MAP), RUN = new Uint32Array(MAP * MAP)
+const G = new Float64Array(BIG * BIG), PREV = new Int32Array(BIG * BIG), RUN = new Uint32Array(BIG * BIG)
 let run = 0
 
 /**

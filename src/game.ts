@@ -9,7 +9,7 @@ import { skyOf, HILL, MUD } from './climate'
 import { drill, enlist } from './queue'
 import { callRelief, edge, follow, hiddenFrom, load, loose, mine, sendSpy, stack, topple, wear } from './tactics'
 import { decide, hire, lordFell, note, reply, sortie, talk, tickWorld, usePlan, Talk } from './world'
-import { fullHp, SHOT_TIME, State, Mode, Building, Unit, Shot, Stance, Formation, RAIDERS, Command, KEEPS, onGrid, corner, rankOf, isFlat, isOpen } from './state'
+import { edges, fullHp, SHOT_TIME, State, Mode, Building, Unit, Shot, Stance, Formation, RAIDERS, Command, KEEPS, onGrid, corner, rankOf, isFlat, isOpen } from './state'
 export * from './state'
 /** Quanto costa, in caselle, calarsi dalle mura con la corda. */
 const ROPE = 200
@@ -170,9 +170,7 @@ export class Game extends Realm {
       if (this.isBot(p) || !keep || !this.owned(p).some(b => b.kind === 'mercato') || s.players[p].siege !== undefined) return
       if (s.units.some(u => u.owner === p && u.kind === 'carovana')) return
       // parte dal bordo più vicino alla rocca
-      const edges: [number, number][] = [[1, keep.y], [MAP - 2, keep.y], [keep.x, 1], [keep.x, MAP - 2]]
-      edges.sort((a, c) => Math.hypot(a[0] - keep.x, a[1] - keep.y) - Math.hypot(c[0] - keep.x, c[1] - keep.y))
-      const free = this.freeNear(edges[0][0], edges[0][1], new Set(s.units.map(u => u.tile)))
+      const free = this.freeNear(...edges(keep)[0], new Set(s.units.map(u => u.tile)))
       const u = this.spawn('carovana', free % MAP, (free / MAP) | 0, p)
       u.goal = u.post = this.freeNear(keep.x + 1, keep.y + 4, new Set())
     })

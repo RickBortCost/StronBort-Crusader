@@ -1,12 +1,16 @@
 /** Terreno continuo: lastre fotografiche ripetibili, sfumate l'una nell'altra e dipinte una volta sola. */
-import { MAP } from './data'
+import { MAP, onMap } from './data'
 import type { Terrain } from './game'
 import { idx } from './path'
 import { height, MUD } from './climate'
 import { settings } from './settings'
 import { C, hash, hasLand, PEAK, rise, TH, TW } from './draw'
 
-export const GROUND_LEFT = -MAP * TW / 2, GROUND_TOP = -TH / 2
+export let GROUND_LEFT = 0
+export const GROUND_TOP = -TH / 2
+/** Pixel del mondo per ogni pixel dello sfondo sfocato, e riquadri per lato. */
+let LOW = 8, NX = 0, NY = 0
+onMap(() => { GROUND_LEFT = -MAP * TW / 2; LOW = MAP / 16; NX = Math.ceil(MAP * TW / 512); NY = Math.ceil(MAP * TH / 256) })
 
 const smooth = (t: number) => t * t * (3 - 2 * t)
 
@@ -112,7 +116,6 @@ function paintLow(terrain: Terrain[], q: number, desert: boolean, relief: Uint8A
 }
 
 const CW = 512, CH = 256
-const NX = Math.ceil(MAP * TW / CW), NY = Math.ceil(MAP * TH / CH)
 /** Un campione di maschera ogni `Q` pixel del mondo. */
 const Q = 2, MW = CW / Q, MH = CH / Q
 let masks: { cv: HTMLCanvasElement; c: C; img: ImageData }[] | null = null
@@ -211,7 +214,7 @@ function netOf(key: number, form: number): Net {
 export function drawGround(c: C, terrain: Terrain[], x: number, y: number, w: number, h: number, desert = false, zoom = 1, relief: Uint8Array | null = null, form = 0) {
   if (!groundReady()) return
   let layers = cache.get(terrain)
-  if (!layers) cache.set(terrain, layers = { low: paintLow(terrain, 8, desert, relief), near: new Map(), far: new Map() })
+  if (!layers) cache.set(terrain, layers = { low: paintLow(terrain, LOW, desert, relief), near: new Map(), far: new Map() })
   const close = zoom >= .8, detail = half ? 1 : close ? 2 : 1
   const chunks = close ? layers.near : layers.far, low = layers.low
 
@@ -233,13 +236,13 @@ export function drawGround(c: C, terrain: Terrain[], x: number, y: number, w: nu
       if (!chunks.has(key)) { if (budget > 0) paint(i, j); else holes = true }
     }
   // lo sfondo sfocato serve solo finché manca qualche riquadro
-  if (holes) c.drawImage(low, GROUND_LEFT, GROUND_TOP, low.width * 8, low.height * 8)
+  if (holes) c.drawImage(low, GROUND_LEFT, GROUND_TOP, low.width * LOW, low.height * LOW)
   for (let j = j0; j <= j1; j++)
     for (let i = i0; i <= i1; i++) {
       const key = j * NX + i
       const chunk = chunks.get(key), net = netOf(key, form)
       if (!chunk) {
-        if (net) (c as Meshed).mesh?.(low, net, COLS, ROWS, i * CW / 8 / low.width, j * CH / 8 / low.height, (i + 1) * CW / 8 / low.width, (j + 1) * CH / 8 / low.height)
+        if (net) (c as Meshed).mesh?.(low, net, COLS, ROWS, i * CW / LOW / low.width, j * CH / LOW / low.height, (i + 1) * CW / LOW / low.width, (j + 1) * CH / LOW / low.height)
         continue
       }
       // si riinserisce in coda: i primi della mappa sono quelli usati da più tempo

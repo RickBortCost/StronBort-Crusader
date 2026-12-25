@@ -43,6 +43,7 @@ const castle = (g: Game, me: number): [number, number] => { const [x, y] = keeps
 
 export class Backdrop {
   private g: Game
+  get side() { return this.g.s.size }
   private t = 0
   private due = 0
   private began = 0

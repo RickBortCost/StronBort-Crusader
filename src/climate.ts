@@ -1,5 +1,5 @@
 /** Cielo e terreno: funzioni pure, usate sia dalla simulazione sia dal disegno. */
-import { MAP, SEASON_TIME } from './data'
+import { MAP, SMALL, onMap, SEASON_TIME } from './data'
 import type { State, Terrain } from './state'
 import { idx, inside } from './path'
 
@@ -27,10 +27,13 @@ export const skyOf = (s: State): Sky => !s.rules?.tactics ? CLEAR
 // --- rilievo ---
 
 /** Colline: scostamento dal centro della mappa e raggio. Speculari, perché nessun regno sia favorito. */
-const HILLS = [[12, 14, 7], [38, 25, 6.5], [51, 7, 5.5], [20, 44, 6.5], [52, 46, 5.5]]
+const LITTLE = [[12, 14, 7], [38, 25, 6.5], [51, 7, 5.5], [20, 44, 6.5], [52, 46, 5.5]]
+const LARGE = [[14, 16, 9], [30, 34, 8], [72, 28, 8], [95, 12, 9], [102, 44, 9], [30, 88, 9], [37, 66, 7], [98, 92, 9], [62, 98, 8], [108, 68, 7]]
+let HILLS = LITTLE, midX = 63.5, midY = 63
+onMap(() => { HILLS = MAP > SMALL ? LARGE : LITTLE; midX = MAP / 2 - .5; midY = MAP / 2 - 1 })
 /** Altezza del terreno, da 0 a 1. */
 export function height(x: number, y: number) {
-  const dx = Math.abs(x - 63.5), dy = Math.abs(y - 63)
+  const dx = Math.abs(x - midX), dy = Math.abs(y - midY)
   let h = 0
   for (const [cx, cy, r] of HILLS) {
     const d = Math.hypot(dx - cx, dy - cy) / r

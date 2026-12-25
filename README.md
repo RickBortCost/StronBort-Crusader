@@ -47,7 +47,7 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Partite rapide:** tenere il guado, scortare una carovana, abbattere il signore nemico in dieci minuti, reggere in un castello già in piedi. **Sfida della settimana:** mappa, castello e caso uguali per tutti; i tempi si confrontano con un codice, senza server.
 
-**Vista 3D:** Q ed E girano di un ottavo (i quattro lati e i quattro angoli), R ed F inclinano, trascinando con la rotella premuta si gira liberamente, N raddrizza, H abbassa le mura; sul telefono si girano due dita. Mai sotto il terreno. *Opzioni → Vista* torna a quella fissa, usata anche dove manca WebGL2.
+**Vista 3D:** Q ed E girano di un ottavo (i quattro lati e i quattro angoli), R ed F inclinano, trascinando con la rotella premuta si gira liberamente, N raddrizza, H abbassa le mura; sul telefono si girano due dita. L'inclinazione più bassa mostra cielo, nuvole e monti. Mai sotto il terreno. *Opzioni → Vista* torna a quella fissa, usata anche dove manca WebGL2.
 
 **Mappa:** le partite libere e in rete usano 256 × 256 caselle; *Gioca → Dimensioni* offre anche quella da 128.
 
@@ -117,5 +117,7 @@ Collegamento diretto, anche senza server LAN (basta che tutti aprano il gioco): 
 La scheda dell'host deve restare aperta: in secondo piano il browser la rallenta.
 
 I suoni in `public/suoni` sono registrazioni CC0: autori in `public/suoni/CREDITI.txt`.
+
+Ombre di contatto, bagliore e resa del colore (`src/tre/post.ts`) valgono solo a qualità alta su PC.
 
 Modelli 3D (`public/3d`): gli stessi di `render_sprites.py`. `export3d.py` per edifici e rocce, `export3d_trees.py` per le piante (fette fotografate), `export3d_men.py` per figure e macchine (una maglia, tutte le pose), poi `pack3d.py`. Il motore sta in `src/tre`.

@@ -35,6 +35,14 @@ describe('occhio della vista 3D', () => {
     look(); expect(eye.pitch).toBeLessThanOrEqual(HIGH + 1e-6)
     tilt(-3); expect(eye.toPitch).toBeCloseTo(.35)
   })
+  it('nella vista radente il cielo prende il terzo alto e il terreno si tocca ancora dove si vede', () => {
+    eye.toPitch = .15; look()
+    const [sx, sy] = project(60, 50)
+    expect(sx).toBeCloseTo(600); expect(sy).toBeGreaterThan(500); expect(sy).toBeLessThan(640)
+    const [x, y] = ground(sx, sy)
+    expect(Math.hypot(x - 60, y - 50)).toBeLessThan(.06)
+    expect([...descent(600, 60)]).toHaveLength(0)
+  })
   it('trascinando, il terreno resta sotto il dito', () => {
     for (let i = 0; i < 8; i++) {
       turn(1); const c = cam(); look(c)

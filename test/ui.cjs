@@ -2,6 +2,7 @@
 const { chromium, devices } = require('playwright')
 const { spawn } = require('node:child_process')
 const assert = require('node:assert/strict')
+const { AsyncLocalStorage } = require('node:async_hooks')
 const WINTER = 460   // secondi: il primo inverno
 const PORT = 5199, URL = `http://localhost:${PORT}`
 
@@ -33,8 +34,12 @@ async function main() {
       if (i > 50) throw new Error('Il server non risponde')
       await new Promise(r => setTimeout(r, 200))
     }
+    /** Le finestre aperte dalla prova in corso: si chiudono alla fine, o le partite ancora vive rubano il processore alle prove dopo. */
+    const opened = new AsyncLocalStorage()
     const open = async (opts = {}, state, options) => {
-      const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, ...opts })).newPage()
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...opts })
+      opened.getStore()?.push(context)
+      const page = await context.newPage()
       page.errors = []
       page.setDefaultTimeout(process.env.CI ? 45000 : 15000)
       page.on('pageerror', e => page.errors.push(e.message))
@@ -590,12 +595,13 @@ async function main() {
     const queue = Object.entries(tests).filter(([name]) => name.includes(process.env.ONLY ?? ''))
       .filter((_, i) => { const [k, n] = (process.env.SHARD ?? '0/1').split('/').map(Number); return i % n === k })
     await Promise.all(Array.from({ length: process.env.CI ? 2 : 4 }, async () => { for (let t; (t = queue.shift());) {
-      const [name, run] = t
+      const [name, run] = t, contexts = []
       try {
-        const page = await run()
+        const page = await opened.run(contexts, run)
         assert.deepEqual(page.errors, [])
         console.log('ok  ', name)
       } catch (e) { failed++; console.log('NO  ', name, '\n', e.message) }
+      await Promise.all(contexts.map(c => c.close().catch(() => {})))
     } }))
   } finally {
     await browser.close()

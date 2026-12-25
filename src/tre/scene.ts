@@ -23,8 +23,12 @@ const SHADOW = 2048, CHUNK = 16, CELLS = 32
 /** Le altre misure della figura rispetto al modello. */
 const MAN = 1.35, FOLK = 1.1
 
-interface Batch { n: number; data: Float32Array }
-const batch = (): Batch => ({ n: 0, data: new Float32Array(256) })
+interface Batch { n: number; data: Float32Array; /** Da che byte comincia nell'invio del fotogramma. */ at: number }
+const batch = (): Batch => ({ n: 0, data: new Float32Array(256), at: 0 })
+function append(b: Batch, block: Float32Array) {
+  if (b.n + block.length > b.data.length) { const d = new Float32Array(Math.max(b.data.length * 2, b.n + block.length)); d.set(b.data); b.data = d }
+  b.data.set(block, b.n); b.n += block.length
+}
 function put(b: Batch, ...v: number[]) {
   if (b.n + v.length > b.data.length) { const d = new Float32Array(b.data.length * 2); d.set(b.data); b.data = d }
   b.data.set(v, b.n); b.n += v.length
@@ -42,6 +46,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   const P: Record<string, Program> = {
     ground: program(gl, S.GROUND_V, S.GROUND_F), water: program(gl, S.WATER_V, S.WATER_F), model: program(gl, S.STATIC_V, S.STATIC_F), modelShadow: program(gl, S.STATIC_SHADOW_V, S.STATIC_SHADOW_F),
     figure: program(gl, S.FIGURE_V, S.FIGURE_F), figureShadow: program(gl, S.FIGURE_SHADOW_V, S.EMPTY_F), mark: program(gl, S.MARK_V, S.MARK_F), puff: program(gl, S.PUFF_V, S.PUFF_F), sky: program(gl, S.FULL_V, S.SKY_F),
+    leafDepth: program(gl, S.STATIC_V, S.LEAF_DEPTH_F), leaf: program(gl, S.STATIC_V, '#define READY\n' + S.STATIC_F),
   }
 
   const post = fine ? createPost(gl) : null, bare = gl.createVertexArray()!
@@ -61,7 +66,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   gl.generateMipmap(gl.TEXTURE_2D_ARRAY)
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
   const sharp = gl.getExtension('EXT_texture_filter_anisotropic')
-  if (sharp) gl.texParameterf(gl.TEXTURE_2D_ARRAY, sharp.TEXTURE_MAX_ANISOTROPY_EXT, fine ? 8 : 2)
+  if (sharp) gl.texParameterf(gl.TEXTURE_2D_ARRAY, sharp.TEXTURE_MAX_ANISOTROPY_EXT, fine ? 4 : 2)
   const soil = ['erba', 'secca', 'bosco', 'roccia', 'sabbia'].map(k => list.sheets.findIndex(s => s.file === `suolo-${k}.webp`))
 
   const plain = (filter: number) => {
@@ -75,10 +80,19 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   gl.bindTexture(gl.TEXTURE_2D, depth)
   gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SHADOW, SHADOW)
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE)
-  const dim = gl.createFramebuffer()!
-  gl.bindFramebuffer(gl.FRAMEBUFFER, dim)
-  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth, 0)
-  gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE)
+  // le ombre di ciò che sta fermo restano pronte in una seconda lastra: ogni fotogramma la si copia e ci si aggiunge chi si muove
+  const stillDepth = plain(gl.NEAREST)
+  gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SHADOW, SHADOW)
+  const [dim, still] = [depth, stillDepth].map(t => {
+    const f = gl.createFramebuffer()!
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t, 0)
+    gl.drawBuffers([gl.NONE]); gl.readBuffer(gl.NONE)
+    return f
+  })
+  const cover = plain(gl.LINEAR), grain = plain(gl.LINEAR)
+  for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.REPEAT)
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 256, 256, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(65536).map((_, i) => hash(i & 255, i >> 8, 91) * 256))
   gl.bindFramebuffer(gl.FRAMEBUFFER, null)
 
   // --- griglie ---
@@ -99,7 +113,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
 
   // --- modelli, caricati quando servono ---
   const models = new Map<string, Model | null>(), men = new Map<string, Figure | null>()
-  const known = new Set(list.models), cast = new Set(list.men)
+  const known = new Set(list.models), actors = new Set(list.men)
   let pending = 0
   const fetchOnce = <T>(map: Map<string, T | null>, name: string, load: () => Promise<T>) => {
     if (map.has(name)) return map.get(name)!
@@ -108,7 +122,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     return null
   }
   const model = (name: string) => known.has(name) ? fetchOnce(models, name, () => loadModel(gl, name, stream)) : null
-  const man = (name: string) => cast.has(name) ? fetchOnce(men, name, () => loadFigure(gl, name, stream, fine ? 1024 : 512)) : null
+  const man = (name: string) => actors.has(name) ? fetchOnce(men, name, () => loadFigure(gl, name, stream, fine ? 1024 : 512)) : null
 
   // --- il terreno ---
   let groundKey = '', groundOf: unknown = null, size = 0
@@ -139,6 +153,17 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       gl.bindTexture(gl.TEXTURE_2D, kinds)
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MAP, MAP, 0, gl.RGBA, gl.UNSIGNED_BYTE, k)
     }
+    // quanto è fitto il bosco attorno a ogni casella, e la quota del suolo
+    let wood = Float32Array.from(g.terrain, t => t === 'bosco' ? g.s.desert ? .35 : 1 : 0)
+    for (let pass = 0; pass < 2; pass++) for (const step of [1, MAP]) {
+      const out = new Float32Array(MAP * MAP)
+      for (let i = 0; i < MAP * MAP; i++) out[i] = ((wood[i - step] ?? 0) + wood[i] + (wood[i + step] ?? 0)) / 3
+      wood = out
+    }
+    const both = new Float32Array(MAP * MAP * 2)
+    for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) { both[idx(x, y) * 2] = wood[idx(x, y)]; both[idx(x, y) * 2 + 1] = rise(x, y) / LIFT }
+    gl.bindTexture(gl.TEXTURE_2D, cover)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, MAP, MAP, 0, gl.RG, gl.FLOAT, both)
     groundKey = key; groundOf = g.terrain; size = MAP
   }
 
@@ -165,8 +190,29 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     return out
   }
 
+  /** Le piante di un riquadro già pronte da spedire, divise per modello: si rifanno solo se cambia il suolo o si costruisce. */
+  type Blocks = [string, Float32Array, boolean][]
+  let blocks: (Blocks | undefined)[] = [], blocksKey = ''
+  function planted(g: Game, i: number): Blocks {
+    const key = `${groundKey}|${g.s.buildings.length}|${g.s.nextId}|${effects.ambience}`
+    if (key !== blocksKey || blocksOf !== g.terrain) { blocksKey = key; blocksOf = g.terrain; blocks = [] }
+    return blocks[i] ??= (() => {
+      const by = new Map<string, { b: Batch; loose: boolean }>()
+      for (const p of garden(g)[i]) {
+        if (p.loose && g.occ.has(idx(Math.round(p.x), Math.round(p.y)))) continue
+        let o = by.get(p.name); if (!o) by.set(p.name, o = { b: batch(), loose: p.loose })
+        put(o.b, p.x, y0(p.x, p.y), p.y, p.turn, p.scale, 0, effects.ambience ? p.sway : 0, 1)
+      }
+      return [...by].map(([name, o]) => [name, o.b.data.slice(0, o.b.n), o.loose])
+    })()
+  }
+  let blocksOf: unknown = null
+
   // --- lotti del fotogramma ---
-  const solid = new Map<string, Batch>(), troops = new Map<string, Batch>()
+  const solid = new Map<string, Batch>(), troops = new Map<string, Batch>(), plants = new Map<string, Batch>(), cast = new Map<string, Batch>(), ghostly = batch()
+  /** La mappa delle ombre: dove è centrata, quanto copre, e cosa conteneva quando è stata fatta. */
+  const shade = { x: -1e9, z: 0, y: 0, R: 0, key: '', fresh: false }
+  let castKey = 0
   const marks = batch(), puffs = batch(), waters = batch(), chunks = batch()
   const into = (map: Map<string, Batch>, name: string) => { let b = map.get(name); if (!b) map.set(name, b = batch()); return b }
   const rgb = (s: string) => parseColour(s).slice(0, 3).map(v => v ** 1) as [number, number, number]
@@ -238,14 +284,19 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     return found
   }
 
+  let darkBefore = false
   let lastLamps = -1, lampBits = new Uint8Array(0)
   const LIT: Record<string, number> = { rocca: 5, casa: 2.4, caserma: 3, taverna: 3.4, cappella: 2.6, forno: 3.2, fabbro: 3.4, mercato: 2.4, braciere: 5, tenda: 2.8, officina: 2.4, torre: 3.4, granaio: 1.8 }
   /** Quanta luce di fuochi e finestre cade su ogni casella. */
   function lanterns(g: Game, dark: number, t: number) {
-    if (lampBits.length !== MAP * MAP * 4) { lampBits = new Uint8Array(MAP * MAP * 4); lastLamps = -1 }
+    if (lampBits.length !== MAP * MAP * 4) { lampBits = new Uint8Array(MAP * MAP * 4); lastLamps = -1; darkBefore = false }
     const tick = Math.floor(t * 8)
     if (tick === lastLamps) return
     lastLamps = tick
+    // di giorno, senza incendi, non c'è niente da accendere
+    const none = dark <= .1 && !g.s.buildings.some(b => b.fire || b.burn !== undefined)
+    if (none && darkBefore) return
+    darkBefore = none
     lampBits.fill(0)
     const glow = (x: number, z: number, r: number, k: number) => {
       const X0 = Math.max(0, Math.ceil(x - r)), X1 = Math.min(MAP - 1, x + r), Z1 = Math.min(MAP - 1, z + r)
@@ -268,20 +319,24 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MAP, MAP, 0, gl.RGBA, gl.UNSIGNED_BYTE, lampBits)
   }
 
+  let packed = new Float32Array(65536), samples = 4
   let viewerOf = 0, lastT = 0, veilVersion = -1
   const pen = over.getContext('2d')!
-  const lens = { lowered: false, /** Scheda grafica in affanno: le piante non fanno ombra. */ spare: false }
+  const lens = { lowered: false, /** Quanti dei punti dello schermo si disegnano davvero, da mezzo a uno. */ detail: 1, /** Scheda grafica in affanno: le piante non fanno ombra, niente ritocchi. */ spare: false }
 
   function draw(g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghosts: Ghost[], t: number, focus: Building | null = null, viewer = 0) {
     setMap(g.s.size); viewerOf = viewer
-    const W = Math.round(w * dpr), H = Math.round(h * dpr)
+    // con i ritocchi finali la tela resta intera e si disegna in piccolo; senza, si rimpicciolisce la tela
+    const W = Math.round(w * dpr * (post ? 1 : lens.detail)), H = Math.round(h * dpr * (post ? 1 : lens.detail)), oW = Math.round(w * dpr), oH = Math.round(h * dpr)
     if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H }
-    if (over.width !== W || over.height !== H) { over.width = W; over.height = H }
+    if (over.width !== oW || over.height !== oH) { over.width = oW; over.height = oH }
+    samples = dpr > 1.4 ? 2 : 4   // su schermi fitti i bordi si vedono meno
     advance(g, t)
     const dt = Math.max(0, Math.min(.1, t - lastT)); lastT = t
     landscape(g)
     aim(cam, w, h)
-    for (const m of solid.values()) m.n = 0
+    for (const k of [solid, plants, cast]) for (const m of k.values()) m.n = 0
+    ghostly.n = 0
     for (const m of troops.values()) m.n = 0
     marks.n = puffs.n = waters.n = chunks.n = 0
     const state = stage(), frost = frostOf(g, t), real = !!g.s.rules?.tactics
@@ -296,21 +351,35 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       return Math.abs(cx) < cw + m * h / w && Math.abs(cy) < cw + m * 1.6
     }
 
-    const wide = Math.ceil(MAP / CHUNK), beds = garden(g)
+    // la zona in ombra si sposta a scatti, solo quando lo sguardo ne esce
+    const R = Math.min(52, 1.15 ** Math.ceil(Math.log(reach * 1.08) / Math.log(1.15))), slack = Math.max(.5, R - Math.min(48, reach))
+    if (R !== shade.R || Math.hypot(at.fx - shade.x, at.fz - shade.z) > slack) { shade.R = R; shade.x = at.fx; shade.z = at.fz; shade.y = at.fy; shade.key = '' }
+    let ready = 0
+    for (const m of models.values()) if (m) ready++
+    const keyNow = () => [groundKey, ready, castKey, lens.lowered, lens.spare, effects.ambience].join('|'), stillKey = keyNow(), redo = stillKey !== shade.key
+    shade.key = stillKey; shade.fresh = redo
+    const shaded = (x: number, z: number, r = 0) => Math.hypot(x - shade.x, z - shade.z) < shade.R * 1.42 + r + 3
+
+    const wide = Math.ceil(MAP / CHUNK), near: [number, number][] = []
     for (let j = 0; j < wide; j++) for (let i = 0; i < wide; i++) {
-      if (!shown((i + .5) * CHUNK, (j + .5) * CHUNK, CHUNK * .75)) continue
+      const x = (i + .5) * CHUNK, z = (j + .5) * CHUNK
+      if (redo && !lens.spare && shaded(x, z, CHUNK * .7)) for (const [name, data, loose] of planted(g, j * wide + i)) if (!loose && model(name)) append(into(cast, name), data)
+      if (!shown(x, z, CHUNK * .75)) continue
       put(chunks, i * CHUNK, j * CHUNK, CHUNK, 0)
-      for (const p of beds[j * wide + i]) {
-        if ((p.loose && (cam.zoom < .55 || g.occ.has(idx(Math.round(p.x), Math.round(p.y))))) || !shown(p.x, p.y)) continue
-        add(p.name, p.x, p.y, { turn: p.turn, scale: p.scale, sway: effects.ambience ? p.sway : 0 })
-      }
+      near.push([Math.hypot(x - at.x, z - at.z), j * wide + i])
     }
+    // prima i riquadri vicini: coprono gli altri, che così costano meno
+    near.sort((a, b) => a[0] - b[0])
+    for (const [, i] of near) for (const [name, data, loose] of planted(g, i)) if (!(loose && cam.zoom < .55) && model(name)) append(into(plants, name), data)
 
     // --- edifici ---
     const wallish = (x: number, y: number) => { const k = g.occ.get(idx(x, y))?.kind; return inside(x, y) && (k === 'muro' || k === 'porta' || k === 'torre' || k === 'palizzata') }
     const duo = g.s.mode !== 'solo'
+    let sum = 0
     for (const b of g.s.buildings) {
-      if ((g.foes(viewer, b.owner) && unknown(b.x, b.y)) || !shown(b.x, b.y, 3)) continue
+      if (g.foes(viewer, b.owner) && unknown(b.x, b.y)) continue
+      const seen = shown(b.x, b.y, 3), low = b.kind === 'fossato' || b.kind === 'pece' || b.kind === 'trappola' || b.kind === 'campo'
+      if (!seen && (low || !shaded(b.x, b.y))) continue
       const n = BUILDINGS[b.kind].size, mx = b.x + (n - 1) / 2, mz = b.y + (n - 1) / 2, team = duo ? OWNER_COLOR[b.owner] : null, seed = seedOf(b)
       switch (b.kind) {
         case 'fossato': case 'ponte': {
@@ -335,6 +404,13 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       let name = buildingName(b, links, b.kind === 'scala' ? g.stairs.get(idx(b.x, b.y)) : undefined)
       if (b.hp < top * .55 && known.has(name + 'Rotto')) name += 'Rotto'
       else if (b.kind === 'porta' && ((b.ajar ?? 0) > g.s.time || g.s.units.some(u => Math.abs(u.x - b.x) < 1.7 && Math.abs(u.y - b.y) < 1.7 && !g.foes(u.owner, b.owner) && !g.wallAt(u.tile, u.owner)))) name += 'A'
+      if (shaded(b.x, b.y)) {
+        // cosa getta ombra: se cambia, la lastra si rifà al fotogramma dopo
+        for (let i = 0; i < name.length; i++) sum = (sum * 31 + name.charCodeAt(i)) | 0
+        sum = (sum * 31 + b.id) | 0
+        if (redo && model(name)) put(into(cast, name), b.x, y0(b.x, b.y), b.y, 0, 1, 0, 0, 1)
+      }
+      if (!seen) continue
       add(name, b.x, b.y)
       if (team && !['muro', 'porta', 'torre', 'scala', 'palizzata'].includes(b.kind) && b.owner !== viewer) mark(0, mx, mz, n / 2, n / 2, team, .28)
       const Y = y0(mx, mz)
@@ -355,6 +431,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       if (b.fire) for (let i = 0; i < n + 1; i++) fire(b.x + hash(b.id, i, 1) * (n - 1), Y + HEIGHT[b.kind] / LIFT * (.25 + hash(b.id, i, 3) * .4), b.y + hash(b.id, i, 2) * (n - 1), t, hash(b.id, i, 4))
       else if (b.hp < top * .4) fire(mx, Y + HEIGHT[b.kind] / LIFT * .5, mz, t, seed, .8)
     }
+    castKey = sum
+    if (redo) shade.key = keyNow()   // spostandosi cambia l'elenco: è già quello nuovo
     for (const r of state.ruins) {
       const mx = r.x + (r.n - 1) / 2, mz = r.y + (r.n - 1) / 2
       if (!shown(mx, mz)) continue
@@ -364,6 +442,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       for (let i = 0; i < 5 * r.n; i++) add('roccia' + i % 3, r.x - .4 + hash(i, r.x, 2) * (r.n - .2), r.y - .4 + hash(i, r.y, 3) * (r.n - .2), { scale: .16 + hash(i, r.x, 4) * .14, turn: i })
     }
     for (const r of g.s.rubble ?? []) { const x = r.i % MAP, y = (r.i / MAP) | 0; if (shown(x, y)) add('macerie' + Math.floor(hash(x, y, 31) * 3), x, y, { alpha: Math.max(0, Math.min(1, (r.t - g.s.time) / 6)) }) }
+    if (redo) for (const s of g.s.sites ?? []) if (shaded(s.x, s.y) && model(s.kind)) put(into(cast, s.kind), s.x, y0(s.x, s.y), s.y, 0, 1, 0, 0, 1)
     for (const s of g.s.sites ?? []) if (shown(s.x, s.y, 3)) {
       add(s.kind, s.x, s.y)
       flag(s.x + 1.35, y0(s.x + 1.35, s.y - .35) + 1.3, s.y - .35, s.owner >= 0 && !unseen(s.x, s.y) ? colorOf(s.owner) : '#b9b2a0', 1.3)
@@ -442,27 +521,40 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const toSun = [-.45, 1, -.62 * -1].map((v, _, a) => v / Math.hypot(a[0], a[1], a[2]))
     const sun = [2.5 * bright + .34 * dusk, 2.2 * bright + .42 * dusk, 1.78 * bright + .72 * dusk], sky = [.42 * bright + .07, .5 * bright + .1, .64 * bright + .2], earth = [.3 * bright + .03, .26 * bright + .035, .2 * bright + .06]
     const haze = g.s.desert ? [.78 * bright + .05, .68 * bright + .06, .52 * bright + .1] : [.6 * bright + .05, .67 * bright + .07, .74 * bright + .13]
-    // la mappa delle ombre copre quel che si vede, a scatti di un punto perché non tremi
-    const R = Math.min(48, reach), r = [toSun[2], 0, -toSun[0]].map((v, _, a) => v / Math.hypot(a[0], a[2])), f = toSun.map(v => -v)
+    const { R } = shade, r = [toSun[2], 0, -toSun[0]].map((v, _, a) => v / Math.hypot(a[0], a[2])), f = toSun.map(v => -v)
     const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]]
-    const step = R * 2 / SHADOW, snap = (a: number[]) => { const d = a[0] * at.fx + a[1] * at.fy + a[2] * at.fz; return Math.round(d / step) * step - d }
-    const sr = snap(r), su = snap(u), base = [0, 1, 2].map(i => [at.fx, at.fy, at.fz][i] + r[i] * sr + u[i] * su - f[i] * 40)
-    const light = multiply(new Float32Array([1 / R, 0, 0, 0, 0, 1 / R, 0, 0, 0, 0, -2 / 80, 0, 0, 0, -1, 1]) as M4, lookFrom(base, r, u, f))
+    const base = [shade.x, shade.y, shade.z].map((v, i) => v - f[i] * 60)
+    const light = multiply(new Float32Array([1 / R, 0, 0, 0, 0, 1 / R, 0, 0, 0, 0, -2 / 120, 0, 0, 0, -1, 1]) as M4, lookFrom(base, r, u, f))
+    const iW = post ? Math.max(1, Math.round(W * lens.detail)) : W, iH = post ? Math.max(1, Math.round(H * lens.detail)) : H
+
+    // tutto ciò che cambia parte in un solo invio
+    const ghostAt: [Model, number][] = []
+    for (const [name, x, z, ok] of hazy) { const m = model(name); if (m) { ghostAt.push([m, ok ? 1 : 0]); put(ghostly, x, y0(x, z), z, 0, 1, 0, 0, .62) } }
+    put(waters, at.fx, at.fz, -.12, reach * 3.4, -1, 0, 0, 0)
+    let total = 0
+    const all: Batch[] = [chunks, waters, marks, puffs, ghostly]
+    for (const map of [solid, plants, cast, troops]) for (const b of map.values()) if (b.n) all.push(b)
+    for (const b of all) { b.at = total * 4; total += b.n }
+    if (total > packed.length) packed = new Float32Array(Math.ceil(total * 1.4))
+    for (const b of all) packed.set(b.data.subarray(0, b.n), b.at / 4)
+    c.bindBuffer(c.ARRAY_BUFFER, stream); c.bufferData(c.ARRAY_BUFFER, packed.subarray(0, total), c.STREAM_DRAW)
+    const from = (vao: WebGLVertexArrayObject, sets: number, start: number) => {
+      c.bindVertexArray(vao); c.bindBuffer(c.ARRAY_BUFFER, stream)
+      for (let i = 0; i < sets; i++) c.vertexAttribPointer(5 + i, 4, c.FLOAT, false, sets * 16, start + i * 16)
+    }
 
     c.enable(c.DEPTH_TEST); c.disable(c.BLEND); c.depthMask(true)
     drawn.tris = drawn.calls = drawn.figures = drawn.models = 0
-    const send = (b: Batch) => { c.bindBuffer(c.ARRAY_BUFFER, stream); c.bufferData(c.ARRAY_BUFFER, b.data.subarray(0, b.n), c.STREAM_DRAW) }
     const unit = (i: number, kind: number, tex: WebGLTexture) => { c.activeTexture(c.TEXTURE0 + i); c.bindTexture(kind, tex) }
-    unit(0, c.TEXTURE_2D_ARRAY, sheets); unit(2, c.TEXTURE_2D, veil); unit(3, c.TEXTURE_2D, lamps); unit(4, c.TEXTURE_2D, heights); unit(5, c.TEXTURE_2D, kinds)
+    unit(0, c.TEXTURE_2D_ARRAY, sheets); unit(2, c.TEXTURE_2D, veil); unit(3, c.TEXTURE_2D, lamps); unit(4, c.TEXTURE_2D, heights); unit(5, c.TEXTURE_2D, kinds); unit(12, c.TEXTURE_2D, cover); unit(13, c.TEXTURE_2D, grain)
     const cut = lens.lowered ? .55 : 99, walls = (name: string) => /^(muro|porta|torre|palizzata)/.test(name)
-    const solids = (p: Program, shade: boolean) => {
-      for (const [name, b] of solid) {
+    const solids = (p: Program, shade: boolean, of = solid) => {
+      for (const [name, b] of of) {
         const m = models.get(name)
-        if (!m || !b.n || (shade && lens.spare && /^(pino|quercia|palma|cesp|canna)/.test(name))) continue
-        send(b)
+        if (!m || !b.n) continue
         c.uniform1f(p.u.scale, m.scale); c.uniform1f(p.u.cut, walls(name) ? cut : 99)
         if (!shade) c.uniform1f(p.u.wear, /^(pino|quercia|palma|cesp|canna|sass|rocc?ia|masso|cava|erba)/.test(name) ? 0 : name.startsWith('casa') ? 1 : .5)
-        c.bindVertexArray(m.vao)
+        from(m.vao, 2, b.at)
         c.drawElementsInstanced(c.TRIANGLES, m.count, m.type, 0, b.n / 8)
         drawn.calls++; if (!shade) { drawn.tris += m.tris * b.n / 8; drawn.models += b.n / 8 }
       }
@@ -471,29 +563,33 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       for (const [name, b] of troops) {
         const m = men.get(name)
         if (!m || !b.n) continue
-        send(b)
         unit(6, c.TEXTURE_2D, m.data); if (!shade) unit(7, c.TEXTURE_2D, m.skin)
         c.uniform1f(p.u.scale, m.scale); c.uniform1i(p.u.points, m.points)
-        c.bindVertexArray(m.vao)
+        from(m.vao, 3, b.at)
         const few = shade || at.px < 34
         c.drawElementsInstanced(c.TRIANGLES, few ? m.low : m.count, m.type, few ? m.lowAt : 0, b.n / 12)
         drawn.calls++; if (!shade) { drawn.tris += (few ? m.low / 3 : m.tris) * b.n / 12; drawn.figures += b.n / 12 }
       }
     }
-    // ombre
-    c.bindFramebuffer(c.FRAMEBUFFER, dim); c.viewport(0, 0, SHADOW, SHADOW); c.clear(c.DEPTH_BUFFER_BIT)
-    c.enable(c.POLYGON_OFFSET_FILL); c.polygonOffset(1.6, 3)
+    // ombre: quelle ferme solo quando serve, poi sopra chi si muove
     let p = P.modelShadow
-    c.useProgram(p.p); c.uniformMatrix4fv(p.u.sun, false, light); c.uniform1i(p.u.sheets, 0); c.uniform1f(p.u.time, t); c.uniform3fv(p.u.watch, toSun); c.uniform1f(p.u.lite, 2)
-    solids(p, true)
+    c.enable(c.POLYGON_OFFSET_FILL); c.polygonOffset(1.6, 3); c.viewport(0, 0, SHADOW, SHADOW)
+    if (shade.fresh) {
+      c.bindFramebuffer(c.FRAMEBUFFER, still); c.clear(c.DEPTH_BUFFER_BIT)
+      c.useProgram(p.p); c.uniformMatrix4fv(p.u.sun, false, light); c.uniform1i(p.u.sheets, 0); c.uniform1f(p.u.time, t); c.uniform3fv(p.u.watch, toSun); c.uniform3fv(p.u.eye, toSun); c.uniform2f(p.u.lite, 2, 1e6)
+      solids(p, true, cast)
+    }
+    c.bindFramebuffer(c.READ_FRAMEBUFFER, still); c.bindFramebuffer(c.DRAW_FRAMEBUFFER, dim)
+    c.blitFramebuffer(0, 0, SHADOW, SHADOW, 0, 0, SHADOW, SHADOW, c.DEPTH_BUFFER_BIT, c.NEAREST)
+    c.bindFramebuffer(c.FRAMEBUFFER, dim)
     p = P.figureShadow
     c.useProgram(p.p); c.uniformMatrix4fv(p.u.sun, false, light); c.uniform1i(p.u.poses, 6)
     crowd(p, true)
     c.disable(c.POLYGON_OFFSET_FILL)
 
-    const rich = !!post && !lens.spare && post.begin(W, H), blend = smooth && (rich || !fine)
+    const rich = !!post && post.begin(iW, iH, samples), blend = smooth && (rich || !fine)
     if (!rich) c.bindFramebuffer(c.FRAMEBUFFER, null)
-    c.viewport(0, 0, W, H)
+    c.viewport(0, 0, rich ? iW : W, rich ? iH : H)
     c.clearColor(haze[0], haze[1], haze[2], 1); c.clear(c.COLOR_BUFFER_BIT | c.DEPTH_BUFFER_BIT)
     unit(1, c.TEXTURE_2D, depth)
     const use = (q: Program) => {
@@ -502,7 +598,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       c.uniformMatrix4fv(n.vp, false, vp); c.uniformMatrix4fv(n.sun, false, light)
       c.uniform3f(n.eye, at.x, at.y, at.z); c.uniform3fv(n.toSun, toSun); c.uniform3fv(n.sunColour, sun); c.uniform3fv(n.skyColour, sky); c.uniform3fv(n.earthColour, earth); c.uniform3fv(n.haze, haze)
       c.uniform2f(n.far, at.dist + reach * .75, at.dist + reach * 1.5); c.uniform1f(n.side, size); c.uniform1f(n.time, t)
-      c.uniform1i(n.sheets, 0); c.uniform1i(n.shadows, 1); c.uniform1i(n.veil, 2); c.uniform1i(n.lamps, 3); c.uniform1i(n.heights, 4); c.uniform1i(n.kinds, 5); c.uniform1i(n.poses, 6); c.uniform1i(n.skin, 7)
+      c.uniform1i(n.sheets, 0); c.uniform1i(n.shadows, 1); c.uniform1i(n.veil, 2); c.uniform1i(n.lamps, 3); c.uniform1i(n.heights, 4); c.uniform1i(n.kinds, 5); c.uniform1i(n.poses, 6); c.uniform1i(n.skin, 7); c.uniform1i(n.cover, 12); c.uniform1i(n.grain, 13)
       return q
     }
     const snow = cold ? Math.min(1, frostOf(g, t)) : 0
@@ -512,43 +608,46 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       c.disable(c.DEPTH_TEST); c.depthMask(false); c.bindVertexArray(bare); c.drawArrays(c.TRIANGLES, 0, 3); c.enable(c.DEPTH_TEST); c.depthMask(true)
     }
     p = use(P.figure); crowd(p, false)
-    p = use(P.model); c.uniform1f(p.u.snow, snow * .8); c.uniform4f(p.u.paint, 0, 0, 0, 0)
-    c.uniform3f(p.u.watch, (at.x - at.fx) / at.dist, (at.y - at.fy) / at.dist, (at.z - at.fz) / at.dist)
-    c.uniform1f(p.u.lite, fine ? .5 : eye.pitch > 1 ? .5 : 2); c.uniform1f(p.u.mossy, g.s.desert ? 0 : 1); c.uniform1f(p.u.soft, blend ? .06 : .5)
-    // con l'antialias i bordi delle foglie sfumano
+    const dress = (q: Program) => {
+      use(q); c.uniform1f(q.u.snow, snow * .8); c.uniform4f(q.u.paint, 0, 0, 0, 0)
+      c.uniform3f(q.u.watch, (at.x - at.fx) / at.dist, (at.y - at.fy) / at.dist, (at.z - at.fz) / at.dist)
+      c.uniform2f(q.u.lite, fine ? .5 : eye.pitch > 1 ? .5 : 2, at.px * at.dist / 640); c.uniform1f(q.u.mossy, g.s.desert ? 0 : 1); c.uniform1f(q.u.soft, blend ? .06 : .5)
+      return q
+    }
+    // chiome e muri si coprono a vicenda molte volte: prima solo la profondità, poi la luce su quel che resta in vista
+    p = dress(P.leafDepth)
     if (blend) c.enable(c.SAMPLE_ALPHA_TO_COVERAGE)
-    solids(p, false); c.disable(c.SAMPLE_ALPHA_TO_COVERAGE)
+    c.colorMask(false, false, false, false); solids(p, false); solids(p, false, plants); c.colorMask(true, true, true, true); c.disable(c.SAMPLE_ALPHA_TO_COVERAGE)
+    c.depthFunc(c.EQUAL); c.depthMask(false)
+    p = dress(P.leaf); solids(p, false); solids(p, false, plants)
+    c.depthFunc(c.LESS); c.depthMask(true)
     p = use(P.ground); c.uniform1iv(p.u['soil[0]'], soil); c.uniform1f(p.u.desert, g.s.desert ? 1 : 0); c.uniform1f(p.u.snow, snow); c.uniform1f(p.u.wet, cold ? 0 : rain)
-    send(chunks); c.bindVertexArray(land.vao); c.drawElementsInstanced(c.TRIANGLES, land.count, c.UNSIGNED_SHORT, 0, chunks.n / 4)
+    from(land.vao, 1, chunks.at); c.drawElementsInstanced(c.TRIANGLES, land.count, c.UNSIGNED_SHORT, 0, chunks.n / 4)
     drawn.tris += land.count / 3 * chunks.n / 4
     c.enable(c.BLEND); c.blendFunc(c.SRC_ALPHA, c.ONE_MINUS_SRC_ALPHA)
     // laghi: un solo velo d'acqua sotto il livello del prato; i fossati hanno ciascuno il suo
-    put(waters, at.fx, at.fz, -.12, reach * 3.4, -1, 0, 0, 0)
-    use(P.water); send(waters); c.bindVertexArray(sheet.vao); c.drawElementsInstanced(c.TRIANGLES, sheet.count, c.UNSIGNED_SHORT, 0, waters.n / 8)
+    use(P.water); from(sheet.vao, 2, waters.at); c.drawElementsInstanced(c.TRIANGLES, sheet.count, c.UNSIGNED_SHORT, 0, waters.n / 8)
     c.depthMask(false)
-    if (marks.n) { use(P.mark); send(marks); c.bindVertexArray(patch.vao); c.drawElementsInstanced(c.TRIANGLES, patch.count, c.UNSIGNED_SHORT, 0, marks.n / 12) }
+    if (marks.n) { use(P.mark); from(patch.vao, 3, marks.at); c.drawElementsInstanced(c.TRIANGLES, patch.count, c.UNSIGNED_SHORT, 0, marks.n / 12) }
     c.depthMask(true)
     // le sagome da posare
-    if (hazy.length) {
-      p = use(P.model); c.uniform1f(p.u.snow, 0); c.uniform1f(p.u.cut, 99)
-      for (const [name, x, z, ok] of hazy) {
-        const m = model(name)
-        if (!m) continue
-        const b = batch(); put(b, x, y0(x, z), z, 0, 1, 0, 0, .62)
-        c.uniform4f(p.u.paint, ok ? .5 : .85, ok ? .8 : .22, ok ? .35 : .1, .3)
-        send(b); c.uniform1f(p.u.scale, m.scale); c.bindVertexArray(m.vao); c.drawElementsInstanced(c.TRIANGLES, m.count, m.type, 0, 1)
-      }
+    if (ghostAt.length) {
+      p = dress(P.model); c.uniform1f(p.u.snow, 0); c.uniform1f(p.u.cut, 99)
+      ghostAt.forEach(([m, ok], i) => {
+        c.uniform4f(p.u.paint, ok ? .5 : .85, ok ? .8 : .22, ok ? .35 : .1, .3); c.uniform1f(p.u.scale, m.scale)
+        from(m.vao, 2, ghostly.at + i * 32); c.drawElementsInstanced(c.TRIANGLES, m.count, m.type, 0, 1)
+      })
     }
     if (puffs.n) {
       c.depthMask(false); c.blendFunc(c.ONE, c.ONE_MINUS_SRC_ALPHA)
       p = use(P.puff)
       const s = Math.sin(eye.yaw), k = Math.cos(eye.yaw), cp = Math.cos(eye.pitch), sp = Math.sin(eye.pitch)
       c.uniform3f(p.u.rightWay, k, 0, -s); c.uniform3f(p.u.upWay, -s * sp, cp, -k * sp)
-      send(puffs); c.bindVertexArray(puff.vao); c.drawElementsInstanced(c.TRIANGLES, puff.count, c.UNSIGNED_SHORT, 0, puffs.n / 12)
+      from(puff.vao, 3, puffs.at); c.drawElementsInstanced(c.TRIANGLES, puff.count, c.UNSIGNED_SHORT, 0, puffs.n / 12)
       c.depthMask(true)
     }
     c.bindVertexArray(null)
-    if (rich) post!.end(dusk, [at.dist + reach * .75, at.dist + reach * 1.5])
+    if (rich) post!.end(dusk, [at.dist + reach * .75, at.dist + reach * 1.5], !lens.spare, W, H)
   }
 
   // --- scritte e barre, sopra a tutto ---

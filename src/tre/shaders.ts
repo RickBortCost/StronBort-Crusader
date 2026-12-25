@@ -1,7 +1,7 @@
 /** I programmi della vista 3D. Le coordinate del mondo sono caselle: x e z sulla mappa, y in alto. */
 const COMMON = `
 uniform mat4 vp, sun; uniform vec3 eye, toSun, sunColour, skyColour, earthColour, haze; uniform vec2 far; uniform float side, time;
-uniform sampler2DShadow shadows; uniform sampler2D veil, lamps;
+uniform sampler2DShadow shadows; uniform sampler2D veil, lamps, cover, grain;
 `
 /** Luce: sole con ombre, cielo, lanterne, foschia lontana e nebbia di guerra. */
 const LIGHT = `
@@ -22,14 +22,19 @@ vec4 shade(vec3 albedo, vec3 n, float sky, float metal, float gloss, float alpha
   float s = lit() * (1. - .34 * smoothstep(.52, .74, noise(q) * .68 + noise(q * 2.9 + 11.) * .32)), l = max(0., dot(n, toSun));
   vec2 m = (vAt.xz + .5) / side;
   vec3 lamp = texture(lamps, m).rgb * 2.2 * (.45 + .55 * max(0., 1. - vAt.y * .5));
-  vec3 ambient = mix(earthColour, skyColour, n.y * .5 + .5) * sky;
+  // quanto cielo si vede da qui: sotto le chiome è buio, in cima e ai margini no
+  vec2 k = texture(cover, m).rg; float under = k.x * (1. - smoothstep(.05, 1.5, vAt.y - k.y));
+  vec3 ambient = mix(earthColour, skyColour, n.y * .5 + .5) * sky * (1. - .6 * under);
+  // la foglia lascia passare il sole: controluce si accende
+  float through = 0.; if (gloss < 0.) { through = .1 + .7 * pow(max(0., dot(-look, toSun)), 4.); l = l * .85 + .1; }
   vec3 h = normalize(look + toSun);
   float shine = pow(max(0., dot(n, h)), mix(12., 90., max(0., gloss))) * max(0., mix(.05, 1.6, gloss)) * (l > 0. ? 1. : 0.);
   vec3 c = albedo * (sunColour * l * s * mix(.55, 1., sky) + ambient + lamp * sky);
+  c += albedo * vec3(1.15, 1.2, .45) * sunColour * through * s;
   c += sunColour * shine * s * mix(vec3(1), albedo * 2.2, metal) * sky + metal * skyColour * albedo * .5 * sky;
   float d = smoothstep(far.x, far.y, length(eye.xz - vAt.xz));
   c = tone(c);
-  c = mix(c, haze, d);
+  c = mix(c, haze + sunColour * .035 * pow(max(0., dot(-look, toSun)), 3.), d);   // l'aria si schiarisce verso il sole
   float hidden = (m.x < 0. || m.y < 0. || m.x > 1. || m.y > 1.) ? 0. : texture(veil, m).a;
   c *= 1. - hidden;
   return vec4(c, alpha);
@@ -37,7 +42,8 @@ vec4 shade(vec3 albedo, vec3 n, float sky, float metal, float gloss, float alpha
 `
 const NOISE = `
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + 1.), f.x), f.y); }
+// i valori ai nodi stanno in una lastra: una lettura al posto di quattro calcoli
+float noise(vec2 p) { vec2 i = floor(p), f = fract(p); return textureLod(grain, (i + f * f * (3. - 2. * f) + .5) / 256., 0.).r; }
 `
 
 // --- terreno ---
@@ -75,8 +81,8 @@ void main() {
   float n2 = noise(p * 1.7), dry = smoothstep(.5, .8, noise(p * .42 + 9.) + (n2 - .5) * .35);
   vec4 base = lay(desert > .5 ? 4 : 0, p);
   vec3 c = base.rgb; float rough = base.a;
-  if (desert > .5) c = mix(c, lay(0, p).rgb, smoothstep(.2, .7, k.a));
-  else c = mix(c, lay(1, p).rgb, dry * .85);
+  if (desert > .5) { if (k.a > .2) c = mix(c, lay(0, p).rgb, smoothstep(.2, .7, k.a)); }
+  else if (dry > .01) c = mix(c, lay(1, p).rgb, dry * .85);
   float forest = smoothstep(.1, .8, k.r) * (desert > .5 ? .35 : .9);
   if (forest > .01) c = mix(c, lay(2, p).rgb, forest);
   float steep = 1. - normalize(vN).y;
@@ -85,7 +91,7 @@ void main() {
   rock = max(max(rock, shore * .8), smoothstep(-.03, -.16, vAt.y));
   if (rock > .01) { vec4 r = lay(3, p); c = mix(c, r.rgb, rock); rough = mix(rough, r.a, rock); }
   c *= 1. - .55 * smoothstep(-.02, -.12, vAt.y);
-  c = mix(c, vec3(.62, .67, .74) * (.8 + .4 * noise(p * 6.)), snow * smoothstep(.62, .95, noise(p * .8) * .5 + noise(p * 3.1) * .22 + normalize(vN).y * .45 + (.4 - rough) * .5) * .9 * step(-.02, vAt.y));
+  if (snow > 0.) c = mix(c, vec3(.62, .67, .74) * (.8 + .4 * noise(p * 6.)), snow * smoothstep(.62, .95, noise(p * .8) * .5 + noise(p * 3.1) * .22 + normalize(vN).y * .45 + (.4 - rough) * .5) * .9 * step(-.02, vAt.y));
   c *= 1. - wet * .3;
   vec3 g = vec3(dFdx(rough), dFdy(rough), 0.), n = normalize(vN);
   vec3 dx = dFdx(vAt), dy = dFdy(vAt), r1 = cross(dy, n), r2 = cross(n, dx); float det = dot(dx, r1);
@@ -130,7 +136,7 @@ void main() {
 const STATIC_IN = `
 layout(location=0) in vec3 pos; layout(location=1) in uint sheet; layout(location=2) in vec4 side4; layout(location=3) in vec2 uv; layout(location=4) in vec4 tint;
 layout(location=5) in vec4 where; layout(location=6) in vec4 more;    // x y z verso | ampiezza, quanto è crollato, quanto si piega al vento, trasparenza
-uniform float scale, lite; uniform vec3 watch;
+uniform float scale; uniform vec2 lite; uniform vec3 watch;
 vec3 stand(out vec3 n) {
   float s = sin(where.w), c = cos(where.w); vec3 normal = side4.xyz / 127.;
   vec3 p = pos * scale * more.x;
@@ -138,10 +144,14 @@ vec3 stand(out vec3 n) {
   p.xy += more.z * p.z * p.z * vec2(sin(time * 1.3 + where.x * .7 + where.z * .4), cos(time * 1.1 + where.x)) * .02;
   n = vec3(normal.x * c + normal.y * s, normal.z, normal.x * s - normal.y * c);
   // le fette di una pianta viste di taglio non servono: si buttano prima di disegnarle
-  if (side4.w > .5) { vec3 d = side4.w < 1.5 ? vec3(c, 0, s) : side4.w < 2.5 ? vec3(s, 0, -c) : vec3(0, 1, 0); if (abs(dot(d, watch)) < (side4.w > 2.5 ? lite : .36)) p = vec3(0); }
+  if (side4.w > .5) { vec3 d = side4.w < 1.5 ? vec3(c, 0, s) : side4.w < 2.5 ? vec3(s, 0, -c) : vec3(0, 1, 0); 
+    // da lontano ne bastano metà: quelle più di fronte
+    float away = smoothstep(16., 34., distance(where.xyz, eye) / lite.y);
+    if (abs(dot(d, watch)) < (side4.w > 2.5 ? mix(lite.x, 2., away * (1. - step(.8, watch.y))) : mix(.36, .7, away))) p = vec3(0); }
   return where.xyz + vec3(p.x * c + p.y * s, p.z, p.x * s - p.y * c);
 }`
 export const STATIC_V = `${COMMON}${STATIC_IN}
+invariant gl_Position;
 out vec3 vAt; out vec4 vSun; out vec3 vN; out vec2 vUv; out vec4 vTint; flat out int vSheet; flat out float vContrast; flat out float vAlpha; out float vHigh; flat out vec4 vLuck; uniform vec4 paint;
 void main() {
   vec3 n; vAt = stand(n); vN = n; vUv = uv / 4096.; vTint = vec4(tint.rgb * tint.rgb, tint.a);
@@ -150,18 +160,30 @@ void main() {
   if ((sheet & 128u) != 0u) vContrast -= 10.;   // metallo
   vSun = sun * vec4(vAt + n * .02, 1); gl_Position = vp * vec4(vAt, 1);
 }`
-export const STATIC_F = `${COMMON}${NOISE}
+/** Quanto è piena la foglia in questo punto. Da lontano la media delle lastre la dirada: si compensa. */
+const LEAFY = `
+float leafy(float a, vec2 uv, highp sampler2DArray s) { vec2 d = fwidth(uv) * float(textureSize(s, 0).x); a *= 1. + .16 * max(0., log2(max(d.x, d.y))); return clamp((a - .5) / max(fwidth(a), .001) + .5, 0., 1.); }
+`
+/** Passata di sola profondità: decide che cosa si vede, così la luce si calcola una volta per punto. */
+export const LEAF_DEPTH_F = `in vec2 vUv; flat in int vSheet; flat in float vContrast, vAlpha; in float vHigh; uniform sampler2DArray sheets; uniform float soft, cut; out vec4 colour;${LEAFY}
+float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+void main() { float seen = 1.; if (vHigh > cut || (vAlpha < 1. && hash(floor(gl_FragCoord.xy)) > vAlpha)) discard; if (vContrast < 0. && vContrast > -5.) { seen = leafy(texture(sheets, vec3(vUv.x, 1. - vUv.y, vSheet)).a, vUv, sheets); if (seen < soft) discard; } colour = vec4(0, 0, 0, seen); }`
+export const STATIC_F = `${COMMON}${NOISE}${LEAFY}
 in vec3 vN; in vec2 vUv; in vec4 vTint; flat in int vSheet; flat in float vContrast; flat in float vAlpha; in float vHigh; flat in vec4 vLuck;
 uniform sampler2DArray sheets; uniform float snow, soft, cut, wear, mossy; uniform vec4 paint;
 ${LIGHT}
 void main() {
   float contrast = vContrast; bool metal = contrast < -5.; if (metal) contrast += 10.;
+#ifndef READY
   if (vAlpha < 1. && paint.a == 0. && hash(floor(gl_FragCoord.xy)) > vAlpha) discard;
   if (vHigh > cut) discard;
+#endif
   vec4 t = texture(sheets, vec3(contrast < 0. && !metal ? vec2(vUv.x, 1. - vUv.y) : vUv, vSheet));
   vec3 n = normalize(vN), c; float seen = 1.; bool leaf = contrast < 0. && !metal; if (!leaf && !gl_FrontFacing) n = -n;
   if (contrast < 0. && !metal) {
-    seen = clamp((t.a - .5) / max(fwidth(t.a), .001) + .5, 0., 1.); if (seen < soft) discard;
+#ifndef READY
+    seen = leafy(t.a, vUv, sheets); if (seen < soft) discard;
+#endif
     c = t.rgb * vTint.rgb * 1.15; n = normalize(n + vec3(0, .3, 0));
   } else {
     float k = t.r / .214;                              // la lastra è grigia, con media un mezzo
@@ -178,18 +200,22 @@ void main() {
         vec3 paintwork = vLuck.x < .25 ? vec3(1.06, .86, .56) : vLuck.x < .45 ? vec3(1.04, .74, .62) : vLuck.x < .7 ? vec3(1.04, .98, .86) : vec3(.86, .88, .86);
         c *= mix(vec3(1), paintwork, plaster * .8) * mix(vec3(1), mix(vec3(.72, .74, .78), vec3(1.14, .98, .86), vLuck.y), red);
       } else c *= .92 + .16 * vLuck.z;
+      if (wall > .01) {
       float across = dot(vAt.xz, vec2(m.z, -m.x));   // colature di pioggia e muschio dove il muro resta umido
       float streak = noise(vec2(across * 8., vAt.y * .8 + vLuck.w * 9.)) * noise(vec2(across * 21., vAt.y * 1.7));
       c *= 1. - wall * .5 * smoothstep(.26, .55, streak);
+      }
+      if (mossy > 0. && (vHigh < .75 || m.y > .6)) {
       float damp = smoothstep(.5, .78, noise(vAt.xz * 1.9 + vAt.y * 1.3) * .7 + .3 * noise(vAt.xz * 11. + vAt.y * 9.)) * (wall * smoothstep(.75, .0, vHigh) * step(dot(m, toSun), .45) + .3 * smoothstep(.6, .9, m.y));
-      c = mix(c, vec3(.075, .1, .032) * (.6 + k * .4), damp * .7 * (1. - snow) * mossy);
+      c = mix(c, vec3(.075, .1, .032) * (.6 + k * .4), damp * .7 * (1. - snow));
+      }
     }
   }
   c = mix(c, vec3(.66, .71, .78), snow * smoothstep(.45, .8, n.y) * .85);
   c = mix(c, paint.rgb, paint.a);
   colour = shade(c, n, max(vTint.a, .2), metal ? .8 : 0., metal ? .55 : leaf ? -1. : .06, seen * (paint.a > 0. ? vAlpha : 1.));
 }`
-export const STATIC_SHADOW_V = `uniform mat4 sun; uniform float time;${STATIC_IN}
+export const STATIC_SHADOW_V = `uniform mat4 sun; uniform float time; uniform vec3 eye;${STATIC_IN}
 out vec2 vUv; flat out int vSheet; flat out float vCut; out float vHigh;
 void main() { vec3 n; vec3 p = stand(n); vUv = uv / 4096.; vSheet = int(sheet & 63u); vCut = sheet >= 32768u ? 1. : 0.; vHigh = pos.z * scale; if (more.w < .7) p.y -= 100.; gl_Position = sun * vec4(p, 1); }`
 export const STATIC_SHADOW_F = `in vec2 vUv; flat in int vSheet; flat in float vCut; in float vHigh; uniform sampler2DArray sheets; uniform float cut;
@@ -317,6 +343,13 @@ void main() {
   }
   colour = vec4(clamp(1. - sum * .055, 0., 1.));
 }`
+/** Toglie la grana alle ombre di contatto senza passare i bordi. */
+export const SOFT_F = `${DEEP}in vec2 vP; out vec4 colour; uniform sampler2D shade;
+void main() {
+  vec2 q = vP * .5 + .5, h = 1. / vec2(textureSize(shade, 0)); float z = away(q), sum = 0., all = 0.;
+  for (int i = 0; i < 16; i++) { vec2 k = q + (vec2(i & 3, i >> 2) - 1.5) * h; float w = 1. / (.02 + abs(away(k) - z) / z * 8.); sum += texture(shade, k).r * w; all += w; }
+  colour = vec4(sum / all);
+}`
 export const GLOW_F = `in vec2 vP; out vec4 colour; uniform sampler2D image; uniform vec2 way; uniform float least;
 void main() {
   vec2 q = vP * .5 + .5; vec3 c = vec3(0);
@@ -324,16 +357,27 @@ void main() {
   else for (int i = -6; i <= 6; i++) c += texture(image, q + way * float(i) * 1.5).rgb * exp(-float(i * i) * .075) * .155;
   colour = vec4(c, 1);
 }`
-export const LAST_F = `${DEEP}in vec2 vP; out vec4 colour; uniform sampler2D image, shade, glow; uniform float dusk; uniform vec2 far;
+export const LAST_F = `${DEEP}in vec2 vP; out vec4 colour; uniform sampler2D image, shade, glow; uniform float dusk, rich, crisp, enlarged; uniform vec2 far;
+/** Ingrandimento bicubico (Catmull-Rom) in cinque letture: niente gradini quando si disegna in piccolo. */
+vec3 smoothly(vec2 q) {
+  vec2 n = vec2(textureSize(image, 0)), p = q * n, o = floor(p - .5) + .5, f = p - o;
+  vec2 a = f * (-.5 + f * (1. - .5 * f)), b = 1. + f * f * (-2.5 + 1.5 * f), c = f * (.5 + f * (2. - 1.5 * f)), d = f * f * (-.5 + .5 * f), m = b + c;
+  vec2 A = (o - 1.) / n, M = (o + c / m) / n, D = (o + 2.) / n;
+  vec4 s = vec4(texture(image, M).rgb, 1) * m.x * m.y + vec4(texture(image, vec2(M.x, A.y)).rgb, 1) * m.x * a.y + vec4(texture(image, vec2(A.x, M.y)).rgb, 1) * a.x * m.y
+    + vec4(texture(image, vec2(D.x, M.y)).rgb, 1) * d.x * m.y + vec4(texture(image, vec2(M.x, D.y)).rgb, 1) * m.x * d.y;
+  return clamp(s.rgb / s.a, 0., 1.);
+}
 void main() {
   vec2 q = vP * .5 + .5, e = 1. / vec2(textureSize(image, 0)), h = 1. / vec2(textureSize(shade, 0));
-  vec3 c = texture(image, q).rgb;
+  vec3 c = enlarged > 0. ? smoothly(q) : texture(image, q).rgb;
   vec3 near = (texture(image, q + vec2(e.x, 0)).rgb + texture(image, q - vec2(e.x, 0)).rgb + texture(image, q + vec2(0, e.y)).rgb + texture(image, q - vec2(0, e.y)).rgb) * .25;
-  c = clamp(c + (c - near) * .22, 0., 1.);
+  // nitidezza, mai molto oltre i punti vicini
+  c = clamp(c + (c - near) * crisp, min(c, near) * .82, max(c, near) * 1.16 + .02);
   float z = away(q), sum = 0., all = 0.;
-  for (int i = 0; i < 16; i++) { vec2 k = q + (vec2(i & 3, i >> 2) - 1.5) * h; float w = 1. / (.02 + abs(away(k) - z) / z * 8.); sum += texture(shade, k).r * w; all += w; }
+  if (rich > 0.) for (int i = 0; i < 4; i++) { vec2 k = q + (vec2(i & 1, i >> 1) - .5) * h; float w = 1. / (.02 + abs(away(k) - z) / z * 8.); sum += texture(shade, k).r * w; all += w; }
+  else sum = all = 1.;
   c *= mix(vec3(.12, .13, .2), vec3(1), mix(1., sum / all, 1. - smoothstep(far.x, far.y, z)));
-  c += texture(glow, q).rgb * (.16 + .5 * dusk) * (1. - c);
+  if (rich > 0.) c += texture(glow, q).rgb * (.16 + .5 * dusk) * (1. - c);
   float l = dot(c, vec3(.3, .59, .11));
   c = mix(vec3(l), c, 1.08);
   c *= mix(vec3(.965, .985, 1.05), vec3(1.035, 1.005, .95), smoothstep(.1, .75, l));   // ombre fredde, luci calde

@@ -220,6 +220,7 @@ async function main() {
         await popup.getByRole('button', { name: /^Beccatelli a tutte/ }).click()
         await popup.getByText(/· beccatelli/).waitFor()
         await popup.getByRole('button', { name: 'Chiudi' }).click()
+        await popup.waitFor({ state: 'hidden' })   // sparisce al fotogramma dopo: prima coprirebbe il fossato
         await shot('beccatelli')
         await page.mouse.click(...await spot(4, 7))
         await popup.getByRole('button', { name: /^Rompi il ghiaccio/ }).click()

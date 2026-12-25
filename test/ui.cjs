@@ -211,6 +211,40 @@ async function main() {
         await shot('ghiaccio')
         return page
       },
+      'scale: senza non si sale, dal riquadro del muro la si posa e il soldato arriva in cima': async () => {
+        const s = JSON.parse(state), keep = s.buildings[0]
+        s.buildings = [keep]; s.rules = { ...s.rules, tactics: false, world: false }
+        let id = s.nextId
+        for (let i = -5; i <= 5; i++) s.buildings.push({ id: id++, kind: 'muro', x: keep.x + i, y: keep.y + 7, hp: 300, active: true, owner: 0 })
+        const tile = (keep.y + 5) * 128 + keep.x + 3
+        s.units = s.units.slice(0, 1)
+        Object.assign(s.units[0], { kind: 'arciere', x: keep.x + 3, y: keep.y + 5, tile, post: tile, goal: null })
+        s.nextId = id
+        const page = await open({}, JSON.stringify(s))
+        await press(page, /^Continua/)
+        const spot = (x, y, up = 0) => page.evaluate(([x, y, up]) => { const z = 1.2; return [innerWidth / 2 + (x - y) * 32 * z, innerHeight / 2 + ((x + y - 2) * 16 - up) * z] }, [x, y, up])
+        await page.waitForTimeout(800)
+        const onWall = async () => { const s = await read(page), u = s.units[0]; return s.buildings.some(b => b.kind === 'muro' && b.x === u.x && b.y === u.y) }
+        await page.mouse.click(...await spot(3, 5, 14))
+        await page.mouse.click(...await spot(-2, 7, 25), { button: 'right' })
+        await page.getByText(/Per salire serve una scala/).waitFor()
+        await page.waitForTimeout(3000)
+        assert.equal(await onWall(), false, 'salito senza scala')
+        await page.keyboard.press('Escape')
+        await page.mouse.click(...await spot(1, 7, 20))
+        const popup = page.locator('#popup')
+        await popup.getByRole('button', { name: /^Scala/ }).click()
+        await popup.getByText(/farli salire dalle scale/).waitFor()
+        assert.equal((await read(page)).buildings.filter(b => b.kind === 'scala').length, 1)
+        await popup.getByRole('button', { name: 'Chiudi' }).click()
+        const u = (await read(page)).units[0]
+        await page.mouse.click(...await spot(u.x - keep.x, u.y - keep.y, 14))
+        await page.mouse.click(...await spot(-2, 7, 25), { button: 'right' })
+        for (let i = 0; i < 40 && !await onWall(); i++) await page.waitForTimeout(400)
+        assert.equal(await onWall(), true, 'non è salito')
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/scale.png` })
+        return page
+      },
       'un danno fa scattare l’allarme': async () => {
         const s = JSON.parse(state)
         s.buildings.find(b => b.kind === 'caserma').fire = 12
@@ -229,7 +263,7 @@ async function main() {
         await page.keyboard.down('d'); await page.waitForTimeout(900); await page.keyboard.up('d')
         await page.locator('#tabs button.hint').filter({ hasText: 'Industria' }).click()
         await page.locator('#cat-industria button.hint').filter({ hasText: 'Boscaiolo' }).waitFor()
-        assert.match(await page.locator('#tutorialtext').innerText(), /^2\/14/)
+        assert.match(await page.locator('#tutorialtext').innerText(), /^2\/15/)
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-guida.png` })
         return page
       },

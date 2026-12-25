@@ -7,7 +7,7 @@ export const PRICES: Partial<Record<Res, [buy: number, sell: number]>> = {
   ferro: [35, 17], archi: [50, 25], lance: [40, 20], spade: [90, 45],
 }
 export type Cost = Partial<Record<Res, number>>
-export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'fossato' | 'ponte' | 'officina' | 'campo'
+export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'scala' | 'fossato' | 'ponte' | 'officina' | 'campo'
   | 'taverna' | 'cappella' | 'giardino' | 'gogna' | 'pece' | 'prigione' | 'granaio'
   | 'fattoria' | 'mulino' | 'forno' | 'miniera' | 'arcaio' | 'lanciaio' | 'fabbro' | 'mercato'
   | 'palizzata' | 'pali' | 'trappola' | 'braciere' | 'stendardo' | 'tenda'
@@ -52,6 +52,7 @@ export const BUILDINGS: Record<BKind, BDef> = {
   fabbro: { name: 'Fabbro', size: 2, hp: 200, cost: { legno: 25, pietra: 15 }, workers: 2, produces: 'spade', rate: 0.07, needs: { res: 'ferro', per: 3 } },
   mercato: { name: 'Mercato', size: 2, hp: 150, cost: { legno: 30 }, workers: 1 },
   torre: { name: 'Torre', size: 2, hp: 700, cost: { pietra: 25, legno: 10 } },
+  scala: { name: 'Scala', size: 1, hp: 200, cost: { pietra: 6 } },
   fossato: { name: 'Fossato', size: 1, hp: 250, cost: { legno: 4 } },
   ponte: { name: 'Ponte levatoio', size: 1, hp: 300, cost: { legno: 12, pietra: 4 } },
   palizzata: { name: 'Palizzata', size: 1, hp: 130, cost: { legno: 4 } },
@@ -118,7 +119,7 @@ export const GEAR = { ember: 4.5, burn: .14, scorch: 2, shield: 1.9, cover: .35,
 /** Mina: distanza dello scavo, secondi, raggio del crollo e della contromina. */
 /** Con nemici entro queste caselle non si alzano mura. */
 export const PRESSED = 7
-export const STONY: BKind[] = ['muro', 'porta', 'torre', 'palizzata']
+export const STONY: BKind[] = ['muro', 'porta', 'torre', 'palizzata', 'scala']
 /** Stanchezza di guerra: da quando, in quanto tempo, fino a quale parte della crescita normale. */
 export const WEARY = { from: 900, fade: 900, floor: .12, /** A guerra lunga le pietre cedono prima e i merli riparano meno. */ stone: 1.5, cover: .45 }
 export const MINE = { from: 7, time: 30, blast: 1.6, counter: 6, hurt: 45 }

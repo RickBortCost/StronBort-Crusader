@@ -11,6 +11,7 @@ import { HILL, MUD } from './climate'
 import { darkness, lights, night, precipitation, storm, torch, torchOn } from './weather'
 import { play } from './audio'
 import { unknown, unseen } from './fog'
+import { ahead, GATE_TOP, glide, placeOf, TOWER_TOP, WALL_TOP } from './smooth'
 
 import { shape } from './land'
 export { toWorld }
@@ -36,7 +37,7 @@ export const HEIGHT: Record<BKind, number> = {
   campo: 6, taverna: 64, cappella: 92, giardino: 16, gogna: 40, pece: 4,
   fattoria: 40, mulino: 100, forno: 56, miniera: 48, arcaio: 56, lanciaio: 56, fabbro: 60, mercato: 46,
   rocca: 112, casa: 64, boscaiolo: 48, cava: 46, orto: 16, caserma: 82, officina: 64, muro: 54, porta: 72, torre: 100, fossato: 2, ponte: 6, prigione: 56, granaio: 66,
-  palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50,
+  scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50,
 }
 const UNIT_SCALE = 1.35
 /** I minatori nemici hanno l'aspetto dei genieri. */
@@ -44,24 +45,23 @@ const look = (k: string) => k === 'minatore' ? 'geniere' : k === 'esploratore' ?
 const CITIZEN_SCALE = 1.1
 /** Quanti effetti disegnare: lo decide la qualità grafica e il tipo di dispositivo. */
 export const effects = { citizens: true, ambience: true, weather: true }
-const TOWER_TOP = 83
-/** Altezza dei piedi di chi sta sulle mura. */
-const WALL_TOP = 47
-const GATE_TOP = 64
 
-/** Direzione 0..7 nel piano di gioco: 0 = +x, 2 = +y. */
-const direction = (dx: number, dy: number) => (Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8
+const EIGHTH = Math.PI / 4
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
 /** Parapetto liscio, merli, beccatelli. */
 const GRADES = ['', 'm', 'b']
-function buildingName(b: Building, links: boolean[]) {
+function buildingName(b: Building, links: boolean[], way?: { dx: number; dy: number; tower: boolean }) {
   const grade = GRADES[b.up ?? 0]
   if (b.kind === 'muro') return 'muro' + links.reduce((m, on, i) => m | (on ? 1 << i : 0), 0) + grade
   if (b.kind === 'porta') return 'porta' + (links[0] || links[2] || !(links[1] || links[3]) ? 0 : 1) + grade
   if (b.kind === 'torre') return 'torre' + grade
   if (b.kind === 'palizzata') return 'palizzata' + links.reduce((m, on, i) => m | (on ? 1 << i : 0), 0)
+  if (b.kind === 'scala') return stairName(way)
   return b.kind
 }
+/** Verso quale lato sale, e se porta a una torre. */
+const stairName = (way?: { dx: number; dy: number; tower: boolean } | null) => way ? `scala${way.dx > 0 ? 0 : way.dx < 0 ? 1 : way.dy > 0 ? 2 : 3}${way.tower ? 't' : ''}` : 'scala2'
 
 /** Parti animate di un edificio. */
 function decorate(c: C, b: Building, t: number, duo: boolean) {
@@ -95,7 +95,7 @@ function decorate(c: C, b: Building, t: number, duo: boolean) {
 }
 
 // --- effetti visivi, dedotti dai cambiamenti di stato ---
-interface Track { kind: UKind; x: number; y: number; walk: number; dir: number; idle: number; hp: number; /** Da quanto accusa un colpo. */ hurt: number }
+interface Track { kind: UKind; x: number; y: number; walk: number; dir: number; /** Verso dove è girato e dove vorrebbe esserlo, in radianti. */ face: number; want: number; idle: number; hp: number; /** Da quanto accusa un colpo. */ hurt: number }
 interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; color: string }
 interface Corpse { kind: string; x: number; y: number; age: number; /** Come cade: in avanti, sulla schiena, sul fianco. */ way: number }
 /** Per quanto i caduti restano a terra. */
@@ -130,19 +130,23 @@ function update(g: Game, dt: number) {
   const alive = new Set<number>()
   for (const u of g.s.units) {
     alive.add(u.id)
-    const p = tracks.get(u.id) ?? { kind: u.kind, x: u.x, y: u.y, walk: 0, dir: 1, idle: 0, hp: u.hp, hurt: 0 }
+    const at = placeOf(g, u)
+    const p = tracks.get(u.id) ?? { kind: u.kind, x: at.x, y: at.y, walk: 0, dir: 1, face: EIGHTH, want: EIGHTH, idle: 0, hp: u.hp, hurt: 0 }
     p.hurt = Math.max(0, p.hurt - dt)
     // un colpo serio lo fa vacillare
     if (p.hp - u.hp > 3 && !UNITS[u.kind].machine) { p.hurt = .24; if (!unseen(u.x, u.y)) burst(u.x, u.y, 3, .5, 26, '#7c1a14') }
     p.hp = u.hp
-    const dx = u.x - p.x, dy = u.y - p.y, moved = Math.hypot(dx, dy)
-    if (moved > 1e-4) {
+    const dx = at.x - p.x, dy = at.y - p.y, moved = Math.hypot(dx, dy)
+    if (moved > dt * .15) {
       p.walk += moved * 9
-      p.dir = direction(dx, dy)
+      p.want = Math.atan2(dy, dx)
       p.idle = 0
-    // da remoto le posizioni arrivano a scatti: si aspetta un attimo prima di fermarsi
-    } else if ((p.idle += dt) > .15) p.walk = 0
-    p.x = u.x; p.y = u.y
+    } else if ((p.idle += dt) > .1) p.walk = 0
+    // ci si gira passando per le direzioni di mezzo, e non si sfarfalla tra due vicine
+    const turn = wrap(p.want - p.face), most = dt * (UNITS[u.kind].machine ? 5 : 11)
+    p.face = wrap(p.face + Math.max(-most, Math.min(most, turn)))
+    if (Math.abs(wrap(p.face - p.dir * EIGHTH)) > EIGHTH * .62) p.dir = (Math.round(p.face / EIGHTH) + 8) % 8
+    p.x = at.x; p.y = at.y
     tracks.set(u.id, p)
   }
   for (const [id, p] of tracks) {
@@ -180,7 +184,7 @@ function update(g: Game, dt: number) {
     burst(cx, cy, 14 * n, 1.6, HEIGHT[b.kind], '#8d877b')
     burst(cx, cy, 10 * n, 1, 10, '#c2ab80')
     if (!unseen(cx, cy)) play('crumble')
-    if (!isFlat(b.kind)) ruins.push({ x: b.x, y: b.y, n, age: 0, name: b.kind === 'muro' ? 'muro0' : b.kind === 'palizzata' ? 'palizzata5' : b.kind === 'porta' ? 'porta0' : b.kind })
+    if (!isFlat(b.kind)) ruins.push({ x: b.x, y: b.y, n, age: 0, name: b.kind === 'scala' ? 'scala2' : b.kind === 'muro' ? 'muro0' : b.kind === 'palizzata' ? 'palizzata5' : b.kind === 'porta' ? 'porta0' : b.kind })
   }
   for (const r of ruins) r.age += dt
   ruins = ruins.filter(r => r.age < 1.2 || !g.occ.has(idx(Math.floor(r.x), Math.floor(r.y)))).slice(-60)
@@ -207,9 +211,7 @@ function liftAt(g: Game, x: number, y: number) {
 
 /** Dove appare l'unità (piedi). */
 export function unitSpot(g: Game, u: Unit): { x: number; y: number; lift: number } {
-  const lift = UNITS[u.kind].machine || UNITS[u.kind].mounted || !g.wallAt(idx(Math.round(u.x), Math.round(u.y)), u.owner)
-    ? 0 : liftAt(g, u.x, u.y)
-  const [x, y] = toWorld(u.x, u.y)
+  const p = placeOf(g, u), lift = p.lift, [x, y] = toWorld(p.x, p.y)
   return { x, y: y - lift, lift }
 }
 
@@ -308,23 +310,24 @@ function unit(c: C, g: Game, u: Unit, t: number, selected: boolean, mine: boolea
   }
   // girato verso il bersaglio quando colpisce
   const swing = d.cooldown - u.cd
-  let dir = p?.dir ?? 1
+  const dir = p?.dir ?? 1
   let engaged = u.goal !== null && !!g.occ.get(u.goal) && g.hostile(u.owner, g.occ.get(u.goal)!.owner)
   if (u.cd > 0 && !(p && p.walk > 0)) {
     let best = d.range + 2
     for (const o of g.s.units) {
       const dist = Math.hypot(o.x - u.x, o.y - u.y)
-      if (g.hostile(u.owner, o.owner) && dist < best) { best = dist; engaged = true; dir = direction(o.x - u.x, o.y - u.y) }
+      if (g.hostile(u.owner, o.owner) && dist < best) { best = dist; engaged = true; if (p) p.want = Math.atan2(o.y - u.y, o.x - u.x) }
     }
-    if (p) p.dir = dir
   }
   const walking = !!p && p.walk > 0
   let frame: string
   if (d.machine) frame = u.cd > 0 && swing < .7 && u.kind !== 'torreassedio' && d.dmg ? (swing < .12 ? 'a0' : 'a1') : 'w' + (walking ? Math.floor(p.walk) % 3 : 0)
-  // il colpo arriva in a2; prima si carica (a0, a1), poi si recupera (a3)
-  else if (u.cd > 0 && swing < .42) frame = swing < .2 ? 'a2' : 'a3'
-  else if (u.cd > 0 && u.cd < .36 && engaged && !walking) frame = u.cd > .17 ? 'a0' : 'a1'
-  else frame = walking ? 'w' + Math.floor(p.walk * 1.2) % 8 : 'i'
+  // il colpo arriva in a2; prima si carica, poi si recupera. Le pose dalla quarta in poi stanno in mezzo alle altre
+  else if (u.cd > 0 && swing < .44) frame = ['a2', 'a6', 'a3', 'a7'][swing < .14 ? 0 : swing < .24 ? 1 : swing < .34 ? 2 : 3]
+  else if (u.cd > 0 && u.cd < .4 && engaged && !walking) frame = ['a5', 'a1', 'a4', 'a0'][Math.floor(u.cd * 10)]
+  else if (walking) { const k = Math.floor(p.walk * 2.4) % 16; frame = 'w' + (k % 2 ? 8 + (k >> 1) : k >> 1) } else frame = 'i'
+  // le macchine e chi non ha le pose di mezzo usano quelle accanto
+  if (!has(`${look(u.kind)}_${dir}_${frame}`)) frame = frame[0] === 'w' ? 'w' + (Number(frame.slice(1)) & 7) : 'a' + (Number(frame[1]) & 3)
   if (p?.hurt) {
     // si piega dalla parte opposta a dove guarda
     const k = Math.sin(p.hurt / .24 * Math.PI) * .2 * ([7, 0, 1].includes(dir) || dir === 6 ? -1 : 1)
@@ -396,6 +399,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   focus: Building | null = null, viewer = 0) {
   if (owner !== g) { tracks.clear(); known.clear(); particles = []; corpses = []; ruins = []; fallen.clear(); heardShots = new WeakSet(); lastT = 0 }
   const dt = Math.max(0, Math.min(.1, t - lastT))
+  glide(g, performance.now() / 1000)
   update(g, dt)
   owner = g; lastT = t
 
@@ -490,14 +494,14 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
       const [ox, oy] = toWorld(b.x, b.y)
       const duo = g.s.mode !== 'solo'
       // le mura non hanno il bordo colorato, che si vedrebbe attraverso il fossato: di chi sono lo dicono le bandiere
-      if (duo && !['muro', 'porta', 'torre'].includes(b.kind)) {
+      if (duo && !['muro', 'porta', 'torre', 'scala'].includes(b.kind)) {
         const x0 = b.x - .5, y0 = b.y - .5
         c.strokeStyle = OWNER_COLOR[b.owner]; c.lineWidth = 2
         c.beginPath()
         for (const [px, py] of [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)]) c.lineTo(px, py)
         c.closePath(); c.stroke()
       }
-      const top = fullHp(b), name = buildingName(b, links), broken = b.hp < top * .55 && has(name + 'Rotto')
+      const top = fullHp(b), name = buildingName(b, links, b.kind === 'scala' ? g.stairs.get(idx(b.x, b.y)) : undefined), broken = b.hp < top * .55 && has(name + 'Rotto')
       sprite(c, broken ? name + 'Rotto' : b.kind === 'porta' && ajar(b) ? name + 'A' : name, ox, oy)
       if (dusk > .12 && torchOn(b)) torch(c, ...at(b.x + (b.kind === 'porta' ? .42 : .2), b.y + (b.kind === 'porta' ? .42 : .2), b.kind === 'porta' ? 44 : 60), t, seedOf(b))
       if (b.oil) {
@@ -570,10 +574,9 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   }])
   for (const u of g.s.units) {
     if (g.foes(viewer, u.owner) && (unseen(u.x, u.y) || g.hidden(u, viewer))) continue
-    const { lift } = unitSpot(g, u)
-    // chi è su una torre va disegnato sopra di essa, anche dalle caselle dietro
-    const on = lift ? g.occ.get(idx(Math.round(u.x), Math.round(u.y))) : undefined
-    const depth = (on?.kind === 'torre' ? on.x + on.y + 1 : lift ? Math.round(u.x) + Math.round(u.y) : u.x + u.y) + .1
+    const { x: ux, y: uy, lift } = placeOf(g, u), i = idx(Math.round(ux), Math.round(uy)), on = lift ? g.occ.get(i) : undefined
+    // chi è su una torre, un muro o una scala va disegnato sopra, anche dalle caselle dietro
+    const depth = on?.kind === 'torre' ? on.x + on.y + 1.1 : on && (on.kind === 'muro' || on.kind === 'scala' || on.kind === 'porta') ? on.x + on.y + .5 : ux + uy + .1
     items.push([depth, () => unit(c, g, u, t, selected.has(u.id), !g.foes(viewer, u.owner))])
   }
   for (const r of g.s.rubble ?? []) {
@@ -615,7 +618,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   // proiettili in volo, con parabola
   for (const s of g.shots) {
     if (unseen(s.x1, s.y1) && unseen(s.x2, s.y2)) continue
-    const f = 1 - s.t / s.max
+    const f = Math.min(1, 1 - (s.t - ahead()) / s.max)
     let [ax, ay] = toWorld(s.x1, s.y1)
     ay -= liftAt(g, s.x1, s.y1)
     const [bx, by] = toWorld(s.x2, s.y2)
@@ -679,7 +682,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     poly(c, [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)], ghost.ok ? '#8fe36a88' : '#e8572c99')
     c.globalAlpha = .6
     const joined = (dx: number, dy: number, bit: number) => ghosts.some(o => o.x === ghost.x + dx && o.y === ghost.y + dy) || wallish(ghost.x + dx, ghost.y + dy) ? bit : 0
-    const name = ghost.kind === 'muro' || ghost.kind === 'palizzata' ? `${ghost.kind}${joined(-1, 0, 1) | joined(0, -1, 2) | joined(1, 0, 4) | joined(0, 1, 8)}` : ghost.kind === 'porta' ? 'porta0' : ghost.kind
+    const name = ghost.kind === 'muro' || ghost.kind === 'palizzata' ? `${ghost.kind}${joined(-1, 0, 1) | joined(0, -1, 2) | joined(1, 0, 4) | joined(0, 1, 8)}` : ghost.kind === 'porta' ? 'porta0' : ghost.kind === 'scala' ? stairName(g.stairWay(ghost.x, ghost.y, viewer)) : ghost.kind
     sprite(c, name, ...toWorld(ghost.x, ghost.y))
     c.globalAlpha = 1
     if (ghost.end) {

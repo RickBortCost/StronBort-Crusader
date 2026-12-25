@@ -7,7 +7,7 @@ import { SKILL, SkillId, skilled } from './skills'
 import { Sky, reliefOf, skyOf } from './climate'
 import type { QuickState } from './quick'
 import { castle } from './castle'
-import { fullHp, Rules, Terrain, Building, Bot, KEEPS, Mode, Player, RAIDERS, State, layout, keepsOf, onGrid, corner, enlarge, makeTerrain } from './state'
+import { fullHp, Rules, Terrain, Building, Bot, KEEPS, Mode, Player, RAIDERS, State, layout, keepsOf, onGrid, corner, enlarge, isFlat, isOpen, makeTerrain } from './state'
 
 export interface Options {
   lord?: LordId; lords?: LordId[]
@@ -29,6 +29,8 @@ export interface Options {
   stronghold?: LordId
 }
 
+export interface Stair { head: number; foot: number; /** Verso il muro. */ dx: number; dy: number; /** Porta a una torre. */ tower: boolean }
+
 /** Il regno: edifici, risorse, animo e difese. Le truppe stanno in Game. */
 export class Realm {
   readonly terrain: Terrain[]
@@ -38,6 +40,10 @@ export class Realm {
   debris = new Set<number>()
   /** Caselle dei luoghi contesi: non ci si passa e non ci si costruisce. */
   protected landmarks = new Set<number>()
+  /** Le scale agibili: la casella in cima, sulle mura, e quella ai piedi. */
+  stairs = new Map<number, Stair>()
+  /** Ai piedi di una scala: di chi è. */
+  private feet = new Map<number, number>()
   /** Per ogni regno accerchiato, dove si arriva ancora dalla rocca. */
   reach: (Uint8Array | null)[] = []
   s: State
@@ -61,7 +67,7 @@ export class Realm {
       pop: 8, morale: 60, tax: 1,
     })
     this.s = state ?? {
-      v: 4, mode, players: keeps.map(player), humans, keeps: usual ? undefined : keeps, training: opts.training,
+      v: 5, mode, players: keeps.map(player), humans, keeps: usual ? undefined : keeps, training: opts.training,
       bots: lords.length ? lords.map((lord, i) => ({ p: humans + i, lord, think: 0,
         attack: opts.training ? 1e9 : LORDS[lord].firstAttack * (easy ? EASE.wait : 1) + i * 90 })) : undefined,
       time: 0, lord: lords[0], desert: opts.desert, mission: opts.mission, map: opts.map, sky: opts.sky,
@@ -109,6 +115,9 @@ export class Realm {
     }
     this.reindex()
     if (old < 4) this.widenTowers()
+    // castelli già in piedi e partite di prima delle scale: chi è sulle mura deve poter scendere
+    if (!state || old < 5) this.s.players.forEach((_, p) => { while (this.addStair(p, true)); })
+    this.s.v = 5
   }
 
   /** Le torri dei salvataggi vecchi occupavano una casella: dove non c'è posto diventano muro, con rimborso. */
@@ -127,7 +136,6 @@ export class Realm {
       res.pietra += BUILDINGS.torre.cost.pietra! - BUILDINGS.muro.cost.pietra!
       res.legno += BUILDINGS.torre.cost.legno!
     }
-    this.s.v = 4
     this.reindex()
   }
 
@@ -189,7 +197,104 @@ export class Realm {
       const n = BUILDINGS[b.kind].size, [bx, by] = corner(b)
       for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) this.occ.set(idx(bx + x, by + y), b)
     }
+    this.stairs.clear(); this.feet.clear()
+    for (const b of this.s.buildings) {
+      const way = b.kind === 'scala' && this.stairWay(b.x, b.y, b.owner)
+      if (way) { this.stairs.set(idx(b.x, b.y), way); this.feet.set(way.foot, b.owner) }
+    }
     this.enemyField = null
+  }
+
+  /** Mura o torre amiche. */
+  wallAt(i: number, owner: number): Building | null {
+    const b = this.occ.get(i)
+    return b && (b.kind === 'muro' || b.kind === 'torre') && !this.foes(owner, b.owner) ? b : null
+  }
+
+  /** Come starebbe una scala in quella casella: appoggiata a un muro (o a una torre), coi piedi liberi dall'altra parte. */
+  stairWay(x: number, y: number, p: number): Stair | null {
+    let best: Stair | null = null
+    for (const [dx, dy] of DIRS.slice(0, 4)) {
+      if (!inside(x + dx, y + dy) || !inside(x - dx, y - dy)) continue
+      const head = idx(x + dx, y + dy), foot = idx(x - dx, y - dy), wall = this.wallAt(head, p), below = this.occ.get(foot)
+      if (!wall || this.blockedTerrain(foot) || (below && !isOpen(below) && !(below.kind === 'porta' && !this.foes(p, below.owner)))) continue
+      if (!best || (best.tower && wall.kind === 'muro')) best = { head, foot, dx, dy, tower: wall.kind === 'torre' }
+    }
+    return best
+  }
+
+  /** Le caselle di mura e torri che si raggiungono in quota da lì; le porte fanno da passaggio. */
+  heights(i: number, p: number): Set<number> {
+    const line = [i], met = new Set(line)
+    for (let n = 0; n < line.length; n++) for (const [dx, dy] of DIRS.slice(0, 4)) {
+      const x = line[n] % MAP + dx, y = ((line[n] / MAP) | 0) + dy, j = idx(x, y)
+      if (!inside(x, y) || met.has(j)) continue
+      if (this.wallAt(j, p)) { met.add(j); line.push(j) }
+      else if (this.occ.get(j)?.kind === 'porta' && !this.foes(p, this.occ.get(j)!.owner)) {
+        const k = idx(x + dx, y + dy)
+        if (inside(x + dx, y + dy) && !met.has(k) && this.wallAt(k, p)) { met.add(k); line.push(k) }
+      }
+    }
+    return met
+  }
+  /** Una scala porta su quelle mura? */
+  climbable(top: Set<number>, p: number) {
+    for (const [i, w] of this.stairs) if (top.has(w.head) && !this.foes(p, this.occ.get(i)!.owner)) return true
+    return false
+  }
+
+  /** Il posto migliore per una scala su quelle mura: dal lato della rocca, e lontano dalle altre. */
+  stairSpot(p: number, top: Iterable<number>, near?: { x: number; y: number }): [number, number] | null {
+    const keep = this.s.buildings.find(b => b.kind === 'rocca' && b.owner === p)
+    const others = [...this.stairs.keys()].map(i => [i % MAP, (i / MAP) | 0])
+    let best: [number, number] | null = null, most = -Infinity
+    for (const w of top) {
+      const wx = w % MAP, wy = (w / MAP) | 0
+      for (const [dx, dy] of DIRS.slice(0, 4)) {
+        const x = wx + dx, y = wy + dy
+        if (!inside(x, y) || this.occ.has(idx(x, y))) continue
+        const err = this.buildError('scala', x, y, p)
+        if (err && err !== 'Risorse insufficienti') continue
+        const way = this.stairWay(x, y, p)!
+        const home = keep ? Math.hypot(x - keep.x - 1, y - keep.y - 1) : 0, wall = keep ? Math.hypot(way.head % MAP - keep.x - 1, ((way.head / MAP) | 0) - keep.y - 1) : 0
+        const score = (home < wall ? 40 : 0) + (near ? -4 * Math.hypot(x - near.x, y - near.y) : Math.min(24, ...others.map(([a, b]) => Math.hypot(a - x, b - y))) - home * .1) + (this.occ.get(way.head)!.kind === 'muro' ? 2 : 0)
+        if (score > most) { most = score; best = [x, y] }
+      }
+    }
+    return best
+  }
+
+  /** Una scala per il muro toccato, nel punto più comodo lì vicino. */
+  stairTo(x: number, y: number, p: number): string | null {
+    const b = this.occ.get(idx(x, y))
+    if (!b || b.owner !== p || !this.wallAt(idx(x, y), p)) return 'Serve un tuo muro'
+    if (!this.canAfford(BUILDINGS.scala.cost, p)) return 'Risorse insufficienti'
+    const spot = this.stairSpot(p, this.heights(idx(x, y), p), { x, y })
+    if (!spot) return 'Nessun posto per una scala'
+    return this.raiseBy(this.s.time, 'scala', spot[0], spot[1], p) ? null : 'Impossibile'
+  }
+
+  /** Mette una scala dove le mura ne hanno bisogno: una ogni trenta caselle. Vero se l'ha messa. */
+  addStair(p: number, free = false): boolean {
+    const met = new Set<number>()
+    for (const b of this.owned(p)) {
+      const at = idx(b.x, b.y)
+      if ((b.kind !== 'muro' && b.kind !== 'torre') || met.has(at)) continue
+      const top = this.heights(at, p)
+      for (const i of top) met.add(i)
+      if (top.size < 3) continue
+      let have = 0
+      for (const w of this.stairs.values()) if (top.has(w.head)) have++
+      if (have >= Math.ceil(top.size / 30)) continue
+      // ai piedi delle torri, dove sta la guardia; la prima è quella più lontana dalle scale che ci sono già
+      const far = (t: Building) => Math.min(99, ...[...this.stairs.keys()].map(i => Math.hypot(i % MAP - t.x, ((i / MAP) | 0) - t.y)))
+      const tower = this.owned(p).filter(t => t.kind === 'torre' && top.has(idx(t.x, t.y))).sort((a, b) => far(b) - far(a))[0]
+      const spot = this.stairSpot(p, top, tower)
+      if (!spot) continue
+      if (free) { this.add('scala', spot[0], spot[1], p); return true }
+      if (this.build('scala', spot[0], spot[1], p)) return true
+    }
+    return false
   }
 
   protected add(kind: BKind, x: number, y: number, owner: number) {
@@ -309,6 +414,11 @@ export class Realm {
     if (this.s.buildings.some(b => this.foes(p, b.owner) &&
       Math.max(Math.abs(b.x - x), Math.abs(b.y - y)) < 6)) return 'Troppo vicino al nemico'
     if (d.near && !this.touches(Math.floor(x), Math.floor(y), d.size, d.near)) return `Serve vicino a: ${d.near}`
+    if (kind === 'scala' && !this.stairWay(x, y, p)) return 'Serve accanto a un muro, con posto ai piedi'
+    if (!isFlat(kind) && kind !== 'ponte') for (let j = 0; j < d.size; j++) for (let i = 0; i < d.size; i++) {
+      const whose = this.feet.get(idx(Math.floor(x) + i, Math.floor(y) + j))
+      if (whose !== undefined && !this.foes(whose, p)) return 'Ai piedi di una scala'
+    }
     if (STONY.includes(kind) && this.pressed(x, y, p)) return 'Nemici troppo vicini'
     if (!this.canAfford(d.cost, p)) return 'Risorse insufficienti'
     return null

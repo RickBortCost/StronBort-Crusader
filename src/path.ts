@@ -113,9 +113,10 @@ let run = 0
 
 /**
  * A* da `start` a `goal`; `cost(da, a)` è il costo di ingresso.
+ * `over` dice se da una casella si scavalca quella accanto (le porte, da un muro all'altro).
  * Se la meta non è raggiungibile porta alla casella più vicina. Ritorna le caselle senza la partenza.
  */
-export function findPath(start: number, goal: number, cost: (from: number, to: number) => number): number[] {
+export function findPath(start: number, goal: number, cost: (from: number, to: number) => number, over?: (from: number, gate: number, to: number) => boolean): number[] {
   const gx = goal % MAP, gy = (goal / MAP) | 0
   // il millesimo in più risolve le parità e visita molte meno caselle
   const h = (i: number) => {
@@ -142,7 +143,14 @@ export function findPath(start: number, goal: number, cost: (from: number, to: n
       // in diagonale non si taglia tra due angoli: i lati sono già stati misurati
       if (n > 3 && (around[dx > 0 ? 0 : 1] !== 1 || around[dy > 0 ? 2 : 3] !== 1)) continue
       const j = idx(x + dx, y + dy), c = cost(i, j)
-      if (n < 4) around[n] = c
+      if (n < 4) {
+        around[n] = c
+        const k = idx(x + 2 * dx, y + 2 * dy)
+        if (c === Infinity && over && inside(x + 2 * dx, y + 2 * dy) && over(i, j, k) && !(RUN[k] === run && here + 2.02 >= G[k])) {
+          RUN[k] = run; G[k] = here + 2.02; PREV[k] = i
+          put(G[k] + h(k), k)
+        }
+      }
       const nd = here + c * (n > 3 ? Math.SQRT2 : 1)
       if (nd === Infinity || (RUN[j] === run && nd >= G[j])) continue
       RUN[j] = run; G[j] = nd; PREV[j] = i

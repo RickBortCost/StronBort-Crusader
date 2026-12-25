@@ -6,6 +6,7 @@ import { BKind, MAP } from './data'
 import { Game, isFlat } from './game'
 import { doorstep } from './folk'
 import { findPath } from './path'
+import { spotOf } from './smooth'
 import { flat, hash, P, rise, TH, TW, toWorld } from './draw'
 
 /** Chi lavora dove: cosa porta e a chi. */
@@ -83,10 +84,10 @@ export function walkerOn(r: Route, t: number): Walker {
 /** I popolani delle case, come li vede chi gioca: la loro vita è nella simulazione. */
 export function folkWalkers(g: Game, t: number): Walker[] {
   return (g.s.folk ?? []).filter(p => p.back === undefined && p.mode !== 'riparo').map((p, i) => {
-    const [x, y] = toWorld(p.x, p.y)
+    const at = spotOf(g, p), [x, y] = toWorld(at.x, at.y)
     const code = p.path.length && p.chat <= 0 ? `w${Math.floor(t * (p.mode === 'fuga' ? 20 : 10) + i) % 8}` : 'i'
     // parlano a turno
     const talking = p.chat > 0 && (Math.floor(p.chat * 1.5) % 2 === 0) === p.woman
-    return { x, y, gx: p.x, gy: p.y, name: `popolo_${p.woman ? 'donna' : 'uomo'}_${p.dir}_${code}`, say: talking ? p.say : undefined }
+    return { x, y, gx: at.x, gy: at.y, name: `popolo_${p.woman ? 'donna' : 'uomo'}_${p.dir}_${code}`, say: talking ? p.say : undefined }
   })
 }

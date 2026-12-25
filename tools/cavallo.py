@@ -235,7 +235,7 @@ def horse(coat, barding, pose, phase):
         rs.rod(tuple(q + d * .04 + front * .058), tuple(q + d * .03 + front * .1), .006, P.brass(), .001)
     hair(P, poll, bob, nod, bool(barding), math.sin(phase * math.tau) if walk else 0, walk, rs.mat('mane' + name, coat_hair(name), noise=.4, scale=60))
 
-def coat_hair(name): return {'grigio': (118, 112, 104), 'sauro': (92, 52, 28), 'baio': (24, 18, 14)}[name]
+def coat_hair(name): return {'grigio': (118, 112, 104), 'sauro': (92, 52, 28), 'baio': (24, 18, 14), 'tiro': (30, 24, 18)}[name]
 
 def lift(pose, phase): return .012 * (1 - math.cos(phase * 2 * math.tau)) if pose == 'walk' else 0
 

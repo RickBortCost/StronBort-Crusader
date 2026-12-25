@@ -47,6 +47,16 @@ async function main() {
     const press = (page, name) => page.getByRole('button', { name }).first().click()
     const read = page => page.evaluate(() => { dispatchEvent(new Event('pagehide')); return JSON.parse(localStorage.getItem('regni-di-brace')) })
 
+    /** La partita quando il nostro signore è in campo: nasce col primo passo della simulazione, che su una macchina lenta si fa attendere. */
+    const begun = async page => {
+      for (let i = 0; i < 100; i++) {
+        const s = await read(page)
+        if (s?.units.some(u => u.kind === 'signore' && u.owner === 0)) return s
+        await page.waitForTimeout(100)
+      }
+      throw new Error('il signore non è mai comparso')
+    }
+
     const first = await open()
     await press(first, /^Gioca/); await press(first, /^Campagna/); await press(first, /^1\./)
     await first.waitForTimeout(600)
@@ -121,10 +131,8 @@ async function main() {
         await page.locator('#card').getByText('troppo lontana').waitFor()
         await page.locator('[data-province=guado]').click()
         await press(page, /^Attaccate Guado/)
-        await page.waitForTimeout(1500)
-        const s = await read(page)
+        const s = await begun(page)
         assert.equal(s.province, 'guado')
-        assert.ok(s.units.some(u => u.kind === 'signore' && u.owner === 0))
         s.players[0].event = { id: 'raccolto', until: s.time + 40 }
         s.rules.fog = true
         const next = await open({}, JSON.stringify(s))
@@ -159,8 +167,8 @@ async function main() {
         await press(start, /^Gioca/); await press(start, /^Nuova conquista/)
         await press(start, /^Vittoria/)
         if (process.env.SHOTS) await start.screenshot({ path: `${process.env.SHOTS}/ui-vittoria.png` })
-        await press(start, /^Inizia/); await start.waitForTimeout(500)
-        const s = await read(start), [kx, ky] = [s.buildings[0].x, s.buildings[0].y], me = s.players[0]
+        await press(start, /^Inizia/)
+        const s = await begun(start), [kx, ky] = [s.buildings[0].x, s.buildings[0].y], me = s.players[0]
         assert.equal(s.aim, 'oro'); assert.ok(s.rules.tactics)
         s.rules.supply = true
         s.time = 300; me.eventAt = 1e9; Object.assign(me.res, { oro: 900, legno: 900, pietra: 900 })

@@ -3,6 +3,7 @@ import { MAP, onMap } from './data'
 import type { Terrain } from './game'
 import { idx } from './path'
 import { height, MUD } from './climate'
+import { marked } from './mark'
 import { settings } from './settings'
 import { C, hash, hasLand, PEAK, rise, TH, TW } from './draw'
 
@@ -29,14 +30,13 @@ type Soil = 'erba' | 'secca' | 'bosco' | 'roccia' | 'sabbia' | 'acqua'
 const MEAN: Record<Soil, [number, number, number]> = {
 erba: [98, 100, 61], secca: [136, 121, 96], bosco: [84, 70, 54], roccia: [116, 108, 95], sabbia: [178, 161, 140], acqua: [32, 52, 60],
 }
-declare const __ASSETS__: string
 const half = settings.quality === 'bassa'
 let missing = Object.keys(MEAN).length
 /** Lastre rese da tools/render_sprites.py: due pixel (uno in qualità bassa) per ogni pixel del mondo. */
 const plates = Object.fromEntries(Object.keys(MEAN).map(k => {
   const img = new Image()
   img.onload = img.onerror = () => { missing-- }
-  img.src = `./terra-${k}${half ? '-lo' : ''}.webp?v=${__ASSETS__}`
+  img.src = marked(`terra-${k}${half ? '-lo' : ''}.webp`)
   return [k, img]
 })) as Record<Soil, HTMLImageElement>
 export const groundReady = () => missing === 0

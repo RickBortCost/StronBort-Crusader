@@ -1,4 +1,5 @@
 /** Attrezzi per WebGL2 e caricamento dei modelli scritti da tools/export3d.py ed export3d_men.py. */
+import { marked } from '../mark'
 import { Cast, forge, gunzip, WIDE } from './forge'
 import type { Squeezer } from './squeeze'
 
@@ -33,13 +34,10 @@ export async function programs<K extends string>(gl: GL, list: Record<K, [string
   return Object.fromEntries(begun.map(([k, b]) => [k, finish(gl, b)])) as Record<K, Program>
 }
 
-declare const __ASSETS__: string
-const ROOT = './3d/'
-let version = ''
 /** Sul telefono la rete cade spesso per un attimo: ogni file si richiede fino a quattro volte. */
 async function get<T>(name: string, read: (r: Response) => Promise<T>): Promise<T> {
   for (let turn = 0; ; turn++) try {
-    const r = await fetch(`${ROOT}${name}?v=${version}`)
+    const r = await fetch(marked(`3d/${name}`))
     if (!r.ok) throw new Error(`${name}: ${r.status}`)
     return await read(r)
   } catch (e) {
@@ -51,8 +49,7 @@ const unpack = (name: string) => get(name, async r => gunzip(await r.arrayBuffer
 export const picture = (name: string, side: number): Promise<ImageBitmap> =>
   get(side > 512 ? name : name.replace('.webp', '-lo.webp'), async r => createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }))
 export async function catalogue() {
-  const list = await (await fetch(`${ROOT}indice.json?v=${__ASSETS__}`)).json() as { version: string; sheets: { file: string; cut?: boolean }[]; models: string[]; men: string[] }
-  version = list.version
+  const list = await (await fetch(marked('3d/indice.json'))).json() as { sheets: { file: string; cut?: boolean }[]; models: string[]; men: string[] }
   return list
 }
 

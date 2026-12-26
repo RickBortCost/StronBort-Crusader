@@ -1,8 +1,9 @@
 /** Musica, effetti e voci. Le registrazioni (public/suoni) si scaricano al primo tocco; finché mancano suona la versione sintetizzata. */
-import type { LordId } from './data'
+import type { Teller } from './story'
 import { settings } from './settings'
 import type { Ambience } from './ambience'
 import lines from './voci.json'
+import { marked } from './mark'
 
 let ac: AudioContext | null = null
 let musicOut: GainNode, sfxOut: GainNode, noiseBuffer: AudioBuffer
@@ -58,7 +59,7 @@ const GAIN: Partial<Record<Sound, number>> = { click: .35, arrow: .4, sword: .5,
 const samples = new Map<string, AudioBuffer>()
 async function loadSamples() {
   for (const name of Object.values(TAKES).flat()) {
-    try { samples.set(name, await ac!.decodeAudioData(await (await fetch(`./suoni/${name}.mp3`)).arrayBuffer())) } catch { /* resta la versione sintetizzata */ }
+    try { samples.set(name, await ac!.decodeAudioData(await (await fetch(marked(`suoni/${name}.mp3`))).arrayBuffer())) } catch { /* resta la versione sintetizzata */ }
   }
 }
 function recorded(name: Sound): boolean {
@@ -244,7 +245,7 @@ let hush = 1
 /** Il nome del file di una battuta, o niente se non è stata incisa. Le cifre nel testo non contano. */
 export const lineOf = (text: string, lord: string) => {
   const n = (lines as Record<string, number>)[text.replace(/\d+/g, '#')]
-  return n === undefined ? null : `./voci/${lord}-${n}.mp3`
+  return n === undefined ? null : marked(`voci/${lord}-${n}.mp3`)
 }
 /** Quanto promette una voce di sistema: le naturali e quelle in rete recitano, le compatte no. */
 export function voiceRank(v: Pick<SpeechSynthesisVoice, 'name' | 'voiceURI' | 'localService'>) {
@@ -252,13 +253,13 @@ export function voiceRank(v: Pick<SpeechSynthesisVoice, 'name' | 'voiceURI' | 'l
   return (/natural|neural|premium/.test(id) ? 6 : 0) + (/enhanced|migliorat|siri|online/.test(id) ? 4 : 0) + (/google/.test(id) ? 3 : 0) + (v.localService ? 0 : 1) - (/compact|espeak|eloquence/.test(id) ? 4 : 0)
 }
 const WOMEN = /alice|elsa|isabella|federica|emma|paola|carla|bianca|lucia|female/i, MEN = /luca|diego|cosimo|giuseppe|marco|rocko|reed|male/i
-function systemVoice(text: string, lord: LordId) {
+function systemVoice(text: string, lord: Teller) {
   if (typeof speechSynthesis === 'undefined') return
-  const want = lord === 'ferro' ? WOMEN : MEN
+  const want = lord === 'ferro' || lord === 'cenere' ? WOMEN : MEN
   const voice = speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith('it'))
     .sort((a, b) => voiceRank(b) + +want.test(b.name) - voiceRank(a) - +want.test(a.name))[0]
   if (!voice) return
-  const [pitch, rate] = { fango: [.9, 1.02], ferro: [1.02, .95], corvo: [.88, .98], visir: [.95, .86] }[lord]
+  const [pitch, rate] = { fango: [.9, 1.02], ferro: [1.02, .95], corvo: [.88, .98], visir: [.95, .86], cenere: [1, .84], volpe: [1.05, 1], siniscalco: [.92, .94] }[lord]
   // frase per frase: esclamazioni e domande salgono, le chiuse scendono
   for (const part of text.match(/[^.!?…:]+[.!?…:]*/g) ?? [text]) {
     const u = new SpeechSynthesisUtterance(part.trim()), last = part.trim().at(-1)
@@ -268,8 +269,15 @@ function systemVoice(text: string, lord: LordId) {
     speechSynthesis.speak(u)
   }
 }
-/** La battuta di un signore. */
-export async function speak(text: string, lord: LordId) {
+/** Zittisce chi sta parlando. */
+export function silence() {
+  asked++
+  try { line?.stop() } catch { /* già finita */ }
+  line = null; hush = 1
+  if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel()
+}
+/** La battuta di un signore. `done` quando la voce incisa ha finito. */
+export async function speak(text: string, lord: Teller, done = () => {}) {
   if (!settings.voices) return
   const mine = ++asked, file = lineOf(text, lord)
   try { line?.stop() } catch { /* già finita */ }
@@ -284,7 +292,7 @@ export async function speak(text: string, lord: LordId) {
     const src = line = ac.createBufferSource(), g = ac.createGain()
     src.buffer = sound; g.gain.value = 1.9
     src.connect(g).connect(sfxOut)
-    src.onended = () => { if (line === src) { line = null; hush = 1 } }
+    src.onended = () => { if (line === src) { line = null; hush = 1; done() } }
     hush = .35
     src.start()
     return

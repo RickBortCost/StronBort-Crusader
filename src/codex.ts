@@ -1,12 +1,11 @@
 /** L'enciclopedia: ogni guerriero, macchina, edificio e signore, con costi, forza e consigli. I numeri vengono dalle regole. */
 import { HOUSES } from './houses'
+import { figure } from './mark'
 import { BKind, BUILDINGS, HIRE, LORDS, LordId, UKind, UNITS, sight } from './data'
 import { icon, price } from './icons'
 import { art } from './miniature'
 
-declare const __ASSETS__: string
 /** Immagine grande, scaricata solo quando la si guarda. */
-export const figure = (name: string) => `./figure/${name}.webp?v=${__ASSETS__}`
 
 /** Contro chi rende, da chi guardarsi. */
 const TROOPS: Partial<Record<UKind, [string, string]>> = {
@@ -43,6 +42,8 @@ export const NATURE: Record<LordId, { is: string; war: string; weak: string; har
   ferro: { is: 'Metodica, di parola', war: 'Colonna con catapulte e pavesi; prima vi accerchia', weak: 'È lenta: colpite le macchine in marcia', hard: 2 },
   corvo: { is: 'Impaziente e traditore', war: 'Cavalleria ogni minuto, già dal quarto', weak: 'Niente mura; picchieri e pali lo fermano', hard: 2 },
   visir: { is: 'Paziente e ricchissimo', war: 'Trabucchi, genieri e scale, a ondate grosse', weak: 'I primi sei minuti: attaccatelo presto', hard: 3 },
+  cenere: { is: 'Severa e paziente, non tradisce', war: 'Esploratori sui campi, poi vi accerchia finché finisce il pane', weak: 'Granai pieni e picchieri nei campi: senza fame non sa vincere', hard: 2 },
+  volpe: { is: 'Gentile, bugiardo, sempre pronto a tradire', war: 'Spie, incendi e sabotatori; mercenari a ogni borsa piena', weak: 'Una taverna scopre le spie; poche mura ai fianchi', hard: 3 },
 }
 
 const SECTIONS = ['Guerrieri', 'Macchine', 'Edifici', 'Mercenari e razziatori', 'Signori'] as const

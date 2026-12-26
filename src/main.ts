@@ -3,7 +3,9 @@ import { Building, Command, Game, Unit, MAX_REALMS, Mode, State, Terrain, keepsO
 import { createGL } from './glcanvas'
 import { settings, saveSettings } from './settings'
 import { CAP_NAMES, CAPS, gate, governor, meter, rate, watchBattery } from './pace'
-import { play, setAmbience, speak, unlock } from './audio'
+import { play, setAmbience, silence, speak, unlock } from './audio'
+import { Line, tale, tellerName } from './story'
+import { figure } from './mark'
 import { ambienceAt } from './ambience'
 import { PRESETS, presetTerrain, encode, sideOf, customMaps, storeMaps, clearKeeps, isMap, decode as decodeMap } from './maps'
 import { THIRD_ARMY, startTutorial, stopTutorial, tutorial, tutorialMoved } from './tutorial'
@@ -735,8 +737,40 @@ function startMission(n: number) {
   launch(new Game(undefined, m.difficulty ?? 'normale', mode, { lords: m.lords, desert: m.desert, mission: n, map, treasure: bonusCount(), rules: { war: n > 1, world: n > 2, fog: settings.fog && n > 1, tactics: n > 3, supply: settings.supply && n > 8 },
     sky: m.sky, walled: m.walled, army: m.army && men(m.army) }))
   if (n === 0) startTutorial(game)
-  toast(m.brief)
+  tellStory(tale(n, 'before'), () => toast(m.brief))
 }
+
+/** Le battute della campagna, una alla volta; intanto la partita aspetta. */
+let telling: Line[] | null = null, told = () => {}
+function tellStory(list: Line[], then: () => void) {
+  if (telling) { told = () => {}; endTale() }
+  if (!list.length) return then()
+  telling = [...list]; told = then
+  $('tale').hidden = false
+  nextLine()
+}
+function nextLine() {
+  const now = telling?.shift()
+  if (!now) return endTale()
+  const [who, text] = now, box = $('tale')
+  const img = box.querySelector('img')!
+  img.src = figure('signore-' + who)
+  box.querySelector('b')!.textContent = tellerName(who)
+  box.querySelector('p')!.textContent = text
+  $('onward').textContent = telling!.length ? 'Avanti' : game.s.over ? 'Chiudi' : 'Comincia'
+  $('hasten').hidden = !telling!.length
+  void speak(text, who)
+}
+function endTale() {
+  telling = null
+  $('tale').hidden = true
+  silence()
+  const then = told
+  told = () => {}
+  then()
+}
+$('onward').onclick = nextLine
+$('hasten').onclick = endTale
 
 /** Una battaglia della conquista a mappa: assalto, o difesa di una provincia propria. */
 function fight(id: string) {
@@ -1929,6 +1963,7 @@ onkeydown = e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (!editor) act({ k: 'undo' }); return }
   keys.add(e.key)
   if (editor) return
+  if (telling) { if (e.key === 'Escape') endTale(); else if (e.key === 'Enter' && document.activeElement !== $('onward')) nextLine(); return }
   if (e.key === 'Escape') {
     if (ringOpen()) return closeRing()
     if (tool || selected.size || focus !== null) { setTool(null); selected.clear(); focus = null }
@@ -2118,6 +2153,7 @@ function hud() {
   if (s.wave > waveSeen && waveSeen >= 0) play('horn')
   waveSeen = s.wave
   if (s.over && !ended) play(s.over === 'vittoria' && (s.winner === undefined || s.winner === game.team(me())) ? 'win' : 'lose')
+  if (won && !ended) tellStory(tale(s.mission, 'after'), () => {})
   ended = !!s.over
   const word = mine.note
   if (word && word.n !== noted) { if (noted >= 0) toast(word.text, 3500); noted = word.n } else if (!word) noted = 0
@@ -2170,7 +2206,7 @@ function simulate() {
     return
   }
   // in rete i menu non fermano la partita
-  const running = net ? net.started && (net.go || present()) && !paused : !paused && !screen && !editor && !waiting3d()
+  const running = net ? net.started && (net.go || present()) && !paused : !paused && !telling && !screen && !editor && !waiting3d()
   const local = !net && !!sim
   if (local) { syncSim(); toSim({ t: 'run', running, speed }) }
   else toSim({ t: 'run', running: false, speed })

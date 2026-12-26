@@ -110,6 +110,14 @@
   .replay .grid { stroke: #ffffff18; } .replay polyline { fill: none; stroke-width: 2; stroke-linejoin: round; } .replay .cursor { stroke: #f4e7c3; stroke-opacity: .6; }
   #again[hidden] { display: none; }
   #end[hidden], #overlay[hidden] { display: none; }
+  #tale { position: fixed; inset: 0; z-index: 30; display: flex; align-items: flex-end; justify-content: center; padding: 14px 14px calc(18px + var(--sb)); background: linear-gradient(#0000 35%, #0b0704d0); }
+  #tale[hidden] { display: none; }
+  #tale .panel { --w: 40px; position: relative; display: flex; gap: 16px; align-items: flex-end; width: min(720px, 100%); padding: 14px 18px 14px 8px; animation: tale .35s ease-out; }
+  #tale img { width: clamp(104px, 26vw, 190px); margin-top: -70px; flex: none; align-self: flex-end; filter: drop-shadow(0 6px 10px #000a); -webkit-mask: linear-gradient(#000 86%, #0000); mask: linear-gradient(#000 86%, #0000); }
+  #tale .panel > div { flex: 1; min-width: 0; }
+  #tale b { font: 18px Georgia, serif; color: #f0cd7a; } #tale p { margin: 6px 0 10px; font: 17px/1.45 Georgia, serif; min-height: 4.4em; }
+  #tale nav { display: flex; gap: 8px; } #tale nav button { min-height: 44px; } #onward { flex: 1; } #hasten { opacity: .8; }
+  @keyframes tale { from { opacity: 0; transform: translateY(24px); } }
   #tutorial { position: fixed; left: calc(12px + var(--sl)); top: calc(var(--stats, 64px) + var(--say, 0px) + 10px); transition: top .25s; width: min(300px, calc(100% - 12px)); padding: 10px; line-height: 1.4; }
   #tutorial[hidden] { display: none; }
   #tutorial button { margin-top: 6px; min-height: 32px; }
@@ -380,6 +388,7 @@
 </div>
 <div id="fan" hidden></div>
 <div id="end" hidden><p id="endtext"></p><p id="endstats"></p><button id="review" hidden>Rivedi la partita</button><button id="next" hidden>Prossima missione</button><button id="again">Gioca ancora</button></div>
+<div id="tale" role="dialog" aria-label="Racconto" hidden><div class="panel"><img alt=""><div><b></b><p aria-live="polite"></p><nav><button id="onward">Avanti</button><button id="hasten">Salta</button></nav></div></div></div>
 <div id="overlay" hidden><div id="card" class="panel"></div></div>
 <script type="module" src="/src/main.ts"></script>
 </body>

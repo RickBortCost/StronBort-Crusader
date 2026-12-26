@@ -323,6 +323,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     if (big > .5) smoke(x, y + .35, z, t, seed)
   }
 
+  const ENGINES = new Set(Object.keys(UNITS).filter(k => UNITS[k as keyof typeof UNITS].machine)), MOUNTS = new Set(Object.keys(UNITS).filter(k => UNITS[k as keyof typeof UNITS].mounted))
+
   /** Su che posa sta ognuno, e da quale arriva: i cambi si sfumano. */
   const poses = new Map<number, { a: number; b: number; f: number; mode: string; was: number; mix: number }>()
   const SECOND = [0, .45, .7, 1]
@@ -513,7 +515,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         if (redo && model(name)) put(into(cast, name), b.x, y0(b.x, b.y), b.y, 0, 1, 0, 0, 1)
       }
       if (!seen) continue
-      add(name, b.x, b.y)
+      add(name, b.x, b.y, { sway: b.hp < top * .85 ? -Math.min(1, 1 - b.hp / top) : 0 })
       if (team && !['muro', 'porta', 'torre', 'scala', 'palizzata'].includes(b.kind) && b.owner !== viewer) mark(0, mx, mz, n / 2, n / 2, team, .28)
       const Y = y0(mx, mz)
       if (b.kind === 'rocca') flag(mx, Y + 3.78, mz, team ?? '#8c3b22', .7)
@@ -539,6 +541,23 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const mx = r.x + (r.n - 1) / 2, mz = r.y + (r.n - 1) / 2
       if (!shown(mx, mz)) continue
       if (r.age < 1.2) add(r.name, r.x, r.y, { sink: (r.age / 1.2) ** 2, alpha: 1 - (r.age / 1.2) ** 3 })
+      const high = Math.max(.5, (HEIGHT[r.name.replace(/\d+$/, '') as BKind] ?? 40) / LIFT), y = y0(mx, mz)
+      // massi e travi che volano, rimbalzano e si fermano; poi il polverone, che resta più a lungo
+      if (r.age < 2.2) for (let i = 0; i < 7 * r.n; i++) {
+        const at = r.age - hash(i, r.x, 11) * .5
+        if (at < 0) continue
+        const way = hash(i, r.y, 12) * Math.PI * 2, fast = .5 + hash(i, r.x, 13) * 1.3, from = high * hash(i, r.y, 14), up = 1 + hash(i, r.x, 15) * 1.6
+        const land = (up + Math.sqrt(up * up + 14 * from)) / 7, slid = Math.min(at, land) + Math.max(0, Math.min(.25, at - land)) * .4
+        const lift = at < land ? from + up * at - 3.5 * at * at : Math.max(0, .5 * Math.sin(Math.min(1, (at - land) / .25) * Math.PI) * .12)
+        const x = mx + (hash(i, r.x, 16) - .5) * r.n * .8 + Math.cos(way) * fast * slid, z = mz + (hash(i, r.y, 17) - .5) * r.n * .8 + Math.sin(way) * fast * slid
+        ball(x, y + lift + .03, z, .035 + hash(i, r.x, 18) * .06, [.33, .3, .26], Math.min(1, (2.2 - r.age) * 2), 1)
+      }
+      if (r.age < 4.5) for (let i = 0; i < 9 * r.n; i++) {
+        const f = r.age / (2.4 + hash(i, r.x, 21) * 2.1)
+        if (f >= 1) continue
+        const way = i * 2.4, out = (.25 + r.n * .55 * hash(i, r.y, 22)) * (.4 + 1.4 * Math.sqrt(f))
+        ball(mx + Math.cos(way) * out, y + .12 + high * .45 * hash(i, r.x, 23) * (1 - f) + f * .5, mz + Math.sin(way) * out, .16 + .5 * Math.sqrt(f) * (.6 + hash(i, r.y, 24) * .6), [.56, .51, .43], .5 * (1 - f) * Math.min(1, r.age * 5))
+      }
       if (['muro0', 'porta0', 'torre'].includes(r.name)) continue
       mark(2, mx, mz, r.n * .6, r.n * .6, '#120c06', .65)
       for (let i = 0; i < 5 * r.n; i++) add('roccia' + i % 3, r.x - .4 + hash(i, r.x, 2) * (r.n - .2), r.y - .4 + hash(i, r.y, 3) * (r.n - .2), { scale: .16 + hash(i, r.x, 4) * .14, turn: i })
@@ -673,6 +692,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         if (!m || !b.n) continue
         unit(6, c.TEXTURE_2D, m.data); if (!shade) { unit(7, c.TEXTURE_2D, m.skin); unit(15, c.TEXTURE_2D, m.ridge) }
         c.uniform1f(p.u.scale, m.scale); c.uniform1i(p.u.points, m.points)
+        c.uniform1f(p.u.tall, ENGINES.has(name) ? 0 : MOUNTS.has(name) ? 1.2 : name === 'bruto' ? .77 : .71)
+        c.uniform1f(p.u.robe, name.startsWith('popolo_donna') ? 1 : 0)
         from(m.vao, 3, b.at)
         // tre maglie: intera da vicino, mezza alla distanza solita, minima da lontano e per le ombre
         const few = shade || at.px < 34, mid = !few && at.px < (fine ? 72 : 100), n = few ? m.low : mid ? m.half : m.count

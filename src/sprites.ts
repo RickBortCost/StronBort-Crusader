@@ -1,15 +1,14 @@
 /** Sprite pre-renderizzati (vedi tools/render_sprites.py). */
 import atlas from './atlas.json'
 import { C } from './draw'
+import { marked } from './mark'
 import { settings } from './settings'
 
-// l'impronta dell'atlante nell'indirizzo: la cache non serve mai fogli superati
-declare const __ASSETS__: string
 const frames = atlas as unknown as Record<string, number[]>
 // in qualità bassa si caricano i fogli a metà risoluzione: un quarto della memoria
 // e anche per lo sfondo del menu, quando poi si gioca in 3D
 let half = settings.quality === 'bassa' || settings.view === '3d'
-const url = (i: number) => `./sprites${i}${half ? '-lo' : ''}.webp?v=${__ASSETS__}`
+const url = (i: number) => marked(`sprites${i}${half ? '-lo' : ''}.webp`)
 const COUNT = 1 + Math.max(...Object.values(frames).map(f => f[6] ?? 0))
 /** Ogni foglio si carica la prima volta che serve: in memoria restano solo gli edifici e le truppe in campo. */
 const sheets = new Map<number, HTMLImageElement>()

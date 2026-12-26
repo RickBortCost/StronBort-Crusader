@@ -65,7 +65,7 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Economia:** il pane viene dagli orti o dalla catena fattoria → mulino → forno. Le truppe chiedono armi: arcaio (archi), lanciaio (lance), miniera e fabbro (spade). Il **mercato** compra e vende a lotti e attira **carovane** cariche d'oro, da difendere lungo la strada. Le **stagioni** cambiano i raccolti; in autunno può arrivare una carestia.
 
-**Campagna:** 21 missioni in sequenza, di raccolta, difesa e conquista, ognuna con un obiettivo secondario che dà il 4% di scorte in più nelle missioni. I progressi restano nel browser, con medaglia e tempo migliore.
+**Campagna:** 23 missioni in sequenza, raccontate dai signori e dal siniscalco, di raccolta, difesa e conquista, ognuna con un obiettivo secondario che dà il 4% di scorte in più nelle missioni. I progressi restano nel browser, con medaglia e tempo migliore.
 
 **Per cominciare:** *Prima partita* dura cinque minuti e spiega tutto giocando; *Addestramento* è una guida completa contro un avversario che non attacca; il grado *Contadino* e l'opzione *molto facile* rallentano gli avversari.
 
@@ -97,7 +97,7 @@ python tools/render_menu.py fregio; python tools/render_menu.py ritratti
 unset OUT_DIR; python tools/render_menu.py miniature; python tools/render_menu.py chiudi
 ```
 
-Figure dell'enciclopedia e ritratti dei signori (`public/figure`): `GRANDE=4 python tools/render_menu.py ritratti` e `LORD=fango|ferro|corvo|visir python tools/render_menu.py signori`, con la stessa `OUT_DIR`, poi `figure`. La pergamena della campagna è disegnata da `tools/mappa.py`; le tappe sono in `src/menu/tappe.json`.
+Figure dell'enciclopedia e ritratti dei signori (`public/figure`): `GRANDE=4 python tools/render_menu.py ritratti` e `LORD=nome python tools/render_menu.py signori`, con la stessa `OUT_DIR`, poi `figure`. La pergamena della campagna è disegnata da `tools/mappa.py`; le tappe sono in `src/menu/tappe.json`.
 
 ## Multigiocatore (2-4 giocatori)
 

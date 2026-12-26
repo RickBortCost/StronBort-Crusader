@@ -480,7 +480,48 @@ LORDS = {  # tunica, corporatura, pelle, capelli, barba, elmo, mantello, pellicc
     'ferro': ((120, 128, 140), 'donna', 'young_caucasian_female', ('braid01', 'bl'), None, 'corona', (58, 74, 104), None),
     'corvo': ((26, 26, 32), 'uomo', 'young_caucasian_male', ('short04', 'bk'), 'bk', None, (20, 20, 26), (24, 22, 24)),
     'visir': ((176, 150, 96), 'uomo', 'middleage_asian_male', None, 'gr', None, (110, 34, 40), None),
+    'cenere': ((150, 146, 138), 'donna', 'middleage_caucasian_female', None, None, 'velo', (92, 90, 88), None),
+    'volpe': ((112, 62, 28), 'uomo', 'young_caucasian_male2', ('long01', 'rd'), 'rd', 'berretto', (52, 66, 44), None),
+    'siniscalco': ((44, 58, 82), 'uomo', 'middleage_caucasian_male', None, 'gr', None, (70, 48, 34), None),
 }
+
+def velo(w, p):
+    """Velo e soggolo: un guscio di panno attorno al viso, e un lino bianco sotto."""
+    import math
+    import persone as P
+    (x, _, top), rx, ry = P.skull(w)
+    dark, white = P.cloth('velo', (62, 60, 62)), P.cloth('soggolo', (222, 216, 204))
+    with P.On(p, 'head'):
+        for m, grow, low, open_ in ((white, .012, -.2, 44), (dark, .024, -.3, 58)):
+            co, f, n, rows = [], [], 64, 26
+            for j in range(rows):
+                t = j / (rows - 1)
+                # calotta, poi il panno scende e si allarga sulle spalle
+                z = .014 * (1 if m is dark else .4) + low * t ** 1.35
+                k = math.sin(min(1, t * 3.1) * math.pi / 2) ** .8 * (1 + max(0, t - .55) * (.9 if m is dark else .35))
+                for i in range(n):
+                    gap = math.radians(open_) * min(1, max(0, (t - .14) * 7))
+                    a = gap + (math.tau - 2 * gap) * i / (n - 1)
+                    fold = 1 + .035 * math.sin(a * 9) * max(0, t - .4)
+                    co.append((x - .004 + math.cos(a) * (rx + grow) * k * fold, math.sin(a) * (ry + grow) * k * fold, top + z))
+            for j in range(rows - 1):
+                for i in range(n - 1):
+                    f.append((j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i))
+            P.place(P.mesh('velo', co, f), m, ('SOLIDIFY', {'thickness': .004, 'offset': 0}))
+
+def berretto(w, p):
+    """Berretto di feltro con la penna."""
+    import math
+    import persone as P
+    (x, _, top), rx, ry = P.skull(w)
+    m, R = P.cloth('berretto', (56, 74, 44)), ry + .014
+    with P.On(p, 'head'):
+        # floscio, più alto dietro e calato sulla fronte
+        P.lathe([(.001, .128), (R * .3, .127), (R * .6, .121), (R * .85, .105), (R * 1.02, .078), (R * 1.08, .045), (R * 1.05, .016), (R * 1.04, .0), (R * 1.16, .006), (R * 1.3, .03), (R * 1.33, .046)], m, (x - .006, 0, top - .1), ((rx + .016) / R, 1), thick=.006,
+                bumps=lambda a, z: .07 * math.sin(a * 2 + 1) * max(0, z - .04) * 10 + .02 * math.sin(a * 7) * (z > .02))
+        pen = P.cloth('penna', (196, 74, 34))
+        P.tube([(x + .03 - .05 * t, -R * 1.12 - .02 * t, top - .07 + .17 * t - .06 * t * t) for t in (i / 12 for i in range(13))],
+               [.004 + .016 * math.sin(math.pi * min(1, i / 12 * .94 + .03)) for i in range(13)], pen, 8, .2)
 
 def signori():
     """I quattro signori a mezzo busto, per le carte di scelta. LORD=nome ne fa uno solo."""
@@ -493,12 +534,18 @@ def signori():
     P.OUTFIT['signore'] = (dye, body, tone, hair, beard)
     cloth, helmet, collar = P.cloth, P.helmet, P.fur_collar
     P.cloth = lambda name, c: cloth(name, mantle if name == 'mantosignore' else (206, 194, 164) if name == 'turbante' else c)
-    P.helmet = lambda w, p, kind, m=None: P.turban(w, p) if who == 'visir' else helmet(w, p, helm, P.leather('elmo', (78, 52, 34), .5) if helm == 'cuoio' else None) if helm else None
+    P.helmet = lambda w, p, kind, m=None: P.turban(w, p) if who == 'visir' else velo(w, p) if helm == 'velo' else berretto(w, p) if helm == 'berretto' else helmet(w, p, helm, P.leather('elmo', (78, 52, 34), .5) if helm == 'cuoio' else None) if helm else None
     P.fur = lambda: rs.mat('pelliccia', pelt or (200, 196, 190), rough=.8, noise=.6, scale=30, bump=.1)
     P.fur_collar = lambda *a, **k: collar(*a, **k) if pelt else None
     # senza armi davanti al viso; il Corvo porta la barba corta
     beard_ = P.beard
-    P.beard = lambda w, p, c, n=.035, count=2600: beard_(w, p, c, .012 if who == 'corvo' else n, count)
+    P.beard = lambda w, p, c, n=.035, count=2600: beard_(w, p, c, {'corvo': .012, 'volpe': .01, 'siniscalco': .02}.get(who, n), count)
+    # gente di chiesa, d'affari e di penna: panno al posto del ferro
+    sleeve = {'cenere': (70, 68, 70), 'volpe': (58, 70, 46), 'siniscalco': (92, 40, 36)}.get(who)
+    if sleeve:
+        P.mailed = lambda: cloth('manica', sleeve)
+        lathe = P.lathe
+        P.lathe = lambda profile, *a, **k: None if tuple(profile[0]) == (.004, .05) else lathe(profile, *a, **k)
     P.sword = P.heater = lambda *a: None
     # da vicino la cornea deve essere trasparente, altrimenti copre l'iride di nero
     skin = P.pictured

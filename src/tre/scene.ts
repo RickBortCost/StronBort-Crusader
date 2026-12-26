@@ -410,7 +410,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   let packed = new Float32Array(65536), samples = 4
   let viewerOf = 0, lastT = 0, veilVersion = -1
   const pen = over.getContext('2d')!
-  const lens = { lowered: false, /** Chi sta sotto il puntatore: solo lui, chi è scelto e chi è ferito mostrano i segni. */ over: 0, /** Quanti dei punti dello schermo si disegnano davvero, da mezzo a uno. */ detail: 1, /** Scheda grafica in affanno: le piante non fanno ombra, niente ritocchi. */ spare: false }
+  const lens = { lowered: false, /** Chi sta sotto il puntatore: solo lui, chi è scelto e chi è ferito mostrano i segni. */ over: 0, /** Quanti dei punti dello schermo si disegnano davvero, da mezzo a uno. */ detail: 1, /** Fotografia: niente barre né scritte. */ clean: false, /** Scheda grafica in affanno: le piante non fanno ombra, niente ritocchi. */ spare: false }
 
   function draw(g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghosts: Ghost[], t: number, focus: Building | null = null, viewer = 0) {
     setMap(g.s.size); viewerOf = viewer
@@ -794,6 +794,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const c = pen
     c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h)
     c.textAlign = 'center'
+    if (lens.clean) { if (effects.weather) precipitation(c, w, h, t, rain, !!g.s.desert, g.sky.ice); return }
     const bar = (x: number, y: number, f: number) => { c.fillStyle = '#000a'; c.fillRect(x - 13, y - 1, 26, 5); c.fillStyle = f > .5 ? '#7bd14f' : '#e8572c'; c.fillRect(x - 12, y, 24 * Math.max(0, Math.min(1, f)), 3) }
     for (const b of g.s.buildings) {
       const top = fullHp(b)
@@ -822,7 +823,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       c.fillStyle = '#f6efdce6'; c.beginPath(); c.ellipse(x, y, 10, 8, 0, 0, 7); c.fill(); c.beginPath(); c.moveTo(x - 3, y + 6); c.lineTo(x + 3, y + 6); c.lineTo(x - 1, y + 12); c.fill()
       c.fillStyle = '#4a3020'; c.font = 'bold 11px sans-serif'; c.fillText(p.say, x, y + 4)
     }
-    if (effects.weather) precipitation(c, w, h, t, rain, !!g.s.desert, g.sky.ice)
+    if (effects.weather && !(lens.spare && dpr > 1.4)) precipitation(c, w, h, t, rain, !!g.s.desert, g.sky.ice)
     void FIELD; void height
   }
 

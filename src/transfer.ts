@@ -1,8 +1,8 @@
 /** Portare i progressi su un altro dispositivo: un codice breve, oppure un file con tutto. */
 const PREFIX = 'regni-di-brace', HEAD = 'RDBP1.'
 /** Solo i progressi: le partite salvate sono troppo grandi per un codice. */
-const LIGHT = ['campagna', 'primati', 'province', 'piante', 'sfide', 'nome'].map(k => `${PREFIX}-${k}`)
-const known = (k: string) => k === PREFIX || /^regni-di-brace-(campagna|primati|province|piante|sfide|nome|mappe|opzioni|consigli|slot-[1-3])$/.test(k)
+const LIGHT = ['campagna', 'primati', 'province', 'piante', 'sfide', 'nome', 'imprese'].map(k => `${PREFIX}-${k}`)
+const known = (k: string) => k === PREFIX || /^regni-di-brace-(campagna|primati|imprese|province|piante|sfide|nome|mappe|opzioni|consigli|slot-[1-3])$/.test(k)
 export type Bundle = Record<string, string>
 
 export function gather(all: boolean): Bundle {
@@ -39,6 +39,7 @@ export function blend(b: Bundle): Bundle {
       const a = JSON.parse(ours), c = JSON.parse(theirs)
       if (what === 'campagna') out[k] = String(Math.max(Number(a) || 0, Number(c) || 0))
       else if (what === 'primati') { for (const [m, t] of Object.entries(a as Record<string, number>)) if (!(c[m] <= t)) c[m] = t; out[k] = JSON.stringify(c) }
+      else if (what === 'imprese') { for (const [d, t] of Object.entries(a as Record<string, number>)) if (!(c[d] <= t)) c[d] = t; out[k] = JSON.stringify(c) }
       else if (what === 'province') out[k] = (a.battles ?? 0) > (c.battles ?? 0) ? ours : theirs
       else if (what === 'piante') out[k] = JSON.stringify([...c, ...a.filter((p: { name: string }) => !c.some((q: { name: string }) => q.name === p.name))])
       else if (what === 'sfide') {

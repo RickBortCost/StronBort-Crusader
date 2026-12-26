@@ -4,6 +4,8 @@ import { createGL } from './glcanvas'
 import { settings, saveSettings } from './settings'
 import { CAP_NAMES, CAPS, gate, governor, meter, rate, watchBattery } from './pace'
 import { play, setAmbience, silence, speak, unlock } from './audio'
+import { DEEDS, done as deedsDone, reckon } from './deeds'
+import { develop, PAPERS, Paper } from './photo'
 import { Line, tale, tellerName } from './story'
 import { figure } from './mark'
 import { ambienceAt } from './ambience'
@@ -85,7 +87,8 @@ async function open3d() {
 }
 const coarse = matchMedia('(pointer: coarse)').matches
 effects.citizens = effects.ambience = settings.quality === 'alta'
-effects.weather = settings.quality === 'alta' && !coarse
+// in 3D la notte e la pioggia costano poco: valgono anche sul telefono
+effects.weather = settings.quality === 'alta' && (!coarse || settings.view === '3d')
 const $ = (id: string) => document.getElementById(id)!
 
 const saved = load()
@@ -95,7 +98,7 @@ let speed = 1
 /** Menu aperto: il gioco è fermo. */
 type Screen = 'titolo' | 'campagna' | 'salvataggi' | 'difficolta' | 'pausa' | 'aiuto' | 'opzioni' | 'rapporto' |
   'trattative' | 'piante' | 'province' | 'gioca' | 'crea' | 'rapide' | 'sfida' | 'rivedi' | 'dispositivi' |
-  'enciclopedia' | 'multi' | 'ospita' | 'partecipa' | 'attesa' | 'persa' | null
+  'enciclopedia' | 'imprese' | 'multi' | 'ospita' | 'partecipa' | 'attesa' | 'persa' | null
 let screen = 'titolo' as Screen
 /** Si è nei menu iniziali: dietro c'è il castello di prima, non la partita. */
 let atHome = true
@@ -107,7 +110,7 @@ let batch = 1
 const LAST = 'regni-di-brace-ultima'
 let back = null as Screen
 /** Da dove si torna indietro, menu per menu. */
-const PARENT: Partial<Record<NonNullable<Screen>, Screen>> = { gioca: 'titolo', crea: 'titolo', campagna: 'gioca', province: 'gioca', difficolta: 'gioca', rapide: 'gioca', sfida: 'gioca', titolo: 'titolo', dispositivi: 'opzioni' }
+const PARENT: Partial<Record<NonNullable<Screen>, Screen>> = { gioca: 'titolo', imprese: 'titolo', crea: 'titolo', campagna: 'gioca', province: 'gioca', difficolta: 'gioca', rapide: 'gioca', sfida: 'gioca', titolo: 'titolo', dispositivi: 'opzioni' }
 let tool: BKind | 'demolisci' | null = null
 let hover: [number, number] | null = null
 const selected = new Set<number>()
@@ -1060,6 +1063,65 @@ function join(b: Record<string, string> | null) {
 async function share(data: ShareData) {
   try { if (!navigator.canShare?.(data)) return false; await navigator.share(data); return true } catch (e) { return (e as Error).name === 'AbortError' }
 }
+/** Le imprese: compiute in colore, le altre in ombra. */
+function renderDeeds() {
+  const had = deedsDone(), grid = document.createElement('div')
+  grid.className = 'deeds'
+  for (const d of [...DEEDS].sort((a, b) => +(b.id in had) - +(a.id in had))) {
+    const cell = document.createElement('div')
+    if (d.id in had) cell.className = 'on'
+    cell.innerHTML = `${art(d.art)}<span><b>${d.name}</b><small>${d.about}</small>${d.id in had ? `<i>${new Date(had[d.id]).toLocaleDateString('it-IT')}</i>` : ''}</span>`
+    grid.append(cell)
+  }
+  $('card').classList.add('wide')
+  $('card').append(grid)
+  menuButton('Indietro', () => show('titolo'))
+}
+
+/** Fotografia: il tempo si ferma, i comandi spariscono, la vista si muove ancora. */
+let photo: Paper | null = null, wasPaused = false
+function openPhoto() {
+  wasPaused = paused
+  photo = 'naturale'
+  setTool(null); selected.clear()
+  show(null)
+  if (!net) setPaused(true)
+  document.body.classList.add('photo')
+  $('photopaper').textContent = `Carta: ${photo}`
+  if (scene) { scene.lens.clean = true; scene.lens.over = 0 }
+}
+function closePhoto() {
+  photo = null
+  document.body.classList.remove('photo')
+  delete document.body.dataset.paper
+  if (scene) scene.lens.clean = false
+  if (!net) setPaused(wasPaused)
+}
+async function takePhoto() {
+  if (!photo) return
+  // il foglio 3D si può copiare solo subito dopo averlo dipinto
+  const sheets = eye.on && scene ? [$('tre') as HTMLCanvasElement, $('note') as HTMLCanvasElement] : [canvas]
+  if (eye.on && scene) scene.draw(game, cam, innerWidth, innerHeight, pixelRatio(), new Set(), [], clock, null, me())
+  else draw(ctx, game, cam, innerWidth, innerHeight, canvas.width / innerWidth, new Set(), [], clock, null, me())
+  const where = game.s.province ? provinceOf(game.s.province)?.name : game.s.mission !== undefined ? MISSIONS[game.s.mission].name : ''
+  const blob = await develop(sheets, photo, [where, game.season()[0].toLowerCase()].filter(Boolean).join(', '))
+  if (!blob) return toast('Fotografia non riuscita')
+  play('build')
+  const file = new File([blob], 'regni-di-brace.jpg', { type: 'image/jpeg' })
+  if (coarse && await share({ files: [file] })) return
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: file.name })
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+  toast('Fotografia salvata')
+}
+$('photoshoot').onclick = () => void takePhoto()
+$('photoend').onclick = closePhoto
+$('photopaper').onclick = () => {
+  photo = PAPERS[(PAPERS.indexOf(photo ?? 'naturale') + 1) % PAPERS.length]
+  document.body.dataset.paper = photo
+  $('photopaper').textContent = `Carta: ${photo}`
+}
+
 async function sendLink() {
   let url
   try { url = toLink(await toCode(gather(false)), location.href) } catch { return toast('Questo browser non riesce a creare il collegamento: usate il file') }
@@ -1190,7 +1252,7 @@ function renderMenu() {
   const title = document.createElement('h1')
   title.textContent = {
     titolo: 'Regni di Brace', campagna: 'Campagna', salvataggi: 'Salvataggi', difficolta: newMode === 'solo' ? 'Scegli il grado' : 'Scegli l’avversario', pausa: 'Pausa',
-    enciclopedia: 'Enciclopedia', aiuto: 'Come si gioca', opzioni: 'Opzioni', rapporto: 'Rapporto del regno',
+    enciclopedia: 'Enciclopedia', imprese: 'Imprese', aiuto: 'Come si gioca', opzioni: 'Opzioni', rapporto: 'Rapporto del regno',
     trattative: 'Trattative', piante: 'Piante di castello', province: 'Le dodici province',
     gioca: 'Gioca', crea: 'Crea', rapide: 'Partite rapide', sfida: 'Sfida della settimana', rivedi: 'Com’è andata', dispositivi: 'Altro dispositivo',
     multi: 'Multigiocatore', ospita: 'Nuova stanza', partecipa: 'Partecipa', attesa: 'In attesa', persa: 'Collegamento perso',
@@ -1214,6 +1276,8 @@ function renderMenu() {
     menuButton('Sfida della settimana', () => show('sfida'), `uguale per tutti · ancora ${daysLeft()} giorni`)
     menuButton('Assedio a ondate', () => { newMode = 'solo'; show('difficolta') }, 'solo difesa')
     menuButton('Indietro', () => show('titolo'))
+  } else if (screen === 'imprese') {
+    renderDeeds()
   } else if (screen === 'crea') {
     menuButton('Piante di castello', () => show('piante'), 'conserva i tuoi castelli, espugna quelli degli altri')
     menuButton('Editor di mappe', () => openEditor(), 'disegna il terreno')
@@ -1240,6 +1304,7 @@ function renderMenu() {
     menuButton('Crea', () => show('crea'), 'castelli e mappe')
     menuButton('Salvataggi', () => { savedFrom = 'titolo'; show('salvataggi') })
     menuButton('Enciclopedia', () => show('enciclopedia'))
+    menuButton('Imprese', () => show('imprese'), `${DEEDS.filter(d => d.id in deedsDone()).length}/${DEEDS.length} compiute`)
     menuButton('Come si gioca', () => show('aiuto'))
     menuButton('Opzioni', () => show('opzioni'))
     // le voci minori stanno a due a due
@@ -1288,6 +1353,7 @@ function renderMenu() {
     menuButton('Riprendi', () => show(null))
     if (enemies(game, me()).length) menuButton('Trattative', () => show('trattative'), 'tregue, tributi e aiuti')
     if (!net) menuButton('Salvataggi', () => { savedFrom = 'pausa'; show('salvataggi') })
+    menuButton('Fotografia', openPhoto, 'il campo senza comandi, da salvare o mandare')
     menuButton('Enciclopedia', () => show('enciclopedia'))
     menuButton('Come si gioca', () => show('aiuto'))
     menuButton('Opzioni', () => show('opzioni'))
@@ -1757,6 +1823,7 @@ let lastHit = 0, lastHitAt = 0
 /** Il prossimo clic sulla mappa fissa il punto di raduno. */
 let rallying = false
 function tap(e: PointerEvent) {
+  if (photo) return
   if (tool) return place(mapAt(e))
   if (rallying) {
     rallying = false
@@ -1863,7 +1930,7 @@ let holding = 0
 /** Tenendo premuto il dito fermo si apre il menù rapido. */
 function hold(e: PointerEvent) {
   clearTimeout(holding)
-  if (e.pointerType === 'mouse' || tool || editor || screen || game.s.over || boxMode || rallying || army.mining || army.stance || pointers.size !== 1) return
+  if (photo || e.pointerType === 'mouse' || tool || editor || screen || game.s.over || boxMode || rallying || army.mining || army.stance || pointers.size !== 1) return
   holding = window.setTimeout(() => {
     if (dragged || pointers.size !== 1 || tool || screen) return
     const [title, list] = choicesAt(e)
@@ -1963,6 +2030,7 @@ onkeydown = e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (!editor) act({ k: 'undo' }); return }
   keys.add(e.key)
   if (editor) return
+  if (photo && (e.key === 'Escape' || e.key === 'Enter')) { if (e.key === 'Escape') closePhoto(); else void takePhoto(); return }
   if (telling) { if (e.key === 'Escape') endTale(); else if (e.key === 'Enter' && document.activeElement !== $('onward')) nextLine(); return }
   if (e.key === 'Escape') {
     if (ringOpen()) return closeRing()
@@ -2153,6 +2221,10 @@ function hud() {
   if (s.wave > waveSeen && waveSeen >= 0) play('horn')
   waveSeen = s.wave
   if (s.over && !ended) play(s.over === 'vittoria' && (s.winner === undefined || s.winner === game.team(me())) ? 'win' : 'lose')
+  if (s.over && !ended) {
+    const fresh = reckon({ game, me: me(), won: !!beaten })
+    if (fresh.length) setTimeout(() => toast(`Impresa compiuta: ${fresh.map(d => d.name).join(', ')}`, 7000), 900)
+  }
   if (won && !ended) tellStory(tale(s.mission, 'after'), () => {})
   ended = !!s.over
   const word = mine.note

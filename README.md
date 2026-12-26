@@ -33,7 +33,7 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Comandi militari:** riquadro a destra con i selezionati; doppio clic per tutti quelli di un tipo; `Ctrl+1…5` salva un gruppo, `1…5` lo richiama; `T` avanza attaccando, `G` pattuglia, `X` ferma; formazioni a blocco, linea o larga; `V` porta dove siete attaccati. Da caserma, officina e campo si fissa il **punto di raduno**. Chi abbatte 3 e poi 7 nemici diventa veterano (★) e colpisce più forte. In LAN, se cade il collegamento si ritenta da soli e l'host può riprendere l'ultima partita. Senza pane o con tasse alte la gente se ne va.
 
-**Avversari:** Barone Fango (facile), Dama di Ferro (mura e catapulte), Conte Corvo (cavalleria, assalti continui), Visir delle Sabbie (difficile, ricco, trabucchi e pece).
+**Avversari:** Barone Fango (facile), Dama di Ferro (mura e catapulte), Conte Corvo (cavalleria, assalti continui), Visir delle Sabbie (difficile, ricco, trabucchi e pece), Badessa Cenere (razzia i campi e affama), Mastro Volpe (spie, sabotatori e mercenari).
 
 **Assedi:** le mura abbattute feriscono chi è sotto e lasciano una **breccia** che si attraversa piano finché restano le macerie; ricostruirci sopra la chiude. Una **macchina nemica** sotto il 40% di resistenza, colpita in mischia, passa a voi se avete abitanti liberi. Con una **prigione** la mischia può fare **prigionieri**: aumentano la produzione, oppure si riscattano o si accolgono tra gli abitanti.
 
@@ -53,6 +53,8 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Conquista a mappa:** il proprio signore guadagna esperienza e sceglie una dote per livello.
 
+**Imprese e fotografie:** ventiquattro traguardi si segnano a fine partita e restano nel menu; *Pausa → Fotografia* nasconde i comandi e salva il campo su carta naturale, pergamena o incisione.
+
 **Comodità:** porte e torri si mettono sopra i muri; ogni costruzione si annulla per dodici secondi (Ctrl+Z); *Accerchia* dispone gli uomini in cerchio; a fine partita mappa animata e grafici; *Opzioni → Altro dispositivo* manda i progressi con un collegamento (si uniscono a quelli già presenti) o tutto quanto in un file.
 
 **Piante:** il proprio castello si salva come codice, si ricostruisce in un'altra partita o si condivide perché altri lo espugnino.
@@ -71,7 +73,7 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Mappe:** cinque predefinite e un editor (esporta/importa). **Salvataggi:** tre caselle e file. 
 
-**Qualità grafica** (Opzioni): *alta* usa WebGL, popolani in giro, giorno/notte e meteo (questi due solo su computer); *bassa* è più leggera e carica immagini a metà risoluzione. La versione pubblicata si può installare come app e funziona senza rete.
+**Qualità grafica** (Opzioni): *alta* usa WebGL, popolani in giro, giorno/notte e meteo (sul telefono solo nella vista 3D); *bassa* è più leggera e carica immagini a metà risoluzione. La versione pubblicata si può installare come app e funziona senza rete.
 
 ## Grafica
 

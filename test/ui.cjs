@@ -591,6 +591,38 @@ async function main() {
         assert.equal(await page.getByRole('button', { name: /^Prima partita/ }).count(), 0, 'dopo la prima volta sta tra le lezioni')
         return page
       },
+      'fotografia: senza comandi, tre carte, e si salva un’immagine': async () => {
+        const page = await open({}, state, JSON.stringify({ view: '3d' }))
+        await press(page, /^Continua/)
+        await page.locator('#tre').waitFor({ state: 'visible' })
+        await page.keyboard.press('Escape'); await press(page, /^Fotografia/)
+        for (const id of ['#top', '#hud', '#minimap', '#compass']) assert.equal(await page.locator(id).isVisible(), false, id)
+        await page.waitForTimeout(3000)
+        for (const paper of ['naturale', 'pergamena', 'incisione']) {
+          await page.locator('#photopaper').filter({ hasText: paper }).waitFor()
+          if (paper === 'pergamena') { await page.locator('#photopaper').click(); continue }
+          const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#photoshoot').click()])
+          assert.equal(file.suggestedFilename(), 'regni-di-brace.jpg')
+          const path = await file.path(), size = require('node:fs').statSync(path).size
+          assert.ok(size > 60000, `immagine vuota: ${size}`)
+          if (process.env.SHOTS) await file.saveAs(`${process.env.SHOTS}/foto-${paper}.jpg`)
+          if (paper === 'naturale') await page.locator('#photopaper').click()
+        }
+        await page.locator('#photoend').click()
+        assert.equal(await page.locator('#top').isVisible(), true)
+        return page
+      },
+      'imprese: il menu mostra quelle compiute e quelle da compiere': async () => {
+        const page = await open()
+        await page.evaluate(() => localStorage.setItem('regni-di-brace-imprese', JSON.stringify({ brace: 1766700000000, 'contro-ferro': 1766700000000 })))
+        await page.reload()
+        await press(page, /^Imprese/)
+        assert.equal(await page.locator('.deeds .on').count(), 2)
+        assert.equal(await page.locator('.deeds > div').count(), 24)
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-imprese.png` })
+        await press(page, /^Indietro/)
+        return page
+      },
       'al tocco la barra dell’esercito sta in basso': async () => {
         const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
         await page.locator('#card').getByRole('button', { name: /^Gioca/ }).tap()

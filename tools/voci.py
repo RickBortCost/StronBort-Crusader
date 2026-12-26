@@ -24,8 +24,7 @@ LORDS = {
 }
 # quel che si legge è diverso da quel che si recita
 SPOKEN = {'Eccovi # monete. Ora lasciatemi in pace.': 'Eccovi le vostre monete. Ora, lasciatemi in pace!',
-          'Con chi tradisce non si parla.': 'Con chi tradisce, non si parla.',
-          'La tregua? Era solo inchiostro.': 'La tregua? Era soltanto inchiostro.'}
+          'Con chi tradisce non si parla.': 'Con chi tradisce, non si parla.'}
 
 
 def lines():

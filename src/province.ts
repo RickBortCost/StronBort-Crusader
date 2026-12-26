@@ -14,9 +14,9 @@ export const PROVINCES: Province[] = [
   { id: 'saline', name: 'Saline', x: 205, y: 195, near: ['colle', 'palude', 'forgia', 'dune'], lords: ['cenere'], desert: true, gold: 120 },
   { id: 'forgia', name: 'Forgia', x: 245, y: 135, near: ['palude', 'saline', 'nido', 'gole', 'dune'], lords: ['ferro'], gold: 120 },
   { id: 'nido', name: 'Nido', x: 240, y: 55, near: ['selva', 'forgia', 'gole'], lords: ['corvo', 'volpe'], gold: 140 },
-  { id: 'dune', name: 'Dune', x: 295, y: 190, near: ['saline', 'forgia', 'oasi'], lords: ['visir'], desert: true, gold: 150 },
-  { id: 'gole', name: 'Gole', x: 310, y: 85, near: ['nido', 'forgia', 'oasi', 'trono'], lords: ['ferro', 'corvo'], map: 'gole', gold: 160 },
-  { id: 'oasi', name: 'Oasi', x: 345, y: 145, near: ['dune', 'gole', 'trono'], lords: ['visir', 'fango'], desert: true, gold: 170 },
+  { id: 'dune', name: 'Dune', x: 295, y: 190, near: ['saline', 'forgia', 'oasi'], lords: ['pascia'], desert: true, gold: 150 },
+  { id: 'gole', name: 'Gole', x: 310, y: 85, near: ['nido', 'forgia', 'oasi', 'trono'], lords: ['jarl', 'khan'], map: 'gole', gold: 160 },
+  { id: 'oasi', name: 'Oasi', x: 345, y: 145, near: ['dune', 'gole', 'trono'], lords: ['visir', 'pascia'], desert: true, gold: 170 },
   { id: 'trono', name: 'Trono', x: 375, y: 60, near: ['gole', 'oasi'], lords: ['visir', 'ferro'], gold: 0 },
 ]
 /** Doti ancora da scegliere. */

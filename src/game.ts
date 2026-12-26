@@ -1,5 +1,5 @@
 import { tickFolk } from './folk'
-import { BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, JAIL, QUEUE, RUBBLE, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY } from './data'
+import { RIDERS, BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, JAIL, QUEUE, RUBBLE, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY } from './data'
 import { distanceField, findPath, nextStep, walked, idx, inside, DIRS } from './path'
 import { think } from './bot'
 import { Realm, Options } from './realm'
@@ -127,10 +127,10 @@ export class Game extends Realm {
         if (c.v !== 'riscatto' && c.v !== 'accogli') break
         return this.freePrisoners(c.v, p)
       case 'recruit':
-        if (!Object.hasOwn(UNITS, c.kind) || UNITS[c.kind].enemy || !UNITS[c.kind].from) break
+        if (!Object.hasOwn(UNITS, c.kind) || UNITS[c.kind].enemy || UNITS[c.kind].people || !UNITS[c.kind].from) break
         return this.recruit(c.kind, p)
       case 'queue':
-        if (!Object.hasOwn(UNITS, c.kind) || UNITS[c.kind].enemy || !UNITS[c.kind].from || !Number.isInteger(c.n) || c.n < 0 || c.n > QUEUE.most) break
+        if (!Object.hasOwn(UNITS, c.kind) || UNITS[c.kind].enemy || UNITS[c.kind].people || !UNITS[c.kind].from || !Number.isInteger(c.n) || c.n < 0 || c.n > QUEUE.most) break
         return enlist(this, c.kind, c.n, p)
       case 'hire':
         if (!Object.hasOwn(HIRE.cost, c.kind)) break
@@ -603,12 +603,12 @@ export class Game extends Realm {
         if (dist <= best && dist >= (d.minRange ?? 0) && (ranged || high || !this.wallBetween(u, o))) { best = dist; foe = o }
       }
     // l'arciere a cavallo tira senza fermarsi
-    if (foe && u.kind === 'arcierecavallo' && u.goal !== null && !u.amove) {
+    if (foe && RIDERS.includes(u.kind) && u.goal !== null && !u.amove) {
       if (u.cd === 0) { this.strike(u, foe); u.cd = d.cooldown }
       foe = null
     }
     // all'attacco tiene le distanze da chi combatte in mischia
-    if (foe && u.kind === 'arcierecavallo' && u.goal !== null && UNITS[foe.kind].range < 2) {
+    if (foe && RIDERS.includes(u.kind) && u.goal !== null && UNITS[foe.kind].range < 2) {
       const dx = u.x - foe.x, dy = u.y - foe.y, near = Math.hypot(dx, dy) || 1
       if (near < 3.4) {
         if (u.cd === 0) { this.strike(u, foe); u.cd = d.cooldown }

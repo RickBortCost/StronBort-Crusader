@@ -1266,7 +1266,7 @@ def exotic(who, p, own):
             lathe([(.001, .13), (R * .55, .125), (R * .85, .09), (R * 1.03, .01)], cloth('berretto rosso', (140, 34, 30)), at, sq, thick=.006, bumps=lambda a, z: .02 * math.sin(a * 5))
             for j in range(2): tube([(x + math.cos(a) * (R + .014) * sq[0], math.sin(a) * (R + .014), top - .092 + j * .026 + .008 * math.sin(a * 2 + j)) for a in np.linspace(0, math.tau, 33)], .018, cloth('fascia', (184, 172, 146)), 8)
         elif own == 'deli':                               # colbacco di pelo e un ciuffo di penne
-            m = stuff('pelo bruno', (58, 42, 30), 'rough_linen', 1.4, .95, .004, .9)
+            m = stuff('lana bruna', (58, 42, 30), 'rough_linen', 1.4, .95, .004, .9)
             lathe([(.001, .15), (R * .7, .145), (R * 1.05, .1), (R * 1.12, .02), (R * 1.06, -.02)], m, at, sq, thick=.01, bumps=lambda a, z: .035 * math.sin(a * 11 + z * 60))
             feather = cloth('penna', (150, 140, 120))
             for k in range(3): tube([(x + .01, R * .95 + k * .006, top - .1), (x - .01 - k * .015, R * .98 + k * .012, top + .02), (x - .04 - k * .03, R + .02 + k * .016, top + .15), (x - .11 - k * .05, R + .035 + k * .018, top + .26 - k * .03)], [.014, .02, .026, .004], feather, 6, .4)

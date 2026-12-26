@@ -6,7 +6,7 @@ export type Call = 'scelto' | 'marcia' | 'attacco' | 'mura' | 'ronda' | 'fermo' 
 
 const CREW: Partial<Record<UKind, Crew>> = {
   arciere: 'tiratore', balestriere: 'tiratore', arcierecavallo: 'cavaliere', cavaliere: 'cavaliere', esploratore: 'cavaliere', signore: 'cavaliere',
-  scalatore: 'ombra', sabotatore: 'ombra', medico: 'ombra', geniere: 'macchinista',
+  scalatore: 'ombra', sabotatore: 'ombra', medico: 'ombra', giannizzero: 'tiratore', sipahi: 'cavaliere', keshik: 'cavaliere', nomade: 'cavaliere', geniere: 'macchinista',
 }
 export const crewOf = (k: UKind): Crew => CREW[k] ?? (UNITS[k].machine ? 'macchinista' : 'fante')
 

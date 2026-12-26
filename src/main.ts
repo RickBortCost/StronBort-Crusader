@@ -544,7 +544,7 @@ CATEGORIES.forEach((cat, i) => {
 const ranks = { esercito: group('cat-esercito', 'Reclute'), macchine: group('cat-macchine', 'Macchine e genieri') }
 for (const [k, d] of Object.entries(UNITS)) {
   if (!d.from) continue
-  if (d.enemy) continue
+  if (d.enemy || d.people) continue
   const b = button(d.from === 'officina' ? ranks.macchine : ranks.esercito, '+ ' + d.name, price(d.cost), () => enlist(k as UKind), k)
   tally(b, k)
   priced.push({ b, ok: () => canRecruit(k as UKind) })
@@ -1955,7 +1955,7 @@ function choicesAt(e: PointerEvent): [string, Choice[]] {
   }
   if (b && mine) {
     const x = Math.floor(b.x), y = Math.floor(b.y), out: Choice[] = []
-    const troops = (Object.keys(UNITS) as UKind[]).filter(k => UNITS[k].from === b.kind && !UNITS[k].enemy)
+    const troops = (Object.keys(UNITS) as UKind[]).filter(k => UNITS[k].from === b.kind && !UNITS[k].enemy && !UNITS[k].people)
     // prima chi si può reclutare adesso
     for (const k of troops.sort((p, q) => +canRecruit(q) - +canRecruit(p)).slice(0, 5)) out.push({ name: `${UNITS[k].name}${batch > 1 ? ` ×${batch}` : ''}`, picture: k, ok: canRecruit(k), run: () => enlist(k) })
     if (b.kind === 'torre' && !b.ballista) out.push({ name: 'Balista', picture: 'balista', ok: !game.armError(x, y, me()), run: () => act({ k: 'arm', x, y }) })

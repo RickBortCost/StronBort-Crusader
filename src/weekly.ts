@@ -8,11 +8,13 @@ export const weekNow = (now = Date.now()) => Math.max(0, Math.floor((now - FIRST
 export const daysLeft = (now = Date.now()) => Math.ceil((FIRST + (weekNow(now) + 1) * WEEK - now) / 864e5)
 
 const LORD_IDS = Object.keys(LORDS) as LordId[]
+/** Le settimane già giocate tengono i signori di allora, così i codici restano confrontabili. */
+const poolOf = (week: number) => week < 52 ? LORD_IDS.slice(0, 6) : LORD_IDS
 const mix = (n: number) => { n = Math.imul(n ^ n >>> 15, 0x2C1B3C6D); n = Math.imul(n ^ n >>> 12, 0x297A2D39); return (n ^ n >>> 15) >>> 0 }
 /** Il primo giro passa tutti i signori e le mappe, poi ricombina. */
 export function weekly(week: number) {
   const r = mix(week + 77)
-  const lord = LORD_IDS[week % LORD_IDS.length], map = PRESETS[(week + Math.floor(week / LORD_IDS.length)) % PRESETS.length], desert = r % 3 === 0
+  const pool = poolOf(week), lord = pool[week % pool.length], map = PRESETS[(week + Math.floor(week / pool.length)) % PRESETS.length], desert = r % 3 === 0
   const opts: Options = { lord, desert, map: encode(presetTerrain(map.id, 'conquista', desert)), rules: { war: true, world: true }, week, seed: r | 0 }
   return { lord, map, desert, opts }
 }

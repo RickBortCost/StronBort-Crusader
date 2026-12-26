@@ -290,7 +290,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   const allIn = g.worn() > .5 && !easy
   for (const tower of allIn ? [] : own.filter(b => b.kind === 'torre')) {
     const spot = idx(tower.x, tower.y)
-    const guard = army.find(u => u.post === spot) ?? army.find(u => u.kind === 'arciere' && !guards.has(u.id) && u.goal === null)
+    const guard = army.find(u => u.post === spot) ?? army.find(u => (u.kind === 'arciere' || u.kind === 'giannizzero') && !guards.has(u.id) && u.goal === null)
     if (!guard) continue
     guards.add(guard.id)
     if (guard.post !== spot) g.order([guard.id], tower.x, tower.y, p)

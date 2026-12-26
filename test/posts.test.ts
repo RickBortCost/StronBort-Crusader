@@ -56,3 +56,17 @@ it('sotto attacco il primo non si ferma in cima alla scala: salgono tutti', () =
   run(g, 30)
   expect(archers.filter(u => g.wallAt(u.tile, 0)).length).toBe(6)
 })
+it('anche un signore attaccato manda i tiratori sulle sue mura, e la mischia incontro', () => {
+  const g = new Game(undefined, 'normale', 'conquista', { lord: 'ferro' }), build = g as unknown as { add(k: string, x: number, y: number, p: number): void; reindex(): void }
+  const keep = g.s.buildings.find(b => b.kind === 'rocca' && b.owner === 1)!
+  g.s.buildings = g.s.buildings.filter(b => b.owner !== 1 || b === keep)
+  g.s.units = g.s.units.filter(u => u.owner !== 1)
+  for (let i = -6; i <= 7; i++) build.add('muro', keep.x - 7, keep.y + i, 1)
+  build.reindex(); build.add('scala', keep.x - 6, keep.y - 3, 1); build.reindex()
+  const shots = Array.from({ length: 5 }, (_, i) => g.spawn('arciere', keep.x - 3, keep.y - 3 + i * 2 + (i > 1 ? 3 : 0), 1)), foot = g.spawn('picchiere', keep.x - 4, keep.y + 6, 1)
+  const foe = g.spawn('lanciere', keep.x - 14, keep.y, 0)
+  foe.hp = 1e6
+  for (let i = 0; i < 25 * 20; i++) { g.tick(.05); for (const u of shots) u.hp = 40; foot.hp = 100 }
+  expect(shots.filter(u => g.wallAt(u.tile, 1)).length).toBe(5)
+  expect(Math.hypot(foot.x - foe.x, foot.y - foe.y)).toBeLessThan(5)
+})

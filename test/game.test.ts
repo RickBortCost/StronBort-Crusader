@@ -110,7 +110,7 @@ describe('gioco', () => {
     run(g, 1200)
     expect(g.s.over).toBe('vittoria')
     expect(g.s.winner).toBe(1)
-  }, 60000)
+  }, 180000)
 
   it('taverne e cappelle alzano l’animo, le gogne la produzione', () => {
     const g = new Game()

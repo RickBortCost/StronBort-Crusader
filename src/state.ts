@@ -70,6 +70,8 @@ export interface Order { kind: UKind; n: number; done: number; t: number; wait?:
 export interface Player { res: Record<Res, number>; pop: number; morale: number; tax: number; /** Rocca caduta: è fuori dalla partita. */ out?: boolean; prisoners?: number; /** Dove vanno le reclute; altrimenti al campo di Marte. */ rally?: [number, number]
   /** Secondi di accerchiamento, fine dell'ultima sortita. */
   siege?: number; sortie?: number
+  /** Il siniscalco costruisce da sé: quando guarda la prossima volta. */
+  steward?: number
   /** Quando torna il signore caduto. */
   lordBack?: number
   moods?: { name: string; v: number; until: number }[]
@@ -170,6 +172,7 @@ export interface State {
 export type Command =
   | { k: 'build'; kind: BKind; x: number; y: number; /** Numero del gesto: si annullano insieme. */ g?: number }
   | { k: 'undo' }
+  | { k: 'steward'; on: boolean }
   | { k: 'surround'; ids: number[]; to: number }
   | { k: 'arm'; x: number; y: number }
   | { k: 'oil'; x: number; y: number }

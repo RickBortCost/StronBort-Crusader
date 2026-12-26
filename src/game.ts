@@ -7,6 +7,7 @@ import { quickStart, tickQuick } from './quick'
 import { SKILL, skilled } from './skills'
 import { skyOf, HILL, MUD } from './climate'
 import { drill, enlist } from './queue'
+import { STEWARD, tickSteward } from './steward'
 import { callRelief, edge, follow, hiddenFrom, load, loose, mine, sendSpy, stack, topple, wear } from './tactics'
 import { decide, hire, lordFell, note, reply, sortie, talk, tickWorld, usePlan, Talk } from './world'
 import { edges, fullHp, SHOT_TIME, State, Mode, Building, Unit, Shot, Stance, Formation, RAIDERS, Command, KEEPS, onGrid, corner, rankOf, isFlat, isOpen } from './state'
@@ -65,7 +66,12 @@ export class Game extends Realm {
         if (!Object.hasOwn(BUILDINGS, c.kind) || c.kind === 'rocca' || !(onGrid(c.kind) ? tile : half)(c.x, c.y)) break
         return this.buildError(c.kind, c.x, c.y, p) ?? (this.raiseBy(Number.isFinite(c.g) ? c.g! : 0, c.kind, c.x, c.y, p) ? null : 'Impossibile')
       case 'undo':
+        // chi annulla non vuole rivedere lo stesso edificio un attimo dopo
+        if (this.s.players[p].steward !== undefined) this.s.players[p].steward = this.s.time + STEWARD.sulk
         return this.undo(p)
+      case 'steward':
+        if (c.on === true) this.s.players[p].steward = this.s.time; else delete this.s.players[p].steward
+        return null
       case 'surround':
         if (!Array.isArray(c.ids) || c.ids.length > 500) break
         return this.surround(c.ids, c.to, p)
@@ -517,6 +523,7 @@ export class Game extends Realm {
     for (const b of s.bots ?? []) if (!s.players[b.p].out) think(this, b, dt)
     tickWorld(this, dt)
     drill(this, dt)
+    tickSteward(this)
     if (s.rubble?.some(r => r.t < s.time)) { s.rubble = s.rubble.filter(r => r.t >= s.time); this.reindex() }
 
     const waves = s.mode === 'solo'

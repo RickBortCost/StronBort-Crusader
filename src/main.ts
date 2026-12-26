@@ -568,7 +568,7 @@ function paintCounsel(now: number) {
   if (adviceMark.textContent !== mark) adviceMark.textContent = mark
   if ($('cat-consigli').hidden) return
   const at = growth(game, me())
-  const html = `<div class="stage"><b>${at.name}</b><i style="--done:${at.done / at.of * 100}%"></i><small>${at.next ? `${at.done} pass${at.done === 1 ? 'o' : 'i'} su ${at.of} per diventare ${at.next}` : 'Il castello è compiuto'}</small></div>` +
+  const html = `<div class="stage"><b>${at.name}</b><i style="--done:${at.done / at.of * 100}%"></i><small>${at.next ? `${at.done} pass${at.done === 1 ? 'o' : 'i'} su ${at.of} per diventare ${at.next}` : 'Il castello è compiuto'}</small><button data-steward aria-pressed="${game.s.players[me()].steward !== undefined}"><span>Siniscalco</span></button></div>` +
     (list.map((a, i) => {
       const unit = a.kind in UNITS, name = a.instead === 'esercito' ? 'In marcia' : a.instead === 'mura' ? 'Tiratori' : a.instead === 'ripara' ? `Riparate: ${BUILDINGS[a.kind as BKind].name.toLowerCase()}` : unit ? UNITS[a.kind as UKind].name : BUILDINGS[a.kind as BKind].name
       const cost = a.instead ? '' : price(unit ? UNITS[a.kind as UKind].cost : BUILDINGS[a.kind as BKind].cost)
@@ -586,6 +586,11 @@ function goodSpot(kind: BKind) {
   return null
 }
 $('cat-consigli').onclick = e => {
+  if ((e.target as HTMLElement).closest('[data-steward]')) {
+    const on = game.s.players[me()].steward === undefined
+    act({ k: 'steward', on })
+    return toast(on ? 'Il siniscalco pensa a case, cibo e botteghe. Mura, soldati e tasse restano a voi.' : 'Il siniscalco si ritira: costruite voi.', 4500)
+  }
   const a = counsel[Number((e.target as HTMLElement).closest<HTMLElement>('[data-i]')?.dataset.i ?? -1)]
   if (!a) return
   if (a.instead === 'esercito') return selectArmy()

@@ -546,6 +546,43 @@ async function main() {
         await other.locator('#card').getByText('ancora').first().waitFor()
         return other
       },
+      'altro dispositivo: il collegamento unisce i progressi': async () => {
+        const sender = await open({ permissions: ['clipboard-read', 'clipboard-write'] })
+        await sender.evaluate(() => { localStorage.setItem('regni-di-brace-primati', '{"m0":111,"m1":90}'); localStorage.setItem('regni-di-brace-campagna', '2') })
+        await sender.reload()
+        await press(sender, /^Opzioni/); await press(sender, /dispositiv/i); await press(sender, /^Mandate i progressi/)
+        await sender.locator('#toast').filter({ hasText: 'copiato' }).waitFor()
+        const link = await sender.evaluate(() => navigator.clipboard.readText())
+        const page = await open()
+        await page.evaluate(() => localStorage.setItem('regni-di-brace-primati', '{"m0":150,"m2":70}'))
+        page.on('dialog', d => d.accept())
+        await Promise.all([page.waitForEvent('load'), page.evaluate(url => { location.hash = new URL(url).hash }, link)])
+        const got = await page.evaluate(() => [localStorage.getItem('regni-di-brace-primati'), localStorage.getItem('regni-di-brace-campagna'), location.hash])
+        assert.deepEqual([JSON.parse(got[0]), got[1], got[2]], [{ m0: 111, m1: 90, m2: 70 }, '2', ''])
+        page.errors.push(...sender.errors)
+        return page
+      },
+      'prima partita: la guida mostra il braciere, i consigli e il primo edificio': async () => {
+        const page = await open({ ...devices['iPhone 13'] })
+        await press(page, /^Prima partita/)
+        await page.locator('#tutorial').waitFor()
+        const [w, h] = await page.evaluate(() => [innerWidth, innerHeight]), touch = await page.context().newCDPSession(page)
+        const finger = (type, x, y) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
+        for (let i = 0; i < 4 && !(await page.locator('#fan.hint').count()); i++) {
+          await finger('touchStart', w * .8, h * .4)
+          for (let k = 1; k <= 8; k++) await finger('touchMove', w * (.8 - k * .08), h * .4)
+          await finger('touchEnd'); await page.waitForTimeout(300)
+        }
+        await page.locator('#fan.hint #fanup').waitFor()
+        await page.locator('#fanup').tap()
+        await page.locator('#tutorialtext').filter({ hasText: 'Consigli' }).waitFor()
+        await page.locator('#fanup').tap()
+        await page.locator('#tutorialtext').filter({ hasText: 'Boscaiolo' }).waitFor()
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-prima.png` })
+        await page.reload()
+        assert.equal(await page.getByRole('button', { name: /^Prima partita/ }).count(), 0, 'dopo la prima volta sta tra le lezioni')
+        return page
+      },
       'al tocco la barra dell’esercito sta in basso': async () => {
         const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
         await page.locator('#card').getByRole('button', { name: /^Gioca/ }).tap()

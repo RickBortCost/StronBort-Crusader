@@ -57,6 +57,8 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Comodità:** porte e torri si mettono sopra i muri; ogni costruzione si annulla per dodici secondi (Ctrl+Z); *Accerchia* dispone gli uomini in cerchio; a fine partita mappa animata e grafici; *Opzioni → Altro dispositivo* manda i progressi con un collegamento (si uniscono a quelli già presenti) o tutto quanto in un file.
 
+**Lettura** (Opzioni): testi più grandi e colori dei regni distinti anche per i daltonici.
+
 **Piante:** il proprio castello si salva come codice, si ricostruisce in un'altra partita o si condivide perché altri lo espugnino.
 
 **Le dodici province:** conquista a mappa. I superstiti e l'oro avanzato passano alla battaglia dopo; i signori contrattaccano le province di confine.

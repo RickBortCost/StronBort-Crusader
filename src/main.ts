@@ -23,7 +23,7 @@ import { bonusCount, clockText, keepBonus, keepRecord, records } from './records
 import { PHASES, aimProgress, siegePhase, spyError } from './tactics'
 import { Army, GROUPS, armyPanel, saveGroup, recallGroup } from './army'
 import type { Link } from './net'
-import { colorOf } from './render'
+import { colorOf, distinct } from './render'
 import { fetchSheets, forgetSheets, loaded, sharpen, waiting } from './sprites'
 import { Backdrop, portrait } from './backdrop'
 import { renderJourney } from './journey'
@@ -87,6 +87,8 @@ async function open3d() {
 }
 const coarse = matchMedia('(pointer: coarse)').matches
 effects.citizens = effects.ambience = settings.quality === 'alta'
+if (settings.distinct) distinct()
+document.body.classList.toggle('large', settings.large)
 // in 3D la notte e la pioggia costano poco: valgono anche sul telefono
 effects.weather = settings.quality === 'alta' && (!coarse || settings.view === '3d')
 const $ = (id: string) => document.getElementById(id)!
@@ -1406,6 +1408,12 @@ function renderMenu() {
       saveSettings(); save()
       location.reload()
     }, settings.quality === 'alta' ? 'alta (tocca per la bassa)' : 'bassa (tocca per l’alta)')
+    half(from)
+    heading('Lettura')
+    from = card.childElementCount
+    choice('Testi', settings.large ? 'grandi' : 'normali', () => { settings.large = !settings.large; saveSettings(); document.body.classList.toggle('large', settings.large); measure() })
+    // in rete non si ricarica: la stanza andrebbe persa
+    if (!net) menuButton('Colori dei regni', () => { settings.distinct = !settings.distinct; saveSettings(); save(); location.reload() }, settings.distinct ? 'distinti anche per i daltonici' : 'consueti (tocca per tinte più distinte)')
     half(from)
     heading('Partita')
     from = card.childElementCount

@@ -110,6 +110,8 @@
   .replay .grid { stroke: #ffffff18; } .replay polyline { fill: none; stroke-width: 2; stroke-linejoin: round; } .replay .cursor { stroke: #f4e7c3; stroke-opacity: .6; }
   #again[hidden] { display: none; }
   #end[hidden], #overlay[hidden] { display: none; }
+  body.large :is(#card, #popup, #tutorial, #council, #placing, #realm) > * { zoom: 1.16; }
+  body.large :is(#lord, #toast, #stats, #tale p, #endstats) { font-size: 118%; } body.large #lord { font-size: 19px; }
   #photo { display: none; position: fixed; left: 50%; bottom: calc(16px + var(--sb)); transform: translateX(-50%); gap: 8px; z-index: 20; }
   #photo button { min-height: 50px; padding: 0 18px; } #photoshoot { border-color: #ffb65c; background: linear-gradient(#8a4a18, #6a3010); }
   body.photo #photo { display: flex; }

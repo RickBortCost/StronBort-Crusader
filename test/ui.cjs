@@ -612,6 +612,23 @@ async function main() {
         assert.equal(await page.locator('#top').isVisible(), true)
         return page
       },
+      'lettura: testi grandi e colori distinti': async () => {
+        const page = await open(devices['iPhone 14'])
+        await press(page, /^Opzioni/)
+        const size = () => page.locator('#card button').first().evaluate(b => b.getBoundingClientRect().height)
+        const before = await size()
+        await press(page, /^Testi/)
+        assert.ok(await size() > before * 1.08)
+        const wide = await page.locator('#card').evaluate(c => c.scrollWidth - c.clientWidth)
+        assert.ok(wide <= 1, `esce di ${wide}`)
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-testi.png` })
+        const again = await open({}, state, JSON.stringify({ large: true, distinct: true }))
+        assert.equal(await again.evaluate(() => document.body.classList.contains('large')), true)
+        await press(again, /^Opzioni/)
+        await again.getByRole('button', { name: /^Colori dei regni.*daltonici/ }).waitFor()
+        assert.deepEqual(again.errors, [])
+        return page
+      },
       'imprese: il menu mostra quelle compiute e quelle da compiere': async () => {
         const page = await open()
         await page.evaluate(() => localStorage.setItem('regni-di-brace-imprese', JSON.stringify({ brace: 1766700000000, 'contro-ferro': 1766700000000 })))

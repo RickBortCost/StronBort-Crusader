@@ -1,9 +1,11 @@
-"""Cavallo per sezioni: tronco, collo e testa sono solidi fatti di ellissi lungo l'asse, le zampe catene
-di articolazioni risolte per ogni istante del trotto. Misure nelle unità di render_sprites (garrese a .58)."""
+"""Cavallo: il corpo viene da `statua.py` (scansione CC0 messa in piedi), qui ci sono scheletro, trotto, criniera, coda
+e finimenti che seguono la superficie. Misure nelle unità di render_sprites (garrese a .58)."""
 import math
 import numpy as np
+import statua
 
 rs = None                        # render_sprites, impostato da chi lo importa
+A = np.array
 
 def loft(rings, m, n=22, power=2.0):
     """Superficie chiusa che passa per ellissi: (centro, mezza larghezza, mezza altezza)."""
@@ -33,10 +35,6 @@ def loft(rings, m, n=22, power=2.0):
         p.use_smooth = True
     return rs.link(me, m, (0, 0, 0))
 
-def egg(at, r, m, turn=0.0):
-    """Muscolo: ellissoide inclinato nel piano della marcia."""
-    return rs.prim('uv_sphere', m, tuple(at), tuple(r), (0, turn, 0), segments=18, ring_count=12, radius=1)
-
 def bend(a, b, l1, l2, sign):
     """Articolazione intermedia di una zampa vista di lato."""
     a, b = np.asarray(a, float), np.asarray(b, float)
@@ -57,125 +55,173 @@ def step(phase, stride, lift):
     s = g * g * (3 - 2 * g)
     return stride * (2 * s - 1), lift * math.sin(g * math.pi), math.sin(min(1, g * 1.25) * math.pi)
 
-def legs(hide, points, hoof, pose, phase, bob):
-    for i in range(4):
-        fore, y = i < 2, (.052, -.052, .056, -.056)[i]
-        dx, up, fold = step(phase + (0, .5, .5, 0)[i], .13 if fore else .125, .075 if fore else .06) if pose == 'walk' else ((0, 0, 0) if i != 3 else (.03, .0, .0))
-        foot = np.array([(.17 if fore else -.225) + dx, y * .88, .02 + up])
-        # pastorale: inclinata in appoggio, piegata all'indietro in volo
-        tilt = .52 - 1.5 * fold
-        fet = foot + np.array([-math.sin(tilt) * .05, 0, math.cos(tilt) * .05])
-        if fore:
-            top = np.array([.142, y, .36 + bob])
-            knee, fet = bend(top, fet, .168, .125, 1)
-            loft([((.2, y * .75, .47 + bob), .034, .06), ((.17, y * .95, .4 + bob), .038, .062), (top, .034, .05), (top * .7 + knee * .3, .029, .04),
-                  (top * .35 + knee * .65, .021, .026), (top * .1 + knee * .9, .019, .021), (knee, .0205, .0235), (knee * .82 + fet * .18, .0165, .018)], hide)
-            egg(top + [.012, y * .12, -.03], (.032, .02, .06), hide, .1)          # estensore dell'avambraccio
+# --- scheletro ---
+RADIUS = {'pelvis': .1, 'loin': .11, 'chest': .11, 'neck1': .09, 'neck2': .07, 'neck3': .06, 'head': .05, 'thigh': .06, 'gaskin': .032, 'hcan': .022, 'hhoof': .026,
+          'scap': .04, 'fore': .028, 'fcan': .018, 'fhoof': .024}
+LEG = ('thigh', 'gaskin', 'hcan', 'hhoof', 'scap', 'fore', 'fcan', 'fhoof')
+_rest = {}
+def rest():
+    """Punti, facce, ossa (a, b) e pesi; una volta per esecuzione."""
+    if _rest: return _rest
+    P, F, J = statua.whole(); names, seg = [], []
+    for k, r in RADIUS.items():
+        if k in LEG:
+            for s in (-1, 1): names.append(k + ('R' if s < 0 else 'L')); seg.append((J[k] * [1, -s, 1], r))
+        else: names.append(k); seg.append((J[k], r))
+    D = np.stack([statua.dist(P, q[0], q[1]) / r for q, r in seg], 1)
+    for i, n in enumerate(names):                  # ogni zampa sta dalla sua parte
+        if n[:-1] in LEG: D[:, i] += np.clip(P[:, 1] * (1 if n[-1] == 'R' else -1), 0, 1) * 60
+    X = D - D.min(1, keepdims=True); W = np.exp(-X * 5); W[X > 1.2] = 0; W /= W.sum(1, keepdims=True)
+    E = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]); n = np.bincount(E.ravel(), minlength=len(P))[:, None]
+    for _ in range(14):
+        s = np.zeros_like(W); np.add.at(s, E[:, 0], W[E[:, 1]]); np.add.at(s, E[:, 1], W[E[:, 0]]); W = .5 * W + .5 * s / np.maximum(n, 1)
+    N = np.zeros_like(P); f = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
+    for j in range(3): np.add.at(N, F[:, j], f)
+    N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
+    trunk = W[:, [names.index(k) for k in ('pelvis', 'loin', 'chest')]].sum(1) > .4
+    table = []
+    for x in np.arange(-.33, .2, .03):             # sagoma del tronco, per sella e gualdrappa
+        q = P[trunk & (abs(P[:, 0] - x) < .012)]; top = q[:, 2].max(); side = q[q[:, 2] > top - .16]; mid = float(side[side[:, 1].argmax(), 2])
+        table.append((float(x), mid, float(side[:, 1].max()), float(top - mid)))
+    _rest.update(P=P, F=F, N=N, W=W, names=names, J={n: q for n, (q, _) in zip(names, seg)}, trunk=table)
+    global TRUNK
+    TRUNK = table
+    return _rest
+
+TRUNK = []
+def turned(a, b, na, ang):
+    """Osso che ruota nel piano della marcia attorno al suo attacco."""
+    c, s = math.cos(ang), math.sin(ang); R = A([[c, 0, -s], [0, 1, 0], [s, 0, c]])
+    return R, na - R @ a
+
+def angle(v): return math.atan2(v[2], v[0])
+
+def pose_of(pose, phase):
+    """La trasformazione di ogni osso."""
+    r = rest(); J, out = r['J'], {}
+    walk = pose == 'walk'; bob = A([0, 0, lift(pose, phase)]); rock = math.sin(phase * 2 * math.tau) * .012 if walk else 0
+    nod = math.sin(phase * 2 * math.tau + .6) * .035 if walk else 0
+    pivot = J['loin'][1]
+    for k in ('pelvis', 'loin', 'chest'): out[k] = turned(pivot, None, pivot + bob, rock)
+    go = lambda t, p: t[0] @ p + t[1]
+    last = out['chest']
+    for i, k in enumerate(('neck1', 'neck2', 'neck3', 'head')):
+        a = J[k][0]; last = out[k] = turned(a, None, go(last, a), rock * .5 + nod * (i + 1) / 3 * (1 if k != 'head' else .4))
+    for s in 'RL':
+        for fore in (True, False):
+            t = phase + (0 if (s == 'L') == fore else .5)
+            dx, up, fold = step(t, .13 if fore else .125, .08 if fore else .06) if walk else ((-.035, 0, 0) if s == 'R' and not fore else (0, 0, 0))
+            names = ('scap', 'fore', 'fcan', 'fhoof') if fore else ('thigh', 'gaskin', 'hcan', 'hhoof')
+            top, up1, can, hoof = (k + s for k in names); body = out['chest' if fore else 'pelvis']
+            swing = dx * (.8 if fore else 1.1) + up * (.8 if fore else 2.2)       # spalla e coscia accompagnano il passo
+            out[top] = turned(J[top][0], None, go(body, J[top][0]), rock + swing)
+            elbow = go(out[top], J[up1][0]) if not fore else go(out[top], J[up1][0])
+            tilt = -1.25 * fold if fore else -.95 * fold
+            sole = J[hoof][0] * [1, 1, 0]; fet = turned(sole, None, sole + [dx, 0, up], tilt); f = go(fet, J[hoof][0])
+            l1, l2 = np.linalg.norm(J[up1][1] - J[up1][0]), np.linalg.norm(J[can][1] - J[can][0])
+            knee, f2 = bend(elbow, f, l1, l2, 1 if fore else -1)
+            out[up1] = turned(J[up1][0], None, elbow, angle(knee - elbow) - angle(J[up1][1] - J[up1][0]))
+            out[can] = turned(J[can][0], None, knee, angle(f2 - knee) - angle(J[can][1] - J[can][0]))
+            out[hoof] = turned(J[hoof][0], None, f2, tilt)
+    return [out[n] for n in r['names']]
+
+class Skin:
+    """Porta nella posa punti dati sul cavallo in piedi, legandoli alla pelle più vicina."""
+    def __init__(self, pose, phase):
+        self.r, self.t = rest(), pose_of(pose, phase); self.P = statua.skin(self.r['P'], self.r['W'], self.t)
+    def __call__(self, pts, bone=None):
+        pts = np.atleast_2d(A(pts, float)); r = self.r
+        if bone: W = np.zeros((len(pts), len(r['names']))); W[:, r['names'].index(bone)] = 1
         else:
-            hip = np.array([-.18, y * .95, .455 + bob])
-            stifle = np.array([-.13 + dx * .3, y * 1.12, .325 + bob + up * .35])
-            knee, fet = bend(stifle, fet, .165, .135, -1)
-            loft([(hip + [-.01, 0, .035], .046, .085), (hip * .6 + stifle * .4, .05, .082), (stifle, .038, .054), (stifle * .66 + knee * .34, .032, .045),
-                  (stifle * .3 + knee * .7, .02, .029), (knee, .021, .028), (knee * .8 + fet * .2, .0175, .021)], hide)
-            egg((-.245, y * .9, .41 + bob), (.05, .034, .1), hide, .12)            # semitendinoso
-            egg((hip + stifle) / 2 + [.012, 0, -.004], (.062, .036, .1), hide, -.35)   # quadricipite, fino al fianco
-            egg(stifle + [.002, 0, -.012], (.05, .034, .052), hide)                 # grassella
-            egg(knee + [-.018, 0, .016], (.012, .013, .02), hide, .4)              # punta del garretto
-        w = .0142 if fore else .0155
-        shin = fet - knee
-        loft([(knee + shin * .1, .0145, .017), (knee + shin * .3, w, .0175), (knee + shin * .75, w * .95, .0165), (fet, .0185, .021)], points, 16)
-        egg(fet, (.0205, .019, .0195), points)
-        down = foot - fet
-        loft([(fet, .0165, .018), (fet + down * .6, .0155, .0165), (fet + down * .95, .02, .021)], points, 14)
-        # zoccolo: tronco di cono con la corona, punta in avanti
-        ax = np.array([math.sin(tilt * .5 if fold == 0 else tilt), 0, -math.cos(tilt * .5 if fold == 0 else tilt)])
-        p = fet + down * .88
-        loft([(p, .0205, .0215), (p + ax * .012, .0225, .024), (p + ax * .03, .027, .029)], hoof, 16)
+            near = np.concatenate([((q[:, None] - r['P'][None, ::3]) ** 2).sum(-1).argmin(1) for q in np.array_split(pts, len(pts) // 60 + 1)]); W = r['W'][near * 3]
+        return statua.skin(pts, W, self.t)
 
-TRUNK = [(-.345, .478, .016, .024), (-.325, .474, .05, .058), (-.285, .466, .085, .088), (-.225, .46, .106, .104), (-.16, .457, .11, .108), (-.09, .452, .104, .106),
-         (-.02, .444, .11, .115), (.05, .44, .11, .122), (.11, .442, .1, .13), (.165, .448, .09, .128), (.215, .452, .078, .112), (.255, .455, .058, .084), (.285, .457, .03, .045)]
+def smooth_mesh(name, co, faces, m):
+    me = rs.mesh_from(name, [tuple(p) for p in co], [tuple(f) for f in faces]); me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
+    return rs.link(me, m, (0, 0, 0)), me
 
-def body(hide, bob, nod):
-    loft([((x, 0, z + bob), w, h) for x, z, w, h in TRUNK], hide, 28, 2.15)
-    for s in (-1, 1):
-        egg((.165, s * .068, .455 + bob), (.05, .03, .095), hide, -.35)            # spalla
-        egg((.245, s * .034, .43 + bob), (.034, .034, .05), hide)                  # pettorale
-        egg((-.2, s * .056, .478 + bob), (.105, .045, .075), hide, .1)           # gluteo
-        egg((-.03, s * .078, .44 + bob), (.1, .035, .085), hide)                   # costato
-    egg((.1, 0, .548 + bob), (.075, .022, .03), hide, .1)                          # garrese
-    b, n = np.array([0, 0, bob]), np.array([.5 * nod, 0, nod])
-    poll = np.array([.372, 0, .752]) + b + n
-    neck = [((.13, 0, .49), .07, .118), ((.195, 0, .545), .058, .108), ((.25, 0, .605), .046, .092), ((.3, 0, .665), .038, .075), ((.338, 0, .714), .034, .06)]
-    loft([(np.array(c) + b + n * (i / 4), w, h) for i, (c, w, h) in enumerate(neck)] + [(poll, .031, .046)], hide, 22, 1.9)
-    for s in (-1, 1):
-        egg(np.array([.245, s * .03, .58]) + b + n * .5, (.03, .022, .11), hide, .62)   # sternocefalico
-    # testa: dalla nuca al muso
-    d = np.array([.565, 0, -.825])
-    d /= np.linalg.norm(d)
-    q = poll + [.008, 0, .008]
-    along = [(-.012, .024, .024), (.02, .0355, .046), (.055, .0375, .056), (.09, .0335, .05), (.13, .026, .039), (.17, .0235, .031), (.2, .026, .031), (.222, .025, .028), (.238, .016, .017)]
-    loft([(q + d * t, w, h) for t, w, h in along], hide, 22, 2.3)
-    front = np.array([d[2] * -1, 0, d[0]])                                         # verso la fronte
-    dark = rs.dark()
-    for s in (-1, 1):
-        egg(q + d * .058 - front * .02 + [0, s * .022, 0], (.034, .017, .036), hide)     # ganascia
-        eye = q + d * .062 + front * .024 + [0, s * .032, 0]
-        egg(eye + front * .005 - d * .004, (.017, .009, .011), hide, .9)                 # arcata
-        rs.sphere(*(eye + [0, s * .004, 0]), .0082, rs.mat('occhio', (14, 9, 6), rough=.12, noise=0, bump=0))
-        egg(q + d * .212 + front * .012 + [0, s * .021, 0], (.008, .005, .01), dark, .9)  # narice
-        ear = q - d * .004 + front * .006 + [0, s * .021, 0]
-        loft([(ear, .0095, .012), (ear + [-.004, s * .006, .022], .011, .013), (ear + [-.002, s * .01, .045], .0065, .008), (ear + [.004, s * .01, .06], .001, .0015)], hide, 12)
-    return poll, q, d, front
+def hide(name, colour, legsc):
+    """Mantello con estremità e muso scuri e zoccoli di corno: li dicono due attributi dei punti."""
+    m = rs.mat('hide ' + name, colour, rough=.5, noise=.18, scale=5, bump=.04)
+    nt = m.node_tree; b = nt.nodes['Principled BSDF']
+    if 'zone' in nt.nodes: return m
+    a, sep = nt.nodes.new('ShaderNodeAttribute'), nt.nodes.new('ShaderNodeSeparateXYZ'); a.name, a.attribute_name = 'zone', 'zone'
+    nt.links.new(a.outputs['Vector'], sep.inputs[0]); last = b.inputs['Base Color'].links[0].from_socket
+    for k, c in enumerate((legsc, (40, 34, 28), (12, 9, 7))):
+        mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'; sock = {s.identifier: s for s in mix.inputs}
+        nt.links.new(sep.outputs[k], sock['Factor_Float']); nt.links.new(last, sock['A_Color']); sock['B_Color'].default_value = (*[rs.srgb(v) for v in c], 1)
+        last = next(s for s in mix.outputs if s.identifier == 'Result_Color')
+    nt.links.new(last, b.inputs['Base Color'])
+    return m
 
-def tack(q, d, front, bob, strap, metal, cloth):
-    """Testiera, redini, sella e finimenti."""
-    def band(a, b, r=.0042): rs.rod(tuple(a), tuple(b), r, strap)
-    jaw = q + d * .168
+EYE = A([.4735, .0385, .672])
+def zones(P):
+    ramp = lambda v, a, b: np.clip((v - a) / (b - a), 0, 1)
+    J = rest()['J']; h = J['head']; d = h[1] - h[0]; L = np.linalg.norm(d); t = (P - h[0]) @ d / L; head = (P[:, 0] > .4) & (P[:, 2] > .52)
+    low = 1 - ramp(P[:, 2], .12, .25)
+    muzzle = ramp(t, L * .72, L * 1.02) * .85 * head
+    eye = 1 - ramp(np.minimum(np.linalg.norm((P - EYE) * [1, .7, 1.25], axis=1), np.linalg.norm((P - EYE * [1, -1, 1]) * [1, .7, 1.25], axis=1)), .008, .0125)
+    return np.stack([np.maximum(low, muzzle), 1 - ramp(P[:, 2], .032, .037), eye], 1)
+
+# --- finimenti ---
+def ring(at, axis, up, n=40, part=None):
+    """Il contorno del cavallo tagliato da un piano: punti attorno, da `up` girando verso la sinistra."""
+    r = rest(); P = r['P']; at, axis, up = A(at, float), A(axis, float), A(up, float); axis /= np.linalg.norm(axis); up = up - axis * (up @ axis); up /= np.linalg.norm(up); side = np.cross(up, axis); side *= 1 if side[1] > 0 else -1
+    k = abs((P - at) @ axis) < .004
+    if part: k &= r['W'][:, [r['names'].index(x) for x in part]].sum(1) > .5
+    q = P[k] - at; u, v = q @ side, q @ up; a, rad = np.arctan2(u, v), np.hypot(u, v); out = []
+    for i in range(n):
+        near = abs((a - i / n * math.tau + math.pi) % math.tau - math.pi) < math.tau / n * 1.2
+        out.append(rad[near].max() if near.any() else np.nan)
+    out = A(out); bad = np.isnan(out); out[bad] = np.interp(np.flatnonzero(bad), np.flatnonzero(~bad), out[~bad], period=n)
+    out = (np.roll(out, 1) + out * 2 + np.roll(out, -1)) / 4; t = np.arange(n) / n * math.tau
+    return at + side * (np.sin(t) * out)[:, None] + up * (np.cos(t) * out)[:, None]
+
+def ribbon(skin, pts, m, wide=.011, out=.0035, closed=True, bone=None):
+    """Striscia di cuoio posata sulla pelle."""
+    pts = A(pts, float); n = len(pts); c = pts.mean(0); co, f = [], []
+    T = np.roll(pts, -1, 0) - np.roll(pts, 1, 0) if closed else np.gradient(pts, axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True)
+    r = rest(); near = ((pts[:, None] - r['P'][None]) ** 2).sum(-1).argmin(1); N = r['N'][near]; N = N - T * (N * T).sum(1)[:, None]; N /= np.linalg.norm(N, axis=1, keepdims=True); B = np.cross(T, N)
+    for w, e in ((-1, -.002), (-.85, out), (.85, out), (1, -.002)): co.append(pts + B * w * wide / 2 + N * e)
+    for j in range(3):
+        for i in range(n if closed else n - 1): k = (i + 1) % n; f.append((j * n + i, j * n + k, (j + 1) * n + k, (j + 1) * n + i))
+    return smooth_mesh('cinghia', skin(np.concatenate(co), bone), f, m)
+
+def tack(skin, strap, metal, cloth, bob, P):
+    J = rest()['J']; h = J['head']; d = (h[1] - h[0]) / np.linalg.norm(h[1] - h[0]); L = np.linalg.norm(h[1] - h[0]); front = A([-d[2], 0, d[0]])
+    cut = lambda t, tip=0.0: ring(h[0] + d * L * t, d + front * tip, front, part=('head', 'neck3'))
+    nose, brow = cut(.66), cut(.2, .35)
+    ribbon(skin, nose, strap, bone='head'); ribbon(skin, brow, strap, bone='head')
+    n = 40
     for s in (-1, 1):
-        Y = np.array([0, s, 0])
-        bit = q + d * .195 - front * .008 + Y * .028
-        crown = q + d * .006 - front * .0 + Y * .036
-        band(crown, q + d * .1 - front * .004 + Y * .036)
-        band(q + d * .1 - front * .004 + Y * .036, bit)
-        band(jaw + front * .032 + Y * .012, jaw + Y * .0275)
-        band(jaw + Y * .0275, jaw - front * .032 + Y * .012)
-        band(q + d * .03 + front * .044 + Y * .014, q + d * .02 + Y * .039)
-        band(q + d * .02 + Y * .039, q + d * .035 - front * .045 + Y * .014)
-        rs.sphere(*bit, .0095, metal)
-        band(bit, np.array([.235, s * .052, .625 + bob]), .0032)                   # redini
-        band(np.array([.235, s * .052, .625 + bob]), np.array([.085, s * .025, .665 + bob]), .0032)
-        band((.1, s * .092, .56 + bob), (.215, s * .082, .485 + bob), .006)        # pettorale
-        band((.215, s * .082, .485 + bob), (.288, s * .012, .46 + bob), .006)
-        band((-.09, s * .09, .54 + bob), (-.24, s * .1, .49 + bob), .005)
-        for a, b in (((.06, s * .112, .47), (.07, s * .098, .37)), ((.07, s * .098, .37), (.08, s * .03, .313))):
-            band((a[0], a[1], a[2] + bob), (b[0], b[1], b[2] + bob), .0065)        # sottopancia
-    band(jaw + front * .032 + [0, .012, 0], jaw + front * .032 - [0, .012, 0])
-    band(q + d * .03 + front * .044 + [0, .014, 0], q + d * .03 + front * .044 - [0, .014, 0])
-    # panno e sella
+        g = lambda t, a: cut(t)[(a * s) % n]
+        ribbon(skin, [g(t, 11) for t in (.2, .3, .4, .5, .6, .7, .8)], strap, .009, closed=False, bone='head')       # montante
+        ribbon(skin, [g(t, a) for t, a in ((.2, 10), (.1, 9), (.03, 7), (-.03, 4), (-.05, 1))], strap, .01, closed=False)
+        bit = skin([g(.82, 11) + [0, s * .004, 0]], 'head')[0]; rs.sphere(*bit, .009, metal)
+        by = skin([[.235, s * .075, .6]])[0]; hand = A([.085, s * .025, .64 + bob])
+        rs.people().tube([bit, bit * .55 + by * .45 + [0, s * .004, -.012], by, by * .5 + hand * .5 + [0, 0, -.008], hand], [.0032] * 5, strap, 6)
+    ribbon(skin, ring((.075, 0, .43), (1, 0, .12), (0, 0, 1), part=('chest', 'loin', 'scapL', 'scapR')), strap, .02)      # sottopancia
+    chest = ring((.1, 0, .47), (.4, 0, .92), (.92, 0, -.4), 60, part=('chest', 'neck1', 'scapL', 'scapR', 'loin'))
+    ribbon(skin, np.concatenate([chest[-15:], chest[:16]]), strap, .014, closed=False)        # pettorale: dalla sella al petto
     def saddle(x0, x1, w, drop, lift, m, thick=.008, curve=0.0):
-        n, k = 9, 20
-        verts, faces = [], []
+        k, n = 24, 11; co, f = [], []; X = [t[0] for t in TRUNK]; at = lambda x, i: np.interp(x, X, [t[i] for t in TRUNK])
         for i in range(n):
-            f = i / (n - 1)
-            x = x0 + (x1 - x0) * f
-            top = np.interp(x, [t[0] for t in TRUNK], [t[1] + t[3] for t in TRUNK])
-            half = np.interp(x, [t[0] for t in TRUNK], [t[2] for t in TRUNK])
-            mid = np.interp(x, [t[0] for t in TRUNK], [t[1] for t in TRUNK])
+            g = i / (n - 1); x = x0 + (x1 - x0) * g; mid, half, rise = at(x, 1), at(x, 2), at(x, 3)
             for j in range(k):
-                a = (j / (k - 1) * 2 - 1) * math.pi / 2 * w
-                z = mid + (top - mid) * math.cos(a) + lift + curve * (2 * f - 1) ** 2 * math.cos(a) ** 4
-                verts.append((x, math.sin(a) * (half + lift), z + bob - drop * max(0, abs(a) - 1.2)))
+                a = (j / (k - 1) * 2 - 1) * w
+                y = math.sin(max(-math.pi / 2, min(math.pi / 2, a))) * (half + lift); z = mid + rise * max(0, math.cos(a)) + lift + curve * (2 * g - 1) ** 2 * max(0, math.cos(a)) ** 4 - max(0, abs(a) - math.pi / 2) * drop
+                co.append((x, y, z))
         for i in range(n - 1):
-            for j in range(k - 1):
-                faces.append((i * k + j, i * k + j + 1, (i + 1) * k + j + 1, (i + 1) * k + j))
-        o = rs.link(rs.mesh_from('sella', verts, faces), m, (0, 0, 0))
-        s = o.modifiers.new('t', 'SOLIDIFY')
-        s.thickness, s.offset = thick, 1
-        z = o.modifiers.new('s', 'SUBSURF')
-        z.levels = z.render_levels = 1
-    if cloth:
-        saddle(-.125, .095, 1.02, .05, .007, cloth, .006)
-    saddle(-.085, .075, .78, .0, .016, strap, .014, .042)
+            for j in range(k - 1): f.append((i * k + j, i * k + j + 1, (i + 1) * k + j + 1, (i + 1) * k + j))
+        o, _ = smooth_mesh('sella', skin(co, 'loin'), f, m); s = o.modifiers.new('t', 'SOLIDIFY'); s.thickness, s.offset = thick, 1
+        z = o.modifiers.new('s', 'SUBSURF'); z.levels = z.render_levels = 1
+    if cloth: saddle(-.135, .1, 1.95, .1, .011, cloth, .007)
+    saddle(-.085, .07, 1.25, .0, .015, strap, .014, .04)
+
+def cover(skin, pick, out, m):
+    """Un pezzo della pelle scostato di poco: collo coperto, testiera."""
+    r = rest(); F = r['F'][pick[r['F']].all(1)]; used, i = np.unique(F, return_inverse=True)
+    N = r['N'][used]; o, me = smooth_mesh('coperta', skin.P[used] + N * out, i.reshape(-1, 3), m); o.modifiers.new('s', 'SMOOTH').iterations = 6
 
 def caparison(m, trim, bob, sway):
     """Gualdrappa: copre groppa e petto e cade a pieghe fin sotto il ventre."""
@@ -190,10 +236,10 @@ def caparison(m, trim, bob, sway):
             r = (abs(ca) ** 2.7 + abs(sa) ** 2.7) ** (-1 / 2.7)
             fold = 1 + (.075 * math.sin(a * 11 + 1.3 * math.sin(a * 3)) + .03 * math.sin(a * 23)) * fall ** 1.3
             grow = math.sin(over * math.pi / 2)
-            x = -.038 + ca * r * (.312 * grow + .03 * fall) * (fold if fall else 1) + sway * fall * .05
-            y = sa * r * (.129 * grow + .018 * fall) * fold
-            top = np.interp(x, [t[0] for t in TRUNK], [t[1] + t[3] for t in TRUNK]) if -.33 < x < .27 else .53
-            z = .02 + (top * (1 - over ** 2) + (top - .07 if abs(ca) < .8 else .5) * over ** 2)
+            x = -.038 + ca * r * (.325 * grow + .03 * fall) * (fold if fall else 1) + sway * fall * .05
+            y = sa * r * (.132 * grow + .02 * fall) * fold
+            top = min(.565, np.interp(x, [t[0] for t in TRUNK], [t[1] + t[3] for t in TRUNK])) - .5 * max(0, x - .2) - .25 * max(0, -.3 - x)
+            z = .02 + top - .07 * over ** 2
             verts.append((x, y, z - fall * (.33 + .012 * math.sin(a * 11)) + bob))
     for j in range(rows - 1):
         for i in range(n):
@@ -209,46 +255,66 @@ def caparison(m, trim, bob, sway):
         z = o.modifiers.new('s', 'SUBSURF')
         z.levels = z.render_levels = 1
 
-def horse(coat, barding, pose, phase):
-    start = len(rs.OBJS)
-    name, colour, legsc = coat
-    hide = rs.mat('hide' + name, colour, rough=.56, noise=.2, scale=5, bump=.05)
-    points = rs.mat('hide' + name + 'zampe', legsc, rough=.5, noise=.25, scale=12, bump=.06)
-    hoof = rs.mat('zoccolo', (44, 36, 30), rough=.45, noise=.3, scale=40, bump=.1)
-    walk = pose == 'walk'
-    bob = lift(pose, phase)
-    nod = math.sin(phase * 2 * math.tau) * .008 if walk else 0
-    legs(hide, points, hoof, pose, phase, bob)
-    poll, q, d, front = body(hide, bob, nod)
-    rs.sculpt(start, voxel=.0068)
-    P = rs.people()
-    strap = P.leather('finimenti', (58, 34, 20), .42)
-    tack(q, d, front, bob, strap, P.brass(), None if barding else P.cloth('sottosella' + name, (112, 40, 34)))
-    if barding:
-        blue, gold = P.cloth('gualdrappa', barding), P.cloth('gualdrappa oro', (168, 132, 58))
-        caparison(blue, gold, bob, math.sin(phase * math.tau) if walk else 0)
-        # collo coperto e testiera di ferro
-        n = np.array([.5 * nod, 0, nod])
-        loft([(np.array(c) + [0, 0, bob] + n * i / 3, w, h) for i, (c, w, h) in enumerate((((.15, 0, .5), .09, .128), ((.215, 0, .56), .073, .116), ((.27, 0, .625), .057, .097), ((.322, 0, .69), .046, .076)))], blue, 26)
-        steel = P.polished()
-        loft([(q + d * t + front * .014, w, h) for t, w, h in ((.012, .03, .036), (.05, .036, .046), (.1, .03, .04), (.15, .0235, .031), (.19, .022, .027))], steel, 20, 2.4)
-        rs.rod(tuple(q + d * .04 + front * .058), tuple(q + d * .03 + front * .1), .006, P.brass(), .001)
-    hair(P, poll, bob, nod, bool(barding), math.sin(phase * math.tau) if walk else 0, walk, rs.mat('mane' + name, coat_hair(name), noise=.4, scale=60))
+def lock(P, path, wide, thick, m, turn):
+    """Una ciocca: nastro affusolato con il dorso tondo."""
+    path = A(path, float); n = len(path); t = np.linspace(0, 1, n); T = np.gradient(path, axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True); co, f = [], []; k = 6
+    out = A(turn, float)
+    for i in range(n):
+        o = out - T[i] * (out @ T[i]); o /= np.linalg.norm(o); b = np.cross(T[i], o); w = max(.06, (min(1, t[i] * 5 + .55) * (1 - t[i] ** 3)))
+        for j in range(k): a = j / k * math.tau; co.append(path[i] + b * math.cos(a) * wide * w + o * math.sin(a) * thick * w)
+    for i in range(n - 1):
+        for j in range(k): q = (j + 1) % k; f.append((i * k + j, i * k + q, (i + 1) * k + q, (i + 1) * k + j))
+    f += [tuple(range(k)), tuple(reversed(range((n - 1) * k, n * k)))]
+    return co, f
+
+def hair(skin, covered, phase, walk, m):
+    """Criniera, ciuffo e coda: ciocche vere, non dipinte."""
+    P = rest()['P']; rnd = np.random.default_rng(4); crest = P[(abs(P[:, 1]) < .006) & (P[:, 0] > .1) & (P[:, 0] < .43) & (P[:, 2] > .55)]
+    top = lambda x: float(crest[abs(crest[:, 0] - x) < .008][:, 2].max())
+    def lay(paths, bone=None):
+        co, f, at = [], [], 0
+        for path, w, h, out in paths:
+            c, q = lock(P, path, w, h, m, out); f += [tuple(i + at for i in x) for x in q]; co += c; at += len(c)
+        co = A(co); smooth_mesh('crine', skin(co, bone) if bone != 'tail' else co, f, m)
+    sway = math.sin(phase * math.tau) if walk else .15; locks = []
+    if not covered:
+        for i, x in enumerate(np.linspace(.125, .405, 26)):                       # cade tutta sul lato sinistro
+            z, s = top(x), 1; long = rnd.uniform(.085, .125); back = A([-.55, 0, -.83]) if x < .36 else A([-.35, 0, -.93]); half = lambda q: float(P[(np.linalg.norm(P[:, [0, 2]] - q, axis=1) < .012)][:, 1].max(initial=.02))
+            pts = []
+            for t in np.linspace(0, 1, 7):
+                c = A([x, 0, z - .004]) + back * long * t + A([rnd.normal(0, .0025), 0, rnd.normal(0, .002)]); y = half(c[[0, 2]]) if t > .12 else .004
+                pts.append([c[0], s * (y + .005 + .004 * rnd.uniform()), c[2] + (.012 if t < .1 else .004 * (1 - t))])
+            locks.append((pts, .0125, .0045, (0, s, .35)))
+        lay(locks)
+    front = []
+    for i in range(5):                                                            # ciuffo sulla fronte
+        y = (i - 2) * .007; front.append(([(.418, y * .5, .748), (.44, y, .752), (.462, y * 1.2, .738), (.478, y * 1.3, .712), (.487, y * 1.2, .685 + .008 * (i % 2))], .0075, .0035, (.8, 0, .6)))
+    if not covered: lay(front, 'head')
+    dock = skin([[-.338, 0, .487]], 'pelvis')[0]; tail = []
+    for i in range(15):                                                           # coda: attaccata alta, si apre e si stringe in punta
+        a = i * 2.4; r = .021 * math.sqrt((i + .5) / 15); long = rnd.uniform(.85, 1.05); pts = []
+        for t in np.linspace(0, 1, 9):
+            g = t * long; wide = r * (.35 + 1.6 * math.sin(min(1, g * 1.05) * math.pi) ** .8) * (1 if g < .6 else 1.1 - .2 * g); trail = (.07 if walk else 0)
+            x = -.052 * math.sin(min(1, g * 2.2) * math.pi / 2) - trail * g + .012 * g * g; z = .012 * math.sin(min(1, g * 4) * math.pi) - .345 * max(0, g - .04) ** 1.12
+            pts.append(dock + [x + math.cos(a) * wide + rnd.normal(0, .0015), math.sin(a) * wide * .85 + sway * .03 * g * g, z])
+        tail.append((pts, .0115, .0055, (math.cos(a) - .3, math.sin(a), 0)))
+    lay(tail, 'tail')
 
 def coat_hair(name): return {'grigio': (118, 112, 104), 'sauro': (92, 52, 28), 'baio': (24, 18, 14), 'tiro': (30, 24, 18)}[name]
 
 def lift(pose, phase): return .012 * (1 - math.cos(phase * 2 * math.tau)) if pose == 'walk' else 0
 
-def hair(P, poll, bob, nod, covered, sway, walk, crin):
-    rnd = np.random.default_rng(4)
-    def hairs(a, b, n, out, length, width, fall, loose=.2, wide=.005):
-        f = rnd.uniform(0, 1, n)[:, None]
-        p = np.asarray(a) * (1 - f) + np.asarray(b) * f + rnd.normal(0, wide, (n, 3))
-        P.tufts(p, np.tile(out, (n, 1)), length, crin, width, fall, loose)
-    crest = [np.array(c) + [0, 0, bob] for c in ((.115, 0, .59), (.17, 0, .635), (.225, 0, .69), (.275, 0, .738), (.33, 0, .765))]
-    if not covered:
-        for a, b in zip(crest, crest[1:]):
-            hairs(a, b, 520, (-.25, -.75, .1), .095, .0021, .85, .16)
-    hairs(poll + [-.012, 0, .035], poll + [.02, 0, .032], 420, (.75, -.12, -.2), .075, .002, .7, .16)
-    dock = np.array([-.342, 0, .487 + bob])
-    hairs(dock, dock + [-.022, 0, -.035], 2100, (-.42 if walk else -.24, .1 * sway, -.6), .3, .0024, .32, .075, .007)
+def horse(coat, barding, pose, phase):
+    name, colour, legsc = coat; r = rest(); skin = Skin(pose, phase); bob = lift(pose, phase); walk = pose == 'walk'; P = rs.people()
+    o, me = smooth_mesh('cavallo', skin.P, r['F'], hide(name, colour, legsc))
+    me.attributes.new('zone', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', zones(r['P']).astype('f').ravel())
+    strap = P.leather('finimenti', (58, 34, 20), .42)
+    tack(skin, strap, P.brass(), None if barding else P.cloth('sottosella' + name, (112, 40, 34)), bob, P)
+    if barding:
+        blue, gold = P.cloth('gualdrappa', barding), P.cloth('gualdrappa oro', (168, 132, 58))
+        caparison(blue, gold, bob, math.sin(phase * math.tau) if walk else 0)
+        w = lambda *k: r['W'][:, [r['names'].index(x) for x in k]].sum(1); Q = r['P']
+        cover(skin, (w('neck1', 'neck2', 'neck3') + w('chest', 'scapL', 'scapR') * (Q[:, 0] > .12) * (Q[:, 2] > .44) > .55) & (Q[:, 0] < .405) & (Q[:, 2] < .755), .009, blue)
+        h = r['J']['head']; d = (h[1] - h[0]) / np.linalg.norm(h[1] - h[0]); front = A([-d[2], 0, d[0]]); t = (Q - h[0]) @ d
+        cover(skin, (w('head', 'neck3') > .6) & (Q[:, 0] > .42) & (r['N'] @ front > .3) & (t > .015) & (t < .135), .006, P.polished())
+    hair(skin, bool(barding), phase, walk, rs.mat('crine' + name, coat_hair(name), rough=.55, noise=.7, scale=40, bump=.35, stretch=(1, 1, .12)))

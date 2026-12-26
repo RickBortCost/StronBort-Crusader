@@ -306,7 +306,7 @@ void main() {
   if (!gl_FrontFacing) n = -n;                       // il rovescio dei panni
   // stoffe tinte nei colori del signore; cuoio e legno restano com'erano
   float who = floor(vLast.z), luck = fract(vLast.z);
-  if (who >= 0.) { vec3 dye = dyes[int(who)]; dye /= max(.04, dot(dye, vec3(.3, .5, .2))); float lum = dot(c, vec3(.3, .5, .2)); c = mix(c, mix(vec3(1), dye, .72) * lum / (1. + lum * 9.) * 1.4, livery * .88); }
+  if (who >= 0.) { vec3 dye = dyes[int(who)]; dye /= max(.04, dot(dye, vec3(.3, .5, .2))); float lum = dot(c, vec3(.3, .5, .2)); c = mix(c, mix(vec3(1), dye, .72) * lum / (1. + lum * 8.) * 1.6, livery * .88); }
   // nessuno è uguale all'altro: panni più o meno vecchi, pelli più o meno scure
   float l2 = fract(luck * 7.3), l3 = fract(luck * 31.7);
   c *= mix(vec3(1), mix(vec3(.72, .74, .8), vec3(1.12, 1.03, .92), l2) * (.86 + .22 * l3), cloth) * mix(vec3(1), vec3(.66, .59, .53) * (.78 + .3 * l2), flesh);

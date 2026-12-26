@@ -102,7 +102,7 @@ def shown(P, T):
 def export(name, out, budget=0, side=1024):
     t0 = time.time()
     rs.LIVE, rs.STATIC = True, False
-    budget = budget or (3400 if name in ENGINES else 6400 if name in HORSE else 5200)
+    budget = budget or (3400 if name in ENGINES else 8200 if name in HORSE else 5200)
     build = poses(name)
     build[0](); ref = grab()
     # le ciocche di barba e capelli restano solo nell'immagine

@@ -21,6 +21,8 @@ export interface Unit {
   kills?: number
   /** Avanza attaccando chi avvista. */
   amove?: boolean
+  /** In colonna: passo del più lento del gruppo, finché non si vede il nemico. */
+  march?: number
   /** Le due caselle tra cui fa la ronda: prima quella a cui tornare. */
   patrol?: [number, number]
   /** Paura, da 0 a 100; oltre si fugge fino a `rout`. */

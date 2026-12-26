@@ -58,7 +58,8 @@ export function armyPanel(el: HTMLElement, a: Army, g: Game, me: number, touch =
   const rival = g.s.players.findIndex((o, p) => !o.out && g.foes(me, p)), rules = g.s.rules?.tactics
   const high = rules ? picked.filter(u => g.relief?.[u.tile] === HILL && !UNITS[u.kind].machine).length : 0
   const hid = rules && rival >= 0 ? picked.filter(u => g.hidden(u, rival)).length : 0, mud = rules ? picked.filter(u => g.relief?.[u.tile] === MUD).length : 0
-  const facts = [high && `▲ ${high} in altura`, hid && `♣ ${hid} nascosti`, mud && `● ${mud} nel fango`, weak && `${weak} senza viveri`, tired && `${tired} stanchi`].filter(Boolean)
+  const column = picked.some(u => u.march !== undefined)
+  const facts = [column && 'in colonna, al passo delle macchine', high && `▲ ${high} in altura`, hid && `♣ ${hid} nascosti`, mud && `● ${mud} nel fango`, weak && `${weak} senza viveri`, tired && `${tired} stanchi`].filter(Boolean)
   const state = facts.length ? `<p class="state">${facts.join(' · ')}</p>` : ''
   let html: string
   if (touch && picked.length) {

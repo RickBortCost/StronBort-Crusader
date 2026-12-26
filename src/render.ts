@@ -97,9 +97,9 @@ function decorate(c: C, b: Building, t: number, duo: boolean) {
 }
 
 // --- effetti visivi, dedotti dai cambiamenti di stato ---
-interface Track { kind: UKind; x: number; y: number; walk: number; dir: number; /** Verso dove è girato e dove vorrebbe esserlo, in radianti. */ face: number; want: number; idle: number; hp: number; /** Da quanto accusa un colpo. */ hurt: number }
+interface Track { kind: UKind; owner: number; x: number; y: number; walk: number; dir: number; /** Verso dove è girato e dove vorrebbe esserlo, in radianti. */ face: number; want: number; idle: number; hp: number; /** Da quanto accusa un colpo. */ hurt: number }
 interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; color: string }
-interface Corpse { kind: string; x: number; y: number; age: number; /** Come cade: in avanti, sulla schiena, sul fianco. */ way: number; /** Dov'era voltato. */ face: number }
+interface Corpse { kind: string; x: number; y: number; age: number; /** Come cade: in avanti, sulla schiena, sul fianco. */ way: number; /** Dov'era voltato. */ face: number; owner?: number }
 /** Per quanto i caduti restano a terra. */
 const REST = 12
 const corpseOf = (kind: string, x: number, y: number, face = Math.random() * 6): Corpse => ({ kind, x, y, age: 0, face, way: has(`${look(kind)}_dead2`) ? Math.floor(Math.random() * 3) : 0 })
@@ -133,7 +133,7 @@ function update(g: Game, dt: number) {
   for (const u of g.s.units) {
     alive.add(u.id)
     const at = placeOf(g, u)
-    const p = tracks.get(u.id) ?? { kind: u.kind, x: at.x, y: at.y, walk: 0, dir: 1, face: EIGHTH, want: EIGHTH, idle: 0, hp: u.hp, hurt: 0 }
+    const p = tracks.get(u.id) ?? { kind: u.kind, owner: u.owner, x: at.x, y: at.y, walk: 0, dir: 1, face: EIGHTH, want: EIGHTH, idle: 0, hp: u.hp, hurt: 0 }
     p.hurt = Math.max(0, p.hurt - dt)
     // un colpo serio lo fa vacillare
     if (p.hp - u.hp > 3 && !UNITS[u.kind].machine) { p.hurt = .24; if (!unseen(u.x, u.y)) burst(u.x, u.y, 3, .5, 26, '#7c1a14') }
@@ -156,7 +156,7 @@ function update(g: Game, dt: number) {
     tracks.delete(id)
     if (unseen(p.x, p.y)) continue
     play(UNITS[p.kind].machine ? 'crumble' : 'sword')
-    if (!UNITS[p.kind].machine) corpses.push(corpseOf(p.kind, p.x, p.y, p.face))
+    if (!UNITS[p.kind].machine) corpses.push({ ...corpseOf(p.kind, p.x, p.y, p.face), owner: p.owner })
     burst(p.x, p.y, UNITS[p.kind].machine ? 30 : 8, .9, 30, UNITS[p.kind].machine ? '#8b6238' : '#8c1f18')
   }
   for (const p of g.s.folk ?? []) {

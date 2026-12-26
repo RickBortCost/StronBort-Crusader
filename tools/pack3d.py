@@ -28,7 +28,7 @@ def grey(path):
 def keep(im, name, quality):
     """In due misure: quella piccola è per i telefoni."""
     im.save(os.path.join(OUT, name + '.webp'), quality=quality, alpha_quality=60, method=5, exact=True)
-    im.resize((SIDE // 2, SIDE // 2), Image.LANCZOS).save(os.path.join(OUT, name + '-lo.webp'), quality=quality - 4, alpha_quality=60, method=5, exact=True)
+    im.resize((im.width // 2, im.height // 2), Image.LANCZOS).save(os.path.join(OUT, name + '-lo.webp'), quality=quality - 4, alpha_quality=60, method=5, exact=True)
 
 def main():
     models, men = sys.argv[1:3]
@@ -54,7 +54,11 @@ def main():
         if not f.endswith('.pose') or not os.path.exists(os.path.join(men, f[:-5] + '.png')): continue
         name = f[:-5]
         open(os.path.join(OUT, name + '.rdb'), 'wb').write(gzip.compress(open(os.path.join(men, f), 'rb').read(), 9, mtime=0))
-        keep(Image.open(os.path.join(men, name + '.png')).convert('RGB').resize((SIDE, SIDE), Image.LANCZOS), name, 82)
+        load = lambda end, mode: Image.open(os.path.join(men, name + end + '.png')).convert(mode)
+        im = load('', 'RGB'); im.putalpha(load('_k', 'L')); keep(im, name, 84)      # nella trasparenza: pelle, stoffa o metallo
+        stack = Image.new('L', (SIDE, SIDE * 3))
+        for k, band in enumerate(load('_n', 'RGB').split()): stack.paste(band, (0, SIDE * k))
+        keep(stack.convert('RGB'), name + '_n', 74)
         index['men'].append(name)
     for s in sheets:
         file = s.replace(':', '_').replace('/', '_') + '.webp'; cut = False

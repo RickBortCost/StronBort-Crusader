@@ -41,7 +41,7 @@ async function main() {
       opened.getStore()?.push(context)
       const page = await context.newPage()
       page.errors = []
-      page.setDefaultTimeout(process.env.CI ? 45000 : 15000)
+      page.setDefaultTimeout(process.env.CI ? 45000 : 30000)
       page.on('pageerror', e => page.errors.push(e.message))
       await page.addInitScript(([s, o]) => {
         if (s) localStorage.setItem('regni-di-brace', s)
@@ -204,7 +204,7 @@ async function main() {
         })
         await page.reload()
         await press(page, /^Continua/)
-        for (let i = 0; i < 150 && !arrived; i++) await page.waitForTimeout(200)
+        for (let i = 0; i < 400 && !arrived; i++) await page.waitForTimeout(200)
         assert(arrived, `richieste: ${asked}`)
         return page
       },

@@ -460,14 +460,14 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     }
     // prima i riquadri vicini: coprono gli altri, che così costano meno
     near.sort((a, b) => a[0] - b[0])
-    // alberi interi solo i più vicini, quanti ne regge la scheda
-    let whole = far ? 0 : lens.spare ? 50 : fine ? 260 : 90
+    // alberi interi solo i più vicini, quanti ne regge la scheda (in facce)
+    let whole = far ? 0 : lens.spare ? 5e4 : fine ? 26e4 : 1e5
     for (const [, i] of near) {
       const list = planted(g, i), thin = whole <= 0
       for (const [name, data, loose] of list) if (!(loose && cam.zoom < .55) && model(name)) {
         const tree = TREE.test(name)
         append(into(tree && thin ? copse : plants, name), data)
-        if (tree) whole -= data.length / 8
+        if (tree) whole -= data.length / 8 * models.get(name)!.tris
       }
     }
 

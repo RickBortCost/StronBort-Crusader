@@ -35,7 +35,7 @@ import { aim as look3d, descent, drag, eye, project, reset as resetEye, swing, t
 import type { Scene } from './tre/scene'
 import { placeOf } from './smooth'
 import { drawFog, unknown, unseen, updateFog } from './fog'
-import { council, foes as enemies, realmName } from './council'
+import { council, foes as enemies } from './council'
 import { decodePlan, encodePlan, savedPlans, storePlans } from './plan'
 import { art, MENU_ART } from './miniature'
 import { rootFrame } from './frame'
@@ -46,7 +46,7 @@ import { apply as applyBundle, blend, fromCode, fromLink, gather, toCode, toLink
 import { closeTip, tip } from './tips'
 import { chronicle, taught, hasChronicle, renderReplay, stopReplay } from './chronicle'
 import { Draft, hook, isLine, nearest, preview } from './placing'
-import { truce, might, Talk } from './world'
+import { truce, might, realmName, Talk } from './world'
 import { CARRY, PROVINCES, RECRUITS, conquered, marchMap, newMarch, provinceOf, reachable, readMarch, settle, spare, storeMarch } from './province'
 
 // ciò che non serve ad avviare il gioco arriva dopo

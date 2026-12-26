@@ -116,3 +116,18 @@ test('la Badessa razzia i campi e la Volpe manda sabotatori', () => {
     if (lord === 'cenere') expect(sent).toBe(true); else expect(blades).toBe(true)
   }
 })
+test('si consiglia di marciare solo quando le forze bastano', () => {
+  const g = new Game(undefined, 'normale', 'conquista', { lord: 'ferro' }), foe = 1
+  g.s.units = []
+  const men = (owner: number, n: number) => { for (let i = 0; i < n; i++) g.s.units.push({ id: id++, kind: 'lanciere', x: 5, y: 5, hp: 90, cd: 0, goal: null, owner, tile: 0, post: 0, wait: 0 }) }
+  put(g, 'caserma')
+  men(0, 20); men(foe, 14)
+  const of = () => advise(g, 0, 99)
+  expect(of().some(a => a.instead === 'esercito')).toBe(false)
+  expect(of().some(a => /Forze ×1,4 su Dama di Ferro: per un assalto serve almeno ×2,5/.test(a.why))).toBe(true)
+  men(0, 20)
+  expect(of().find(a => a.instead === 'esercito')?.why).toBe('Forze ×2,9 su Dama di Ferro: è ora di marciare')
+  // con la nebbia non si sa quanti sono
+  g.s.rules = { ...g.s.rules, fog: true }
+  expect(of().find(a => a.instead === 'esercito')?.why).toMatch(/^40 uomini: mandate un esploratore/)
+})

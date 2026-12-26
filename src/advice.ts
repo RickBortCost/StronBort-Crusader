@@ -2,6 +2,7 @@
 import { BUILDINGS, BKind, Cost, MAP, Res, UKind, UNITS } from './data'
 import type { Building, Game, Unit } from './game'
 import { fullHp } from './state'
+import { ENOUGH, odds, realmName, times } from './world'
 
 export interface Advice {
   /** L'edificio da posare o la truppa da reclutare. */
@@ -157,7 +158,12 @@ export function advise(g: Game, p: number, most = 6): Advice[] {
   if (n('torre') && n('muro') >= 8 && g.owned(p).some(b => (b.kind === 'porta' || b.kind === 'torre') && !b.up) && r.pietra > 40) say('porta', 44, 'Pietra d’avanzo: i merli danno un terzo di resistenza in più', 'riquadro')
   if (r.pietra < 15 && n('cava') && n('cava') < 3 && at.n >= 2) say('cava', 52, `Restano ${f(r.pietra)} di pietra`)
   if (n('officina') && g.s.mode !== 'solo' && !g.soldiers(p).some(u => u.kind === 'catapulta')) say('catapulta', 48, 'Apre brecce nelle mura avversarie')
-  if (g.s.mode !== 'solo' && men(g, p) >= 13 && !g.s.training) say('signore', 46, `${men(g, p)} uomini: abbastanza per marciare`, 'esercito')
+  // si marcia quando le forze bastano davvero, non a un numero fisso di uomini
+  const war = g.s.mode !== 'solo' && !g.s.training && men(g, p) >= 13
+  const o = war ? odds(g, p, g.soldiers(p).filter(u => u.kind !== 'signore')) : null
+  if (o && o.ratio >= ENOUGH) say('signore', 46, `Forze ${times(o.ratio)} su ${realmName(g, o.to)}: è ora di marciare`, 'esercito')
+  else if (o && n('caserma')) say(muster(g, p), 45, `Forze ${times(o.ratio)} su ${realmName(g, o.to)}: per un assalto serve almeno ${times(ENOUGH)}`)
+  else if (war && !o && men(g, p) >= 40) say('signore', 46, `${men(g, p)} uomini: mandate un esploratore, poi marciate`, 'esercito')
   if (n('muro') >= 8 && !n('fossato')) say('fossato', 30, 'Davanti alle mura rallenta l’assalto')
   if (n('porta') && !n('pece')) say('pece', 28, 'Davanti alla porta: brucia chi ci passa sopra')
   if (at.n >= 2 && !n('taverna')) say('taverna', 27, 'Alza l’animo, e da qui partono le spie')

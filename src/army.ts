@@ -1,5 +1,6 @@
 /** Riquadro a destra: chi è selezionato, ordini e gruppi. */
 import { AMMO, Ammo, SIEGE, UNITS, UKind } from './data'
+import { ENOUGH, odds, realmName, times } from './world'
 import { LOBS } from './tactics'
 import { HILL, MUD } from './climate'
 import { art } from './miniature'
@@ -59,7 +60,9 @@ export function armyPanel(el: HTMLElement, a: Army, g: Game, me: number, touch =
   const high = rules ? picked.filter(u => g.relief?.[u.tile] === HILL && !UNITS[u.kind].machine).length : 0
   const hid = rules && rival >= 0 ? picked.filter(u => g.hidden(u, rival)).length : 0, mud = rules ? picked.filter(u => g.relief?.[u.tile] === MUD).length : 0
   const column = picked.some(u => u.march !== undefined)
-  const facts = [column && 'in colonna, al passo delle macchine', high && `▲ ${high} in altura`, hid && `♣ ${hid} nascosti`, mud && `● ${mud} nel fango`, weak && `${weak} senza viveri`, tired && `${tired} stanchi`].filter(Boolean)
+  // prima di partire si sa se basta: contro la rocca nemica più debole
+  const fight = picked.filter(u => u.kind !== 'signore'), o = fight.length >= 6 ? odds(g, me, fight) : null
+  const facts = [o && `forze ${times(o.ratio)} su ${realmName(g, o.to)}${o.ratio < ENOUGH ? `, ne serve ${times(ENOUGH)}` : ''}`, column && 'in colonna, al passo delle macchine', high && `▲ ${high} in altura`, hid && `♣ ${hid} nascosti`, mud && `● ${mud} nel fango`, weak && `${weak} senza viveri`, tired && `${tired} stanchi`].filter(Boolean)
   const state = facts.length ? `<p class="state">${facts.join(' · ')}</p>` : ''
   let html: string
   if (touch && picked.length) {

@@ -24,16 +24,20 @@ export function program(gl: GL, vertex: string, fragment: string): Program {
 declare const __ASSETS__: string
 const ROOT = './3d/'
 let version = ''
-async function unpack(name: string): Promise<ArrayBuffer> {
-  const r = await fetch(`${ROOT}${name}?v=${version}`)
-  if (!r.ok || !r.body) throw new Error(`${name}: ${r.status}`)
-  return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+/** Sul telefono la rete cade spesso per un attimo: ogni file si richiede fino a quattro volte. */
+async function get<T>(name: string, read: (r: Response) => Promise<T>): Promise<T> {
+  for (let turn = 0; ; turn++) try {
+    const r = await fetch(`${ROOT}${name}?v=${version}`)
+    if (!r.ok) throw new Error(`${name}: ${r.status}`)
+    return await read(r)
+  } catch (e) {
+    if (turn > 2) throw e
+    await new Promise(done => setTimeout(done, 400 * 3 ** turn))
+  }
 }
-export async function picture(name: string, side: number): Promise<ImageBitmap> {
-  const r = await fetch(`${ROOT}${side > 512 ? name : name.replace('.webp', '-lo.webp')}?v=${version}`)
-  if (!r.ok) throw new Error(`${name}: ${r.status}`)
-  return createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
-}
+const unpack = (name: string) => get(name, r => new Response(r.body!.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
+export const picture = (name: string, side: number): Promise<ImageBitmap> =>
+  get(side > 512 ? name : name.replace('.webp', '-lo.webp'), async r => createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }))
 export async function catalogue() {
   const list = await (await fetch(`${ROOT}indice.json?v=${__ASSETS__}`)).json() as { version: string; sheets: { file: string; cut?: boolean }[]; models: string[]; men: string[] }
   version = list.version

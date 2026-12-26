@@ -75,10 +75,10 @@ export function watch(game: Game, me: number, toast: (text: string) => void) {
 
 let shown = ''
 /** I pulsanti degli avvisi, sotto alle risorse. */
-export function paintAlerts(el: HTMLElement, covered: boolean) {
-  const list = covered ? [] : recent()
-  el.hidden = !list.length
-  const key = list.map(a => a.id + a.text).join('|')
+export function paintAlerts(el: HTMLElement, covered: boolean, posts = false) {
+  const list = covered ? [] : recent(), call = posts && !covered
+  el.hidden = !list.length && !call
+  const key = list.map(a => a.id + a.text).join('|') + (call ? '!' : '')
   if (key === shown) return
   shown = key
   el.replaceChildren(...list.map(a => {
@@ -87,4 +87,9 @@ export function paintAlerts(el: HTMLElement, covered: boolean) {
     b.classList.toggle('calm', !a.bad)
     return b
   }))
+  if (call) {
+    const b = document.createElement('button')
+    b.textContent = 'Ai posti!'; b.dataset.posts = ''; b.className = 'posts'
+    el.prepend(b)
+  }
 }

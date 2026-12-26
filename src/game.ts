@@ -7,6 +7,7 @@ import { quickStart, tickQuick } from './quick'
 import { SKILL, skilled } from './skills'
 import { skyOf, HILL, MUD } from './climate'
 import { drill, enlist } from './queue'
+import { manPosts } from './posts'
 import { STEWARD, tickSteward } from './steward'
 import { callRelief, edge, follow, hiddenFrom, load, loose, mine, sendSpy, stack, topple, wear } from './tactics'
 import { decide, hire, lordFell, note, reply, sortie, talk, tickWorld, usePlan, Talk } from './world'
@@ -69,6 +70,8 @@ export class Game extends Realm {
         // chi annulla non vuole rivedere lo stesso edificio un attimo dopo
         if (this.s.players[p].steward !== undefined) this.s.players[p].steward = this.s.time + STEWARD.sulk
         return this.undo(p)
+      case 'posts':
+        return manPosts(this, p)
       case 'steward':
         if (c.on === true) this.s.players[p].steward = this.s.time; else delete this.s.players[p].steward
         return null
@@ -305,7 +308,7 @@ export class Game extends Realm {
     return null
   }
 
-  private canClimb(kind: UKind) { return !UNITS[kind].machine && !UNITS[kind].mounted }
+  canClimb(kind: UKind) { return !UNITS[kind].machine && !UNITS[kind].mounted }
 
   /**
    * Costo di un passo per un soldato. Gli edifici nemici si possono abbattere;
@@ -613,8 +616,8 @@ export class Game extends Realm {
         this.strike(u, foe)
         u.cd = d.cooldown
       }
-      // chi tira in marcia non si pianta nella porta: dietro c'è la fila
-      if (!going && ranged && !d.machine && u.goal !== null && this.doorway(u.tile)) this.travel(u, u.goal, dt)
+      // chi tira in marcia non si pianta nella porta: dietro c'è la fila. E chi deve salire sulle mura sale: in cima alla scala bloccherebbe gli altri a terra
+      if (!going && ranged && !d.machine && u.goal !== null && (this.doorway(u.tile))) this.travel(u, u.goal, dt)
       return
     }
     if (this.settle(u, dt)) { if (!(dt = this.spare)) return }

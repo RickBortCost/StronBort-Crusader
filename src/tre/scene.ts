@@ -348,8 +348,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         const v = STRIKE[a - 17] + (STRIKE[b - 17] - STRIKE[a - 17]) * f, i = v < .45 ? 0 : v < .7 ? 1 : 2
         a = extra + 2 + i; b = a + 1; f = Math.min(1, (v - SECOND[i]) / (SECOND[i + 1] - SECOND[i]))
       }
-      // chi sta colpendo non s'interrompe: lo si vede solo spinto via
-      if (p?.hurt && p.react && mode !== 'colpo') { mode = p.react; a = b = extra + (mode === 'parata' ? 0 : 1); f = 0 }
+      // chi sta colpendo o camminando non s'interrompe: lo si vede solo spinto via
+      if (p?.hurt && p.react && mode !== 'colpo' && mode !== 'passo') { mode = p.react; a = b = extra + (mode === 'parata' ? 0 : 1); f = 0 }
     }
     const s = poses.get(u.id) ?? { a, b, f, mode, was: a, mix: 1 }
     if (s.mode !== mode && !(s.mode === 'carica' && mode === 'colpo')) { s.was = s.mix < 1 ? s.was : s.f > .5 ? s.b : s.a; s.mix = 0 }

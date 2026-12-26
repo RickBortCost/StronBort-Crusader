@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { Game, rankOf } from '../src/game'
 import { PRESETS, presetTerrain, encode } from '../src/maps'
 import { idx } from '../src/path'
-import { FIRST_WAVE, WAVES, RESOURCES, MISSIONS } from '../src/data'
+import { FIRST_WAVE, UNITS, WAVES, RESOURCES, MISSIONS } from '../src/data'
 
 const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds * 20; i++) g.tick(0.05) }
 
@@ -265,7 +265,7 @@ describe('esercito', () => {
     g.spawn('picchiere', 26, 36)
     const horse = g.spawn('incursore', 27, 36)
     g.tick(0.05)
-    expect(horse.hp).toBe(80 - 36)
+    expect(horse.hp).toBe(80 - UNITS.picchiere.dmg * 3)
   })
 
   it('la catapulta colpisce ad area', () => {

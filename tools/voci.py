@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TMP = Path(os.environ['VOCI_DIR'])
-OUT = ROOT / 'public/voci'
+OUT = Path(os.environ.get('USCITA', ROOT / 'public/voci'))
 
 # timbro (Kokoro) e recitazione: enfasi e aderenza al ritmo (Chatterbox)
 LORDS = {

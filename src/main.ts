@@ -1961,6 +1961,13 @@ canvas.onpointerdown = e => {
   hold(e)
 }
 
+// il secondo dito su un menù rapido appena aperto vuole girare o pizzicare il campo, non scegliere
+addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' || !ringOpen() || pointers.size !== 1 || !(e.target as HTMLElement).closest?.('#ring')) return
+  e.stopPropagation()
+  canvas.onpointerdown!(e)
+}, true)
+
 canvas.onpointermove = e => {
   const p = pointers.get(e.pointerId)
   if (e.pointerType !== 'mouse') hover = null

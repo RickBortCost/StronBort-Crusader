@@ -505,9 +505,16 @@ async function main() {
         const cdp = await page.context().newCDPSession(page)
         const send = (type, ...pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) })
         const before = await needle(page)
-        await send('touchStart', [130, 400]); await send('touchStart', [130, 400], [270, 400])
-        for (let i = 1; i <= 6; i++) await send('touchMove', [130, 400 - i * 12], [270, 400 + i * 12])
-        await send('touchEnd'); await turned(page, before)
+        const twist = async (wait, by) => {
+          await send('touchStart', [130, 400]); await page.waitForTimeout(wait); await send('touchStart', [130, 400], [270, 400])
+          for (let i = 1; i <= 6; i++) await send('touchMove', [130, 400 - i * by], [270, 400 + i * by])
+          await send('touchEnd')
+        }
+        await twist(0, 12); await turned(page, before)
+        // anche se il primo dito, fermo, ha già aperto il menù rapido
+        const after = await needle(page)
+        await twist(900, -12); await turned(page, after)
+        assert.equal(await page.locator('#ring').count(), 0)
         await page.locator('#tabs button').filter({ hasText: 'Castello' }).tap()
         await page.locator('#rows .group button').filter({ hasText: 'Muro' }).first().tap()
         await page.locator('#placing').waitFor()

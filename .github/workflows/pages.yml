@@ -14,12 +14,14 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+# le prove girano a pezzi e insieme: un server lento allunga un pezzo solo, e si rilancia quello
 jobs:
-  pages:
+  prove:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,12 +29,47 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
+      - run: npx vitest run --shard=${{ matrix.parte }}/3
+  costruzione:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - run: npm run build
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:ui
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+  interfaccia:
+    needs: costruzione
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        prova: ['SHARD=0/3 node test/ui.cjs', 'SHARD=1/3 node test/ui.cjs', 'SHARD=2/3 node test/ui.cjs', 'node test/net.cjs']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # si prova proprio quello che si pubblica
+      - uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+      - run: mkdir dist && tar -xf artifact.tar -C dist
+      - run: npx playwright install --with-deps chromium
+      - run: ${{ matrix.prova }}
+  pubblica:
+    needs: [prove, interfaccia]
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
         uses: actions/deploy-pages@v4

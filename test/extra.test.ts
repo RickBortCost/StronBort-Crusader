@@ -3,12 +3,12 @@ import { Game } from '../src/game'
 import { BUILDINGS, RESOURCES, SIEGE, UNDO, UNITS } from '../src/data'
 import { QUICK_IDS, QuickId, quickSetup } from '../src/quick'
 import { decodeResult, encodeResult, keepResult, results, weekNow, weekly } from '../src/weekly'
-import { apply, fromCode, gather, toCode, valid } from '../src/transfer'
+import { apply, blend, fromCode, fromLink, gather, toCode, toLink, valid } from '../src/transfer'
 import { newMarch, settle, spare } from '../src/province'
 import { SKILL, levelOf } from '../src/skills'
 import { encircled } from '../src/world'
 import { castle } from '../src/castle'
-import { startTutorial, tutorial } from '../src/tutorial'
+import { startTutorial, tutorial, tutorialMoved } from '../src/tutorial'
 import { nearest } from '../src/placing'
 
 const run = (g: Game, seconds: number) => { for (let i = 0; i < seconds * 20 && !g.s.over; i++) g.tick(0.05) }
@@ -223,6 +223,21 @@ describe('archivio', () => {
     expect(apply(b!)).toBe(true)
     expect(box.get('regni-di-brace-primati')).toBe('{"m0":100}')
   })
+  it('il collegamento unisce: di ogni cosa resta il meglio', async () => {
+    box.set('regni-di-brace-campagna', '3'); box.set('regni-di-brace-primati', '{"m0":100,"m1":90}'); box.set('regni-di-brace-nome', '"Ada"')
+    box.set('regni-di-brace-sfide', '[{"week":9,"name":"A","time":300}]'); box.set('regni-di-brace-piante', '[{"name":"vecchia"}]')
+    const code = fromLink(new URL(toLink(await toCode(gather(false)), 'https://esempio.it/gioco/#altro')).hash)!
+    box.set('regni-di-brace-campagna', '5'); box.set('regni-di-brace-primati', '{"m0":120,"m2":50}'); box.set('regni-di-brace-nome', '"Bea"')
+    box.set('regni-di-brace-sfide', '[{"week":9,"name":"A","time":280},{"week":9,"name":"B","time":10}]'); box.set('regni-di-brace-piante', '[{"name":"nuova"}]')
+    apply(blend((await fromCode(code))!))
+    const at = (k: string) => JSON.parse(box.get('regni-di-brace-' + k)!)
+    expect(at('campagna')).toBe(5)
+    expect(at('primati')).toEqual({ m0: 100, m1: 90, m2: 50 })
+    expect(at('nome')).toBe('Bea')
+    expect(at('sfide').map((r: any) => r.time).sort()).toEqual([10, 280])
+    expect(at('piante').map((p: any) => p.name).sort()).toEqual(['nuova', 'vecchia'])
+    expect(fromLink('#altro')).toBeNull()
+  })
   it('rifiuta voci estranee, HTML e codici rotti', async () => {
     expect(valid({ altro: '1' })).toBeNull()
     expect(valid({ 'regni-di-brace-piante': '[{"name":"<img src=x>"}]' })).toBeNull()
@@ -287,5 +302,37 @@ describe('seconda lezione', () => {
     let offer = false
     for (let i = 0; i < 900 && !g.s.over && !offer; i++) { run(g, 1); offer = !!g.s.offers?.length }
     expect(offer || !!g.s.over).toBe(true)
+  }, 30000)
+})
+
+describe('prima partita', () => {
+  it('dal primo ceppo al primo scontro, e finisce in cinque minuti', () => {
+    const g = new Game(undefined, 'facilissimo', 'solo', { training: true, waves: 1 })
+    g.s.timer = 250
+    startTutorial(g)
+    const at = (picked = 0, more = {}) => { const t = tutorial(g, picked, false, more); return t ? Number(t.text.split('/')[0]) : 0 }
+    tutorialMoved(300)
+    expect(at()).toBe(2)
+    expect(at(0, { fan: true })).toBe(3)
+    run(g, 6)
+    expect(at(0, { fan: true, counsel: true })).toBe(4)
+    const keep = g.owned(0).find(b => b.kind === 'rocca')!
+    const put = (kind: any) => {
+      for (let r = 3; r < 40; r++) for (let y = keep.y - r; y <= keep.y + r; y++) for (let x = keep.x - r; x <= keep.x + r; x++)
+        if (!g.buildError(kind, x, y, 0)) return expect(g.command(0, { k: 'build', kind, x, y })).toBeNull()
+      throw new Error('nessun posto per ' + kind)
+    }
+    put('boscaiolo'); expect(at()).toBe(5)
+    put('orto'); put('orto'); expect(at()).toBe(6)
+    put('casa'); expect(at()).toBe(7)
+    put('caserma'); expect(at()).toBe(8)
+    for (let i = 0; i < 60 && at() === 8; i++) { g.command(0, { k: 'recruit', kind: 'lanciere' }); run(g, 1) }
+    expect(at()).toBe(9)
+    const ids = g.soldiers(0).filter(u => u.kind === 'lanciere').map(u => u.id)
+    g.command(0, { k: 'order', ids, x: keep.x + 4, y: keep.y + 8 })
+    expect(at(3)).toBe(10)
+    for (let i = 0; i < 400 && !g.s.over; i++) { if (i < 60 && i % 6 === 0) g.command(0, { k: 'recruit', kind: 'lanciere' }); run(g, 1); if (g.s.units.some(u => g.hostile(0, u.owner)) && !g.s.over) expect(at(0, { counsel: true })).toBe(11) }
+    expect(g.s.over).toBe('vittoria')
+    expect(g.s.time).toBeLessThan(420)
   }, 30000)
 })

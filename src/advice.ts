@@ -1,6 +1,7 @@
 /** Consigli per costruire: quel che serve adesso, visto quel che c'è, le scorte e quanto è cresciuto il castello. */
-import { BUILDINGS, BKind, Cost, Res, UKind, UNITS } from './data'
-import type { Game } from './game'
+import { BUILDINGS, BKind, Cost, MAP, Res, UKind, UNITS } from './data'
+import type { Building, Game, Unit } from './game'
+import { fullHp } from './state'
 
 export interface Advice {
   /** L'edificio da posare o la truppa da reclutare. */
@@ -10,7 +11,9 @@ export interface Advice {
   /** Quel che manca per pagarlo. */
   lacks: [Res, number][]
   /** Invece di costruire: apre il riquadro di un edificio che c'è già, o sceglie l'esercito. */
-  instead?: 'riquadro' | 'esercito'
+  instead?: 'riquadro' | 'esercito' | 'ripara' | 'mura'
+  /** Dove, se conta. */
+  at?: [number, number]
 }
 export interface Growth { name: string; n: number; next: string | null; /** Passi fatti e da fare per il grado successivo. */ done: number; of: number }
 
@@ -70,16 +73,52 @@ function muster(g: Game, p: number): BKind | UKind {
   return count(g, p, 'arcaio') <= count(g, p, 'lanciaio') ? 'arcaio' : 'lanciaio'
 }
 
+/** I nemici in vista vicino ai nostri edifici. */
+export function threat(g: Game, p: number): Unit[] {
+  const own = g.owned(p)
+  return g.s.units.filter(u => u.hp > 0 && u.kind !== 'esploratore' && u.kind !== 'carovana' && g.hostile(p, u.owner) && !g.hidden(u, p) && own.some(b => Math.abs(b.x - u.x) < 15 && Math.abs(b.y - u.y) < 15))
+}
+const STONE: BKind[] = ['porta', 'torre', 'muro', 'rocca']
+/** Che cosa fare durante uno scontro, guardando chi arriva. */
+function battle(g: Game, p: number, foes: Unit[], say: (kind: BKind | UKind, score: number, why: string, instead?: Advice['instead'], at?: [number, number]) => void) {
+  const own = g.soldiers(p).filter(u => !UNITS[u.kind].machine), part = (f: (u: Unit) => boolean) => foes.filter(f).length / foes.length
+  const horse = part(u => !!UNITS[u.kind].mounted), engines = part(u => !!UNITS[u.kind].machine), heavy = part(u => (UNITS[u.kind].armor ?? 0) >= .3), shots = part(u => UNITS[u.kind].range > 2 && !UNITS[u.kind].machine)
+  if (g.owned(p).some(b => b.kind === 'caserma')) {
+    // chi li ferma meglio, e perché; se manca il necessario si passa al seguente
+    const picks: [UKind, number, string][] = [
+      ['picchiere', horse * 1.6, 'Arriva cavalleria: le picche le fanno il triplo dei danni'],
+      ['cavaliere', engines * 1.5, 'Arrivano macchine: i cavalieri le raggiungono prima che tirino'],
+      ['balestriere', heavy * 1.4, 'Arrivano corazzati: i dardi passano le armature'],
+      ['cavaliere', shots * 1.1, 'Arrivano tiratori: la cavalleria li travolge'],
+      ['arciere', .35, 'Fanteria leggera: gli arcieri la fermano da lontano'],
+    ]
+    const fit = picks.filter(o => o[1] >= .35).sort((a, b) => b[1] - a[1]), ready = fit.find(([k]) => g.canAfford(UNITS[k].cost, p))
+    if (own.length < foes.length * 1.5 || horse + heavy + engines > .5) {
+      const [kind, , why] = ready ?? fit[0]
+      if (ready || own.length >= foes.length) say(kind, 95, why)
+      else { const k = muster(g, p); if (isUnit(k)) say(k, 95, `${own.length} soldati contro ${foes.length}: servono rinforzi`) }
+    }
+  }
+  const archers = own.filter(u => UNITS[u.kind].range > 2 && !UNITS[u.kind].mounted), low = archers.filter(u => !['muro', 'torre', 'porta'].includes(g.occ.get(u.tile)?.kind ?? ''))
+  if (low.length >= 2 && g.owned(p).some(b => b.kind === 'scala')) say('arciere', 89, `${low.length} tiratori a terra: dalle mura tirano più lontano, al riparo`, 'mura')
+  const hurt = g.owned(p).filter(b => STONE.includes(b.kind) && b.hp < fullHp(b) * .6)
+  if (!hurt.length) return
+  // prima il pezzo più malconcio tra quelli che si possono toccare adesso
+  const worst = (list: Building[]) => list.sort((a, b) => a.hp / fullHp(a) - b.hp / fullHp(b))[0]
+  const free = worst(hurt.filter(b => !g.repairError(b.x, b.y, p))), b = free ?? worst(hurt), left = Math.round(b.hp / fullHp(b) * 100)
+  say(b.kind, free ? 93 : 81, free ? `Resistenza al ${left}%: rialzatela ora, prima che ceda` : `Resistenza al ${left}%: allontanate i nemici, poi si ripara`, 'ripara', [b.x, b.y])
+}
+
 const isUnit = (k: string): k is UKind => k in UNITS
 export function advise(g: Game, p: number, most = 6): Advice[] {
   const s = g.s.players[p], r = s.res, n = (k: BKind) => count(g, p, k), f = Math.floor
   if (s.out) return []
   const out: (Advice & { score: number })[] = []
-  const say = (kind: BKind | UKind, score: number, why: string, instead?: Advice['instead']) => {
+  const say = (kind: BKind | UKind, score: number, why: string, instead?: Advice['instead'], at?: [number, number]) => {
     if (out.some(a => a.kind === kind && a.instead === instead)) return
-    const cost: Cost = instead ? {} : isUnit(kind) ? UNITS[kind].cost : BUILDINGS[kind as BKind].cost
+    const cost: Cost = instead === 'ripara' ? g.repairCost(g.occ.get(at![1] * MAP + at![0])!) : instead ? {} : isUnit(kind) ? UNITS[kind].cost : BUILDINGS[kind as BKind].cost
     const lacks = Object.entries(cost).filter(([k, c]) => r[k as Res] < c).map(([k, c]) => [k as Res, Math.ceil(c - r[k as Res])] as [Res, number])
-    out.push({ kind, why, urgent: score >= 80, lacks, instead, score })
+    out.push({ kind, why, urgent: score >= 80, lacks, instead, at, score })
   }
   const room = g.housing(p), stuck = g.owned(p).filter(b => BUILDINGS[b.kind].workers && !b.active && b.kind !== 'taverna').length
   const full = s.pop >= room - 1, flow = breadFlow(g, p), left = flow < -.02 ? r.pane / -flow : Infinity
@@ -100,8 +139,9 @@ export function advise(g: Game, p: number, most = 6): Advice[] {
     else say('giardino', 80, 'L’animo scende: un giardino lo rialza')
   } else if (r.oro < 20 && s.tax === 0) say('rocca', 74, 'Le casse sono vuote: mettete le tasse', 'riquadro')
   if (s.siege !== undefined && n('granaio') < 2) say('granaio', 94, 'Siete accerchiati: il pane dura di più')
-  // un attacco vicino e pochi uomini
-  if (g.s.mode === 'solo' && g.s.timer < 60 && n('caserma') && men(g, p) < 4 + g.s.wave * 2) say(muster(g, p), 88, `Solo ${men(g, p)} soldati, e i nemici si avvicinano`)
+  // il nemico è alle porte: la truppa giusta, chi sale sulle mura, che cosa rialzare
+  const foes = threat(g, p)
+  if (foes.length) battle(g, p, foes, say)
 
   // poi i passi verso il grado successivo
   const at = growth(g, p), steps = GROWTH[at.n]?.steps ?? []

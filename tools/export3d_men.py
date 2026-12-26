@@ -19,15 +19,18 @@ ENGINES = {'ariete': rs.m_ariete, 'balista': rs.m_balista, 'catapulta': rs.m_cat
            'torreassedio': lambda p, a: rs.m_torreassedio(p), 'carovana': rs.m_carovana, 'pavese': rs.m_pavese}
 
 def poses(name):
-    """(posa, funzione che la costruisce) nell'ordine del file: fermo, sedici passi, otto momenti del colpo, tre cadute."""
+    """(posa, funzione che la costruisce) nell'ordine del file: fermo, sedici passi, otto momenti del colpo, le cadute, parata e barcollamento, un secondo colpo."""
     if name in FOOT:
         k = 1.18 if name == 'bruto' else 1.1 if name == 'signore' else 1.0
         make = lambda pose, ph: (lambda: rs.scaled(lambda: rs.person(name, pose, ph), k))
         out = [make('idle', 0)] + [make('walk', i / 16) for i in range(16)] + [make('attack' if name != 'medico' else 'idle', v if name != 'medico' else 0) for v in ATTACK]
-        return out + [(lambda v=v, w=w: rs.lying(name, v, w)) for w in range(3) for v in (.3, .68, 1)]
+        fight = name not in ('medico', 'scalatore', 'arciere', 'balestriere', 'fromboliere')
+        # in coda, così i numeri di prima non cambiano: parata, barcollamento, e i quattro momenti del secondo colpo
+        more = [make('parry', 0), make('stagger', 0)] + ([make('attack2', v) for v in (0, .45, .7, 1)] if fight else [])
+        return out + [(lambda v=v, w=w: rs.lying(name, v, w)) for w in range(3) for v in (.3, .68, 1)] + more
     if name in HORSE:
         make = lambda pose, ph: (lambda: rs.mounted(name, pose, ph))
-        return [make('idle', 0)] + [make('walk', i / 16) for i in range(16)] + [make('attack', v) for v in ATTACK] + [(lambda v=v: rs.lying_horse(name, v)) for v in (.3, .68, 1)]
+        return [make('idle', 0)] + [make('walk', i / 16) for i in range(16)] + [make('attack', v) for v in ATTACK] + [(lambda v=v: rs.lying_horse(name, v)) for v in (.3, .68, 1)] + [make('parry', 0), make('stagger', 0)]
     if name in ENGINES:
         f = ENGINES[name]
         return [(lambda: f(0, 0))] + [(lambda i=i: f(i / 8, 0)) for i in range(8)] + [(lambda v=v: f(0, v)) for v in (0, .25, .5, .75, 1)]

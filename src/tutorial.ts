@@ -5,9 +5,9 @@ import { HILL } from './climate'
 import type { Game } from './game'
 
 /** Cosa può sapere un passo oltre allo stato della partita. */
-export interface Seen { moved: number; picked: number; /** Il signore è tra i selezionati. */ lord: boolean }
+export interface Seen { moved: number; picked: number; /** Il signore è tra i selezionati. */ lord: boolean; /** Il braciere dei comandi è aperto (o non c'è: sul computer). */ fan?: boolean; /** La scheda dei consigli è aperta. */ counsel?: boolean }
 /** `tab` e `tool`: i pulsanti da evidenziare. */
-export interface Step { text: string; tab?: string; tool?: string; done: (g: Game, seen: Seen) => boolean }
+export interface Step { text: string; tab?: string; tool?: string; /** Si evidenzia il braciere. */ fan?: boolean; /** Per quanti secondi resta almeno in vista. */ least?: number; done: (g: Game, seen: Seen) => boolean }
 
 const mine = (g: Game, kind: BKind) => g.s.buildings.filter(b => b.kind === kind && b.owner === 0)
 const has = (kind: BKind, n = 1) => (g: Game) => mine(g, kind).length >= n
@@ -23,6 +23,22 @@ const FIRST: Step[] = [
   { text: 'Toccate la rocca (la casa grande con la bandiera) per regolare le tasse: più tasse, meno animo.', done: g => g.s.players[0].tax !== 1 },
   { text: 'Ancora case e orti, finché i traguardi in alto sono pieni.', done: g => g.s.players[0].pop >= 20 && g.s.players[0].res.pane >= 120 },
 ]
+
+/** La prima partita: cinque minuti, dal primo ceppo al primo scontro. */
+const INTRO: Step[] = [
+  LOOK,
+  { text: 'Il braciere, a destra, custodisce i comandi: toccatelo e si aprono. Un altro tocco li richiude.', fan: true, done: (_, s) => !!s.fan },
+  { text: 'Scheda Consigli: dice sempre che cosa serve adesso, e perché. In rosso, le urgenze.', tab: 'consigli', least: 5, done: (_, s) => !!s.counsel },
+  { text: 'Il primo consiglio è il Boscaiolo: toccatelo, scegliete un posto accanto al bosco e confermate.', tab: 'consigli', done: has('boscaiolo') },
+  { text: 'Ora il pane: due Orti. Li trovate tra i Consigli o nella scheda Cibo.', tab: 'cibo', tool: 'orto', done: has('orto', 2) },
+  { text: 'Una Casa porta altri abitanti: sono loro a lavorare e a combattere. Scheda Popolo.', tab: 'popolo', tool: 'casa', done: has('casa') },
+  { text: 'Esercito → Caserma: da lì escono i soldati.', tab: 'esercito', tool: 'caserma', done: has('caserma') },
+  { text: 'Reclutate tre soldati, dalla scheda Esercito o toccando la caserma.', tab: 'esercito', done: g => troops(g).length >= 3 },
+  { text: 'Selezionateli con Esercito → Tutti, poi toccate il terreno davanti alla rocca: vi si schierano.', tab: 'esercito', done: (g, s) => s.picked > 0 && troops(g).some(u => u.goal !== null) },
+  { text: 'Seguite i Consigli e rinforzatevi: qualcuno verrà a mettervi alla prova.', tab: 'consigli', least: 5, done: g => raiders(g) },
+  { text: 'Razziatori! Selezionate i soldati e toccate un nemico: lo attaccano. Difendete la rocca.', tab: 'esercito', done: g => !!g.s.over },
+]
+const raiders = (g: Game) => g.s.units.some(u => g.hostile(0, u.owner))
 
 const FULL: Step[] = [
   LOOK,
@@ -74,14 +90,14 @@ const ART: Step[] = [
   { text: 'La breccia è aperta e per ora nessuno può rialzare il muro: ci siete troppo vicini. Dentro tutti insieme, fino alla rocca.', done: g => !!g.s.over },
 ]
 
-let steps: Step[] = FIRST, step = 0, moved = 0, owner: Game | null = null
-export function startTutorial(g: Game) { owner = g; step = 0; moved = 0; steps = !g.s.training ? FIRST : g.s.rules?.tactics ? ART : g.s.rules?.war ? SIEGE_LESSON : FULL }
+let steps: Step[] = FIRST, step = 0, moved = 0, since = 0, owner: Game | null = null
+export function startTutorial(g: Game) { owner = g; step = 0; moved = 0; since = g.s.time; steps = !g.s.training ? FIRST : g.s.mode === 'solo' ? INTRO : g.s.rules?.tactics ? ART : g.s.rules?.war ? SIEGE_LESSON : FULL }
 export function stopTutorial() { owner = null }
 export const tutorialMoved = (d: number) => { moved += d }
 
 /** Il passo da mostrare, o null. */
-export function tutorial(g: Game, picked: number, lord = false): { text: string; step: Step } | null {
+export function tutorial(g: Game, picked: number, lord = false, more: Pick<Seen, 'fan' | 'counsel'> = {}): { text: string; step: Step } | null {
   if (g !== owner || g.s.over) return null
-  while (step < steps.length && steps[step].done(g, { moved, picked, lord })) step++
+  while (step < steps.length && g.s.time - since >= (steps[step].least ?? 0) && steps[step].done(g, { moved, picked, lord, ...more })) { step++; since = g.s.time }
   return step < steps.length ? { text: `${step + 1}/${steps.length} · ${steps[step].text}`, step: steps[step] } : null
 }

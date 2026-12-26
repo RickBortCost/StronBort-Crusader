@@ -1,6 +1,7 @@
 """Raccoglie i modelli di export3d*.py in public/3d: lastre numerate, tutto compresso, e l'indice.
 
     PHOTO_DIR=… python tools/pack3d.py CARTELLA_MODELLI CARTELLA_FIGURE
+    PHOTO_DIR=… python tools/pack3d.py - CARTELLA_FIGURE         solo le figure di quella cartella, il resto non cambia (poi riduci3d.mjs)
 """
 import gzip, hashlib, json, os, struct, sys
 import numpy as np
@@ -33,12 +34,13 @@ def keep(im, name, quality):
 def main():
     models, men = sys.argv[1:3]
     os.makedirs(OUT, exist_ok=True)
-    sheets, index = [], {'sheets': [], 'models': [], 'men': []}
+    only = models == '-'
+    sheets, index = [], json.load(open(os.path.join(OUT, 'indice.json'))) if only else {'sheets': [], 'models': [], 'men': []}
     def number(name):
         if name not in sheets: sheets.append(name)
         return sheets.index(name)
-    for k in SOIL: number('suolo-' + k)
-    for f in sorted(os.listdir(models)):
+    for k in () if only else SOIL: number('suolo-' + k)
+    for f in () if only else sorted(os.listdir(models)):
         if not f.endswith('.bin'): continue
         name = f[:-4]; raw = bytearray(open(os.path.join(models, f), 'rb').read()); points = struct.unpack_from('<I', raw, 4)[0]
         own = json.load(open(os.path.join(models, name + '.json')))['lastre']
@@ -59,7 +61,7 @@ def main():
         stack = Image.new('L', (SIDE, SIDE * 3))
         for k, band in enumerate(load('_n', 'RGB').split()): stack.paste(band, (0, SIDE * k))
         keep(stack.convert('RGB'), name + '_n', 74)
-        index['men'].append(name)
+        if name not in index['men']: index['men'].append(name)
     for s in sheets:
         file = s.replace(':', '_').replace('/', '_') + '.webp'; cut = False
         if s.startswith('suolo-'):

@@ -766,7 +766,17 @@ def stance(who, pose, phase, mounted=False, chest=(0, 0, 0), look=(0, 0), lunge=
                 x, z, a = -.33 + .66 * (g * g * (3 - 2 * g)), .055 + .1 * math.sin(math.pi * g) - .055 * g, 34 - 50 * g
             p.leg(s, (x * k, y, (.075 + z) * k), a, 7)
         return p, .33 * math.cos(t)
-    if pose == 'attack' and lunge:
+    if pose == 'parry':                            # raccolto dietro la guardia, il peso sulla gamba dietro
+        p = U.Pose(b, (-.05 * k, 0, -.075 * k), yaw(-14), C(pitch(4)), L)
+        p.leg('L', (.2 * k, .13, .075 * k), 0, 10)
+        p.leg('R', (-.26 * k, -.15, .085 * k), 12, 34)
+        return p, 0
+    if pose == 'stagger':                          # l'urto lo sbilancia: un passo indietro a braccia larghe
+        p = U.Pose(b, (-.1 * k, 0, -.06 * k), yaw(10), C(pitch(-10)), L)
+        p.leg('L', (.16 * k, .15, .1 * k), -14, 12)
+        p.leg('R', (-.44 * k, -.18, .11 * k), 30, 30)
+        return p, 0
+    if pose in ('attack', 'attack2') and lunge:
         f = phase
         fore, back = key(f, (0, .12), (.45, .2), (1, .34)), key(f, (0, -.24), (1, -.34))
         lean = key(f, (0, -5), (.45, 4), (1, 13))
@@ -801,6 +811,7 @@ OUTFIT = {  # tunica, corporatura, pelle, capelli, barba
     'uomo': ((138, 108, 70), 'uomo', 'young_caucasian_male', ('short02', 'br'), None),
     'donna': ((128, 66, 58), 'donna', 'young_caucasian_female', None, None),
 }
+SLASH = ('spadaccino', 'cavaliere', 'signore', 'predone', 'incursore', 'sabotatore', 'bruto', 'geniere')
 ARMOURED = ('spadaccino', 'cavaliere', 'signore')
 PADDED = ('lanciere', 'balestriere', 'picchiere')
 TINT = {'br': (.5, .36, .25), 'bk': (.42, .36, .32), 'bl': (.95, .72, .42), 'gr': (.8, .8, .8), 'rd': (.8, .38, .18)}
@@ -813,6 +824,10 @@ def person(kind, pose, phase=0.0, mounted=False, carry=None):
     for o in rs.OBJS[start:]:
         o.matrix_world = m @ o.matrix_world
 
+def SWEEP(f, sR):
+    """Mazza e piccone di traverso, a due mani, da destra a sinistra."""
+    return key(f, (0, (-.3, -.9, .35)), (.45, (.6, -.6, .3)), (.7, (1, .1, .15)), (1, (.5, .9, .05))), key(f, (0, sR + [.05, -.05, 0]), (.45, sR + [.32, .05, .02]), (.7, sR + [.42, .16, 0]), (1, sR + [.3, .34, -.02]))
+
 def swing_arm(p, s, sw, bend=.25):
     """Braccio libero lungo il fianco, che oscilla col passo."""
     sh = p.at(f'upperarm01.{s}')
@@ -821,11 +836,18 @@ def swing_arm(p, s, sw, bend=.25):
 
 def build(kind, pose, phase, mounted, carry):
     dye, who, tone, hair, whiskers = OUTFIT[kind]
-    f = phase if pose == 'attack' else 0.0
-    hit, walk = pose == 'attack', pose == 'walk'
+    second = pose == 'attack2'                   # il colpo di ritorno, di traverso; gli arcieri ne hanno uno solo
+    f = phase if pose in ('attack', 'attack2') else 0.0
+    hit, walk = pose in ('attack', 'attack2'), pose == 'walk'
     civil = kind in ('uomo', 'donna', 'operaio')
     chest, look, lunge, wide = (0, 0, 0), (-8, 2), True, 1.0
-    if hit and kind in ('spadaccino', 'cavaliere', 'signore', 'predone', 'incursore', 'geniere', 'sabotatore'):
+    if pose == 'parry':
+        chest, look = (-18, 6, 0), (6, 6)
+    elif pose == 'stagger':
+        chest, look = (20, -8, 7), (-14, -12)
+    elif hit and second and kind in SLASH:
+        chest, look = (float(key(f, (0, 36), (.45, 8), (1, -30))) * (-1 if kind in ('bruto', 'geniere') else 1), 4, 0), (0, 5)
+    elif hit and kind in ('spadaccino', 'cavaliere', 'signore', 'predone', 'incursore', 'geniere', 'sabotatore'):
         chest, look = (float(key(f, (0, -34), (.45, -6), (1, 30))), 0, 0), (0, 5)
     elif hit and kind == 'bruto':
         chest, look = (float(key(f, (0, -26), (1, 18))), float(key(f, (0, -8), (1, 16))), 0), (0, 6)
@@ -863,6 +885,8 @@ def build(kind, pose, phase, mounted, carry):
 
     shield_at = sL + ([.34, .02, -.2] if hit else [.3 + sw * .12, .05, -.27])
     facing = (1, .34, 0) if not hit else (1, .15, 0)
+    if pose == 'parry': shield_at, facing = sL + [.32, -.08, .02], (1, .06, .12)
+    if pose == 'stagger': shield_at, facing = sL + [.14, .3, -.12], (.7, .7, .1)
 
     # --- cosa fanno le mani ---
     if pose.startswith('dead'):
@@ -870,7 +894,16 @@ def build(kind, pose, phase, mounted, carry):
         p.arm('R', sR + ([.05, -.42, .3] if back else [.3, .16, -.34]), curl=.45, palm=(1, 0, .2))
         p.arm('L', sL + ([.1, .5, -.16] if back else [.4, -.02, .22]), curl=.4, palm=(1, 0, .2))
     elif kind in ('spadaccino', 'signore', 'cavaliere', 'incursore', 'predone', 'sabotatore'):
-        if hit:
+        if pose == 'parry':
+            goal, up, front = (sR + [.36, .16, .2], (.1, 1, .15), (1, 0, .2)) if kind == 'sabotatore' else (sR + [-.02, -.14, .02], (.25, -.1, 1), (1, 0, -.2))
+        elif pose == 'stagger':
+            goal, up, front = sR + [.06, -.36, -.04], (.2, -.7, .7), (1, 0, 0)
+        elif second:
+            goal = key(f, (0, sR + [.2, .36, .1]), (.45, sR + [.42, .16, .12]), (.7, sR + [.46, -.08, .06]), (1, sR + [.3, -.34, -.04]))
+            up = key(f, (0, (-.1, .95, .5)), (.45, (.75, .6, .35)), (.7, (1, -.1, .2)), (1, (.5, -.9, .05)))
+            front = (.3, -1, 0)
+            if mounted: goal, up = goal + [0, -.2, .1], up + [0, -.3, 0]
+        elif hit:
             goal = key(f, (0, sR + [-.12, -.1, .36]), (.45, sR + [.3, .02, .27]), (.7, sR + [.45, .1, 0.]), (1, sR + [.4, .2, -.24]))
             up = key(f, (0, (-.75, -.1, .75)), (.45, (.35, .1, 1)), (.7, (1, .15, .25)), (1, (.9, .3, -.5)))
             front = key(f, (0, (.7, 0, .75)), (.45, (1, 0, -.3)), (.7, (.2, 0, -1)), (1, (-.4, 0, -1)))
@@ -889,16 +922,24 @@ def build(kind, pose, phase, mounted, carry):
             paint, sign, e = {'cavaliere': ((44, 54, 100), (176, 140, 62), 'scaglione'), 'spadaccino': ((158, 150, 132), (138, 30, 28), 'croce'), 'signore': ((74, 32, 92), (186, 146, 58), 'tondo')}[kind]
             guard(shield_at, lambda: heater(stuff('scudo' + kind, paint, 'rough_wood', 1.0, .45, .001, .6), stuff('scudosegno' + kind, sign, 'rough_wood', 1.0, .45, .001, .6), e), facing)
     elif kind == 'lanciere':
-        if hit:
+        if pose == 'stagger':
+            wield(sR + [.08, -.34, -.1], (.3, -.5, 1), (1, 0, 0), lambda: spear(1.1, .85))
+        elif second:                              # dall'alto, sopra lo scudo dell'altro
+            goal = key(f, (0, sR + [-.2, -.12, .16]), (1, sR + [.42, .02, .16]))
+            wield(goal, (1, .04, -.1 - .08 * f), (0, 0, 1), lambda: spear(.75, 1.15), (-.4, -.9, -.1))
+        elif hit:
             goal = key(f, (0, sR + [-.28, -.08, -.26]), (1, sR + [.42, .06, -.12]))
             wield(goal, (1, .03, .02 - .06 * f), (0, 0, 1), lambda: spear(.75, 1.15), (-.5, -.6, -.2))
         else:
             wield(sR + [.24 - sw * .3, -.12, -.2], (.1, -.04, 1), (1, 0, 0), lambda: spear(1.1, .85))
         guard(shield_at, lambda: buckler(stuff('asse blu', (60, 76, 112), 'rough_wood', 1.0, .7, .002, .8), .34), facing)
     elif kind == 'picchiere':
-        if hit:
-            goal = key(f, (0, sR + [-.18, -.02, -.32]), (1, sR + [.2, .06, -.24]))
-            up = unit((1, .06, .02))
+        if pose == 'parry':
+            goal, up = sR + [.34, .06, -.16], unit((.3, .45, 1))
+            wield(goal, up, (1, 0, 0), lambda: spear(.85, 1.75, .28))
+        elif hit:
+            goal = key(f, (0, sR + [-.18, -.02, -.04]), (1, sR + [.22, .06, .04])) if second else key(f, (0, sR + [-.18, -.02, -.32]), (1, sR + [.2, .06, -.24]))
+            up = unit((1, .06, -.14 if second else .02))
             wield(goal, up, (0, 0, 1), lambda: spear(.8, 1.75, .28), (-.5, -.6, -.2))
         else:
             goal, up = sR + [.26 - sw * .2, .02, -.3], unit((.16, .05, 1))
@@ -943,16 +984,25 @@ def build(kind, pose, phase, mounted, carry):
             p.arm('L', p.grip('R') + aim * .25 + [-.03, .03, -.06], (-.2, .8, -.6), curl=.8, palm=(0, .2, 1))
             after.append(lambda: held(p, 'R', (.25, .2, 1), aim, crossbow))
     elif kind == 'bruto':
-        if hit:
+        if pose == 'parry':
+            up, goal = (.05, -1, .15), sR + [.34, .02, .16]
+        elif second:
+            up, goal = SWEEP(f, sR)
+        elif hit:
             up = key(f, (0, (-.8, -.1, .6)), (.45, (.2, 0, 1)), (.7, (.95, .1, .3)), (1, (.85, .15, -.6)))
             goal = key(f, (0, sR + [.08, .08, .22]), (.45, sR + [.3, .14, .24]), (.7, sR + [.42, .16, -.06]), (1, sR + [.4, .2, -.36]))
         else:
             up, goal = unit((-.45, -.12, 1)), sR + [.25, .02 - .02, -.22 + sw * .04]
         up = unit(up)
-        wield(goal, up, np.cross((0, 1, 0), up), maul)
+        wield(goal, up, np.cross((0, 1, .1), up), maul)
         p.arm('L', p.at('wrist.R') - up * .24 + [.02, .1, 0], (-.1, .8, -.6), grip=up)
     elif kind == 'geniere':
-        if hit:
+        if second or pose == 'parry':
+            up, goal = ((.05, -1, .15), sR + [.34, .02, .16]) if pose == 'parry' else SWEEP(f, sR)
+            up = unit(up)
+            wield(goal, up, np.cross((0, 1, .1), up), pick)
+            p.arm('L', p.at('wrist.R') - up * .22 + [.02, .02, 0], (-.1, .8, -.6), grip=up)
+        elif hit:
             up = key(f, (0, (-.75, 0, .7)), (.45, (.3, 0, 1)), (.7, (1, 0, .3)), (1, (.85, 0, -.6)))
             goal = key(f, (0, sR + [.02, .1, .28]), (.45, sR + [.3, .12, .26]), (.7, sR + [.42, .14, -.02]), (1, sR + [.38, .16, -.34]))
             up = unit(up)

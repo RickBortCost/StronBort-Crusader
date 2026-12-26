@@ -11,7 +11,7 @@ let before = 0, after = 0, grown = 0, done = 0
 for (const name of list.models) {
   const file = new URL(name + '.rdb', dir), old = readFileSync(file), raw = gunzipSync(old), points = raw.readUInt32LE(4), count = raw.readUInt32LE(8), wide = raw.readUInt32LE(12) ? 4 : 2, scale = raw.readFloatLE(16)
   const end = 20 + points * 20 + count * wide, body = raw.subarray(0, end)
-  if (count < 900) continue   // alberi e piccoli oggetti sono già al minimo
+  if (count < 900 || /^(pino|quercia|palma)\d/.test(name)) continue   // piccoli oggetti già al minimo; gli alberi hanno le loro fette (alberi.py)
   const at = new Float32Array(points * 3), extra = new Float32Array(points * 9), index = new Uint32Array(count), sheet = []
   for (let i = 0, o = 20; i < points; i++, o += 20) {
     for (let k = 0; k < 3; k++) { at[i * 3 + k] = raw.readInt16LE(o + k * 2) / 32767 * scale; extra[i * 9 + k] = raw.readInt8(o + 8 + k) / 127; extra[i * 9 + 5 + k] = raw[o + 16 + k] / 255 }

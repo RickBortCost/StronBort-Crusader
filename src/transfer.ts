@@ -27,6 +27,35 @@ export function valid(data: unknown): Bundle | null {
   }
   return Object.keys(out).length ? out : null
 }
+/** Unisce i progressi arrivati a quelli di qui: di ogni cosa resta il meglio, e niente va perso. */
+export function blend(b: Bundle): Bundle {
+  const out: Bundle = {}
+  for (const [k, theirs] of Object.entries(b)) {
+    const ours = localStorage.getItem(k)
+    out[k] = theirs
+    if (ours === null) continue
+    const what = k.slice(PREFIX.length + 1)
+    try {
+      const a = JSON.parse(ours), c = JSON.parse(theirs)
+      if (what === 'campagna') out[k] = String(Math.max(Number(a) || 0, Number(c) || 0))
+      else if (what === 'primati') { for (const [m, t] of Object.entries(a as Record<string, number>)) if (!(c[m] <= t)) c[m] = t; out[k] = JSON.stringify(c) }
+      else if (what === 'province') out[k] = (a.battles ?? 0) > (c.battles ?? 0) ? ours : theirs
+      else if (what === 'piante') out[k] = JSON.stringify([...c, ...a.filter((p: { name: string }) => !c.some((q: { name: string }) => q.name === p.name))])
+      else if (what === 'sfide') {
+        type Run = { week: number; name: string; time: number }
+        const best = new Map<string, Run>()
+        for (const r of [...a, ...c] as Run[]) { const key = `${r.week}/${r.name}`, old = best.get(key); if (!old || r.time < old.time) best.set(key, r) }
+        out[k] = JSON.stringify([...best.values()])
+      } else if (what === 'nome') out[k] = ours
+    } catch { /* la nostra copia è rovinata: vale quella arrivata */ }
+  }
+  return out
+}
+/** Il codice dentro un collegamento: dopo il cancelletto, così non arriva a nessun server. */
+const MARK = '#progressi='
+export const toLink = (code: string, page: string) => page.split('#')[0] + MARK + code
+export const fromLink = (hash: string) => hash.startsWith(MARK) ? hash.slice(MARK.length) : null
+
 /** Vero se tutto è stato scritto; altrimenti si torna a com'era. */
 export function apply(b: Bundle): boolean {
   const before = Object.keys(b).map(k => [k, localStorage.getItem(k)] as const)

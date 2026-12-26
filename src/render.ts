@@ -36,15 +36,16 @@ export const colorOf = (owner: number) => OWNER_COLOR[owner] ?? '#ff4a3a'
 
 // --- sprite ---
 export const HEIGHT: Record<BKind, number> = {
-  campo: 6, taverna: 64, cappella: 92, giardino: 16, gogna: 40, pece: 4,
-  fattoria: 40, mulino: 100, forno: 56, miniera: 48, arcaio: 56, lanciaio: 56, fabbro: 60, mercato: 46,
-  rocca: 112, casa: 64, boscaiolo: 48, cava: 46, orto: 16, caserma: 82, officina: 64, muro: 54, porta: 72, torre: 100, fossato: 2, ponte: 6, prigione: 56, granaio: 66,
+  campo: 6, taverna: 62, cappella: 96, giardino: 16, gogna: 40, pece: 4,
+  fattoria: 40, mulino: 98, forno: 52, miniera: 48, arcaio: 56, lanciaio: 56, fabbro: 60, mercato: 46,
+  rocca: 135, casa: 76, boscaiolo: 48, cava: 46, orto: 16, caserma: 74, officina: 62, muro: 54, porta: 72, torre: 100, fossato: 2, ponte: 6, prigione: 44, granaio: 66,
   scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50,
 }
-const UNIT_SCALE = 1.35
+/** I disegni sono ritratti dei modelli 3D, già nella loro misura (tools/studio.cjs). */
+const UNIT_SCALE = 1
 /** I minatori nemici hanno l'aspetto dei genieri. */
 export const look = (k: string) => k === 'minatore' ? 'geniere' : k === 'esploratore' ? 'incursore' : k === 'salmeria' ? 'carovana' : k
-const CITIZEN_SCALE = 1.1
+const CITIZEN_SCALE = 1
 /** Quanti effetti disegnare: lo decide la qualità grafica e il tipo di dispositivo. */
 export const effects = { citizens: true, ambience: true, weather: true }
 
@@ -62,6 +63,11 @@ export function buildingName(b: Building, links: boolean[], way?: { dx: number; 
   if (b.kind === 'scala') return stairName(way)
   return b.kind
 }
+/** Case e tratti di mura diversi, scelti dal posto: `has` dice quali disegni esistono. */
+export function variant(b: Building, name: string, hurt: boolean, has: (n: string) => boolean) {
+  const v = Math.floor(hash(b.x, b.y, 61) * 3), other = b.kind === 'casa' ? name + v : hurt ? '' : name + 'v' + v
+  return v && has(other) ? other : name
+}
 /** Verso quale lato sale, e se porta a una torre. */
 export const stairName = (way?: { dx: number; dy: number; tower: boolean } | null) => way ? `scala${way.dx > 0 ? 0 : way.dx < 0 ? 1 : way.dy > 0 ? 2 : 3}${way.tower ? 't' : ''}` : 'scala2'
 
@@ -71,13 +77,13 @@ function decorate(c: C, b: Building, t: number, duo: boolean) {
   const team = duo ? OWNER_COLOR[b.owner] : null
   switch (b.kind) {
     case 'rocca':
-      flag(c, ...at(b.x + 1, b.y + 1, 110), t, team ?? '#8c3b22')
+      flag(c, ...at(b.x + 1, b.y + 1, 148), t, team ?? '#8c3b22')
       break
     case 'caserma':
-      flag(c, ...at(b.x + .5, b.y + .5, 74), t + seed * 9, team ?? '#5d3f66')
+      flag(c, ...at(b.x + .5, b.y + .5, 90), t + seed * 9, team ?? '#5d3f66')
       break
     case 'torre':
-      flag(c, ...at(b.x - .3, b.y - .3, 106), t + seed * 9, team ?? '#8c3b22')
+      flag(c, ...at(b.x - .2, b.y - .2, 116), t + seed * 9, team ?? '#8c3b22')
       break
     case 'porta': {
       const [px, py] = at(b.x, b.y, GATE_TOP)
@@ -85,24 +91,34 @@ function decorate(c: C, b: Building, t: number, duo: boolean) {
       break
     }
     case 'casa':
-      smoke(c, ...at(b.x + .19, b.y + .37, 60), t, seed)
-      break
-    case 'boscaiolo':
-      sprite(c, `operaio_${b.active ? Math.floor(t * 3 + seed * 6) % 3 : 1}`, ...at(b.x + .22, b.y + .94), UNIT_SCALE)
-      break
-    case 'cava':
-      sprite(c, `operaio_${b.active ? Math.floor(t * 2.4 + seed * 6) % 3 : 1}`, ...at(b.x + 1.05, b.y + 1.15), UNIT_SCALE)
+      smoke(c, ...at(b.x + .7, b.y + .3, 59), t, seed)
       break
   }
 }
 
 // --- effetti visivi, dedotti dai cambiamenti di stato ---
-interface Track { kind: UKind; owner: number; x: number; y: number; walk: number; dir: number; /** Verso dove è girato e dove vorrebbe esserlo, in radianti. */ face: number; want: number; idle: number; hp: number; /** Da quanto accusa un colpo. */ hurt: number }
+interface Track { kind: UKind; owner: number; x: number; y: number; walk: number; dir: number; /** Verso dove è girato e dove vorrebbe esserlo, in radianti. */ face: number; want: number; idle: number; hp: number; /** Da quanto accusa un colpo. */ hurt: number
+  /** Che cosa fa mentre lo accusa, e per quanto lo sposta. */ react?: 'parata' | 'urto'; push: [number, number]; /** Il prossimo colpo è quello di traverso. */ second?: boolean; picked?: boolean; /** Da dove gli è arrivato l'ultimo, e quanto pesante. */ from?: number; heavy?: boolean }
 interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; color: string }
-interface Corpse { kind: string; x: number; y: number; age: number; /** Come cade: in avanti, sulla schiena, sul fianco. */ way: number; /** Dov'era voltato. */ face: number; owner?: number }
+interface Corpse { kind: string; x: number; y: number; age: number; /** Come cade: in avanti, sulla schiena, sul fianco. */ way: number; /** Dov'era voltato. */ face: number; owner?: number; /** Di quanto l'urto lo trascina. */ slide?: [number, number] }
 /** Per quanto i caduti restano a terra. */
 const REST = 12
-const corpseOf = (kind: string, x: number, y: number, face = Math.random() * 6): Corpse => ({ kind, x, y, age: 0, face, way: has(`${look(kind)}_dead2`) ? Math.floor(Math.random() * 3) : 0 })
+const corpseOf = (kind: string, x: number, y: number, face = Math.random() * 6, way = Math.floor(Math.random() * 3)): Corpse => ({ kind, x, y, age: 0, face, way: has(`${look(kind)}_dead2`) ? way : 0 })
+/** Chi ha colpito: il nemico vicino che ha appena menato il fendente. */
+function striker(g: Game, u: Unit) {
+  let best: Unit | null = null, near = 9
+  for (const o of g.s.units) {
+    const d = UNITS[o.kind], swing = d.cooldown - o.cd, dist = Math.hypot(o.x - u.x, o.y - u.y)
+    if (o.cd > 0 && swing < .5 && dist < Math.min(near, d.range + 1.2) && g.hostile(o.owner, u.owner)) { near = dist; best = o }
+  }
+  return best
+}
+/** Cade dalla parte opposta a quella da cui è stato colpito. */
+function fallWay(face: number, from?: number) {
+  if (from === undefined) return Math.floor(Math.random() * 3)
+  const side = Math.abs(wrap(from - face))
+  return side < .9 ? Math.random() < .75 ? 1 : 2 : side > 2.2 ? 0 : 2
+}
 const FALL = [['f0', 'f1', 'dead'], ['f2', 'f3', 'dead1'], ['f4', 'f5', 'dead2']]
 
 let owner: Game | null = null
@@ -133,10 +149,26 @@ function update(g: Game, dt: number) {
   for (const u of g.s.units) {
     alive.add(u.id)
     const at = placeOf(g, u)
-    const p = tracks.get(u.id) ?? { kind: u.kind, owner: u.owner, x: at.x, y: at.y, walk: 0, dir: 1, face: EIGHTH, want: EIGHTH, idle: 0, hp: u.hp, hurt: 0 }
+    const p = tracks.get(u.id) ?? { kind: u.kind, owner: u.owner, x: at.x, y: at.y, walk: 0, dir: 1, face: EIGHTH, want: EIGHTH, idle: 0, hp: u.hp, hurt: 0, push: [0, 0] as [number, number] }
     p.hurt = Math.max(0, p.hurt - dt)
     // un colpo serio lo fa vacillare
-    if (p.hp - u.hp > 3 && !UNITS[u.kind].machine) { p.hurt = .24; if (!unseen(u.x, u.y)) burst(u.x, u.y, 3, .5, 26, '#7c1a14') }
+    const d = UNITS[u.kind], fade = Math.exp(-dt * 6)
+    p.push[0] *= fade; p.push[1] *= fade
+    if (p.hp - u.hp > 3 && !d.machine) {
+      const o = striker(g, u), close = !!o && UNITS[o.kind].range < 2 && !UNITS[o.kind].machine
+      p.from = o ? Math.atan2(o.y - u.y, o.x - u.x) : undefined
+      p.heavy = !!o && (!!UNITS[o.kind].mounted || !!UNITS[o.kind].machine || o.kind === 'bruto')
+      // para chi vede arrivare il colpo e non ne esce malconcio
+      const parry = close && !p.heavy && p.hp - u.hp < d.hp * .3 && Math.abs(wrap(p.from! - p.face)) < 1 && Math.random() < .55
+      p.react = parry ? 'parata' : 'urto'; p.hurt = parry ? .3 : .38
+      const k = d.mounted ? .02 : parry ? .03 : p.heavy ? .17 : .07
+      if (p.from !== undefined) p.push = [-Math.cos(p.from) * k, -Math.sin(p.from) * k]
+      if (!unseen(u.x, u.y)) { if (parry) { burst(u.x, u.y, 3, .5, 26, '#ffd98a'); play('clang') } else burst(u.x, u.y, 3, .5, 26, '#7c1a14') }
+    }
+    // tra un colpo e l'altro si sceglie il prossimo
+    const swing = d.cooldown - u.cd
+    if (u.cd > 0 && swing < .3) p.picked = false
+    else if (!p.picked && swing > .5) { p.picked = true; p.second = Math.random() < .45 }
     p.hp = u.hp
     const dx = at.x - p.x, dy = at.y - p.y, moved = Math.hypot(dx, dy)
     if (moved > dt * .15) {
@@ -156,7 +188,7 @@ function update(g: Game, dt: number) {
     tracks.delete(id)
     if (unseen(p.x, p.y)) continue
     play(UNITS[p.kind].machine ? 'crumble' : 'sword')
-    if (!UNITS[p.kind].machine) corpses.push({ ...corpseOf(p.kind, p.x, p.y, p.face), owner: p.owner })
+    if (!UNITS[p.kind].machine) corpses.push({ ...corpseOf(p.kind, p.x, p.y, p.face, fallWay(p.face, p.from)), owner: p.owner, slide: p.from === undefined ? undefined : [-Math.cos(p.from) * (p.heavy ? .55 : .16), -Math.sin(p.from) * (p.heavy ? .55 : .16)] })
     burst(p.x, p.y, UNITS[p.kind].machine ? 30 : 8, .9, 30, UNITS[p.kind].machine ? '#8b6238' : '#8c1f18')
   }
   for (const p of g.s.folk ?? []) {
@@ -200,7 +232,11 @@ function update(g: Game, dt: number) {
     heardShots.add(s)
     play(s.kind === 'catapulta' || s.kind === 'trabucco' || s.kind === 'mangano' ? 'stone' : 'arrow')
   }
-  for (const k of corpses) k.age += dt
+  for (const k of corpses) {
+    // l'urto lo trascina mentre cade
+    if (k.slide && k.age < .5) { const f = dt * 4 * (1 - k.age / .5); k.x += k.slide[0] * f; k.y += k.slide[1] * f }
+    k.age += dt
+  }
   corpses = corpses.filter(k => k.age < REST).slice(-90)
 }
 
@@ -342,7 +378,7 @@ function unit(c: C, g: Game, u: Unit, t: number, selected: boolean, mine: boolea
   if (!has(`${look(u.kind)}_${dir}_${frame}`)) frame = frame[0] === 'w' ? 'w' + (Number(frame.slice(1)) & 7) : 'a' + (Number(frame[1]) & 3)
   if (p?.hurt) {
     // si piega dalla parte opposta a dove guarda
-    const k = Math.sin(p.hurt / .24 * Math.PI) * .2 * ([7, 0, 1].includes(dir) || dir === 6 ? -1 : 1)
+    const k = Math.sin(Math.min(1, p.hurt / .38) * Math.PI) * .2 * ([7, 0, 1].includes(dir) || dir === 6 ? -1 : 1)
     c.save(); c.translate(x, y); c.transform(1, 0, -k, 1, 0, 0)
     sprite(c, `${look(u.kind)}_${dir}_${frame}`, 0, 0, UNIT_SCALE)
     c.restore()
@@ -513,7 +549,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
         for (const [px, py] of [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)]) c.lineTo(px, py)
         c.closePath(); c.stroke()
       }
-      const top = fullHp(b), name = buildingName(b, links, b.kind === 'scala' ? g.stairs.get(idx(b.x, b.y)) : undefined), broken = b.hp < top * .55 && has(name + 'Rotto')
+      const top = fullHp(b), name = variant(b, buildingName(b, links, b.kind === 'scala' ? g.stairs.get(idx(b.x, b.y)) : undefined), b.hp < top * .55, has), broken = b.hp < top * .55 && has(name + 'Rotto')
       sprite(c, broken ? name + 'Rotto' : b.kind === 'porta' && ajar(b) ? name + 'A' : name, ox, oy)
       if (dusk > .12 && torchOn(b)) torch(c, ...at(b.x + (b.kind === 'porta' ? .42 : .2), b.y + (b.kind === 'porta' ? .42 : .2), b.kind === 'porta' ? 44 : 60), t, seedOf(b))
       if (b.oil) {

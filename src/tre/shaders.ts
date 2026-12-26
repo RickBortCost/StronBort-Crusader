@@ -15,15 +15,27 @@ float lit() {
   return s / 4.;
 }
 vec3 tone(vec3 c) { c *= .92; return pow(clamp((c * (2.51 * c + .03)) / (c * (2.43 * c + .59) + .14), 0., 1.), vec3(1. / 2.2)); }
-vec4 shade(vec3 albedo, vec3 n, float sky, float metal, float gloss, float alpha) {
-  vec3 look = normalize(eye - vAt);
+/** Quanto sole, quante lanterne e quanto cielo arrivano qui. */
+void around(out float s, out vec3 lamp, out float under) {
   vec2 q = vAt.xz * .05 + time * vec2(.012, .008);
   // le nuvole passano: la loro ombra scorre sul campo
-  float s = lit() * (1. - .34 * smoothstep(.52, .74, noise(q) * .68 + noise(q * 2.9 + 11.) * .32)), l = max(0., dot(n, toSun));
+  s = lit() * (1. - .34 * smoothstep(.52, .74, noise(q) * .68 + noise(q * 2.9 + 11.) * .32));
   vec2 m = (vAt.xz + .5) / side;
-  vec3 lamp = texture(lamps, m).rgb * 2.2 * (.45 + .55 * max(0., 1. - vAt.y * .5));
+  lamp = texture(lamps, m).rgb * 2.2 * (.45 + .55 * max(0., 1. - vAt.y * .5));
   // quanto cielo si vede da qui: sotto le chiome è buio, in cima e ai margini no
-  vec2 k = texture(cover, m).rg; float under = k.x * (1. - smoothstep(.05, 1.5, vAt.y - k.y));
+  vec2 k = texture(cover, m).rg; under = k.x * (1. - smoothstep(.05, 1.5, vAt.y - k.y));
+}
+/** Tinte finali, foschia e nebbia di guerra. */
+vec4 finish(vec3 c, vec3 look, float alpha) {
+  float d = smoothstep(far.x, far.y, length(eye.xz - vAt.xz));
+  c = tone(c); c = mix(vec3(dot(c, vec3(.3, .59, .11))), c, .8);   // tinte di campagna, non da scatola di colori
+  c = mix(c, haze + sunColour * .035 * pow(max(0., dot(-look, toSun)), 3.), d);   // l'aria si schiarisce verso il sole
+  vec2 m = (vAt.xz + .5) / side;
+  float hidden = (m.x < 0. || m.y < 0. || m.x > 1. || m.y > 1.) ? 0. : texture(veil, m).a;
+  return vec4(c * (1. - hidden), alpha);
+}
+vec4 shade(vec3 albedo, vec3 n, float sky, float metal, float gloss, float alpha) {
+  vec3 look = normalize(eye - vAt), lamp; float s, under, l = max(0., dot(n, toSun)); around(s, lamp, under);
   vec3 ambient = mix(earthColour, skyColour, n.y * .5 + .5) * sky * (1. - .6 * under);
   // la foglia lascia passare il sole: controluce si accende
   float through = 0.; if (gloss < 0.) { through = .1 + .7 * pow(max(0., dot(-look, toSun)), 4.); l = l * .85 + .1; }
@@ -32,12 +44,7 @@ vec4 shade(vec3 albedo, vec3 n, float sky, float metal, float gloss, float alpha
   vec3 c = albedo * (sunColour * l * s * mix(.55, 1., sky) + ambient + lamp * sky);
   c += albedo * vec3(1.15, 1.2, .45) * sunColour * through * s;
   c += sunColour * shine * s * mix(vec3(1), albedo * 2.2, metal) * sky + metal * skyColour * albedo * .5 * sky;
-  float d = smoothstep(far.x, far.y, length(eye.xz - vAt.xz));
-  c = tone(c); c = mix(vec3(dot(c, vec3(.3, .59, .11))), c, .8);   // tinte di campagna, non da scatola di colori
-  c = mix(c, haze + sunColour * .035 * pow(max(0., dot(-look, toSun)), 3.), d);   // l'aria si schiarisce verso il sole
-  float hidden = (m.x < 0. || m.y < 0. || m.x > 1. || m.y > 1.) ? 0. : texture(veil, m).a;
-  c *= 1. - hidden;
-  return vec4(c, alpha);
+  return finish(c, look, alpha);
 }
 `
 const NOISE = `
@@ -283,17 +290,44 @@ vec3 stand(out vec3 n) {
   return where.xyz + vec3(p.x * c + p.y * s, p.z, p.x * s - p.y * c);
 }`
 export const FIGURE_V = `precision highp isampler2D;${COMMON}${FIGURE_IN}
-out vec3 vAt; out vec4 vSun; out vec3 vN; out vec2 vUv; flat out vec2 vLast;
-void main() { vec3 n; vAt = stand(n); vN = n; vUv = vec2(uv.x, 4095. - uv.y) / 4095.; vLast = last.yz; vSun = sun * vec4(vAt + n * .025, 1); gl_Position = vp * vec4(vAt, 1); }`
+out vec3 vAt; out vec4 vSun; out vec3 vN; out vec2 vUv; flat out vec3 vLast; out float vTall;
+void main() { vec3 n; vAt = stand(n); vTall = vAt.y - where.y; vN = n; vUv = vec2(uv.x, 4095. - uv.y) / 4095.; vLast = last.yzw; vSun = sun * vec4(vAt + n * .025, 1); gl_Position = vp * vec4(vAt, 1); }`
 export const FIGURE_F = `${COMMON}${NOISE}
-in vec3 vN; in vec2 vUv; flat in vec2 vLast; uniform sampler2D skin;
+in vec3 vN; in vec2 vUv; in float vTall; flat in vec3 vLast; uniform sampler2D skin, ridge; uniform vec3 dyes[8];
 ${LIGHT}
 void main() {
   if (vLast.x < 1. && hash(floor(gl_FragCoord.xy)) > vLast.x) discard;
-  vec3 c = texture(skin, vUv).rgb, n = normalize(vN);
-  float rim = pow(1. - max(0., dot(n, normalize(eye - vAt))), 3.);
-  colour = shade(c * 1.25 + vLast.y, n, 1., 0., .12, 1.);
-  colour.rgb += rim * .05 * colour.rgb;
+  vec4 t = texture(skin, vUv); vec3 g = texture(ridge, vUv).rgb, c = t.rgb, n = normalize(vN), look = normalize(eye - vAt), lamp;
+  float flesh = 1. - smoothstep(.08, .25, t.a), metal = smoothstep(.78, .92, t.a), cloth = (1. - flesh) * (1. - metal), livery = 1. - smoothstep(.08, .16, abs(t.a - .333)), rough = clamp(g.b, .12, 1.);
+  // rilievo cotto dal modello fitto: la tangente si ricava dalle coordinate, così segue ogni posa
+  vec3 p1 = dFdx(vAt), p2 = dFdy(vAt); vec2 u1 = dFdx(vUv), u2 = dFdy(vUv); float det = u1.x * u2.y - u2.x * u1.y;
+  vec3 a = (p1 * u2.y - p2 * u1.y) * sign(det); a -= n * dot(a, n);
+  if (dot(a, a) > 1e-16) { a = normalize(a); vec2 q = g.rg * 2. - 1.; n = normalize(a * q.x + cross(n, a) * q.y + n * sqrt(max(.05, 1. - dot(q, q)))); }
+  if (!gl_FrontFacing) n = -n;                       // il rovescio dei panni
+  // stoffe tinte nei colori del signore; cuoio e legno restano com'erano
+  float who = floor(vLast.z), luck = fract(vLast.z);
+  if (who >= 0.) { vec3 dye = dyes[int(who)]; dye /= max(.04, dot(dye, vec3(.3, .5, .2))); float lum = dot(c, vec3(.3, .5, .2)); c = mix(c, mix(vec3(1), dye, .72) * lum / (1. + lum * 8.) * 1.6, livery * .88); }
+  // nessuno è uguale all'altro: panni più o meno vecchi, pelli più o meno scure
+  float l2 = fract(luck * 7.3), l3 = fract(luck * 31.7);
+  c *= mix(vec3(1), mix(vec3(.72, .74, .8), vec3(1.12, 1.03, .92), l2) * (.86 + .22 * l3), cloth) * mix(vec3(1), vec3(.66, .59, .53) * (.78 + .3 * l2), flesh);
+  c = mix(c, vec3(.075, .055, .036), (1. - smoothstep(.0, .2, vTall)) * .55 * (.5 + noise(vUv * 90.)));   // fango sulle gambe
+  float s, under; around(s, lamp, under);
+  float nv = max(.04, dot(n, look)), nl = dot(n, toSun), l = max(0., nl); vec3 h = normalize(look + toSun);
+  vec3 f0 = mix(vec3(mix(.03, .045, flesh)), c * 1.35 + .03, metal);
+  rough = mix(rough, clamp(rough, .28, .62), metal); rough = mix(rough, .52, flesh);
+  float al = rough * rough, a2 = al * al, nh = max(0., dot(n, h)), D = a2 / (3.1416 * pow(nh * nh * (a2 - 1.) + 1., 2.)), k = al * .5;
+  float V = .25 / ((nv * (1. - k) + k) * (l * (1. - k) + k) + .001);
+  vec3 F = f0 + (1. - f0) * pow(1. - max(0., dot(h, look)), 5.);
+  // la luce entra nella pelle e ne esce rossa dove il sole la sfiora; il panno ha un velo di peluria
+  vec3 soft = mix(vec3(l), max(vec3(0), (nl + vec3(.34, .13, .08)) / vec3(1.34, 1.13, 1.08)), flesh);
+  float open = 1. - .6 * under; vec3 ambient = mix(earthColour, skyColour, n.y * .5 + .5) * open;
+  vec3 col = c * (1. - metal) * (sunColour * soft * s + ambient + lamp);
+  col += sunColour * min(D * V, 6.) * F * l * s;
+  vec3 r = reflect(-look, n); float up = smoothstep(-.35 - rough * .4, .35 + rough * .4, r.y);
+  vec3 dome = mix(earthColour * .75, mix(skyColour * 1.25, skyColour * .8, max(0., r.y)), up) * open + lamp * .6;   // quel che un'armatura riflette: terra, orizzonte, cielo
+  col += dome * (f0 + (max(vec3(1. - rough), f0) - f0) * pow(1. - nv, 5.)) * mix(.35, 1.05, metal);
+  col += cloth * c * pow(1. - nv, 3.) * .55 * (skyColour * open + sunColour * l * s * .6);
+  colour = finish(col + vLast.y, look, 1.);
 }`
 export const FIGURE_SHADOW_V = `precision highp isampler2D; uniform mat4 sun;${FIGURE_IN}
 void main() { vec3 n; vec3 p = stand(n); if (last.y < .7) p.y -= 100.; gl_Position = sun * vec4(p, 1); }`

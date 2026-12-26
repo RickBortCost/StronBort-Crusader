@@ -101,9 +101,9 @@ def stuff(name, colour, source='rough_linen', repeat=1.6, contrast=.6, relief=.0
 def cloth(name, c):
     """Tinte vegetali: un po' spente."""
     g = sum(c) / 3
-    return stuff('panno' + name, [min(255, (g + (v - g) * .68) * .92 + 6) for v in c], contrast=.85, relief=.004, sheen=.1, dirt=.5, folds=.016)
+    return stuff('panno' + name, [min(255, (g + (v - g) * .68) * .92 + 6) for v in c], repeat=4.5, contrast=.6, relief=.002, sheen=.1, dirt=.5, folds=.009)
 
-def leather(name, c, rough=.55): return stuff('cuoio' + name, c, 'brown_leather', 1.4, .7, .002, rough, folds=.004)
+def leather(name, c, rough=.55): return stuff('cuoio' + name, c, 'brown_leather', 2.6, .8, .0015, rough, folds=.004)
 def iron(): return stuff('ferro', (98, 96, 94), 'rust_coarse_01', 1.2, .6, .001, .5, 1.0)
 
 def good(kind, name, end):
@@ -288,7 +288,7 @@ def flesh(who, pose, tone='young_caucasian_male', bare=False, gloves=False):
     head, hand = group(b, 'head', 'neck', 'jaw', 'eye', 'special', 'orbic', 'levator', 'oris', 'risorius', 'temporalis', 'oculi', 'tongue'), group(b, 'wrist', 'finger', 'metacarpal')
     z = b.v[:, 2]
     tex = pictured('pelle' + tone, good('skins', tone, '.png'), .5, tint=(.8, .66, .56) if who != 'donna' else (.9, .78, .7), sss=.12)
-    show = (head > .5) | ((z > 1.42 * z.max() / 1.8) & (np.abs(b.v[:, 1]) < .1)) | (hand > .3 if not gloves else np.zeros(len(z), bool)) | ((group(b, 'lowerarm', 'upperarm02') > .5) if bare else np.zeros(len(z), bool))
+    show = (head > .5) | ((z > 1.42 * z.max() / 1.8) & (np.abs(b.v[:, 1]) < .1)) | (hand > .3 if not gloves else np.zeros(len(z), bool)) | ((group(b, 'lowerarm', 'upperarm02') > .5) if bare else (group(b, 'lowerarm') > .5) & (not gloves))     # l'avambraccio si intravede dentro la manica
     used, f, t = U.part(g, show)
     place(mesh('pelle', co[used], f, t, base['vt']), tex, ('SUBSURF', {'render_levels': 1, 'levels': 0}))
     e, vt, ef, W = b.fit(good('eyes', 'high-poly', '.mhclo'))
@@ -296,9 +296,11 @@ def flesh(who, pose, tone='young_caucasian_male', bare=False, gloves=False):
           pictured('occhi', os.path.join(U.GOODS, 'eyes', 'materials', 'brown_eye.png'), .15))
     return co, hand, head
 
-def attach(who, pose, kind, name, tint=None, push=0.0):
+def attach(who, pose, kind, name, tint=None, push=0.0, under=0.0):
     b = body(who)
     co, vt, f, W = b.fit(good(kind, name, '.mhclo'))
+    if under:                                    # sotto il berretto i capelli non servono, e lo bucherebbero
+        f = [x for x in f if np.mean(co[list(x[0])][:, 2]) < b.v[:, 2].max() - under]
     d = os.path.join(U.GOODS, kind, name)
     pic = next(p for p in sorted(os.listdir(d)) if p.endswith('.png') and 'normal' not in p and 'spec' not in p)
     place(mesh(name, pose.skin(co, W), [x[0] for x in f], [x[1] for x in f], vt),
@@ -489,7 +491,7 @@ def mailed():
     nt.links.new(mix.outputs['Vector'], b.inputs['Base Color'])
     return m
 def hide(): return leather('', (98, 64, 38))
-def ash(): return stuff('frassino', (142, 108, 68), 'rough_wood', 1.5, .5, .001, .65)
+def ash(): return stuff('frassino', (112, 84, 56), 'rough_wood', 1.5, .5, .001, .65)
 
 def band(co, z0, m, wide=.05, out=.006, tilt=0.0, n=48):
     """Cintura che segue la stoffa all'altezza z0."""
@@ -1033,7 +1035,7 @@ def build(kind, pose, phase, mounted, carry):
 
     # cintura, borsa, fodero
     waist = p.at('spine05') * .5 + p.at('spine04') * .5
-    on = band(top, waist[2], hide(), .042, .004)
+    on = band(top[cut['arm'] < .02], waist[2], hide(), .042, .004)
     q = on(0, .012)
     rs.box(q[0], q[1], q[2] - .024, .008, .045, .048, brass(), bevel=.003)
     t = math.radians(118)
@@ -1056,7 +1058,7 @@ def build(kind, pose, phase, mounted, carry):
         if whiskers and not civil or kind == 'operaio':
             beard(who, p, whiskers, {'predone': .075, 'bruto': .06, 'signore': .045, 'geniere': .05, 'arciere': .014, 'spadaccino': .016, 'scalatore': .016}.get(kind, .03))
     if hair:
-        attach(who, p, 'hair', hair[0], TINT[hair[1]])
+        attach(who, p, 'hair', hair[0], TINT[hair[1]], under=.08 if kind in ('uomo', 'operaio') else 0)
     if kind in ARMOURED[:2]:
         coif(who, p, co, mailed())
     if kind == 'picchiere':

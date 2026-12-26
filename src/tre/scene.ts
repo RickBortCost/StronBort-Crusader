@@ -273,11 +273,11 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     return true
   }
   /** Una figura tra due pose. */
-  function stand(name: string, x: number, z: number, lift: number, turn: number, a: number, b: number, f: number, scale: number, lean = 0, alpha = 1, flash = 0) {
+  function stand(name: string, x: number, z: number, lift: number, turn: number, a: number, b: number, f: number, scale: number, lean = 0, alpha = 1, flash = 0, whose = -1, seed = 0) {
     const m = man(name)
     if (!m) return void put(marks, x, z, .16, .16, .1, .08, .06, .55, 2, 0, lift ? y0(x, z, lift) : 0, 0)
     a = Math.min(a, m.poses - 1); b = Math.min(b, m.poses - 1)
-    put(into(troops, name), x, y0(x, z, lift), z, turn, a, b, f, scale, lean, alpha, flash, 0)
+    put(into(troops, name), x, y0(x, z, lift), z, turn, a, b, f, scale, lean, alpha, flash, Math.min(whose, 7) + hash(seed, 7) * .99)
   }
   const mark = (form: number, x: number, z: number, rx: number, rz: number, c: string, a: number, line = .05, lift = 0) => put(marks, x, z, rx, rz, ...rgb(c), a, form, line, lift ? y0(x, z, lift) : 0, 0)
   const ball = (x: number, y: number, z: number, r: number, c: [number, number, number], a: number, form = 0) => put(puffs, x, y, z, r, 0, 0, 0, form, ...c, a)
@@ -371,6 +371,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   }
 
   let shadeNow = 0
+  /** Le tinte dei signori sui panni: smorte, da colori d'erbe. */
+  const dyes = Float32Array.from(Array.from({ length: 8 }, (_, i) => rgb(colorOf(i)).map(v => v ** 2.2)).flat())
   let packed = new Float32Array(65536), samples = 4
   let viewerOf = 0, lastT = 0, veilVersion = -1
   const pen = over.getContext('2d')!
@@ -512,7 +514,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       if (!shown(p.x, p.y) || (g.foes(viewer, u.owner) && (unseen(u.x, u.y) || g.hidden(u, viewer)))) continue
       const tr = state.tracks.get(u.id), d = UNITS[u.kind], pick = selected.has(u.id), r = d.machine ? .38 : d.mounted ? .27 : .17
       const [a, b, f] = posture(g, u, dt)
-      stand(look(u.kind), p.x, p.y, p.lift, tr?.face ?? 0, a, b, f, MAN, tr?.hurt ? -Math.sin(tr.hurt / .24 * Math.PI) * .22 : 0, 1, tr?.hurt ? .08 : 0)
+      stand(look(u.kind), p.x, p.y, p.lift, tr?.face ?? 0, a, b, f, MAN, tr?.hurt ? -Math.sin(tr.hurt / .24 * Math.PI) * .22 : 0, 1, tr?.hurt ? .08 : 0, u.owner, u.id)
       if (pick || lens.over === u.id) mark(1, p.x, p.y, pick ? r + .07 + Math.sin(t * 6) * .02 : r, pick ? r + .07 + Math.sin(t * 6) * .02 : r, pick ? '#ffe66d' : colorOf(u.owner), pick ? 1 : .75, pick ? .045 : .03, p.lift)
       if (pick && u.goal !== null) mark(1, u.goal % MAP, (u.goal / MAP) | 0, .15 + t * .3 % .2, .15 + t * .3 % .2, '#ffe66d', .9, .04)
       if (u.kind === 'signore') flag(p.x - .14, y0(p.x, p.y, p.lift) + 1.15, p.y - .14, colorOf(u.owner), 1.05)
@@ -523,12 +525,12 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     for (const p of people) {
       if (!shown(p.gx, p.gy) || unseen(p.gx, p.gy)) continue
       const v = p.step === undefined ? -1 : p.step % 1 * 16, name = p.name.split('_').slice(0, 2).join('_')
-      stand(name, p.gx, p.gy, 0, p.face, v < 0 ? 0 : 1 + Math.floor(v), v < 0 ? 0 : 1 + (Math.floor(v) + 1) % 16, v < 0 ? 0 : v % 1, MAN * FOLK / 1.2)
+      stand(name, p.gx, p.gy, 0, p.face, v < 0 ? 0 : 1 + Math.floor(v), v < 0 ? 0 : 1 + (Math.floor(v) + 1) % 16, v < 0 ? 0 : v % 1, MAN * FOLK / 1.2 * (.94 + .1 * p.luck), 0, 1, 0, -1, p.luck * 97)
     }
     for (const k of state.corpses) if (!unseen(k.x, k.y) && shown(k.x, k.y)) {
       const folk = k.kind.startsWith('popolo'), horse = UNITS[k.kind as keyof typeof UNITS]?.mounted, base = folk ? 17 : 25 + (horse ? 0 : k.way * 3), f = Math.min(1, k.age / .5) ** 1.6 * 3
       const i = Math.min(2, Math.floor(f))
-      stand(look(k.kind), k.x, k.y, 0, k.face, folk ? 0 : i ? base + i - 1 : 0, folk ? base : base + i, folk ? Math.min(1, f / 3) : Math.min(1, f - i), MAN, 0, Math.min(1, (state.rest - k.age) / 3))
+      stand(look(k.kind), k.x, k.y, 0, k.face, folk ? 0 : i ? base + i - 1 : 0, folk ? base : base + i, folk ? Math.min(1, f / 3) : Math.min(1, f - i), MAN, 0, Math.min(1, (state.rest - k.age) / 3), 0, k.owner ?? -1)
     }
 
     // --- effetti ---
@@ -621,12 +623,13 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       for (const [name, b] of troops) {
         const m = men.get(name)
         if (!m || !b.n) continue
-        unit(6, c.TEXTURE_2D, m.data); if (!shade) unit(7, c.TEXTURE_2D, m.skin)
+        unit(6, c.TEXTURE_2D, m.data); if (!shade) { unit(7, c.TEXTURE_2D, m.skin); unit(15, c.TEXTURE_2D, m.ridge) }
         c.uniform1f(p.u.scale, m.scale); c.uniform1i(p.u.points, m.points)
         from(m.vao, 3, b.at)
-        const few = shade || at.px < 34
-        c.drawElementsInstanced(c.TRIANGLES, few ? m.low : m.count, m.type, few ? m.lowAt : 0, b.n / 12)
-        drawn.calls++; if (!shade) { drawn.tris += (few ? m.low / 3 : m.tris) * b.n / 12; drawn.figures += b.n / 12 }
+        // tre maglie: intera da vicino, mezza alla distanza solita, minima da lontano e per le ombre
+        const few = shade || at.px < 34, mid = !few && at.px < (fine ? 72 : 100), n = few ? m.low : mid ? m.half : m.count
+        c.drawElementsInstanced(c.TRIANGLES, n, m.type, few ? m.lowAt : mid ? m.halfAt : 0, b.n / 12)
+        drawn.calls++; if (!shade) { drawn.tris += n / 3 * b.n / 12; drawn.figures += b.n / 12 }
       }
     }
     // ombre: quelle ferme solo quando serve, poi sopra chi si muove
@@ -665,7 +668,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       c.uniform3fv(q.u.aheadWay, way.ahead); c.uniform3fv(q.u.rightWay, way.right); c.uniform3fv(q.u.upWay, way.up); c.uniform3f(q.u.dusk, dusk, rain, g.s.desert ? 1 : 0)
       c.disable(c.DEPTH_TEST); c.depthMask(false); c.bindVertexArray(bare); c.drawArrays(c.TRIANGLES, 0, 3); c.enable(c.DEPTH_TEST); c.depthMask(true)
     }
-    p = use(P.figure); crowd(p, false)
+    p = use(P.figure); c.uniform3fv(p.u['dyes[0]'], dyes); c.uniform1i(p.u.ridge, 15); crowd(p, false)
     const dress = (q: Program) => {
       use(q); c.uniform1f(q.u.snow, snow * .8); c.uniform4f(q.u.paint, 0, 0, 0, 0)
       c.uniform3f(q.u.watch, (at.x - at.fx) / at.dist, (at.y - at.fy) / at.dist, (at.z - at.fz) / at.dist)

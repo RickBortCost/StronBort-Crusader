@@ -25,7 +25,7 @@ const ROUTES: Partial<Record<BKind, { load: string; to: BKind[] }>> = {
 }
 
 export interface Route { points: P[]; length: number; load: string; seed: number }
-export interface Walker { x: number; y: number; /** Dove sta sulla mappa. */ gx: number; gy: number; name: string; say?: string; /** Verso sulla mappa e giri di passo, per la vista 3D. */ face: number; step?: number }
+export interface Walker { x: number; y: number; /** Dove sta sulla mappa. */ gx: number; gy: number; name: string; say?: string; /** Verso sulla mappa e giri di passo, per la vista 3D. */ face: number; step?: number; /** Da 0 a 1: distingue uno dall'altro. */ luck: number }
 
 let known = ''
 const routes = new Map<number, Route | null>()
@@ -77,7 +77,7 @@ export function walkerOn(r: Route, t: number): Walker {
   const load = back ? (r.seed > .65 ? 'donna' : 'uomo') : r.load
   const x = a[0] + (b[0] - a[0]) * f, y = a[1] + (b[1] - a[1]) * f, gx = x / TW + y / TH, gy = y / TH - x / TW
   return {
-    x, y: y - rise(gx, gy), gx, gy, face: heading((b[0] - a[0]) * (back ? -1 : 1), (b[1] - a[1]) * (back ? -1 : 1)), step: t * 1.5 + r.seed,
+    x, y: y - rise(gx, gy), gx, gy, face: heading((b[0] - a[0]) * (back ? -1 : 1), (b[1] - a[1]) * (back ? -1 : 1)), step: t * 1.5 + r.seed, luck: r.seed,
     name: `popolo_${load}_${facing((b[0] - a[0]) * (back ? -1 : 1), (b[1] - a[1]) * (back ? -1 : 1))}_w${Math.floor(t * 12 + r.seed * 8) % 8}`,
   }
 }
@@ -90,6 +90,6 @@ export function folkWalkers(g: Game, t: number): Walker[] {
     const code = step !== undefined ? `w${Math.floor(t * (p.mode === 'fuga' ? 20 : 10) + i) % 8}` : 'i'
     // parlano a turno
     const talking = p.chat > 0 && (Math.floor(p.chat * 1.5) % 2 === 0) === p.woman
-    return { x, y, gx: at.x, gy: at.y, face: p.dir * Math.PI / 4, step, name: `popolo_${p.woman ? 'donna' : 'uomo'}_${p.dir}_${code}`, say: talking ? p.say : undefined }
+    return { x, y, gx: at.x, gy: at.y, face: p.dir * Math.PI / 4, step, luck: hash(p.home, i % 2, 9), name: `popolo_${p.woman ? 'donna' : 'uomo'}_${p.dir}_${code}`, say: talking ? p.say : undefined }
   })
 }

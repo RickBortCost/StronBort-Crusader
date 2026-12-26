@@ -75,7 +75,7 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 Edifici, personaggi e macchine sono modelli 3D originali, pre-renderizzati con Blender. Materiali, cielo, alberi, rocce ed erba sono scansioni di [Poly Haven](https://polyhaven.com) con licenza CC0, scaricate dallo script. Anche il terreno è reso in 3D, in lastre che si ripetono senza giunture.
 
-Le persone (`tools/umani.py`, `tools/persone.py`) partono dai dati CC0 di [MakeHuman](http://www.makehumancommunity.org): corpo, scheletro, pelle, occhi e capelli. Tuniche e mantelli sono stoffa simulata su ogni posa; armi, elmi e scudi sono modellati qui. Prima di rendere, estrarre in `$PHOTO_DIR/umani`: [MPFB](https://extensions.blender.org/add-ons/mpfb/) nella cartella `mpfb` e il [pacchetto di base](http://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip) in `beni`.
+Le persone (`tools/umani.py`, `tools/persone.py`) partono dai dati CC0 di [MakeHuman](http://www.makehumancommunity.org): corpo, scheletro, pelle, occhi e capelli. Tuniche e mantelli sono stoffa simulata su ogni posa; armi, elmi e scudi sono modellati qui. Prima di rendere, estrarre in `$PHOTO_DIR/umani`: [MPFB](https://extensions.blender.org/add-ons/mpfb/) nella cartella `mpfb` e il [pacchetto di base](http://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip) in `beni`. I cavalli (`tools/statua.py`, `tools/cavallo.py`) partono dalla scansione CC0 [Horse Statue 01](https://polyhaven.com/a/horse_statue_01) di Poly Haven, messa in piedi e animata con uno scheletro.
 
 Per rigenerare tutto (Python 3.13; circa tre ore con 4 core):
 
@@ -120,6 +120,6 @@ I suoni in `public/suoni` sono registrazioni CC0: autori in `public/suoni/CREDIT
 
 Ombre di contatto, bagliore e resa del colore (`src/tre/post.ts`) valgono solo a qualità alta su PC.
 
-Modelli 3D (`public/3d`): gli stessi di `render_sprites.py`. `export3d.py` per edifici e rocce (le forme degli edifici stanno in `edifici.py`: superfici irregolari con scansioni a colori), `export3d_trees.py` per le piante (fette fotografate), `export3d_men.py` per figure e macchine (una maglia, tutte le pose), poi `pack3d.py`. Il motore sta in `src/tre`.
+Modelli 3D (`public/3d`): gli stessi di `render_sprites.py`. `export3d.py` per edifici e rocce (le forme degli edifici stanno in `edifici.py`: superfici irregolari con scansioni a colori), `export3d_trees.py` per le piante (fette fotografate), `export3d_men.py` per figure e macchine (una maglia, tutte le pose, e tre immagini cotte dal modello fitto: colore, rilievo con ruvidezza, materiale), poi `pack3d.py`. Il motore sta in `src/tre`.
 
 Resa della vista 3D: ombre di ciò che sta fermo tenute pronte, un solo invio di dati per fotogramma, prima la profondità e poi la luce, ingrandimento bicubico quando il dettaglio scende da solo. Luce sotto le chiome e foglie in controluce seguono le tecniche descritte nella documentazione pubblica di [komorebi](https://github.com/Leonxlnx/komorebi); il codice è nostro. `?fisso` nell'indirizzo tiene il dettaglio pieno, per misurare.

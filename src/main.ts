@@ -2,6 +2,7 @@ import { BIG, SMALL, setMap, BUILDINGS, PACT, SITES, UNITS, MAP, WAVES, DIFFICUL
 import { Building, Command, Game, Unit, MAX_REALMS, Mode, State, Terrain, keepsOf, layout, onGrid } from './game'
 import { createGL } from './glcanvas'
 import { settings, saveSettings } from './settings'
+import { CAP_NAMES, CAPS, gate, governor, meter, rate, watchBattery } from './pace'
 import { play, speak, unlock } from './audio'
 import { PRESETS, presetTerrain, encode, sideOf, customMaps, storeMaps, clearKeeps, isMap, decode as decodeMap } from './maps'
 import { THIRD_ARMY, startTutorial, stopTutorial, tutorial, tutorialMoved } from './tutorial'
@@ -16,11 +17,10 @@ import { attacked, paintAlerts, recent, watch } from './alarm'
 import { bonusCount, clockText, keepBonus, keepRecord, records } from './records'
 import { PHASES, aimProgress, siegePhase, spyError } from './tactics'
 import { Army, GROUPS, armyPanel, saveGroup, recallGroup } from './army'
-import { Link, lanLink, rtcHost, rtcJoin, roomCode } from './net'
+import type { Link } from './net'
 import { colorOf } from './render'
-import { fetchSheets, forgetSheets, loaded, waiting } from './sprites'
+import { fetchSheets, forgetSheets, loaded, sharpen, waiting } from './sprites'
 import { Backdrop, portrait } from './backdrop'
-import { lookUp, lordCards, renderCodex } from './codex'
 import { renderJourney } from './journey'
 import { Choice, closeRing, openRing, ringDrop, ringOpen, ringSlide } from './ring'
 import { aim as look3d, descent, drag, eye, project, reset as resetEye, swing, tilt, turn } from './tre/eye'
@@ -41,6 +41,19 @@ import { Draft, hook, isLine, nearest, preview } from './placing'
 import { truce, might, Talk } from './world'
 import { CARRY, PROVINCES, RECRUITS, conquered, marchMap, newMarch, provinceOf, reachable, readMarch, settle, spare, storeMarch } from './province'
 
+// ciò che non serve ad avviare il gioco arriva dopo
+const network = () => import('./net'), codex = () => import('./codex')
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const roomCode = () => Array.from({ length: 4 }, () => LETTERS[Math.random() * LETTERS.length | 0]).join('')
+const lookUp = (k: string) => void codex().then(m => { m.lookUp(k); show('enciclopedia') }, late)
+const late = () => toast('Senza rete questa parte non si apre')
+/** Un posto nel menu da riempire quando il pezzo arriva, se il menu è ancora quello. */
+function fill(paint: (m: Awaited<ReturnType<typeof codex>>, box: HTMLElement) => void) {
+  const box = document.createElement('div'); box.style.display = 'contents'
+  $('card').append(box)
+  void codex().then(m => { if (box.isConnected) paint(m, box) }, late)
+}
+
 const SAVE = 'regni-di-brace'
 const CAMPAIGN = 'regni-di-brace-campagna'
 /** Ultima partita di rete ospitata, per riprenderla. */
@@ -53,15 +66,16 @@ const canvas = document.querySelector<HTMLCanvasElement>('#world')!
 // con la qualità alta si disegna in WebGL; altrimenti, o se manca, con il canvas normale
 const ctx = (settings.quality === 'alta' && createGL(canvas)) || canvas.getContext('2d', { alpha: false })!
 /** La vista 3D arriva a parte, quando serve; finché non c'è, o se la scheda grafica non la regge, si gioca con quella fissa. */
-let scene: Scene | null = null, asked3d = false
+let scene: Scene | null = null, asked3d = false, opening = false
 async function open3d() {
   if (asked3d) return
-  asked3d = true
+  asked3d = opening = true
   try {
     const { createScene } = await import('./tre/scene')
     scene = await createScene($('tre') as HTMLCanvasElement, $('note') as HTMLCanvasElement, settings.quality === 'alta' && !coarse, settings.quality === 'alta')
   } catch (e) { console.warn(e) }
-  if (!scene) toast('La vista 3D non è disponibile su questo dispositivo: resta quella fissa')
+  opening = false
+  if (!scene) { toast('La vista 3D non è disponibile su questo dispositivo: resta quella fissa'); release(sharpen()); void fetchSheets() }
 }
 const coarse = matchMedia('(pointer: coarse)').matches
 effects.citizens = effects.ambience = settings.quality === 'alta'
@@ -335,7 +349,7 @@ function retry(role: 'host' | 'client') {
   setTimeout(async () => {
     if (mine !== attempt || screen !== 'persa') return
     try {
-      const link = await lanLink(role, lobby.room, seatFor(role))
+      const link = await (await network()).lanLink(role, lobby.room, seatFor(role))
       if (mine !== attempt) return link.close()
       net?.link.close()
       attach(role, link)
@@ -361,11 +375,13 @@ async function connect(role: 'host' | 'client') {
   }
   try {
     if (lobby.via === 'lan') {
-      const link = await lanLink(role, lobby.room, seat)
+      const link = await (await network()).lanLink(role, lobby.room, seat)
       if (mine !== attempt) return link.close()
       join(link)
       lobby.status = role === 'host' ? '' : 'In attesa dell’host…'
     } else if (role === 'host') {
+      const { rtcHost } = await network()
+      if (mine !== attempt) return
       const hub = rtcHost(lobby.stun)
       join(hub.link)
       invite = async () => {
@@ -379,7 +395,7 @@ async function connect(role: 'host' | 'client') {
       }
       await invite()
     } else {
-      const r = await rtcJoin(lobby.offer, lobby.stun)
+      const r = await (await network()).rtcJoin(lobby.offer, lobby.stun)
       if (mine !== attempt) return r.link.close()
       join(r.link)
       lobby.answer = r.code
@@ -548,7 +564,7 @@ const popupHost: Host = {
   game: () => game, me, act, toast, selected, focused, selectArmy, canRecruit,
   close: () => { focus = null },
   enlist, batch: () => batch, setBatch,
-  about: k => { focus = null; lookUp(k); show('enciclopedia') },
+  about: k => { focus = null; lookUp(k) },
   rally: () => { rallying = true },
   plans: () => show('piante'),
 }
@@ -560,7 +576,7 @@ function show(next: Screen) {
   closeRing()
   if (next === 'pausa' || (next === 'titolo' && !atHome)) picture()
   if (next === 'titolo') atHome = true
-  if (!next) { atHome = false; backdrop = null }
+  if (!next) { if (atHome) veil(); atHome = false; backdrop = null }
   screen = next
   if (next) setTool(null)
   renderMenu()
@@ -571,6 +587,7 @@ function launch(next: Game) {
   stopTutorial()
   game = next
   hasGame = true
+  veil()
   setPaused(false)
   forget()
   openTab(0)
@@ -721,7 +738,7 @@ const terrainName = () => desert ? 'deserto: orti solo nelle oasi' : 'prateria'
 /** Quali signori affrontare. */
 function lordChoices(list: LordId[], max: number) {
   paragraph(max > 1 ? `Avversari: toccate le carte, fino a ${max}.` : 'Toccate la carta dell’avversario.')
-  lordCards($('card'), list, max, renderMenu, l => { const t = records()[l]; return t && !net ? `<small>Record ${clockText(t)}</small>` : '' })
+  fill((m, box) => m.lordCards(box, list, max, renderMenu, l => { const t = records()[l]; return t && !net ? `<small>Record ${clockText(t)}</small>` : '' }))
 }
 
 function aimChoice() {
@@ -1047,7 +1064,8 @@ function renderMenu() {
     ;[...card.querySelectorAll('button')].slice(-4).forEach(b => b.classList.add('half'))
     card.classList.add('two')
   } else if (screen === 'enciclopedia') {
-    renderCodex(card)
+    card.classList.add('wide')
+    fill((m, box) => m.renderCodex(box))
     menuButton('Indietro', () => show(back))
   } else if (screen === 'salvataggi') {
     renderSaves()
@@ -1127,7 +1145,9 @@ function renderMenu() {
     toggle('Musica', 'music')
     toggle('Effetti sonori', 'sfx')
     toggle('Voci dei signori', 'voices')
-    choice('Vista', settings.view === '3d' ? '3D: si gira e s’inclina' : 'fissa', () => { settings.view = settings.view === '3d' ? '2d' : '3d'; saveSettings() })
+    choice('Vista', settings.view === '3d' ? '3D: si gira e s’inclina' : 'fissa', () => { settings.view = settings.view === '3d' ? '2d' : '3d'; saveSettings(); if (settings.view === '2d') { release(sharpen()); void fetchSheets() } })
+    choice('Fotogrammi', CAP_NAMES[settings.fps] ?? CAP_NAMES.auto, () => { settings.fps = CAPS[(CAPS.indexOf(settings.fps) + 1) % CAPS.length]; saveSettings() })
+    choice('Contatore di fotogrammi', settings.meter ? 'visibile' : 'nascosto', () => { settings.meter = !settings.meter; saveSettings() })
     menuButton('Qualità grafica', () => {
       settings.quality = settings.quality === 'alta' ? 'bassa' : 'alta'
       saveSettings(); save()
@@ -1157,6 +1177,7 @@ function loadGame(next: Game | null) {
   stopTutorial()
   game = next
   hasGame = !next.s.over
+  veil()
   setPaused(false)
   forget()
   centre()
@@ -1608,7 +1629,7 @@ function choicesAt(e: PointerEvent): [string, Choice[]] {
       { name: 'Attacca…', sign: '⚔', run: () => { army.stance = 'attacca'; toast('Toccate dove avanzare attaccando') } },
       { name: 'Pattuglia…', sign: '⇄', run: () => { army.stance = 'pattuglia'; toast('Toccate dove pattugliare') } },
       { name: 'Alla rocca', picture: 'rocca', run: () => { const [x, y] = keepsOf(game.s)[me()]; march(x + 1, y + 4) } },
-      { name: 'Scheda', sign: '?', run: () => { lookUp(u.kind); show('enciclopedia') } },
+      { name: 'Scheda', sign: '?', run: () => { lookUp(u.kind) } },
     ]]
   }
   if (b && mine) {
@@ -1959,7 +1980,7 @@ function simulate() {
     return
   }
   // in rete i menu non fermano la partita
-  const running = net ? net.started && (net.go || present()) && !paused : !paused && !screen && !editor
+  const running = net ? net.started && (net.go || present()) && !paused : !paused && !screen && !editor && !waiting3d()
   const local = !net && !!sim
   if (local) { syncSim(); toSim({ t: 'run', running, speed }) }
   else toSim({ t: 'run', running: false, speed })
@@ -1975,7 +1996,7 @@ setInterval(simulate, 33)
 let barShown = ''
 /** Quante immagini mancano: nel menu tutte, in partita solo quelle che servono adesso. */
 function loadBar() {
-  const { done, total } = loaded(), left = waiting(), menu = !!screen
+  const { done, total } = loaded(), left = eye.on ? 0 : waiting(), menu = !!screen
   const text = menu ? done && done < total ? `Immagini ${done}/${total}` : '' : left ? `Immagini in arrivo: ${left}` : ''
   if (text === barShown) return
   barShown = text
@@ -1983,24 +2004,43 @@ function loadBar() {
   $('loading').innerHTML = `<span>${text}</span><i style="width:${menu ? done / total * 100 : 100 / (1 + left)}%"></i>`
 }
 /** Quanti pixel disegna la vista 3D: se la scheda grafica fatica si cala, se avanza si risale. */
-let detail = 1, slow = 0, warned = false
-let stalls = 0
+const release = (list: HTMLImageElement[]) => { for (const img of list) (ctx as { release?: (i: HTMLImageElement) => void }).release?.(img) }
+const quality = governor(), pulse = gate(), beats = meter()
+let warned = false
 /** ?fisso nell'indirizzo: dettaglio pieno sempre, per misurare. */
 const FIXED = location.search === '?fisso'
-function adapt(dt: number) {
-  // un singhiozzo non conta; molti di fila sì
+function adapt(now: number, dt: number) {
   if (FIXED) return
-  stalls = dt > .2 ? stalls + 1 : 0
-  if (dt > .2 && stalls < 4) return
-  if (stalls) slow = Math.min(40, slow + 9)
-  slow = Math.max(-240, Math.min(40, slow + (dt > .03 ? 1 : dt < .019 ? -1 : 0)))
-  if (slow >= 40 && detail > .5) { detail = Math.max(.5, detail * .85); slow = 0 }
-  else if (slow >= 40 && !warned) { warned = true; toast('Se la vista 3D va a scatti, in Opzioni → Vista c’è quella fissa') }
-  else if (slow <= -240 && detail < 1) { detail = Math.min(1, detail * 1.1); slow = 0 }
-  scene!.lens.spare = detail < .7; scene!.lens.detail = detail
+  const { lens } = scene!
+  lens.detail = quality.step(now, dt * 1000, scene!.gpu(), rate(settings.fps))
+  lens.spare = lens.detail < .7
+  if (!warned && quality.stuck()) { warned = true; toast('Se la vista 3D va a scatti, in Opzioni → Vista c’è quella fissa') }
+}
+function count(now: number) {
+  const fps = beats(now)
+  $('meter').hidden = !settings.meter || home()
+  if (fps === null || !settings.meter) return
+  const gpu = eye.on ? scene!.gpu() : 0
+  $('meter').textContent = `${fps} fps${gpu ? ` · scheda ${gpu.toFixed(1)} ms` : ''}${eye.on ? ` · punti ${Math.round(scene!.lens.detail * 100)}% · ${scene!.pictures}` : ''}`
+}
+
+/** Entrando in partita un telo copre il campo finché i modelli non sono pronti: niente comparse a metà gioco. */
+let veiled = 0, most = 1, nextLook = 0
+const veil = () => { veiled = settings.view === '3d' ? performance.now() : 0; most = 1; nextLook = 0 }
+const waiting3d = () => veiled > 0 && !home() && !editor
+function unveil(now: number) {
+  if (scene && now > nextLook && hasGame) { nextLook = now + 700; setMap(game.s.size); scene.prepare(game, me(), !waiting3d()) }
+  if (waiting3d()) {
+    const left = opening ? 1 : scene?.waiting() ?? 0
+    most = Math.max(most, left)
+    if ((!opening && (!scene || !left)) || now - veiled > (opening ? 20000 : 9000)) veiled = 0
+    else $('veil').style.setProperty('--part', `${opening ? 8 : 100 - 80 * left / most}%`)
+  }
+  $('veil').hidden = !waiting3d()
 }
 let last = performance.now(), clock = 0, seen = { x: 0, y: 0 }
 function frame(now: number) {
+  if (!FIXED && !pulse(now, rate(settings.fps))) return void requestAnimationFrame(frame)
   const dt = Math.min(0.25, (now - last) / 1000)
   last = now
   const on = (...k: string[]) => k.some(k => keys.has(k)) ? 500 * dt : 0
@@ -2014,7 +2054,8 @@ function frame(now: number) {
   edgeScroll(dt)
   if (settings.view === '3d' && !asked3d) void open3d()
   eye.on = !!scene && !scene.lost() && settings.view === '3d' && !home() && !editor
-  if (eye.on) { adapt(dt); look3d(cam, innerWidth, innerHeight, dt) }
+  unveil(now); count(now)
+  if (eye.on) { adapt(now, dt); look3d(cam, innerWidth, innerHeight, dt) }
   $('tre').hidden = $('note').hidden = !eye.on
   $('compass').hidden = !eye.on || !!screen
   $('needle').style.transform = `rotate(${eye.yaw - Math.PI / 4}rad)`
@@ -2038,7 +2079,8 @@ function frame(now: number) {
     cam.x = (x - y) * 32; cam.y = (x + y) * 16
     scene!.draw(game, cam, innerWidth, innerHeight, pixelRatio(), selected, ghosts, clock, focused(), me())
     $('fog').hidden = true
-  } else {
+  } else if (!waiting3d()) {   // mentre arriva la vista 3D quella fissa non si disegna: scaricherebbe i suoi fogli
+  release(sharpen())
   draw(ctx, game, cam, innerWidth, innerHeight, canvas.width / innerWidth, selected, ghosts, clock, focused(), me())
   drawFog($('fog') as HTMLCanvasElement, cam, innerWidth, innerHeight)
   }
@@ -2068,8 +2110,11 @@ function frame(now: number) {
   requestAnimationFrame(frame)
 }
 // ogni tanto si liberano i fogli delle truppe che non ci sono più
-setInterval(() => { for (const img of forgetSheets()) (ctx as { release?: (i: HTMLImageElement) => void }).release?.(img) }, 15000)
-setTimeout(() => void fetchSheets(), 1200)
+setInterval(() => release(forgetSheets()), 15000)
+// i disegni della vista fissa servono solo a chi la usa: gli altri risparmiano 25 MB
+setTimeout(() => { if (settings.view === '2d') void fetchSheets() }, 1200)
+setTimeout(() => void codex().catch(() => {}), 4000)
+watchBattery()
 centre()
 renderMenu()
 addEventListener('pagehide', save)

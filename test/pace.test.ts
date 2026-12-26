@@ -1,0 +1,29 @@
+import { expect, test } from 'vitest'
+import { gate, governor, rate } from '../src/pace'
+
+const count = (hz: number, fps: number) => { const go = gate(); let n = 0; for (let i = 0; i < hz * 4; i++) if (go(1000 + i * 1000 / hz, fps)) n++; return n / 4 }
+test('il limite di fotogrammi vale su ogni schermo', () => {
+  expect(count(60, 60)).toBeCloseTo(60, 0)
+  expect(Math.abs(count(90, 60) - 60)).toBeLessThan(2)
+  expect(Math.abs(count(144, 60) - 60)).toBeLessThan(2)
+  expect(Math.abs(count(60, 30) - 30)).toBeLessThan(1)
+  expect(count(120, 0)).toBe(120)
+  expect([rate('auto', false), rate('auto', true), rate('60', true)]).toEqual([60, 30, 60])
+})
+/** Una scheda che impiega `cost` ms a dettaglio pieno. */
+function play(cost: number, seconds: number, timed: boolean, g = governor(), t = 0) {
+  const seen: number[] = []
+  for (const end = t + seconds * 1000; t < end;) { const gpu = cost * (.15 + .85 * g.detail ** 2), dt = Math.max(16.7, gpu); t += dt; seen.push(g.step(t, dt, timed ? gpu : 0, 60)) }
+  return { g, t, seen }
+}
+for (const timed of [true, false]) test(`il dettaglio si adatta ${timed ? 'al tempo della scheda' : 'alla durata dei fotogrammi'}`, () => {
+  const slow = play(40, 3, timed)
+  expect(slow.g.detail).toBeLessThan(.75)
+  expect(slow.g.detail).toBeGreaterThanOrEqual(.5)
+  expect(play(6, 30, timed, slow.g, slow.t).g.detail).toBe(1)
+  expect(play(8, 5, timed).g.detail).toBe(1)
+  // al limite non deve continuare a salire e scendere
+  const edge = play(24, 90, timed).seen.slice(-1800); let turns = 0
+  for (let i = 1; i < edge.length; i++) if (edge[i] !== edge[i - 1]) turns++
+  expect(turns).toBeLessThan(5)
+})

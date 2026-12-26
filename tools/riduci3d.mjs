@@ -1,0 +1,51 @@
+// Maglia ridotta di edifici, rocce e figure, per le ombre e da lontano: solo un secondo elenco di facce in coda a ogni public/3d/*.rdb (dopo export3d.py e pack3d.py).
+//   node tools/riduci3d.mjs      (serve Node 22.18 o più recente)
+import { createHash } from 'node:crypto'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { gunzipSync, gzipSync } from 'node:zlib'
+import { MeshoptSimplifier as M } from 'meshoptimizer'
+import { forge } from '../src/tre/forge.ts'
+await M.ready
+const dir = new URL('../public/3d/', import.meta.url), list = JSON.parse(readFileSync(new URL('indice.json', dir), 'utf8'))
+let before = 0, after = 0, grown = 0, done = 0
+for (const name of list.models) {
+  const file = new URL(name + '.rdb', dir), old = readFileSync(file), raw = gunzipSync(old), points = raw.readUInt32LE(4), count = raw.readUInt32LE(8), wide = raw.readUInt32LE(12) ? 4 : 2, scale = raw.readFloatLE(16)
+  const end = 20 + points * 20 + count * wide, body = raw.subarray(0, end)
+  if (count < 900) continue   // alberi e piccoli oggetti sono già al minimo
+  const at = new Float32Array(points * 3), extra = new Float32Array(points * 9), index = new Uint32Array(count), sheet = []
+  for (let i = 0, o = 20; i < points; i++, o += 20) {
+    for (let k = 0; k < 3; k++) { at[i * 3 + k] = raw.readInt16LE(o + k * 2) / 32767 * scale; extra[i * 9 + k] = raw.readInt8(o + 8 + k) / 127; extra[i * 9 + 5 + k] = raw[o + 16 + k] / 255 }
+    sheet[i] = raw.readUInt16LE(o + 6); extra[i * 9 + 3] = raw.readUInt16LE(o + 12) / 4096; extra[i * 9 + 4] = raw.readUInt16LE(o + 14) / 4096; extra[i * 9 + 8] = raw[o + 19] / 255
+  }
+  for (let i = 0; i < count; i++) index[i] = wide === 4 ? raw.readUInt32LE(end - count * 4 + i * 4) : raw.readUInt16LE(end - count * 2 + i * 2)
+  // le facce di materiali diversi si riducono a parte: un punto non passa mai da una lastra all'altra
+  const parts = new Map(), low = []
+  for (let i = 0; i < count; i += 3) { const s = sheet[index[i]]; parts.has(s) || parts.set(s, []); parts.get(s).push(index[i], index[i + 1], index[i + 2]) }
+  for (const tri of parts.values()) {
+    const [less] = M.simplifyWithAttributes(Uint32Array.from(tri), at, 3, extra, 9, [.08, .08, .08, .1, .1, .03, .03, .03, .03], null, Math.floor(tri.length * .3 / 3) * 3, .04 / M.getScale(at, 3), ['Permissive', 'Prune'])
+    low.push(...less)
+  }
+  if (low.length > count * .85) { if (raw.length > end) writeFileSync(file, gzipSync(body, { level: 9 })); continue }
+  const tail = Buffer.alloc(4 + low.length * wide); tail.writeUInt32LE(low.length)
+  low.forEach((v, i) => wide === 4 ? tail.writeUInt32LE(v, 4 + i * 4) : tail.writeUInt16LE(v, 4 + i * 2))
+  const out = gzipSync(Buffer.concat([body, tail]), { level: 9 })
+  writeFileSync(file, out); before += count / 3; after += low.length / 3; grown += out.length - old.length; done++
+}
+for (const name of list.men) {
+  const file = new URL(name + '.rdb', dir), old = readFileSync(file), raw = gunzipSync(old), [points, count, poses, , solid] = [4, 8, 12, 16, 20].map(o => raw.readUInt32LE(o))
+  const end = 28 + points * 6 + count * 2 + solid * poses * 6, body = raw.subarray(0, end), c = forge(body.buffer.slice(body.byteOffset, body.byteOffset + end))
+  // si riduce guardando tre pose insieme: ferma, a metà passo e a metà colpo
+  const at = new Float32Array(points * 3), extra = new Float32Array(points * 8), look = [Math.min(5, poses - 1), Math.min(21, poses - 1)]
+  for (let i = 0; i < points; i++) {
+    for (let k = 0; k < 3; k++) { at[i * 3 + k] = c.data[i * 4 + k] / 32767 * c.scale; look.forEach((p, j) => { extra[i * 8 + j * 3 + k] = c.data[(p * points + i) * 4 + k] / 32767 * c.scale }) }
+    extra[i * 8 + 6] = c.uv[i * 2] / 4095; extra[i * 8 + 7] = c.uv[i * 2 + 1] / 4095
+  }
+  const [low] = M.simplifyWithAttributes(Uint32Array.from(c.index.subarray(0, count)), at, 3, extra, 8, [.5, .5, .5, .5, .5, .5, .05, .05], null, 1500 * 3, .02 / M.getScale(at, 3), ['Permissive', 'Prune'])
+  const tail = Buffer.alloc(4 + low.length * 2); tail.writeUInt32LE(low.length); low.forEach((v, i) => tail.writeUInt16LE(v, 4 + i * 2))
+  const out = gzipSync(Buffer.concat([body, tail]), { level: 9 })
+  writeFileSync(file, out); grown += out.length - old.length; console.log(name, count / 3, '→', c.low / 3, 'prima,', low.length / 3, 'ora')
+}
+console.log(done, 'modelli:', before, '→', after, 'facce;', Math.round(grown / 1024), 'KB in più')
+// come in pack3d.py: la versione segue il contenuto, il browser non tiene modelli vecchi
+const h = createHash('sha1'); for (const f of readdirSync(dir).sort()) if (f !== 'indice.json') h.update(readFileSync(new URL(f, dir)))
+writeFileSync(new URL('indice.json', dir), JSON.stringify({ ...list, version: h.digest('hex').slice(0, 8) }))

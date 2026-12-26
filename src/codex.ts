@@ -103,7 +103,6 @@ function page(k: string): string {
 }
 
 export function renderCodex(card: HTMLElement) {
-  card.classList.add('wide')
   const el = document.createElement('div')
   el.className = 'codex'
   const paint = () => {
@@ -119,7 +118,7 @@ export function renderCodex(card: HTMLElement) {
     const shelf = el.querySelector('.shelf')!.scrollTop
     if (b.dataset.section) { section = b.dataset.section as Section; chosen = LISTS[section][0] } else chosen = b.dataset.entry!
     paint()
-    if (b.dataset.entry) { el.querySelector('.shelf')!.scrollTop = shelf; card.scrollTo({ top: 0 }) }
+    if (b.dataset.entry) { el.querySelector('.shelf')!.scrollTop = shelf; card.closest('#card')?.scrollTo({ top: 0 }) }
   }
   paint()
   card.append(el)

@@ -1,0 +1,96 @@
+"""Le voci dei signori: battute incise da un modello che recita, una volta sola, fuori dal gioco.
+
+Servono: pip install chatterbox-tts kokoro-onnx faster-whisper librosa soundfile "setuptools<81"
+         e ffmpeg; in VOCI_DIR/mod i file kokoro-v1.0.onnx e voices-v1.0.bin
+         (github.com/thewh1teagle/kokoro-onnx, versione model-files-v1.0).
+Uso:     VOCI_DIR=/percorso python tools/voci.py [signore …]
+Riprende da dove si era fermato. Le voci di partenza sono sintetiche: nessuna persona reale è imitata.
+Ogni ripresa è riascoltata da Whisper: se il testo non torna, o l'intonazione è piatta, se ne fa un'altra.
+Scrive public/voci/*.mp3 e src/voci.json (testo → numero della battuta).
+"""
+import json, os, re, subprocess, sys, difflib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TMP = Path(os.environ['VOCI_DIR'])
+OUT = ROOT / 'public/voci'
+
+# timbro (Kokoro) e recitazione: enfasi e aderenza al ritmo (Chatterbox)
+LORDS = {
+    'fango': ('am_onyx', .95, .75, .35, 'Oh, buongiorno a tutti! Venite, venite pure avanti. Oggi si mangia, si beve, e poi, se proprio dobbiamo, si combatte. Ma con calma, che ho appena finito di pranzare!'),
+    'ferro': ('bf_emma', .92, .6, .4, 'Ascoltatemi bene, perché non lo ripeterò. Queste mura le ho costruite pietra su pietra, e nessuno le ha mai passate. Restate al vostro posto, e tenete alta la testa.'),
+    'corvo': ('am_fenrir', .95, .8, .35, 'Lo sentite questo silenzio? È quello che resta quando passano i miei cavalieri. Non abbiate fretta di scappare. Tanto, vi troverei comunque.'),
+    'visir': ('bm_george', .88, .6, .35, 'Il vento cancella ogni passo, amico mio. Chi ha pazienza vede cadere anche le montagne. Sedetevi, bevete il mio tè, e ditemi: quanto vale, per voi, la pace?'),
+}
+# quel che si legge è diverso da quel che si recita
+SPOKEN = {'Eccovi # monete. Ora lasciatemi in pace.': 'Eccovi le vostre monete. Ora, lasciatemi in pace!'}
+
+
+def lines():
+    """Le battute, prese dai sorgenti: {testo: signori che la dicono}. Le cifre diventano #."""
+    out = {}
+    data = (ROOT / 'src/data.ts').read_text()
+    for lord in LORDS:
+        block = data[data.index(f"  {lord}: {{ name: '"):]
+        says = block[block.index('says: {'):]
+        for t in re.findall(r"\w+: '([^']*)'", says[:says.index('} }')]):
+            out[t] = [lord]
+    for f in ('bot', 'world'):
+        src = (ROOT / f'src/{f}.ts').read_text()
+        for line in src.splitlines():
+            for call in re.findall(r"(?:g\.speak\(bot, |\banswer\()(.*)", line):
+                for t in re.findall(r"'([^']{4,})'|`([^`]*)`", call.split('return')[0]):
+                    out[re.sub(r'\$\{.*?\}', '#', t[0] or t[1])] = list(LORDS)
+    return out
+
+
+def main():
+    import numpy as np, torch, librosa, soundfile as sf
+    torch.set_num_threads(int(os.environ.get('FILI', 4)))
+    load = torch.load
+    torch.load = lambda *a, **k: load(*a, **{**k, 'map_location': 'cpu'})
+    from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+    from faster_whisper import WhisperModel
+    from kokoro_onnx import Kokoro
+    said = lines()
+    ids = {t: i for i, t in enumerate(sorted(said))}
+    (ROOT / 'src/voci.json').write_text(json.dumps(ids, ensure_ascii=False, indent=1) + '\n')
+    OUT.mkdir(exist_ok=True)
+    who = sys.argv[1:] or list(LORDS)
+    model = ChatterboxMultilingualTTS.from_pretrained(device=torch.device('cpu'))
+    ear = WhisperModel('small', device='cpu', compute_type='int8', cpu_threads=4)
+    plain = lambda t: re.sub(r'[^a-zàèéìòù ]', ' ', t.lower().replace('’', ' ')).split()
+    for lord in who:
+        voice, pace, drama, hold, sample = LORDS[lord]
+        ref = TMP / f'ref-{lord}.wav'
+        if not ref.exists():
+            a, r = Kokoro(str(TMP / 'mod/kokoro-v1.0.onnx'), str(TMP / 'mod/voices-v1.0.bin')).create(sample, voice=voice, speed=pace, lang='it')
+            sf.write(ref, a, r)
+        for text, lords in said.items():
+            dst = OUT / f'{lord}-{ids[text]}.mp3'
+            if lord not in lords or dst.exists():
+                continue
+            words, best = SPOKEN.get(text, text), None
+            for take in range(4):
+                torch.manual_seed(take * 100 + 7)
+                w = model.generate(words.replace('’', "'"), language_id='it', audio_prompt_path=str(ref), exaggeration=drama, cfg_weight=hold).squeeze(0).numpy()
+                w, _ = librosa.effects.trim(w, top_db=38)
+                wav = TMP / f'{lord}-{ids[text]}-{take}.wav'
+                sf.write(wav, w, model.sr)
+                heard = ' '.join(s.text for s in ear.transcribe(librosa.resample(w, orig_sr=model.sr, target_sr=16000), language='it')[0])
+                match = difflib.SequenceMatcher(None, plain(words), plain(heard)).ratio()
+                f0, voiced, _ = librosa.pyin(w, fmin=60, fmax=420, sr=model.sr)
+                tone = float(np.std(12 * np.log2(f0[voiced] / np.median(f0[voiced])))) if voiced.any() else 0
+                # troppo lunga: il modello ha aggiunto qualcosa
+                long = len(w) / model.sr > len(words) * .12 + 1.5
+                score = match - long * .4 + min(tone, 4) * .04
+                if best is None or score > best[0]:
+                    best = (score, wav, match, tone, heard)
+                if match > .9 and tone > 2 and not long:
+                    break
+            print(f'{dst.stem}\t{best[2]:.2f}\t{best[3]:.1f}\t{words}\t|{best[4]}', flush=True)
+            subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', best[1], '-af', 'loudnorm=I=-17:TP=-1.5,afade=t=in:d=0.02', '-ar', '32000', '-ac', '1', '-b:a', '56k', dst], check=True)
+
+
+if __name__ == '__main__':
+    main()

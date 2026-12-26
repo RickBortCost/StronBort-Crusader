@@ -42,6 +42,17 @@ export function height(x: number, y: number) {
   return h
 }
 export const HILL = 1, MUD = 2
+/** Da che altezza vale il vantaggio. */
+const CREST = .3
+let rings: [number, number][][] = [], ringsOf = 0
+/** Il giro di ogni collina, dove comincia il vantaggio: punti in fila, chiusi. */
+export function crests() {
+  if (ringsOf === MAP) return rings
+  ringsOf = MAP
+  const at = Math.sqrt(1 - Math.sqrt(CREST))
+  return rings = HILLS.flatMap(([cx, cy, r]) => [[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([i, j]) =>
+    Array.from({ length: 49 }, (_, k): [number, number] => { const a = k / 48 * Math.PI * 2; return [midX + cx * i + Math.cos(a) * r * at, midY + cy * j + Math.sin(a) * r * at] })))
+}
 const cache = new WeakMap<Terrain[], Uint8Array>()
 /** Colline e fango, casella per casella. */
 export function reliefOf(terrain: Terrain[]) {
@@ -51,7 +62,7 @@ export function reliefOf(terrain: Terrain[]) {
   for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) {
     const i = idx(x, y)
     if (terrain[i] === 'acqua' || terrain[i] === 'roccia') continue
-    if (height(x, y) > .3) { out[i] = HILL; continue }
+    if (height(x, y) > CREST) { out[i] = HILL; continue }
     for (let j = -2; j <= 2 && !out[i]; j++) for (let k = -2; k <= 2; k++)
       if (inside(x + k, y + j) && terrain[idx(x + k, y + j)] === 'acqua') { out[i] = MUD; break }
   }

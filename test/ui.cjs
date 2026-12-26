@@ -733,6 +733,12 @@ async function main() {
           const box = await page.locator(id).boundingBox(), view = page.viewportSize()
           assert.ok(box && box.x >= 0 && box.x + box.width <= view.width + 1 && box.y + box.height <= view.height + 1, `${id} esce dallo schermo`)
         }
+        // telefono e tavoletta: il riquadro dell'esercito non copre quello del regno
+        for (const size of [page.viewportSize(), { width: 1180, height: 820 }]) {
+          await page.setViewportSize(size); await page.waitForTimeout(900)
+          const a = await page.locator('#army').boundingBox(), r = await page.locator('#realm').boundingBox()
+          assert.ok(r.y + r.height <= a.y + 1, `il regno finisce sull'esercito a ${size.width}: ${r.y + r.height} > ${a.y}`)
+        }
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-mob.png` })
         return page
       },

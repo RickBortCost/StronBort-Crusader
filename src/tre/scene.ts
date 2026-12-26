@@ -5,7 +5,7 @@ import { isFlat, onGrid, rankOf, SHOT_TIME } from '../game'
 import { fullHp } from '../state'
 import { idx, inside } from '../path'
 import { hash, rise } from '../draw'
-import { height, HILL, MUD } from '../climate'
+import { crests, height } from '../climate'
 import { parseColour } from '../glcanvas'
 import { carriers, folkWalkers, walkerOn } from '../citizens'
 import { darkness, precipitation, storm, torchOn } from '../weather'
@@ -638,10 +638,12 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     // --- segni ---
     if (focus) { const n = BUILDINGS[focus.kind].size; mark(0, focus.x + (n - 1) / 2, focus.y + (n - 1) / 2, n / 2, n / 2, '#ffe66d', .35) }
     for (const i of g.s.players[viewer]?.plan ?? []) { const n = BUILDINGS[i.kind].size; if (shown(i.x, i.y)) mark(0, i.x + (n - 1) / 2, i.y + (n - 1) / 2, n / 2 - .06, n / 2 - .06, '#cfe4ff', .3) }
-    if (selected.size && real && g.relief) for (let j = Math.max(0, Math.floor(at.fz - 14)); j < Math.min(MAP, at.fz + 14); j++) for (let i = Math.max(0, Math.floor(at.fx - 14)); i < Math.min(MAP, at.fx + 14); i++) {
-      const k = g.relief[idx(i, j)]
-      if (k === HILL || k === MUD) mark(2, i, j, .1, .1, k === HILL ? '#f0d27a' : '#6a4a2c', .55)
-    }
+    // un filo chiaro attorno alle colline, per chi da lassù tira più lontano
+    if (selected.size && real && g.relief && g.s.units.some(u => selected.has(u.id) && !UNITS[u.kind].machine && (UNITS[u.kind].range > 2 || g.s.training)))
+      for (const ring of crests()) if (shown(ring[0][0], ring[0][1], 10)) for (let i = 1; i < ring.length; i++) {
+        const [ax, az] = ring[i - 1], [bx, bz] = ring[i]
+        ribbon([ax, y0(ax, az, 2), az], [bx, y0(bx, bz, 2), bz], .022, '#f3e3b0', .42)
+      }
     if (ghosts.length === 1 && !onGrid(ghosts[0].kind)) { const n = BUILDINGS[ghosts[0].kind].size; mark(3, ghosts[0].x + (n - 1) / 2, ghosts[0].y + (n - 1) / 2, n / 2 + 1.5, n / 2 + 1.5, '#fff0c8', .5) }
     const hazy: [string, number, number, boolean][] = []
     for (const o of ghosts) {

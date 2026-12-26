@@ -163,6 +163,14 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     if (key === groundKey && groundOf === g.terrain) return
     const n = MAP * 2 + 1, h = new Float32Array(n * n)
     const low = (x: number, y: number) => inside(x, y) && g.terrain[idx(x, y)] === 'acqua' ? 1 : 0
+    // la riva segue l'acqua sfumata, non le caselle: le punte si assottigliano e spariscono, i prati non si allagano mai
+    let lake = Float32Array.from(g.terrain, t => t === 'acqua' ? 1 : 0)
+    for (const step of [1, MAP]) {
+      const out = new Float32Array(MAP * MAP)
+      for (let i = 0; i < MAP * MAP; i++) out[i] = ((lake[i - step] ?? 0) + lake[i] + (lake[i + step] ?? 0)) / 3
+      lake = out
+    }
+    const full = (x: number, y: number) => inside(x, y) ? lake[idx(x, y)] : 0
     const ditch = new Set<number>()
     for (const b of g.s.buildings) if (b.kind === 'fossato' || b.kind === 'ponte') ditch.add(idx(b.x, b.y))
     const dug = (x: number, y: number) => inside(x, y) && ditch.has(idx(x, y))
@@ -170,7 +178,10 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const x = i / 2 - .5, y = j / 2 - .5, a = Math.floor(x), b = Math.floor(y), c = Math.ceil(x), d = Math.ceil(y)
       let v = rise(x, y) / LIFT + (hash(i, j, 5) - .5) * .016
       const wet = (low(a, b) + low(c, b) + low(a, d) + low(c, d)) / 4
-      if (wet) v = wet === 1 ? -.35 - hash(i >> 2, j >> 2) * .2 : Math.min(v, .02) - wet * .2
+      if (wet) {
+        const near = (full(a, b) + full(c, b) + full(a, d) + full(c, d)) / 4 + (hash(i, j, 9) - .5) * .12, deep = wet * Math.max(0, Math.min(1, (near - .3) / .42))
+        v = Math.min(v, .02) - deep * (.38 + hash(i >> 2, j >> 2) * .2)
+      }
       // il fossato è scavato al centro delle sue caselle e dove due si toccano
       if (dug(a, b) && dug(c, b) && dug(a, d) && dug(c, d)) v = rise(x, y) / LIFT - .55
       h[j * n + i] = v

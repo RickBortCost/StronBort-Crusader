@@ -147,7 +147,7 @@ layout(location=0) in vec2 grid; layout(location=5) in vec4 chunk;   // x, z, qu
 out vec3 vAt; out vec4 vSun; out float vIce;
 layout(location=6) in vec4 more;
 void main() { vAt = vec3(chunk.x + (grid.x - .5) * chunk.w, chunk.z, chunk.y + (grid.y - .5) * chunk.w); vIce = more.x; vSun = sun * vec4(vAt, 1); gl_Position = vp * vec4(vAt, 1); }`
-export const WATER_F = `${COMMON}${NOISE}
+export const WATER_F = `${COMMON}${NOISE}${HEIGHTS}
 in float vIce; uniform sampler2D kinds;
 ${LIGHT}
 void main() {
@@ -161,8 +161,8 @@ void main() {
   vec3 r = reflect(-look, n); float up = clamp(r.y, 0., 1.);
   vec3 sky = mix(haze * haze * .8, skyColour * .45, up);
   // a riva l'acqua è bassa: si vede il fondo, e un filo di schiuma va e viene
-  float full = vIce < 0. ? texture(kinds, (p + .5) / side).b : 1., low = 1. - smoothstep(.3, .8, full);
-  float lap = smoothstep(.35, .0, abs(full - .3 - .09 * sin(t * 1.5 + noise(p * .9) * 6.))) * smoothstep(.42, .72, noise(p * 9. + vec2(t * .5, 0.)) * .7 + noise(p * 23.) * .3);
+  float deep = vIce < 0. ? vAt.y - tall(p) + (noise(p * 5.) - .5) * .03 : 1., low = 1. - smoothstep(.02, .3, deep);
+  float lap = smoothstep(.028, .0, abs(deep - .03 - .018 * sin(t * 1.5 + noise(p * .9) * 6.))) * smoothstep(.42, .72, noise(p * 9. + vec2(t * .5, 0.)) * .7 + noise(p * 23.) * .3);
   vec4 water = shade(mix(vec3(.014, .026, .024), vec3(.075, .078, .05) * (.7 + .6 * noise(p * 6.)), low * .8), n, 1., 0., 1., .9);
   water.rgb = mix(water.rgb, sqrt(sky) * (1. - texture(veil, (p + .5) / side).a), f * .8);
   water.rgb = mix(water.rgb, vec3(.62, .66, .66) * (.35 + .65 * max(0., toSun.y)), lap * low * .5);

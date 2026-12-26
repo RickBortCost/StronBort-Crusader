@@ -78,6 +78,14 @@ async function main() {
 
     const first = await open()
     await press(first, /^Gioca/); await press(first, /^Campagna/); await press(first, /^1\./); await press(first, /^Iniziate/)
+    // la storia si racconta prima, e intanto il tempo è fermo
+    await first.locator('#tale').getByText('Oddo').waitFor()
+    if (process.env.SHOTS) await first.screenshot({ path: `${process.env.SHOTS}/ui-racconto.png` })
+    const told = await first.locator('#tale p').innerText()
+    await first.locator('#onward').click()
+    assert.notEqual(await first.locator('#tale p').innerText(), told)
+    await first.locator('#onward').click()
+    await first.locator('#tale').waitFor({ state: 'hidden' })
     await first.waitForTimeout(600)
     await read(first)
     const state = await first.evaluate(prepare)

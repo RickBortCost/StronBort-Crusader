@@ -294,7 +294,7 @@ export const LORDS: Record<LordId, Lord> = {
     says: { start: 'Il digiuno purifica. Lo imparerete presto.', attack: 'Le campane suonano per voi.',
       threatened: 'Chiudete il chiostro. Nessuno entra.', winning: 'I vostri granai sono vuoti. Li sento da qui.', losing: 'La cenere non brucia due volte.' } },
   volpe: { name: 'Mastro Volpe', about: 'difficile · spie, sabotatori e mercenari al posto delle mura', level: 'difficile',
-    think: 3, firstAttack: 420, gap: 110, army: 13, income: 1, units: ['arciere', 'spadaccino', 'scalatore', 'lanciere', 'arcierecavallo', 'balestriere'], walls: 'fronte', pits: 2, guile: true, temper: { betray: .2, memory: 150, way: 'cavalleria' },
+    think: 2.5, firstAttack: 420, gap: 130, army: 17, income: 1.5, units: ['arciere', 'spadaccino', 'scalatore', 'lanciere', 'arcierecavallo', 'balestriere'], walls: 'fronte', pits: 2, guile: true, temper: { betray: .2, memory: 150, way: 'cavalleria' },
     says: { start: 'Tutto ha un prezzo. Anche il vostro cuoco.', attack: 'Adesso che sapete dove guardare, guardate altrove.',
       threatened: 'Che maniere. Potevate scrivere.', winning: 'Metà dei vostri uomini è già mia.', losing: 'Una tana ha sempre due uscite.' } },
 }

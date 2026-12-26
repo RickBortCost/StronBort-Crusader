@@ -43,6 +43,8 @@ async function main() {
       page.errors = []
       page.setDefaultTimeout(process.env.CI ? 45000 : 30000)
       page.on('pageerror', e => page.errors.push(e.message))
+      page.loads = []
+      page.on('load', () => page.loads.push(Math.round(performance.now()))); page.on('crash', () => page.errors.push('finestra caduta'))
       await page.addInitScript(([s, o]) => {
         if (s) localStorage.setItem('regni-di-brace', s)
         if (o) localStorage.setItem('regni-di-brace-opzioni', o)
@@ -183,7 +185,7 @@ async function main() {
         return page
       },
       'la missione parte con la guida': async () => {
-        assert.ok(await first.locator('#tutorial').isVisible())
+        await first.locator('#tutorial').waitFor()
         assert.match(await first.locator('#stats').innerText(), /Primavera/)
         return first
       },
@@ -595,8 +597,8 @@ async function main() {
         const [w, h] = await page.evaluate(() => [innerWidth, innerHeight]), touch = await page.context().newCDPSession(page)
         const finger = (type, x, y) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
         for (let i = 0; i < 4 && !(await page.locator('#fan.hint').count()); i++) {
-          await finger('touchStart', w * .8, h * .4)
-          for (let k = 1; k <= 8; k++) await finger('touchMove', w * (.8 - k * .08), h * .4)
+          await finger('touchStart', w * .7, h * .4)
+          for (let k = 1; k <= 8; k++) await finger('touchMove', w * (.7 - k * .08), h * .4)
           await finger('touchEnd'); await page.waitForTimeout(300)
         }
         await page.locator('#fan.hint #fanup').waitFor()
@@ -738,7 +740,7 @@ async function main() {
       'consigli: dicono cosa costruire e portano dove si può': async () => {
         const page = await open({ viewport: { width: 1200, height: 760 } })
         await press(page, /^Subito in battaglia/)
-        const card = page.locator('#cat-consigli button').first()
+        const card = page.locator('#cat-consigli > button').first()
         await card.waitFor()
         assert.match(await card.innerText(), /Boscaiolo/)
         assert.match(await page.locator('#cat-consigli .stage').innerText(), /Accampamento[^]*Villaggio/)
@@ -748,6 +750,15 @@ async function main() {
         assert.ok((await read(page)).buildings.some(b => b.kind === 'boscaiolo' && b.owner === 0), 'il boscaiolo si posa al centro della vista')
         await page.keyboard.press('Escape')
         await page.waitForFunction(() => !/Boscaiolo/.test(document.querySelector('#cat-consigli').textContent))
+        // il siniscalco costruisce da sé, finché non lo si ritira
+        const built = async () => (await read(page)).buildings.filter(b => b.owner === 0).length, before = await built()
+        await page.locator('[data-steward][aria-pressed=false]').click()
+        await page.locator('[data-steward][aria-pressed=true]').waitFor()
+        for (let i = 0; i < 60 && await built() === before; i++) await page.waitForTimeout(250)
+        assert.ok(await built() > before, 'il siniscalco non ha costruito')
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/siniscalco.png` })
+        await page.locator('[data-steward][aria-pressed=true]').click()
+        await page.locator('[data-steward][aria-pressed=false]').waitFor()
         await page.locator('#tabs button').filter({ hasText: 'Popolo' }).click()
         assert.equal(await page.locator('#cat-popolo button').filter({ hasText: 'Casa' }).count(), 1)
         assert.equal(await page.locator('#cat-castello button').filter({ hasText: /^Casa/ }).count(), 0)
@@ -777,7 +788,11 @@ async function main() {
         const page = await opened.run(contexts, run)
         assert.deepEqual(page.errors, [])
         console.log('ok  ', name)
-      } catch (e) { failed++; console.log('NO  ', name, '\n', e.message) }
+      } catch (e) {
+        failed++; console.log('NO  ', name, '\n', e.message)
+        // che cosa c'era sullo schermo: serve quando succede solo sul server
+        for (const page of contexts.flatMap(c => c.pages())) console.log('  finestra:', page.errors, page.loads, await page.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').slice(0, 300)).catch(e => e.message))
+      }
       await Promise.all(contexts.map(c => c.close().catch(() => {})))
     } }))
   } finally {

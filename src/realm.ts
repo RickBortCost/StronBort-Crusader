@@ -562,6 +562,7 @@ export class Realm {
     if (b.hp >= fullHp(b) && !b.fire) return 'È integro'
     if (this.s.units.some(u => this.hostile(p, u.owner) && Math.hypot(u.x - b.x, u.y - b.y) < (this.sky.dark > .4 ? 3 : 6))) return 'Nemici troppo vicini'
     if (!b.fire && this.pressed(x, y, p)) return 'Nemici troppo vicini'
+    if (!b.fire && this.s.units.some(u => UNITS[u.kind].machine && UNITS[u.kind].range > 2 && this.hostile(p, u.owner) && Math.hypot(u.x - b.x, u.y - b.y) < UNITS[u.kind].range + 1)) return 'Sotto il tiro delle macchine nemiche'
     if (!this.canAfford(this.repairCost(b), p)) return 'Risorse insufficienti'
     return null
   }

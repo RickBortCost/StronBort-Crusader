@@ -15,9 +15,13 @@ self.addEventListener('fetch', e => {
     try {
       const response = await fetch(request)
       if (response.ok) {
-        // di ogni file resta solo l'ultima versione
-        if (url.search) for (const old of await cache.keys()) if (new URL(old.url).pathname === url.pathname) await cache.delete(old)
-        await cache.put(request, response.clone())
+        const copy = response.clone()
+        // se lo spazio è finito il file arrivato si usa lo stesso, solo non si conserva
+        e.waitUntil((async () => {
+          // di ogni file resta solo l'ultima versione
+          if (url.search) for (const old of await cache.keys()) if (new URL(old.url).pathname === url.pathname && old.url !== request.url) await cache.delete(old)
+          await cache.put(request, copy)
+        })().catch(() => {}))
       }
       return response
     } catch (error) {

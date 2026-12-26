@@ -122,10 +122,16 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   const fetchOnce = <T>(map: Map<string, T | null>, name: string, load: () => Promise<T>) => {
     if (map.has(name)) return map.get(name)!
     map.set(name, null); pending++
-    load().then(m => map.set(name, m), e => console.warn(e)).finally(() => pending--)
+    load().then(m => map.set(name, m), e => { console.warn(e); setTimeout(() => map.delete(name), 5000) }).finally(() => pending--)
     return null
   }
   const model = (name: string) => known.has(name) ? fetchOnce(models, name, () => loadModel(gl, name, stream)) : null
+  /** Finché il disegno voluto non è arrivato si mostra quello di base: mai un buco nelle mura. */
+  const usable = (name: string) => {
+    if (model(name)) return name
+    const whole = name.replace(/(Rotto|A)$/, ''), base = whole.replace(/v\d$/, '').replace(/^casa\d$/, 'casa'), plain = base.replace(/^(muro\d+|porta\d|torre)[mb]$/, '$1')
+    return [whole, base, plain].find(n => n !== name && model(n)) ?? name
+  }
   const man = (name: string) => actors.has(name) ? fetchOnce(men, name, () => loadFigure(gl, name, stream, fine ? 1024 : 512)) : null
 
   // --- il terreno ---
@@ -455,6 +461,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       else if (v && !hurt && known.has(name + 'v' + v)) name += 'v' + v   // tratti di muro diversi, a caso
       if (hurt && known.has(name + 'Rotto')) name += 'Rotto'
       else if (b.kind === 'porta' && ((b.ajar ?? 0) > g.s.time || g.s.units.some(u => Math.abs(u.x - b.x) < 1.7 && Math.abs(u.y - b.y) < 1.7 && !g.foes(u.owner, b.owner) && !g.wallAt(u.tile, u.owner)))) name += 'A'
+      name = usable(name)
       if (shaded(b.x, b.y)) {
         // cosa getta ombra: se cambia, la lastra si rifà al fotogramma dopo
         for (let i = 0; i < name.length; i++) sum = (sum * 31 + name.charCodeAt(i)) | 0

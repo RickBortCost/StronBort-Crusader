@@ -194,6 +194,20 @@ async function main() {
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-pc.png` })
         return page
       },
+      'un modello 3D che non arriva si richiede, finché c’è': async () => {
+        const page = await open({}, state, JSON.stringify({ view: '3d' }))
+        let asked = 0, arrived = false
+        await page.route(/rocca\.rdb/, route => {
+          if (++asked < 3) return route.abort()
+          arrived = true
+          return route.continue()
+        })
+        await page.reload()
+        await press(page, /^Continua/)
+        for (let i = 0; i < 150 && !arrived; i++) await page.waitForTimeout(200)
+        assert(arrived, `richieste: ${asked}`)
+        return page
+      },
       'mura: merli a tutto il giro, porta aperta agli amici e ghiaccio da rompere': async () => {
         const s = JSON.parse(state), keep = s.buildings[0]
         s.buildings = [keep]; s.rules = { ...s.rules, tactics: true, world: false }; s.time = WINTER

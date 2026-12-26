@@ -336,6 +336,7 @@ void main() {
   float a = 1.;
   if (vForm < 1.5) { float r = length(vP); if (r > 1.) discard; a = vForm < .5 ? (1. - r) * (1. - r) * (1. + 2. * r) : 1.; }
   float k = 1.; if (vForm > 2.5) { vec2 q = vP * vec2(46., 26.), f = fwidth(q); k = (.9 + .1 * mix(sin(q.x) * sin(q.y), 0., min(1., max(f.x, f.y)))) * (1. - .3 * smoothstep(.8, .98, abs(vP.y))); if (vP.x > .86 + .1 * sin(vP.y * 19.) * sin(vP.y * 7.)) discard; }   // tela grezza, orlo, sfilacciature
+  if (vForm > .5 && vForm < 1.5) k = .45 + .75 * max(0., dot(vec3(vP, sqrt(max(0., 1. - dot(vP, vP)))), vec3(-.45, .7, .55)));   // sassi e schegge: tondi, non dischi
   // forma 0 con alfa negativa: luce che si somma
   float A = abs(vTint.a) * a; colour = vec4(vTint.rgb * vShade * k * A, vTint.a < 0. ? 0. : A);
 }`

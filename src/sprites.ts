@@ -7,7 +7,8 @@ import { settings } from './settings'
 declare const __ASSETS__: string
 const frames = atlas as unknown as Record<string, number[]>
 // in qualità bassa si caricano i fogli a metà risoluzione: un quarto della memoria
-const half = settings.quality === 'bassa'
+// e anche per lo sfondo del menu, quando poi si gioca in 3D
+let half = settings.quality === 'bassa' || settings.view === '3d'
 const url = (i: number) => `./sprites${i}${half ? '-lo' : ''}.webp?v=${__ASSETS__}`
 const COUNT = 1 + Math.max(...Object.values(frames).map(f => f[6] ?? 0))
 /** Ogni foglio si carica la prima volta che serve: in memoria restano solo gli edifici e le truppe in campo. */
@@ -28,6 +29,13 @@ for (const name of ['rocca', 'muro0', 'pino0']) if (frames[name]) sheetOf(frames
 export function forgetSheets(idle = 60_000): HTMLImageElement[] {
   const gone: HTMLImageElement[] = [], now = performance.now()
   for (const [i, img] of sheets) if (now - used.get(i)! > idle) { sheets.delete(i); gone.push(img) }
+  return gone
+}
+/** Si passa alla vista fissa: da qui in poi servono i fogli interi. Ritorna quelli da lasciare. */
+export function sharpen(): HTMLImageElement[] {
+  if (!half || settings.quality === 'bassa') return []
+  half = false
+  const gone = [...sheets.values()]; sheets.clear(); used.clear()
   return gone
 }
 export const sheetsInMemory = () => sheets.size

@@ -14,12 +14,13 @@ import { ahead, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
 import { form, shape } from '../land'
 import { advance, buildingName, canal, Camera, colorOf, effects, frostOf, Ghost, HEIGHT, look, OWNER_COLOR, seedOf, stairName, stage } from '../render'
 import { aim, at, axes, eye, LIFT, lookFrom, M4, multiply, project, vp } from './eye'
-import { catalogue, Figure, GL, instanced, loadFigure, loadModel, Model, picture, Program, program } from './gl'
+import { catalogue, Figure, GL, instanced, loadFigure, loadModel, Model, picture, Program, programs } from './gl'
+import { createSqueezer } from './squeeze'
 import { createPost } from './post'
 import * as S from './shaders'
 
 const SHOTS_HIGH = ['catapulta', 'mangano', 'trabucco']
-const SHADOW = 2048, CHUNK = 16, CELLS = 32
+const CHUNK = 16, CELLS = 32
 /** Le altre misure della figura rispetto al modello. */
 /** Una casella è circa tre metri: un uomo ne occupa sei decimi in altezza. */
 const MAN = .95, FOLK = 1.15
@@ -45,29 +46,22 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   const got = canvas.getContext('webgl2', { alpha: false, antialias: smooth && !fine, powerPreference: 'high-performance' })
   if (!got) return null
   const gl: GL = got
-  const list = await catalogue(), side = fine ? 1024 : 512
+  const list = await catalogue(), side = fine ? 1024 : 512, SHADOW = fine ? 2048 : 1024
+  const squeeze = createSqueezer(gl)
   const stream = gl.createBuffer()!
-  const P: Record<string, Program> = {
-    ground: program(gl, S.GROUND_V, S.GROUND_F), grass: program(gl, S.GRASS_V, S.GRASS_F), water: program(gl, S.WATER_V, S.WATER_F), model: program(gl, S.STATIC_V, S.STATIC_F), modelShadow: program(gl, S.STATIC_SHADOW_V, S.STATIC_SHADOW_F),
-    figure: program(gl, S.FIGURE_V, S.FIGURE_F), figureShadow: program(gl, S.FIGURE_SHADOW_V, S.EMPTY_F), mark: program(gl, S.MARK_V, S.MARK_F), puff: program(gl, S.PUFF_V, S.PUFF_F), sky: program(gl, S.FULL_V, S.SKY_F),
-    leafDepth: program(gl, S.STATIC_V, S.LEAF_DEPTH_F), leaf: program(gl, S.STATIC_V, '#define READY\n' + (fine ? '#define FINE\n' : '') + S.STATIC_F),
-  }
+  const P: Record<string, Program> = await programs(gl, {
+    ground: [S.GROUND_V, S.GROUND_F], grass: [S.GRASS_V, S.GRASS_F], water: [S.WATER_V, S.WATER_F], model: [S.STATIC_V, S.STATIC_F], modelShadow: [S.STATIC_SHADOW_V, S.STATIC_SHADOW_F],
+    figure: [S.FIGURE_V, S.FIGURE_F], figureShadow: [S.FIGURE_SHADOW_V, S.EMPTY_F], mark: [S.MARK_V, S.MARK_F], puff: [S.PUFF_V, S.PUFF_F], sky: [S.FULL_V, S.SKY_F],
+    leafDepth: [S.STATIC_V, S.LEAF_DEPTH_F], leaf: [S.STATIC_V, '#define READY\n' + (fine ? '#define FINE\n' : '') + S.STATIC_F],
+  })
 
   const post = fine ? createPost(gl) : null, bare = gl.createVertexArray()!
 
   // --- immagini comuni ---
-  const sheets = gl.createTexture()!
+  const heap = squeeze.pile(side, list.sheets.length), sheets = heap.texture
+  await Promise.all(list.sheets.map(async (s, i) => { const im = await picture(s.file, side); heap.lay(i, im); im.close() }))
+  heap.finish()
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, sheets)
-  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(side) + 1, gl.SRGB8_ALPHA8, side, side, list.sheets.length)
-  await Promise.all(list.sheets.map(async (s, i) => {
-    const im = await picture(s.file, side)
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, sheets)
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, side, side, 1, gl.RGBA, gl.UNSIGNED_BYTE, im)
-    im.close()
-  }))
-  gl.bindTexture(gl.TEXTURE_2D_ARRAY, sheets)
-  gl.generateMipmap(gl.TEXTURE_2D_ARRAY)
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
   const sharp = gl.getExtension('EXT_texture_filter_anisotropic')
   if (sharp) gl.texParameterf(gl.TEXTURE_2D_ARRAY, sharp.TEXTURE_MAX_ANISOTROPY_EXT, fine ? 4 : 2)
@@ -132,7 +126,36 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const whole = name.replace(/(Rotto|A)$/, ''), base = whole.replace(/v\d$/, '').replace(/^casa\d$/, 'casa'), plain = base.replace(/^(muro\d+|porta\d|torre)[mb]$/, '$1')
     return [whole, base, plain].find(n => n !== name && model(n)) ?? name
   }
-  const man = (name: string) => actors.has(name) ? fetchOnce(men, name, () => loadFigure(gl, name, stream, fine ? 1024 : 512)) : null
+  const man = (name: string) => actors.has(name) ? fetchOnce(men, name, () => loadFigure(gl, name, stream, side, squeeze)) : null
+
+  /** Quanto ci mette davvero la scheda grafica, dove il browser lo dice. */
+  const clock = (() => {
+    const q = gl.getExtension('EXT_disjoint_timer_query_webgl2') as { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null
+    let open: WebGLQuery | null = null, running = false, ms = 0
+    return {
+      begin() {
+        if (!q || gl.isContextLost()) return
+        if (open && gl.getQueryParameter(open, gl.QUERY_RESULT_AVAILABLE)) {
+          const v = gl.getQueryParameter(open, gl.QUERY_RESULT) / 1e6
+          if (!gl.getParameter(q.GPU_DISJOINT_EXT) && v > 0 && v < 1000) ms = ms ? ms * .7 + v * .3 : v
+          gl.deleteQuery(open); open = null
+        }
+        if (!open) { open = gl.createQuery(); gl.beginQuery(q.TIME_ELAPSED_EXT, open!); running = true }
+      },
+      end() { if (running) { gl.endQuery(q!.TIME_ELAPSED_EXT); running = false } },
+      ms: () => ms,
+    }
+  })()
+
+  /** Chiede in anticipo ciò che la partita ha in campo; poi, a rete libera e uno per volta, chi vi si può reclutare. */
+  function prepare(g: Game, me: number, more: boolean) {
+    for (const b of g.s.buildings) if (!['fossato', 'pece', 'ponte', 'muro', 'palizzata', 'scala'].includes(b.kind)) usable(buildingName(b, [false, false, false, false]))
+    for (const u of g.s.units) man(look(u.kind))
+    for (const k of actors) if (k.startsWith('popolo')) man(k)
+    if (!more || pending || (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return
+    const own = new Set(g.s.buildings.filter(b => b.owner === me && b.active).map(b => b.kind))
+    for (const k of Object.keys(UNITS) as (keyof typeof UNITS)[]) if (own.has(UNITS[k].from as BKind) && actors.has(look(k)) && !men.has(look(k))) return void man(look(k))
+  }
 
   // --- il terreno ---
   let groundKey = '', groundOf: unknown = null, size = 0
@@ -260,7 +283,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   // --- lotti del fotogramma ---
   const solid = new Map<string, Batch>(), troops = new Map<string, Batch>(), plants = new Map<string, Batch>(), cast = new Map<string, Batch>(), ghostly = batch()
   /** La mappa delle ombre: dove è centrata, quanto copre, e cosa conteneva quando è stata fatta. */
-  const shade = { x: -1e9, z: 0, y: 0, R: 0, key: '', fresh: false }
+  const shade = { x: -1e9, z: 0, y: 0, R: 0, key: '', fresh: false, }
+  let far = false, turn = 0
   let castKey = 0
   const marks = batch(), puffs = batch(), waters = batch(), chunks = batch()
   const into = (map: Map<string, Batch>, name: string) => { let b = map.get(name); if (!b) map.set(name, b = batch()); return b }
@@ -410,9 +434,11 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     // la zona in ombra si sposta a scatti, solo quando lo sguardo ne esce
     const R = Math.min(52, 1.15 ** Math.ceil(Math.log(reach * 1.08) / Math.log(1.15))), slack = Math.max(.5, R - Math.min(48, reach))
     if (R !== shade.R || Math.hypot(at.fx - shade.x, at.fz - shade.z) > slack) { shade.R = R; shade.x = at.fx; shade.z = at.fz; shade.y = at.fy; shade.key = '' }
+    // quando un dettaglio di quattro centimetri di casella sta in un punto e mezzo, bastano le maglie ridotte
+    far = at.px * W / w < (far ? 42 : 38)
     let ready = 0
     for (const m of models.values()) if (m) ready++
-    const keyNow = () => [groundKey, ready, castKey, lens.lowered, lens.spare, effects.ambience].join('|'), stillKey = keyNow(), redo = stillKey !== shade.key
+    const keyNow = () => [groundKey, ready, castKey, lens.lowered, lens.spare, far, effects.ambience].join('|'), stillKey = keyNow(), redo = stillKey !== shade.key
     shade.key = stillKey; shade.fresh = redo
     const shaded = (x: number, z: number, r = 0) => Math.hypot(x - shade.x, z - shade.z) < shade.R * 1.42 + r + 3
 
@@ -571,7 +597,9 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     lanterns(g, dusk, t)
     const v = veilBits()
     if (v.version !== veilVersion) { veilVersion = v.version; gl.bindTexture(gl.TEXTURE_2D, veil); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, v.side, v.side, 0, gl.RGBA, gl.UNSIGNED_BYTE, v.bits) }
+    clock.begin()
     paint(g, t, W, H, reach, dusk, rain, real ? g.sky.ice : false, hazy)
+    clock.end()
     notes(g, w, h, dpr, selected, t, viewer, people, rain, focus, shown)
   }
 
@@ -615,8 +643,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         c.uniform1f(p.u.scale, m.scale); c.uniform1f(p.u.cut, walls(name) ? cut : 99)
         if (!shade) c.uniform1f(p.u.wear, /^(pino|quercia|palma|cesp|canna|sass|rocc?ia|masso|cava|erba)/.test(name) ? 0 : name.startsWith('casa') ? 1 : .5)
         from(m.vao, 2, b.at)
-        c.drawElementsInstanced(c.TRIANGLES, m.count, m.type, 0, b.n / 8)
-        drawn.calls++; if (!shade) { drawn.tris += m.tris * b.n / 8; drawn.models += b.n / 8 }
+        c.drawElementsInstanced(c.TRIANGLES, far ? m.low : m.count, m.type, far ? m.lowAt : 0, b.n / 8)
+        drawn.calls++; if (!shade) { drawn.tris += (far ? m.low / 3 : m.tris) * b.n / 8; drawn.models += b.n / 8 }
       }
     }
     const crowd = (p: Program, shade: boolean) => {
@@ -640,12 +668,15 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       c.useProgram(p.p); c.uniformMatrix4fv(p.u.sun, false, light); c.uniform1i(p.u.sheets, 0); c.uniform1f(p.u.time, t); c.uniform3fv(p.u.watch, toSun); c.uniform3fv(p.u.eye, toSun); c.uniform2f(p.u.lite, 2, 1e6)
       solids(p, true, cast)
     }
-    c.bindFramebuffer(c.READ_FRAMEBUFFER, still); c.bindFramebuffer(c.DRAW_FRAMEBUFFER, dim)
-    c.blitFramebuffer(0, 0, SHADOW, SHADOW, 0, 0, SHADOW, SHADOW, c.DEPTH_BUFFER_BIT, c.NEAREST)
-    c.bindFramebuffer(c.FRAMEBUFFER, dim)
-    p = P.figureShadow
-    c.useProgram(p.p); c.uniformMatrix4fv(p.u.sun, false, light); c.uniform1i(p.u.poses, 6)
-    crowd(p, true)
+    // sui telefoni, o in affanno, le ombre di chi si muove si rifanno un fotogramma sì e uno no
+    if (shade.fresh || (fine && !lens.spare) || ++turn & 1) {
+      c.bindFramebuffer(c.READ_FRAMEBUFFER, still); c.bindFramebuffer(c.DRAW_FRAMEBUFFER, dim)
+      c.blitFramebuffer(0, 0, SHADOW, SHADOW, 0, 0, SHADOW, SHADOW, c.DEPTH_BUFFER_BIT, c.NEAREST)
+      c.bindFramebuffer(c.FRAMEBUFFER, dim)
+      p = P.figureShadow
+      c.useProgram(p.p); c.uniformMatrix4fv(p.u.sun, false, light); c.uniform1i(p.u.poses, 6)
+      crowd(p, true)
+    }
     c.disable(c.POLYGON_OFFSET_FILL)
 
     const rich = !!post && post.begin(iW, iH, samples), blend = smooth && (rich || !fine)
@@ -754,6 +785,6 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     void FIELD; void height
   }
 
-  return { draw, lens, form, waiting: () => pending, lost: () => gl.isContextLost() }
+  return { draw, lens, form, prepare, gpu: clock.ms, pictures: squeeze.name, waiting: () => pending, lost: () => gl.isContextLost() }
 }
 export type Scene = NonNullable<Awaited<ReturnType<typeof createScene>>>

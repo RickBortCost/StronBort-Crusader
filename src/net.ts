@@ -11,9 +11,6 @@ export interface Link {
   onClose: (reason: string) => void
 }
 
-const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-export const roomCode = () => Array.from({ length: 4 }, () => LETTERS[Math.random() * LETTERS.length | 0]).join('')
-
 /** Oltre questa coda si saltano gli aggiornamenti di stato: meglio perderne che accumulare ritardo. */
 const BACKLOG = 256 * 1024
 const skip = (msg: unknown, queued: number) => queued > BACKLOG && (msg as { t?: string }).t === 'state'

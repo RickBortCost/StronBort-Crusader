@@ -6,4 +6,6 @@ for (const name of readdirSync(images).sort()) if (name.endsWith('.webp')) hash.
 
 hash.update(readFileSync(new URL('./3d/indice.json', images)))
 
-export default { base: './', define: { __ASSETS__: JSON.stringify(hash.digest('hex').slice(0, 8)) } }
+// l'atlante dei disegni cambia di rado: da solo resta nella cache del browser tra una versione e l'altra
+const output = { codeSplitting: { groups: [{ name: 'atlante', test: /atlas\.json/ }] } }
+export default { base: './', build: { rolldownOptions: { output } }, define: { __ASSETS__: JSON.stringify(hash.digest('hex').slice(0, 8)) } }

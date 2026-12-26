@@ -232,7 +232,9 @@ export function think(g: Game, bot: Bot, dt: number) {
 
   const army = g.soldiers(p).filter(u => u.kind !== 'signore')
   // con il tempo gli eserciti crescono: nessuna partita resta in stallo
-  const size = Math.round(level.army * (easy ? 1 : Math.min(2.2, 1 + Math.max(0, s.time - 600) / 1200 + (bot.beaten ?? 0) * .2)))
+  // un signore facile resta piccolo: col tempo non deve diventare pari agli altri
+  const small = level.level === 'facile'
+  const size = Math.round(level.army * (easy ? 1 : Math.min(small ? 1.4 : 2.2, 1 + Math.max(0, s.time - 600) / 1200 + (bot.beaten ?? 0) * .2)))
   const walled = level.level !== 'facile' && s.buildings.filter(b => g.hostile(p, b.owner) && STONES.includes(b.kind)).length >= 12
   const crews = army.filter(breaker).length
   // contro le mura servono macchine e genieri, prima della prossima spada
@@ -246,7 +248,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   // si ripiega su chi manca di più: un esercito di soli arcieri cade in mischia
   const share = (k: UKind) => army.filter(u => u.kind === k).length
   const others = easy || level.level === 'facile' ? level.units : [...level.units].sort((a, b) => share(a) - share(b))
-  if (army.length < size * 2 && (spare >= 1 || army.length < 6)) [wanted, ...others].some(k => (!helpers.includes(k) || share(k) < 3) && (k !== 'geniere' || share(k) < 4) && g.recruit(k, p) === null)
+  if (army.length < size * (small ? 1.5 : 2) && (spare >= 1 || army.length < 6)) [wanted, ...others].some(k => (!helpers.includes(k) || share(k) < 3) && (k !== 'geniere' || share(k) < 4) && g.recruit(k, p) === null)
 
   // oro fermo in cassa: mercenari, e macchine loro contro le mura
   if (!easy && level.level !== 'facile' && wallet.oro > (level.guile ? 220 : 450)) {
@@ -376,7 +378,7 @@ export function think(g: Game, bot: Bot, dt: number) {
       g.speak(bot, 'In marcia. Ci si ritrova sotto le loro mura.')
       return
     }
-    if (level.level === 'difficile' && !easy && !open && rally(g, bot, keep, prey, free)) { bot.attack = level.gap; return }
+    if (level.level !== 'facile' && !easy && !open && rally(g, bot, keep, prey, free)) { bot.attack = level.gap; return }
     bot.sent = free.length
     g.order(free.map(u => u.id), prey.x + 1, prey.y + 1, p, 'attacca')
     bot.attack = level.gap

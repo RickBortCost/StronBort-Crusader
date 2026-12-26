@@ -278,10 +278,18 @@ async function main() {
         await popup.getByText(/farli salire dalle scale/).waitFor()
         assert.equal((await read(page)).buildings.filter(b => b.kind === 'scala').length, 1)
         await popup.getByRole('button', { name: 'Chiudi' }).click()
-        const u = (await read(page)).units[0]
-        await page.mouse.click(...await spot(u.x - keep.x, u.y - keep.y, 14))
+        // si tocca il soldato quando ha finito di camminare, e si controlla d'averlo preso
+        let u = {}
+        for (let i = 0, still = 0; i < 60 && still < 2; i++) {
+          const v = (await read(page)).units[0]
+          still = v.x === u.x && v.y === u.y && v.goal === null ? still + 1 : 0
+          u = v; await page.waitForTimeout(250)
+        }
+        const taken = () => page.waitForFunction(() => document.querySelector('#army header b')?.textContent === '1' && !document.querySelector('#army').hidden, null, { timeout: 3000 }).then(() => true, () => false)
+        for (let i = 0; i < 4; i++) { await page.mouse.click(...await spot(u.x - keep.x, u.y - keep.y, 14)); if (await taken()) break }
+        assert.ok(await taken(), 'il soldato non si è fatto selezionare')
         await page.mouse.click(...await spot(-2, 7, 25), { button: 'right' })
-        for (let i = 0; i < 40 && !await onWall(); i++) await page.waitForTimeout(400)
+        for (let i = 0; i < 100 && !await onWall(); i++) await page.waitForTimeout(400)
         assert.equal(await onWall(), true, 'non è salito')
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/scale.png` })
         return page

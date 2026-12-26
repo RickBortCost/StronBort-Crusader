@@ -1,13 +1,14 @@
 /** La cronaca della partita: serve ai grafici finali e a rivederla dall'alto. Resta nel browser finché la pagina è aperta. */
-import { BUILDINGS, MAP, SITES } from './data'
+import { BUILDINGS, MAP, SITES, UNITS } from './data'
 import type { Game } from './game'
 import { colorOf } from './render'
 import { terrainLayer } from './minimap'
 import { realmName } from './council'
 import { clockText } from './records'
+import { lessons, type Moment } from './lessons'
 
 const STEP = 4, MOST = 900
-interface Frame { t: number; /** Terne x, y, padrone. */ units: Uint8Array; buildings: Uint8Array; men: number[]; gold: number[]; pop: number[] }
+interface Frame { t: number; /** Terne x, y, padrone. */ units: Uint8Array; buildings: Uint8Array; men: number[]; gold: number[]; pop: number[]; /** Per le lezioni finali. */ mine: Moment }
 interface Mark { t: number; text: string }
 let frames: Frame[] = [], marks: Mark[] = [], owner: Game | null = null, step = STEP
 let before: { siege: boolean; fallen: boolean[]; wave: number; sites: number[]; keep: number[] } | null = null
@@ -16,6 +17,18 @@ const pack = (list: { x: number; y: number; owner: number }[]) => {
   const out = new Uint8Array(list.length * 3)
   list.forEach((o, i) => { out[i * 3] = Math.max(0, Math.round(o.x)); out[i * 3 + 1] = Math.max(0, Math.round(o.y)); out[i * 3 + 2] = o.owner + 1 })
   return out
+}
+function moment(g: Game, me: number): Moment {
+  const men = g.soldiers(me).filter(u => u.kind !== 'signore'), p = g.s.players[me]
+  return { t: g.s.time, men: men.length, foes: g.s.units.filter(u => g.hostile(me, u.owner) && u.kind !== 'signore' && u.kind !== 'carovana').length,
+    gold: p.res.oro, bread: p.res.pane, morale: p.morale, full: p.pop >= g.housing(me) - 1, walls: g.s.buildings.filter(b => b.owner === me && b.kind === 'muro').length,
+    shots: men.filter(u => !UNITS[u.kind].machine && UNITS[u.kind].range > 2).length, engines: men.filter(u => UNITS[u.kind].machine || u.kind === 'geniere').length }
+}
+/** Che cosa insegna la partita appena finita. */
+export function taught(g: Game, me: number, won: boolean): string[] {
+  if (owner !== g || !frames.length || frames[0].t > 120) return []
+  const s = g.s, killed = [...s.players.keys(), -1].filter(p => g.hostile(me, p)).reduce((n, p) => n + (s.stats[p]?.lost ?? 0), 0)
+  return lessons(frames.map(f => f.mine), { won, conquest: s.mode !== 'solo', lost: s.stats[me].lost, killed, falls: marks.filter(m => m.text === 'Cade il vostro signore').length })
 }
 /** Si chiama a ogni fotogramma: annota solo quando è ora. */
 export function chronicle(g: Game, me: number) {
@@ -39,7 +52,7 @@ export function chronicle(g: Game, me: number) {
   frames.push({ t: s.time, units: pack(s.units), buildings: pack(s.buildings.flatMap(b => {
     const n = BUILDINGS[b.kind].size
     return n < 2 ? [b] : [b, { x: b.x + n - 1, y: b.y, owner: b.owner }, { x: b.x, y: b.y + n - 1, owner: b.owner }, { x: b.x + n - 1, y: b.y + n - 1, owner: b.owner }]
-  })), men: s.players.map((_, p) => g.soldiers(p).length), gold: s.players.map(p => Math.floor(p.res.oro)), pop: s.players.map(p => Math.floor(p.pop)) })
+  })), men: s.players.map((_, p) => g.soldiers(p).length), gold: s.players.map(p => Math.floor(p.res.oro)), pop: s.players.map(p => Math.floor(p.pop)), mine: moment(g, me) })
   // le partite lunghe si annotano più di rado
   if (frames.length > MOST) { frames = frames.filter((_, i) => i % 2 === 0); step *= 2 }
 }

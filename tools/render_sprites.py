@@ -1612,7 +1612,9 @@ def scaled(f, k, offset=(0, 0, 0)):
     for o in OBJS[start:]:
         o.matrix_world = t @ o.matrix_world
 
-COATS = {'cavaliere': ('grigio', (132, 126, 118), (70, 66, 62)), 'incursore': ('baio', (92, 52, 32), (26, 19, 15)), 'arcierecavallo': ('sauro', (130, 76, 42), (104, 60, 34))}
+COATS = {'cavaliere': ('grigio', (132, 126, 118), (70, 66, 62)), 'incursore': ('baio', (92, 52, 32), (26, 19, 15)), 'arcierecavallo': ('sauro', (130, 76, 42), (104, 60, 34)),
+         'sipahi': ('morello', (44, 36, 32), (18, 15, 14)), 'keshik': ('falbo', (138, 108, 70), (36, 28, 22)), 'nomade': ('baio', (100, 58, 34), (28, 20, 15))}
+BARDING = {'cavaliere': (34, 44, 88), 'sipahi': (112, 30, 34)}
 
 def horse(coat, barding, pose, phase):
     import cavallo
@@ -1621,7 +1623,7 @@ def horse(coat, barding, pose, phase):
 
 def mounted(kind, pose, phase):
     import cavallo
-    horse(COATS[kind], (34, 44, 88) if kind == 'cavaliere' else None, pose, phase)
+    horse(COATS[kind], BARDING.get(kind), pose, phase)
     scaled(lambda: person(kind, pose if pose in ('attack', 'parry', 'stagger') else 'idle', phase if pose == 'attack' else 0, mounted=True),
            .92, (-.03, 0, .222 + cavallo.lift(pose, phase)))
 
@@ -2204,7 +2206,7 @@ def lying(kind, f=1, way=0):
 
 def lying_horse(kind, f=1):
     """Il cavallo si abbatte sul fianco e il cavaliere resta accanto."""
-    horse(COATS[kind], (34, 44, 88) if kind == 'cavaliere' else None, 'idle', 0)
+    horse(COATS[kind], BARDING.get(kind), 'idle', 0)
     bpy.context.view_layer.update()
     r = Matrix.Translation((0, .2 * f, 0)) @ Matrix.Rotation(math.radians(84 * f), 4, 'X')
     for o in OBJS:

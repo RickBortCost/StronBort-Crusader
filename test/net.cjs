@@ -64,7 +64,8 @@ async function main() {
       const a = await join(room)
       await press(h, 'Inizia in 2')
       await playing(h); await playing(a)
-      assert.match(await goal(a), /Dama di Ferro.*Barone Fango/s)
+      // i nomi arrivano col primo stato mandato da chi ospita: su una macchina carica può volerci un attimo
+      await a.waitForFunction(() => /Dama di Ferro.*Barone Fango/s.test(document.querySelector('#stats').textContent))
       await a.close()
       await press(h, /^Continua senza/)
       await playing(h)

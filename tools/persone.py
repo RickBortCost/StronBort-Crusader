@@ -707,9 +707,11 @@ def crossbow(cocked=True):
 # --- pose ---
 def dropped(kind):
     """L'arma caduta accanto al corpo, sdraiata a terra."""
+    own, kind = kind, LIKE.get(kind, kind)
     make = {'arciere': longbow, 'arcierecavallo': longbow, 'balestriere': crossbow, 'lanciere': lambda: spear(.75, 1.15), 'picchiere': lambda: spear(.85, 1.75, .28), 'spadaccino': sword,
             'cavaliere': sword, 'signore': sword, 'predone': axe, 'incursore': scimitar, 'bruto': maul, 'geniere': pick, 'sabotatore': dagger}.get(kind)
     start = len(rs.OBJS)
+    make = ARMS.get(own) or (composite if own in ('giannizzero', 'nomade') else make)
     if make:
         with On(at=(.1, -.62, .03), up=(.8, -.45, 0), front=(.2, .3, .8)):
             make()
@@ -768,6 +770,25 @@ def stance(who, pose, phase, mounted=False, chest=(0, 0, 0), look=(0, 0), lunge=
                 x, z, a = -.33 + .66 * (g * g * (3 - 2 * g)), .055 + .1 * math.sin(math.pi * g) - .055 * g, 34 - 50 * g
             p.leg(s, (x * k, y, (.075 + z) * k), a, 7)
         return p, .33 * math.cos(t)
+    if pose == 'run':                              # corsa: busto avanti, ginocchia alte, un attimo con tutt'e due i piedi in aria
+        t = phase * math.tau
+        turn, drop = 11 * math.cos(t), -.055 + .045 * abs(math.sin(t + .5))
+        p = U.Pose(b, (0, .012 * math.sin(t), drop * k), yaw(-turn), C(yaw(turn * 1.3) @ pitch(21)), L @ pitch(-13))
+        for s, y, f in (('L', .075, phase % 1), ('R', -.075, (phase + .5) % 1)):
+            if f < .38:
+                g = f / .38
+                x, z, a = .36 - .84 * g, .07 * max(0, (g - .5) / .5), -8 + 46 * max(0, (g - .35) / .65)
+            else:
+                g = (f - .38) / .62
+                x, z, a = -.48 + .84 * (g * g * (3 - 2 * g)), .07 + .3 * math.sin(math.pi * min(1, g * 1.15)) * (1 - .45 * g) - .07 * g, 58 * (1 - g) ** .7 - 10 * g
+            p.leg(s, (x * k, y, (.075 + max(0, z)) * k), a, 6)
+        return p, .52 * math.cos(t)
+    if pose in ('idle2', 'idle3'):                 # si guarda attorno e cambia gamba
+        q = 1 if pose == 'idle2' else -1
+        p = U.Pose(b, (-.005, .03 * q, -.03 * k), yaw(5 * q) @ roll(2.2 * q), C(yaw(9 * q) @ pitch(-2 if q > 0 else 4) @ roll(-1.5 * q)), L @ yaw(34 * q) @ pitch(-3 if q > 0 else 7))
+        p.leg('L', ((.05 if q > 0 else .15) * wide * k, .13 * wide, .075 * k), 0, 16)
+        p.leg('R', ((.04 if q > 0 else -.12) * k, -.13 * wide, .075 * k), 0, 24)
+        return p, .1 * q
     if pose == 'parry':                            # raccolto dietro la guardia, il peso sulla gamba dietro
         p = U.Pose(b, (-.05 * k, 0, -.075 * k), yaw(-14), C(pitch(4)), L)
         p.leg('L', (.2 * k, .13, .075 * k), 0, 10)
@@ -813,6 +834,22 @@ OUTFIT = {  # tunica, corporatura, pelle, capelli, barba
     'uomo': ((138, 108, 70), 'uomo', 'young_caucasian_male', ('short02', 'br'), None),
     'donna': ((128, 66, 58), 'donna', 'young_caucasian_female', None, None),
 }
+# popoli lontani: si muovono come un guerriero già fatto, ma con abiti, elmi e armi loro
+LIKE = {'giannizzero': 'arciere', 'azap': 'lanciere', 'deli': 'predone', 'sipahi': 'cavaliere', 'pascia': 'signore',
+        'huscarlo': 'predone', 'berserker': 'bruto', 'jarl': 'signore', 'keshik': 'incursore', 'nomade': 'arcierecavallo', 'khan': 'signore'}
+OUTFIT.update({
+    'giannizzero': ((128, 30, 30), 'uomo', 'middleage_caucasian_male', None, 'bk'),
+    'azap': ((58, 84, 104), 'uomo', 'young_caucasian_male2', None, 'bk'),
+    'deli': ((104, 74, 44), 'uomo', 'middleage_caucasian_male', None, 'bk'),
+    'sipahi': ((24, 84, 74), 'uomo', 'middleage_caucasian_male', None, 'bk'),
+    'pascia': ((104, 22, 34), 'uomo', 'middleage_caucasian_male', None, 'gr'),
+    'huscarlo': ((60, 72, 84), 'uomo', 'young_caucasian_male2', ('long01', 'bl'), 'bl'),
+    'berserker': ((74, 58, 44), 'bruto', 'middleage_caucasian_male', ('long01', 'rd'), 'rd'),
+    'jarl': ((38, 54, 78), 'uomo', 'middleage_caucasian_male', ('long01', 'gr'), 'gr'),
+    'keshik': ((52, 66, 98), 'uomo', 'middleage_asian_male', None, 'bk'),
+    'nomade': ((124, 88, 50), 'uomo', 'young_asian_male', None, 'bk'),
+    'khan': ((130, 88, 30), 'uomo', 'middleage_asian_male', None, 'bk'),
+})
 SLASH = ('spadaccino', 'cavaliere', 'signore', 'predone', 'incursore', 'sabotatore', 'bruto', 'geniere')
 ARMOURED = ('spadaccino', 'cavaliere', 'signore')
 PADDED = ('lanciere', 'balestriere', 'picchiere')
@@ -838,9 +875,11 @@ def swing_arm(p, s, sw, bend=.25):
 
 def build(kind, pose, phase, mounted, carry):
     dye, who, tone, hair, whiskers = OUTFIT[kind]
+    own, kind = kind, LIKE.get(kind, kind)
+    robed = own in ('giannizzero', 'sipahi', 'pascia', 'khan')      # vesti lunghe, aperte sul davanti
     second = pose == 'attack2'                   # il colpo di ritorno, di traverso; gli arcieri ne hanno uno solo
     f = phase if pose in ('attack', 'attack2') else 0.0
-    hit, walk = pose in ('attack', 'attack2'), pose == 'walk'
+    hit, walk = pose in ('attack', 'attack2'), pose in ('walk', 'run')
     civil = kind in ('uomo', 'donna', 'operaio')
     chest, look, lunge, wide = (0, 0, 0), (-8, 2), True, 1.0
     if pose == 'parry':
@@ -913,16 +952,17 @@ def build(kind, pose, phase, mounted, carry):
                 goal, up = goal + [0, -.34 * f, .1 * f], up + [0, -1.0 * f, 0]
         else:
             goal, up, front = sR + [.27 - sw * .5, -.07, -.33], (.42, .1, 1), (1, 0, -.4)
-        wield(goal, up, front, {'incursore': scimitar, 'predone': axe, 'sabotatore': dagger}.get(kind, sword))
+        wield(goal, up, front, ARMS.get(own) or {'incursore': scimitar, 'predone': axe, 'sabotatore': dagger}.get(kind, sword))
         if kind == 'sabotatore':
             swing_arm(p, 'L', sw)
         elif kind == 'incursore':
-            guard(shield_at, lambda: buckler(leather('scudo', (104, 64, 40)), .24), facing)
+            guard(shield_at, lambda: buckler(leather('scudo', (104, 64, 40)), .24) if own != 'keshik' else buckler(leather('scudo keshik', (56, 60, 70)), .3, False), facing)
         elif kind == 'predone':
-            guard(shield_at, lambda: buckler(stuff('asse rossa', (124, 52, 36), 'rough_wood', 1.0, .7, .002, .8)), facing)
+            guard(shield_at, lambda: buckler(stuff('asse' + own, {'huscarlo': (52, 74, 104), 'deli': (96, 70, 40)}.get(own, (124, 52, 36)), 'rough_wood', 1.0, .7, .002, .8), .4 if own == 'huscarlo' else .33), facing)
         else:
             paint, sign, e = {'cavaliere': ((44, 54, 100), (176, 140, 62), 'scaglione'), 'spadaccino': ((158, 150, 132), (138, 30, 28), 'croce'), 'signore': ((74, 32, 92), (186, 146, 58), 'tondo')}[kind]
-            guard(shield_at, lambda: heater(stuff('scudo' + kind, paint, 'rough_wood', 1.0, .45, .001, .6), stuff('scudosegno' + kind, sign, 'rough_wood', 1.0, .45, .001, .6), e), facing)
+            if own != kind: guard(shield_at, lambda: roundel(own), facing)
+            else: guard(shield_at, lambda: heater(stuff('scudo' + kind, paint, 'rough_wood', 1.0, .45, .001, .6), stuff('scudosegno' + kind, sign, 'rough_wood', 1.0, .45, .001, .6), e), facing)
     elif kind == 'lanciere':
         if pose == 'stagger':
             wield(sR + [.08, -.34, -.1], (.3, -.5, 1), (1, 0, 0), lambda: spear(1.1, .85))
@@ -934,7 +974,7 @@ def build(kind, pose, phase, mounted, carry):
             wield(goal, (1, .03, .02 - .06 * f), (0, 0, 1), lambda: spear(.75, 1.15), (-.5, -.6, -.2))
         else:
             wield(sR + [.24 - sw * .3, -.12, -.2], (.1, -.04, 1), (1, 0, 0), lambda: spear(1.1, .85))
-        guard(shield_at, lambda: buckler(stuff('asse blu', (60, 76, 112), 'rough_wood', 1.0, .7, .002, .8), .34), facing)
+        guard(shield_at, (lambda: buckler(stuff('asse blu', (60, 76, 112), 'rough_wood', 1.0, .7, .002, .8), .34)) if own == kind else (lambda: roundel(own, .28)), facing)
     elif kind == 'picchiere':
         if pose == 'parry':
             goal, up = sR + [.34, .06, -.16], unit((.3, .45, 1))
@@ -966,12 +1006,12 @@ def build(kind, pose, phase, mounted, carry):
                     if f < .5:
                         q = p.grip('R') + aim * .03 - g
                         pull = (float(np.dot(q, aim)), -.04, .05)
-                    longbow(pull)
+                    (composite if own in ('giannizzero', 'nomade') else longbow)(pull)
                     if pull:
                         arrow((pull[0], -.04, .05), (max(.1, pull[0] + .74), -.028, .05))
             after.append(do)
         else:
-            wield(sL + [.22 + sw * .3, .06, -.36], (.35, .1, 1), (1, .2, 0), lambda: longbow(), s='L')
+            wield(sL + [.22 + sw * .3, .06, -.36], (.35, .1, 1), (1, .2, 0), composite if own in ('giannizzero', 'nomade') else lambda: longbow(), s='L')
             swing_arm(p, 'R', -sw)
     elif kind == 'balestriere':
         if hit:
@@ -996,7 +1036,7 @@ def build(kind, pose, phase, mounted, carry):
         else:
             up, goal = unit((-.45, -.12, 1)), sR + [.25, .02 - .02, -.22 + sw * .04]
         up = unit(up)
-        wield(goal, up, np.cross((0, 1, .1), up), maul)
+        wield(goal, up, np.cross((0, 1, .1), up), maul if own == kind else lambda: axe(.95, 1.5))
         p.arm('L', p.at('wrist.R') - up * .24 + [.02, .1, 0], (-.1, .8, -.6), grip=up)
     elif kind == 'geniere':
         if second or pose == 'parry':
@@ -1053,7 +1093,7 @@ def build(kind, pose, phase, mounted, carry):
         burden(p, carry, sw, after)
 
     # --- corpo e abiti ---
-    armoured, padded = kind in ARMOURED, kind in PADDED
+    armoured, padded = kind in ARMOURED or own in ('huscarlo', 'keshik'), kind in PADDED and own not in ('giannizzero', 'azap')
     co, hand, head = flesh(who, p, tone, kind in ('bruto', 'operaio'), gloves=armoured or kind == 'bruto')
     height = b.v[:, 2].max()
     z = b.v[:, 2]
@@ -1077,13 +1117,13 @@ def build(kind, pose, phase, mounted, carry):
         place(mesh('usbergo', c[used], fm), mailed(), ('SOLIDIFY', {'thickness': .004}), ('SUBSURF', {'render_levels': 1, 'levels': 0}), ('DISPLACE', {'texture': rs.creases(), 'strength': .02, 'mid_level': .5}))
         torso = group(b, 'spine', 'clavicle', 'shoulder', 'upperarm', 'breast') > .5
         shell(who, co, torso[:len(co)] if len(torso) != len(co) else torso, mailed(), .007, 2, .003)     # maglia anche sotto le aperture
-        cut = garment(who, .46, 0, .036, 1.5)
+        cut = garment(who, .3 if robed and not mounted else .46, 0, .036, 1.5)
         top = drape(cut, p, belt=.16, collider=solid, gap=.022)
     else:
-        long = {'donna': .1, 'uomo': .62, 'operaio': .62, 'bruto': .66, 'medico': .3}.get(kind, .56)
+        long = {'donna': .1, 'uomo': .62, 'operaio': .62, 'bruto': .66, 'medico': .3}.get(kind, .26 if own == 'giannizzero' else .56)
         cut = garment(who, long, .62 if kind in ('bruto', 'operaio') else .98, .024 if padded else .03, 1.7 if skirted else 1.3 if padded else 1.45, quilt=.009 if padded else 0)
         top = drape(cut, p, belt=.13, collider=solid, stiff=2 if padded else .35)
-    place(mesh('tunica', top, cut['faces']), cloth(kind, dye), ('SOLIDIFY', {'thickness': .005}), ('SUBSURF', {'render_levels': 1, 'levels': 0}))
+    place(mesh('tunica', top, cut['faces']), cloth(own, dye), ('SOLIDIFY', {'thickness': .005}), ('SUBSURF', {'render_levels': 1, 'levels': 0}))
 
     # cintura, borsa, fodero
     waist = p.at('spine05') * .5 + p.at('spine04') * .5
@@ -1096,7 +1136,10 @@ def build(kind, pose, phase, mounted, carry):
         rs.box(0, 0, -.055, .05, .11, .12, hide(), bevel=.018)
         rs.box(.028, 0, .0, .01, .1, .06, hide(), bevel=.006)
         rs.sphere(.036, 0, .004, .008, brass())
-    if armoured or kind == 'incursore':
+    if own in ('giannizzero', 'pascia', 'sipahi', 'azap'):             # fusciacca a più giri
+        sash = cloth('fusciacca' + own, {'giannizzero': (176, 150, 84), 'pascia': (172, 128, 52), 'sipahi': (150, 40, 36), 'azap': (150, 56, 40)}[own])
+        for k in range(3): band(top[cut['arm'] < .02], waist[2] + .035 - k * .032, sash, .038, .012 + .004 * (k % 2), .12 * (k - 1))
+    if armoured or kind == 'incursore' or own == 'giannizzero':
         q = on(math.radians(100), .03)
         tube([q + [.06, 0, .03], q + [-.16, .03, -.36], q + [-.36, .05, -.74]], [.026, .024, .012], leather('fodero', (44, 28, 20), .45), 8, .5)
     if kind in ('arciere', 'balestriere', 'predone', 'scalatore', 'geniere', 'fromboliere', 'lanciere', 'picchiere', 'medico', 'sabotatore'):
@@ -1105,20 +1148,22 @@ def build(kind, pose, phase, mounted, carry):
         x()
 
     # --- testa ---
-    if kind != 'cavaliere':
+    if kind != 'cavaliere' or own != kind:
         attach(who, p, 'eyebrows', 'eyebrow001' if who != 'donna' else 'eyebrow005', TINT[whiskers or (hair[1] if hair else 'br')])
         if whiskers and not civil or kind == 'operaio':
             beard(who, p, whiskers, {'predone': .075, 'bruto': .06, 'signore': .045, 'geniere': .05, 'arciere': .014, 'spadaccino': .016, 'scalatore': .016}.get(kind, .03))
     if hair:
         attach(who, p, 'hair', hair[0], TINT[hair[1]], under=.08 if kind in ('uomo', 'operaio') else 0)
-    if kind in ARMOURED[:2]:
+    if kind in ARMOURED[:2] or own in ('huscarlo', 'keshik'):
         coif(who, p, co, mailed())
     if kind == 'picchiere':
         coif(who, p, co, mailed())
     helm = {'lanciere': 'nasale', 'balestriere': 'cappello', 'picchiere': 'cappello', 'spadaccino': 'nasale', 'cavaliere': 'staio', 'geniere': 'cuoio', 'signore': 'corona'}.get(kind)
-    if helm:
+    if own != kind:
+        exotic(who, p, own)
+    elif helm:
         helmet(who, p, helm, leather('elmo', (78, 52, 34), .5) if helm == 'cuoio' else None)
-    if kind == 'arciere':
+    if own == 'arciere':
         coif(who, p, co, cloth('cappuccio', (58, 66, 42)), .014, 1.36)
     if kind == 'scalatore':
         coif(who, p, co, cloth('cappuccio2', (92, 74, 52)), .014, 1.38)
@@ -1138,9 +1183,9 @@ def build(kind, pose, phase, mounted, carry):
         coif(who, p, co, cloth('cuffia', (186, 178, 158)), .014, 1.4)
     if kind == 'sabotatore':
         coif(who, p, co, cloth('cappuccio nero', (30, 31, 35)), .018, 1.36)
-    if kind in ('incursore', 'arcierecavallo'):
-        turban(who, p)
-    if kind in ('predone', 'bruto', 'signore'):
+    if own in ('incursore', 'arcierecavallo', 'pascia'):
+        turban(who, p, *((1.5, (190, 184, 170)) if own == 'pascia' else ()))
+    if (kind in ('predone', 'bruto', 'signore') and own != 'pascia') or own == 'nomade':
         fur_collar(p, (.15, .24) if kind == 'bruto' else (.125, .19), -.02, 3600 if kind != 'signore' else 2600)
     if kind == 'bruto':
         for s in 'LR':
@@ -1154,11 +1199,103 @@ def build(kind, pose, phase, mounted, carry):
             c = p.at(f'upperarm01.{s}')
             with On(at=c + [0, 0, .03], up=unit(c - p.at('spine01') + [0, 0, .1]), front=(1, 0, 0)):
                 lathe([(.004, .05), (.025, .048), (.05, .04), (.082, .008), (.095, -.04)], polished(), n=28)
-    if kind in ('arciere', 'cavaliere', 'signore', 'incursore', 'sabotatore'):
-        dyec = {'sabotatore': (34, 34, 40), 'arciere': (50, 58, 38), 'cavaliere': (132, 32, 30), 'signore': (124, 22, 26), 'incursore': (48, 32, 36)}[kind]
-        cape(who, p, cloth('manto' + kind, dyec), .62 if mounted else 1.12 if kind == 'signore' else .92, .56 if kind == 'signore' else .48, .22 if walk or mounted else .12 if hit else 0, solid)
+    if (kind in ('arciere', 'cavaliere', 'signore', 'incursore', 'sabotatore') or own == 'huscarlo') and own != 'giannizzero':
+        dyec = {'sipahi': (120, 32, 34), 'pascia': (40, 74, 60), 'jarl': (60, 48, 40), 'khan': (70, 40, 34), 'keshik': (40, 48, 70), 'huscarlo': (92, 44, 36)}.get(own) or {'sabotatore': (34, 34, 40), 'arciere': (50, 58, 38), 'cavaliere': (132, 32, 30), 'signore': (124, 22, 26), 'incursore': (48, 32, 36)}[kind]
+        cape(who, p, cloth('manto' + own, dyec), .62 if mounted else 1.12 if kind == 'signore' else .92, .56 if kind == 'signore' else .48, .22 if walk or mounted else .12 if hit else 0, solid)
     if kind in ('arciere', 'arcierecavallo'):
         quiver(p, C)
+    if own == 'berserker':                                # la pelle sulle spalle
+        cape(who, p, fur(), .7, .5, .05, solid)
+
+def composite(pull=None):
+    """Arco composito corto: corno e tendine, punte rovesciate in avanti. `pull` è dove la mano tiene la corda."""
+    m, n = stuff('corno', (84, 52, 30), 'rough_wood', 1.4, .5, .001, .4), cloth('fascia arco', (150, 44, 34))
+    b = 0 if pull is None else min(.12, -pull[0] * .2)
+    side = lambda k: [(0, 0, 0), (.035, 0, .1 * k), (.03 - b * .4, 0, .24 * k), (-.05 - b, 0, .4 * k), (-.075 - b * 1.2, 0, (.49 - b * .5) * k), (-.03 - b, 0, (.57 - b * .5) * k)]
+    for k in (-1, 1):
+        tube(side(k), [.015, .019, .018, .013, .01, .008], m, 8, .7)
+        tube([(.036, 0, .11 * k), (.036, 0, .16 * k)], .021, n, 8, .7)
+    tube([(0, 0, -.07), (0, 0, .07)], .019, hide(), 10)
+    ends = [side(-1)[-2], side(1)[-2]]
+    tube([ends[0], pull or (-.085, 0, 0), ends[1]], .0028, cloth('corda arco', (190, 180, 150)), 5)
+
+def kilij():
+    """Sciabola larga in punta."""
+    tube([(0, 0, -.08), (0, 0, .05)], [.015, .013], hide(), 10)
+    rs.sphere(-.012, 0, -.09, .02, brass()); rs.box(0, 0, .05, .15, .016, .014, brass(), bevel=.003)
+    tube([(0, 0, .06), (-.01, 0, .25), (.02, 0, .45), (.09, 0, .62), (.16, 0, .74)], [.02, .02, .021, .028, .002], polished(), 6, .22)
+
+def mace():
+    """Mazza a coste, da comandante."""
+    tube([(0, 0, -.1), (0, 0, .5)], [.014, .012], brass(), 10)
+    for k in range(6):
+        a = k * math.tau / 6; d = np.array([math.cos(a), math.sin(a), 0])
+        tube([d * .012 + [0, 0, .46], d * .055 + [0, 0, .53], d * .05 + [0, 0, .58], d * .008 + [0, 0, .64]], [.008, .009, .009, .004], polished(), 6, .5)
+
+def roundel(own, r=.31):
+    """Scudo tondo: di giunco intrecciato con l'umbone per gli ottomani, di tavole per gli altri."""
+    if own in ('sipahi', 'pascia', 'azap'):
+        a, c = ((132, 34, 32), (190, 150, 70)) if own != 'azap' else ((46, 76, 100), (170, 140, 84))
+        with On(at=(-.03, 0, 0), up=(1, 0, 0), front=(0, 0, 1)):
+            m, n = cloth('giunco' + own, a), cloth('giunco chiaro' + own, c)
+            lathe([(.001, .07), (r * .3, .062), (r * .62, .044), (r * .9, .01), (r, -.012)], m, n=36, thick=.01, bumps=lambda g, z: .012 * math.sin(z * 300))
+            for q, h in ((.42, .058), (.74, .034)): tube([(math.cos(g) * r * q, math.sin(g) * r * q, h) for g in np.linspace(0, math.tau, 33)], .011, n, 6, .6)
+            lathe([(.001, .11), (.03, .102), (.06, .08), (.085, .06)], brass(), n=20)
+            tube([(math.cos(g) * r, math.sin(g) * r, -.01) for g in np.linspace(0, math.tau, 37)], .012, brass(), 6)
+    else: buckler(stuff('asse' + own, {'jarl': (40, 48, 60), 'khan': (112, 70, 34)}.get(own, (90, 60, 40)), 'rough_wood', 1.0, .7, .002, .8), r + .05)
+
+ARMS = {'deli': kilij, 'sipahi': kilij, 'pascia': mace, 'huscarlo': lambda: axe(.8, 1.2), 'jarl': lambda: axe(.8, 1.25), 'keshik': scimitar, 'khan': mace}
+
+def exotic(who, p, own):
+    """Copricapi dei popoli lontani."""
+    (x, _, top), rx, ry = skull(who); top += .03; R = ry + .014; sq = ((rx + .014) / R, 1)
+    with On(p, 'head'):
+        at = (x, 0, top - .085)
+        if own == 'giannizzero':                          # il berretto di feltro bianco, che ricade dietro
+            felt = cloth('feltro bianco', (196, 188, 168))
+            lathe([(R * .93, .19), (R * 1.0, .1), (R * 1.03, .02), (R * 1.02, -.02)], felt, at, sq, thick=.008)
+            tube([(x + .01, 0, top + .1), (x - .05, 0, top + .16), (x - .13, 0, top + .12), (x - .19, 0, top - .02), (x - .2, 0, top - .2), (x - .19, 0, top - .3)], [.095, .098, .088, .08, .085, .06], felt, 16, .62)
+            tube([(x + math.cos(a) * R * 1.05 * sq[0], math.sin(a) * R * 1.05, top - .09) for a in np.linspace(0, math.tau, 33)], .016, stuff('oro', (170, 130, 60), 'rust_coarse_01', 1.2, .4, .0006, .4, 1.0), 8)
+            tube([(x + R, 0, top - .1), (x + R + .015, 0, top - .02), (x + R - .005, 0, top + .07)], [.012, .016, .01], brass(), 8)
+        elif own == 'azap':                               # berretto rosso con la fascia
+            lathe([(.001, .13), (R * .55, .125), (R * .85, .09), (R * 1.03, .01)], cloth('berretto rosso', (140, 34, 30)), at, sq, thick=.006, bumps=lambda a, z: .02 * math.sin(a * 5))
+            for j in range(2): tube([(x + math.cos(a) * (R + .014) * sq[0], math.sin(a) * (R + .014), top - .092 + j * .026 + .008 * math.sin(a * 2 + j)) for a in np.linspace(0, math.tau, 33)], .018, cloth('fascia', (184, 172, 146)), 8)
+        elif own == 'deli':                               # colbacco di pelo e un ciuffo di penne
+            m = fur()
+            lathe([(.001, .15), (R * .7, .145), (R * 1.05, .1), (R * 1.12, .02), (R * 1.06, -.02)], m, at, sq, thick=.01, bumps=lambda a, z: .035 * math.sin(a * 11 + z * 60))
+            feather = cloth('penna', (150, 140, 120))
+            for k in range(3): tube([(x - .02, .09 + k * .012, top), (x - .05 - k * .03, .13 + k * .02, top + .16), (x - .12 - k * .05, .15 + k * .02, top + .3 - k * .03)], [.007, .022, .002], feather, 6, .3)
+        elif own in ('sipahi', 'keshik', 'khan'):         # elmo a punta, nasale, guance e frangia di maglia
+            m = polished() if own != 'khan' else brass()
+            lathe([(.002, .3), (.006, .22), (R * .3, .165), (R * .68, .12), (R * .96, .05), (R * 1.03, -.01), (R * 1.03, -.03)], m, at, sq, n=32, thick=.004, bumps=lambda a, z: .012 * math.sin(a * 12) * (z < .13))
+            tube([(x + math.cos(a) * R * 1.05 * sq[0], math.sin(a) * R * 1.05, top - .108) for a in np.linspace(0, math.tau, 33)], .011, brass(), 8)
+            tube([(x + R * sq[0] + .01, 0, top - .05), (x + R * sq[0] + .022, 0, top - .17)], [.007, .012], brass(), 6, .5)
+            for k in (-1, 1): plateau([(x + .055, k * (R + .004), top - .11), (x + .05, k * (R + .002), top - .2), (x + .02, k * (R - .012), top - .25), (x - .02, k * (R + .002), top - .2), (x - .03, k * (R + .006), top - .11)], m)
+            if own == 'sipahi': tube([(x, 0, top + .2), (x - .02, 0, top + .3), (x - .09, 0, top + .34), (x - .15, 0, top + .24)], [.006, .02, .026, .004], cloth('pennacchio', (150, 34, 32)), 8, .5)
+            else: tufts([np.array([x - .004, 0, top + .2 - i % 5 * .004]) for i in range(260)], [np.array([-.5 + .4 * math.cos(i * 2.4), .5 * math.sin(i * 2.4), .5]) for i in range(260)], .2, strands('bk' if own == 'keshik' else 'rd'), .002, .9)
+        elif own in ('huscarlo', 'jarl'):                 # elmo a calotta con costole, occhiali di ferro e paraguance
+            m = iron() if own == 'huscarlo' else polished()
+            lathe([(.002, .13), (R * .45, .118), (R * .8, .075), (R * 1.01, .0), (R * 1.02, -.025)], m, at, sq, n=32, thick=.005)
+            for t in (0, math.pi / 2): tube([(x + math.cos(t) * math.cos(a) * R * 1.02 * sq[0], math.sin(t) * math.cos(a) * R * 1.02, top - .1 + math.sin(a) * .148) for a in np.linspace(0, math.pi, 17)], .01, brass(), 6, .6)
+            tube([(x + math.cos(a) * R * 1.05 * sq[0], math.sin(a) * R * 1.05, top - .105) for a in np.linspace(0, math.tau, 33)], .012, brass(), 8)
+            for k in (-1, 1): tube([(x + R * sq[0] + .006 - .03 * (1 - math.cos(a)) * .5, k * (.034 + .03 * math.cos(a)), top - .135 + .026 * math.sin(a)) for a in np.linspace(0, math.tau, 17)], .006, m, 6)
+            tube([(x + R * sq[0] + .012, 0, top - .1), (x + R * sq[0] + .03, 0, top - .185)], [.008, .011], brass(), 6, .6)
+            for k in (-1, 1): plateau([(x + .06, k * (R + .004), top - .11), (x + .055, k * (R + .002), top - .19), (x + .03, k * (R - .014), top - .24), (x - .01, k * (R + .002), top - .19), (x - .02, k * (R + .006), top - .11)], m)
+        elif own == 'berserker':                          # la testa dell'orso sopra la sua
+            m = fur()
+            lathe([(.001, .13), (R * .6, .118), (R * 1.02, .06), (R * 1.12, .0), (R * 1.1, -.06)], m, (x - .012, 0, top - .07), sq, thick=.012, bumps=lambda a, z: .03 * math.sin(a * 9 + z * 50))
+            tube([(x + .05, 0, top + .035), (x + .14, 0, top + .02), (x + .2, 0, top + .0), (x + .215, 0, top - .005)], [.07, .05, .034, .02], m, 12, .8)
+            rs.sphere(x + .212, 0, top + .008, .016, rs.dark())
+            for k in (-1, 1): rs.sphere(x - .02, k * .085, top + .07, .034, m, .8); rs.sphere(x + .1, k * .04, top + .048, .009, rs.dark())
+            for k in range(4): tube([(x + .16 - k * .02, (-1) ** k * .028, top - .02), (x + .165 - k * .02, (-1) ** k * .03, top - .055)], [.007, .001], rs.mat('zanna', (206, 196, 170)), 6)
+        elif own == 'nomade':                             # cappello di feltro con l'orlo di pelo
+            lathe([(.001, .2), (.02, .185), (R * .55, .12), (R * .95, .04)], cloth('feltro nomade', (150, 52, 36)), at, sq, thick=.006)
+            tube([(x + math.cos(a) * (R + .01) * sq[0], math.sin(a) * (R + .01), top - .075) for a in np.linspace(0, math.tau, 33)], .032, fur(), 10)
+
+def plateau(outline, m):
+    """Piastra sottile da un contorno."""
+    o = np.array(outline, float); c = o.mean(0)
+    place(mesh('piastra', np.vstack([o, c]), [(i, (i + 1) % len(o), len(o)) for i in range(len(o))]), m, ('SOLIDIFY', {'thickness': .005}))
 
 def dagger():
     """Lama corta, per chi lavora al buio."""
@@ -1236,9 +1373,9 @@ def quiver(p, C):
             q = (math.cos(a) * r, math.sin(a) * r, .1)
             arrow((q[0] * 1.3, q[1] * 1.3, .42 + .02 * (i % 3)), q)
 
-def turban(who, p):
+def turban(who, p, big=1.0, colour=None):
     (x, _, top), rx, ry = skull(who)
-    m = cloth('turbante', (150, 136, 112))
+    m = cloth('turbante' + ('' if colour is None else ' chiaro'), colour or (150, 136, 112))
     with On(p, 'head'):
         R = ry + .012
         lathe([(.001, .115), (R * .6, .1), (R, .03)], m, (x, 0, top - .09), ((rx + .012) / R, 1))

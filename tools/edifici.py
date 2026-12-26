@@ -7,6 +7,8 @@ import math, random
 import numpy as np
 import render_sprites as rs
 
+MOVES = []                     # parti che si muovono: come, attorno a cosa, quanto
+NOW = 0                        # la parte che si sta costruendo (0: ferma)
 SOUP = []                      # pezzi: posizione, normale, uv, lastra, tinta (vertici sciolti, tre per faccia)
 TALL = 1.0                     # le case di render_sprites erano basse: si alzano tutte dello stesso tanto
 FULL = 64                      # bit: la lastra è a colori
@@ -14,10 +16,28 @@ FULL = 64                      # bit: la lastra è a colori
 SKIN = {
     'mura': ('castle_wall_slates', 28, (.84, .83, .81)), 'conci': ('medieval_blocks_05', 30, (.84, .82, .79)),
     'sassi': ('stone_wall', 32, (.8, .77, .72)), 'intonaco': ('worn_mossy_plasterwall', 28, (1.12, 1.02, .86)),
-    'rustico': ('plaster_stone_wall_02', 32, (.95, .9, .82)), 'coppi': ('roof_07', 34, (1.05, .95, .88)),
-    'scandole': ('roof_slates_02', 28, (.5, .5, .53)), 'paglia': ('reed_roof_04', 32, (.62, .58, .52)),
+    'rustico': ('plaster_stone_wall_02', 32, (.95, .9, .82)), 'coppi': ('roof_07', 34, (1.0, .66, .5)),
+    'scandole': ('roof_slates_02', 28, (.4, .41, .45)), 'paglia': ('reed_roof_04', 32, (.5, .41, .28)),
     'assi': ('weathered_planks', 36, (.95, .9, .84)),
 }
+KIND = {'gira': 0, 'dondola': 1, 'sale': 2, 'batte': 3, 'scorre': 4, 'cerniera': 5}
+class moving:
+    """Quello che si crea nel blocco è un organo mobile, mosso dalla scheda grafica (shaders.ts, `stir`).
+
+    gira: `rate` radianti al secondo; dondola: `amount` radianti, `rate`; sale: va e viene di `amount` lungo l'asse;
+    batte: si alza piano di `amount` radianti e ricade; scorre e cerniera: seguono un'apertura da 0 a 1 data dal gioco.
+    `phase` sfasa, `pause` è la parte del giro in cui sta fermo."""
+    def __init__(self, kind, pivot, axis, amount=1, rate=1, phase=0, pause=0):
+        a = np.array(axis, float); a /= np.linalg.norm(a)
+        self.row = [KIND[kind], *map(float, pivot), *map(float, a), amount, rate, phase, pause]
+    def __enter__(self):
+        global NOW
+        assert not NOW and len(MOVES) < 8, 'troppe parti'
+        MOVES.append([round(v, 4) for v in self.row]); NOW = len(MOVES); return self
+    def __exit__(self, *_):
+        global NOW
+        NOW = 0
+
 sheet = None                   # la mette export3d: nome della lastra -> numero
 info = None                    # idem: materiale di render_sprites -> tinta, lastra…
 
@@ -25,7 +45,7 @@ def rnd(a, b): return random.uniform(a, b)
 
 def push(P, N, T, layer, tint):
     P = np.asarray(P, float).reshape(-1, 3).copy(); n = len(P)
-    C = np.ones((n, 4)); C[:, :3] = tint
+    C = np.ones((n, 4)); C[:, :3] = tint; C[:, 3] = 1 + NOW
     SOUP.append([P, np.asarray(N, float).reshape(-1, 3), np.asarray(T, float).reshape(-1, 2), np.full(n, layer, 'i'), C])
 
 def skin(name, moving):
@@ -501,13 +521,8 @@ def m_porta(axis, grade=0, opened=False):
             s = -.2 + i * .1; place(ax, s, .1, SPRING + .06, .022, .022, math.sqrt(A * A - s * s), rs.iron())
         place(ax, 0, .1, SPRING + .13, .46, .02, .022, rs.iron())
     else:
-        d = -.05 if ax == 0 else .05
-        for i in range(6):
-            s = -A + (i + .5) * 2 * A / 6; place(ax, s, d, .02, 2 * A / 6 - .006, .05, SPRING - .03 + math.sqrt(max(0, A * A - s * s)), rs.wood(i % 3), jit=.003)
-        for z in (.14, .44, .74):
-            place(ax, 0, d, z, 2 * A - .02, .07, .045, rs.iron())
-            for i in range(6):
-                for q in (-1, 1): place(ax, -A + (i + .5) * 2 * A / 6, d + q * .038, z + .012, .022, .014, .022, rs.steel())
+        import botteghe
+        botteghe.leaves(ax, A, SPRING, -.05 if ax == 0 else .05)
     if grade == 2:
         for d in (-1, 1):
             place(ax, 0, d * (D + .012), 1.2, .17, .03, .17, rs.mat('stemma', (96, 40, 32), rough=.7), jit=.002)
@@ -653,6 +668,7 @@ def m_mulino():
     G = np.stack([cx + np.cos(t) * r, cy + np.sin(t) * r, 1.8 + .62 * v + .012 * np.sin(t * 7)], 2); sheet_of(G, 'paglia', False, 1, np.stack([t * .5, v * .8], 2))
     door(cx, cy - .635, .03, .26, .52); window('y', cx + .02, cy - .525, 1.1, .13, .17, lit=True); window('x', cx + .55, cy, .85, .13, .18)
     hub = np.array((cx, cy - .72, 1.6)); rod((cx, cy - .3, 1.62), hub, .05, rs.wood(0)); sail = rs.cloth('tela', (178, 164, 130)); si = info(sail)
+    axle = moving('gira', hub, (0, 1, 0), rate=.62); axle.__enter__()
     for k in range(4):
         a = k * math.pi / 2 + .42; d, e = np.array((math.cos(a), 0, math.sin(a))), np.array((-math.sin(a), 0, math.cos(a))); L = 1.08
         beam(hub, hub + d * L, .045, rs.wood(1))
@@ -661,6 +677,7 @@ def m_mulino():
         f = .92 if k % 2 else .62; u, w = np.meshgrid(np.linspace(.22, .22 + (L - .24) * f, 7), np.linspace(.01, .235, 4))      # tela tirata, qualcuna ammainata
         P = hub + u[..., None] * d + w[..., None] * e; P[..., 1] += .012 + .022 * np.sin((w / .235) * math.pi)
         push(tris(P), np.tile((0, -1, 0), (tris(P).shape[0], 1)), tris(np.stack([u, w], 2) * si['repeat']), si['sheet'] | int(si['contrast'] * 100) << 8, np.array(si['tint']))
+    axle.__exit__()
     for x, y in ((.72, -.62), (.6, -.74), (.8, -.45)): sack(cx + x, cy + y)
     barrel(cx - .66, cy - .62); crate(cx + .75, cy + .1); skirt(cx - .5, cy - .5, cx + .5, cy + .5, 20)
     TALL = keep
@@ -681,6 +698,9 @@ def m_forno():
         a = math.pi * i / 6; box(x - math.cos(a) * .15, y - .36, .34 + math.sin(a) * .16, .075, .09, .07, rs.stone(random.choice((0, 2, 4))), (0, a - math.pi / 2, 0), jit=.006)
     chimney(x + .05, y + .3, .3, 1.35, .17); logs(cx - .5, cy - .5, 4, .4); box(cx - .02, cy - .62, 0, .34, .2, .2, rs.wood(1))
     for i in range(5): rs.prim('ico_sphere', rs.mat('bread', (150, 104, 56), noise=.3), (cx - .14 + i * .06, cy - .62 + rnd(-.04, .04), .22), (.036, .03, .024), smooth=False, subdivisions=1, radius=1)
+    with moving('sale', (x, y, .37), (0, 1, 0), .3, rate=.9, pause=.3):      # la pala che inforna
+        rod((x, y - .56, .37), (x, y - 1.0, .33), .012, rs.wood(1)); box(x, y - .5, .36, .13, .17, .014, rs.wood(2), jit=.003)
+        for q in (-.03, .035): rod((x + q, y - .5, .374), (x + q, y - .5, .4), .036, rs.mat('bread', (150, 104, 56), noise=.3), .024, 8)
     sack(cx - .72, cy - .5); sack(cx - .62, cy - .6); TALL = keep
 
 def sack(x, y, z=0, s=1):

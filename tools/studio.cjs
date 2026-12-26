@@ -6,15 +6,17 @@
  */
 const fs = require('fs'), path = require('path'), { chromium } = require('playwright')
 const [what, list, slice = '0/1'] = process.argv.slice(2), [part, parts] = slice.split('/').map(Number)
+const DOOR = +(process.env.PORTA || 5199)
 const dir = what === 'disegni' ? process.env.SPRITE_DIR : process.env.RENDER_DIR, only = process.env.SOLO?.split(',')
 const index = JSON.parse(fs.readFileSync(path.join(__dirname, '../public/3d/indice.json')))
 const models = new Set(index.models), men = new Set(index.men)
-const ATTACK = [0, 3, 7, 4, 1, 5, 6, 2], MOUNTED = ['cavaliere', 'incursore', 'arcierecavallo'], MACHINE = ['ariete', 'balista', 'catapulta', 'mangano', 'trabucco', 'torreassedio', 'carovana', 'pavese', 'balistatorre']
+const ATTACK = [0, 3, 7, 4, 1, 5, 6, 2], MOUNTED = ['cavaliere', 'incursore', 'arcierecavallo', 'sipahi', 'keshik', 'nomade'], MACHINE = ['ariete', 'balista', 'catapulta', 'mangano', 'trabucco', 'torreassedio', 'carovana', 'pavese', 'balistatorre']
 
 /** Dal nome del disegno alla posa del modello, come in scene.ts. */
 function shot(name, res) {
   // le piante rese da Blender con tutte le loro foglie restano migliori
   if (/^(pino|quercia|palma|roccia|cesp|canna)/.test(name)) return null
+  if (/@/.test(name)) { const [m, t] = name.split('@'); return { ...shot(m, res), name, time: +t } }      // taverna@1.5: gli organi mobili dopo un secondo e mezzo
   if (!name.includes('_')) return models.has(name) && { name, model: name, res: res * 2, seed: name.startsWith('casa') ? 3 + (+name[4] || 0) * 4 : 0,
     wide: /^(muro|porta|palizzata|scala|rampa|pino|quercia|palma|roccia|cesp|canna|braciere|stendardo|trappola|pali|ponte|macerie|gogna|giardino)/.test(name) ? 120 : name.startsWith('rocca') || name === 'campo' ? 260 : 190,
     high: /^(rocca|torre|mulino|cappella)/.test(name) ? 210 : 165, deep: name.startsWith('rocca') || name === 'campo' ? 190 : 130 }
@@ -45,8 +47,8 @@ function portraits() {
   const todo = all.filter((s, i) => only ? only.includes(s.name) : i % parts === part && !fs.existsSync(path.join(dir, s.name + '.png')))
   const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }), page = await b.newPage()
   page.on('console', m => { if (/TAGLIATO|rror/.test(m.text())) console.log(m.text()) }); page.on('pageerror', e => console.log('ERRORE', e.message))
-  const vite = await (await import('vite')).createServer({ root: path.join(__dirname, '..'), logLevel: 'error', cacheDir: 'node_modules/.studio' + part, server: { port: 5199 + part, hmr: false, watch: null } }); await vite.listen()
-  await page.goto(`http://localhost:${5199 + part}/tools/studio.html`); await page.waitForFunction(() => window.ritrai)
+  const vite = await (await import('vite')).createServer({ root: path.join(__dirname, '..'), logLevel: 'error', cacheDir: 'node_modules/.studio' + part, server: { port: DOOR + part, hmr: false, watch: null } }); await vite.listen()
+  await page.goto(`http://localhost:${DOOR + part}/tools/studio.html`); await page.waitForFunction(() => window.ritrai)
   let t = Date.now(), n = 0
   for (const s of todo) {
     const r = await page.evaluate(o => window.ritrai(o), s)

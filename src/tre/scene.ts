@@ -113,6 +113,21 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   // --- modelli, caricati quando servono ---
   const models = new Map<string, Model | null>(), men = new Map<string, Figure | null>()
   const known = new Set(list.models), actors = new Set(list.men)
+  /** Organi mobili: per ogni modello perno e tipo, asse e quantità, ritmo, come li vuole il programma. */
+  const gears = new Map(Object.entries(list.moves ?? {}).map(([name, rows]) => {
+    const pivot = new Float32Array(32), hinge = new Float32Array(32), pace = new Float32Array(32)
+    rows.forEach(([kind, x, y, z, a, b, c, amount, rate, phase, pause], i) => { pivot.set([x, y, z, kind], i * 4); hinge.set([a, b, c, amount], i * 4); pace.set([rate, phase, pause, 0], i * 4) })
+    return [name, { n: rows.length, pivot, hinge, pace, /** Segue un'apertura, non il tempo. */ door: rows.some(r => r[0] > 3) }] as const
+  }))
+  /** A che punto è il lavoro di ogni edificio: parte e si ferma con dolcezza. */
+  const toil = new Map<number, { at: number; go: number }>()
+  function working(b: Building, on: boolean, dt: number, door: boolean) {
+    let w = toil.get(b.id)
+    if (!w) toil.set(b.id, w = door ? { at: +on, go: 0 } : { at: hash(b.id, 5) * 40, go: +on })
+    if (door) w.at = on ? Math.min(1, w.at + dt * 1.3) : Math.max(0, w.at - dt * .9)
+    else { w.go += ((on ? 1 : 0) - w.go) * Math.min(1, dt * .9); w.at += dt * w.go }
+    return door ? w.at * w.at * (3 - 2 * w.at) : w.at
+  }
   let pending = 0
   const fetchOnce = <T>(map: Map<string, T | null>, name: string, load: () => Promise<T>) => {
     if (map.has(name)) return map.get(name)!
@@ -148,10 +163,16 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     }
   })()
 
+  /** Il modello di chi è in campo: i signori venuti da lontano hanno il loro. */
+  function dress(g: Game, kind: string, owner: number) {
+    if (kind !== 'signore') return look(kind)
+    const lord = g.s.bots?.find(b => b.p === owner)?.lord
+    return lord && actors.has(lord) ? lord : kind
+  }
   /** Chiede in anticipo ciò che la partita ha in campo; poi, a rete libera e uno per volta, chi vi si può reclutare. */
   function prepare(g: Game, me: number, more: boolean) {
     for (const b of g.s.buildings) if (!['fossato', 'pece', 'ponte', 'muro', 'palizzata', 'scala'].includes(b.kind)) usable(buildingName(b, [false, false, false, false]))
-    for (const u of g.s.units) man(look(u.kind))
+    for (const u of g.s.units) man(dress(g, u.kind, u.owner))
     for (const k of actors) if (k.startsWith('popolo')) man(k)
     if (!more || pending || (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return
     const own = new Set(g.s.buildings.filter(b => b.owner === me && b.active).map(b => b.kind))
@@ -371,9 +392,13 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const v = Math.min(1, (gone - .1) / (UNITS.balista.cooldown - .3)) * (n - 1), i = Math.min(n - 2, Math.floor(v))
     return [first + i, first + i + 1, v - i]
   }
+  /** Sotto questo passo anche chi sa correre cammina. */
+  const RUN = 1.55
   function posture(g: Game, u: Unit, dt: number): [number, number, number] {
     const p = stage().tracks.get(u.id), d = UNITS[u.kind], walking = !!p && p.walk > 0, swing = d.cooldown - u.cd
     let a = 0, b = 0, f = 0, mode = 'fermo'
+    // chi va a piedi ha in coda otto momenti della corsa e due pose d'attesa
+    const total = men.get(dress(g, u.kind, u.owner))?.poses ?? 0, fresh = !d.machine && !d.mounted && total >= 46, all = fresh ? total - 10 : total
     const between = (v: number) => { let i = 0; while (i < STRIKE.length - 2 && STRIKE[i + 1] <= v) i++; return [i, i + 1, Math.max(0, Math.min(1, (v - STRIKE[i]) / (STRIKE[i + 1] - STRIKE[i])))] }
     if (d.machine) {
       const slow = d.cooldown * .6
@@ -383,10 +408,11 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         a = 17 + Math.floor(Math.min(3.99, v)); b = a + 1; f = v - Math.floor(Math.min(3.99, v)); mode = 'colpo'
       } else if (walking) { const v = p!.walk / 6 % 1 * 16; a = 1 + Math.floor(v); b = 1 + (Math.floor(v) + 1) % 16; f = v % 1; mode = 'passo' }
     } else if (u.cd > 0 && swing < .44) { const [i, j, k] = between(Math.max(0, 1 - Math.max(0, swing - .06) / .38)); a = 17 + i; b = 17 + j; f = k; mode = 'colpo' }
+    else if (walking && fresh && d.runs && Math.min(d.speed, u.march ?? 9) > RUN) { const v = p!.walk / 11 % 1 * 8; a = all + Math.floor(v); b = all + (Math.floor(v) + 1) % 8; f = v % 1; mode = 'corsa' }
     else if (walking) { const v = p!.walk * 2.4 % 16; a = 1 + Math.floor(v); b = 1 + (Math.floor(v) + 1) % 16; f = v % 1; mode = 'passo' }
     else if (u.cd > 0 && u.cd < .42 && engaged(g, u)) { const [i, j, k] = between(1 - u.cd / .42); a = 17 + i; b = 17 + j; f = k; mode = 'carica' }
     // le pose in più stanno in coda: parata, barcollamento, poi i quattro momenti del colpo di traverso
-    const all = men.get(look(u.kind))?.poses ?? 0, extra = d.mounted ? 28 : 34
+    const extra = d.mounted ? 28 : 34
     if (!d.machine && all > extra + 1) {
       if (p?.second && all > extra + 5 && (mode === 'colpo' || mode === 'carica')) {
         const v = STRIKE[a - 17] + (STRIKE[b - 17] - STRIKE[a - 17]) * f, i = v < .45 ? 0 : v < .7 ? 1 : 2
@@ -395,10 +421,15 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       // chi sta colpendo o camminando non s'interrompe: lo si vede solo spinto via
       // un cenno a chi comanda: l'arma si alza per un ordine, appena per dire «eccomi»
       if (mode === 'fermo' && orders.hail.ids.has(u.id)) { const k = (wall() - orders.hail.at - u.id % 7 * .03) / NOD; if (k > 0 && k < 1) { mode = 'cenno'; a = 0; b = extra; f = Math.sin(k * Math.PI) * (orders.hail.bold ? .9 : .45) } }
-      if (p?.hurt && p.react && mode !== 'colpo' && mode !== 'passo') { mode = p.react; a = b = extra + (mode === 'parata' ? 0 : 1); f = 0 }
+      // da fermi ci si guarda attorno e si cambia gamba, ognuno a tempo suo
+      if (mode === 'fermo' && fresh) {
+        const cycle = 9 + u.id % 7, turn = (wall() + u.id * 3.7) / cycle, k = turn % 1 * cycle
+        if (k < 4) { mode = 'attesa'; a = 0; b = all + 8 + (Math.floor(turn) + u.id) % 2; f = Math.min(1, k / .7, (4 - k) / .9); f = f * f * (3 - 2 * f) }
+      }
+      if (p?.hurt && p.react && mode !== 'colpo' && mode !== 'passo' && mode !== 'corsa') { mode = p.react; a = b = extra + (mode === 'parata' ? 0 : 1); f = 0 }
     }
     const s = poses.get(u.id) ?? { a, b, f, mode, was: a, mix: 1 }
-    if (s.mode !== mode && !(s.mode === 'carica' && mode === 'colpo')) { s.was = s.mix < 1 ? s.was : s.f > .5 ? s.b : s.a; s.mix = 0 }
+    if (s.mode !== mode && !(s.mode === 'carica' && mode === 'colpo') && !(s.mode + mode).match(/^(fermoattesa|attesafermo)$/)) { s.was = s.mix < 1 ? s.was : s.f > .5 ? s.b : s.a; s.mix = 0 }
     s.mode = mode; s.a = a; s.b = b; s.f = f; s.mix = Math.min(1, s.mix + dt / (mode === 'parata' || mode === 'urto' ? .07 : .14))
     poses.set(u.id, s)
     return s.mix < 1 ? [s.was, f > .5 ? b : a, s.mix] : [a, b, f]
@@ -532,7 +563,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         case 'fossato': case 'ponte': {
           const ice = (b.thaw ?? 0) > g.s.time ? 0 : frost
           put(waters, b.x, b.y, y0(b.x, b.y) - .2, 1, ice, 0, 0, 0)
-          if (b.kind === 'ponte') { const m = canal(g, b); add(`ponte${m & 5 ? 5 : 10}${b.raised ? 'su' : ''}`, b.x, b.y) }
+          if (b.kind === 'ponte') { const m = canal(g, b); const deck = `ponte${m & 5 ? 5 : 10}`; if (gears.has(deck)) add(deck, b.x, b.y, { turn: working(b, !!b.raised, dt, true) }); else add(deck + (b.raised ? 'su' : ''), b.x, b.y) }
           else if (b.hp < BUILDINGS.fossato.hp / 2) mark(2, b.x, b.y, .45, .45, '#4a3d2c', .8)
           continue
         }
@@ -552,7 +583,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const hurt = b.hp < top * .55
       name = variant(b, name, hurt, n => known.has(n))
       if (hurt && known.has(name + 'Rotto')) name += 'Rotto'
-      else if (b.kind === 'porta' && ((b.ajar ?? 0) > g.s.time || g.s.units.some(u => Math.abs(u.x - b.x) < 1.7 && Math.abs(u.y - b.y) < 1.7 && !g.foes(u.owner, b.owner) && !g.wallAt(u.tile, u.owner)))) name += 'A'
+      const through = b.kind === 'porta' && ((b.ajar ?? 0) > g.s.time || g.s.units.some(u => Math.abs(u.x - b.x) < 1.7 && Math.abs(u.y - b.y) < 1.7 && !g.foes(u.owner, b.owner) && !g.wallAt(u.tile, u.owner)))
+      if (through && !gears.has(name) && !name.endsWith('Rotto')) name += 'A'
       name = usable(name)
       if (shaded(b.x, b.y)) {
         // cosa getta ombra: se cambia, la lastra si rifà al fotogramma dopo
@@ -561,16 +593,20 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         if (redo && model(name)) put(into(cast, name), b.x, y0(b.x, b.y), b.y, 0, 1, 0, 0, 1)
       }
       if (!seen) continue
-      add(name, b.x, b.y, { sway: b.hp < top * .85 ? -Math.min(1, 1 - b.hp / top) : 0 })
+      const gear = gears.get(name)
+      add(name, b.x, b.y, { turn: gear ? working(b, gear.door ? through : b.active && !b.fire, dt, gear.door) : 0, sway: b.hp < top * .85 ? -Math.min(1, 1 - b.hp / top) : 0 })
       if (team && !['muro', 'porta', 'torre', 'scala', 'palizzata'].includes(b.kind) && b.owner !== viewer) mark(0, mx, mz, n / 2, n / 2, team, .28)
       const Y = y0(mx, mz)
       if (b.kind === 'rocca') flag(mx, Y + 3.78, mz, team ?? '#8c3b22', .7)
-      else if (b.kind === 'caserma') flag(mx, Y + 2.3, mz, team ?? '#5d3f66', .55)
+      else if (b.kind === 'caserma') flag(b.x + 1.16, Y + 1.66, b.y - .12, team ?? '#5d3f66', .55)
       else if (b.kind === 'torre') flag(b.x - .2, Y + 2.95, b.y - .2, team ?? '#8c3b22', .8)
       else if (b.kind === 'porta' && team) flag(b.x, Y + (GATE_TOP + 30) / LIFT, b.y, team, .75)
       else if (b.kind === 'stendardo') flag(b.x, Y + 1.7, b.y, colorOf(b.owner))
       else if (b.kind === 'tenda') flag(mx, Y + 1.45, mz, colorOf(b.owner), .4)
       else if (b.kind === 'casa' && effects.ambience) smoke(b.x + .7, Y + 1.5, b.y + .3, t, seed, .7)
+      else if (b.active && !b.fire && effects.ambience && b.kind === 'fabbro') { smoke(b.x - .06, Y + 1.55, b.y + .34, t, seed); fire(b.x - .06, Y + .3, b.y + .6, t, seed, .3) }
+      else if (b.active && !b.fire && effects.ambience && b.kind === 'forno') smoke(b.x + .89, Y + 1.4, b.y + .56, t, seed, .8)
+      else if (b.active && !b.fire && effects.ambience && b.kind === 'taverna') { smoke(b.x - .06, Y + 2.15, b.y, t, seed, .8); fire(b.x + 1.06, Y + .04, b.y + 1.08, t, seed, .3) }
       else if (b.kind === 'braciere') fire(b.x, Y + .55, b.y, t, seed, .55)
       if (dusk > .12 && torchOn(b)) fire(b.x + .3, Y + (b.kind === 'porta' ? 1.2 : 1.35), b.y + .3, t, seed, .3)
       if (b.oil) ball(b.x, Y + GATE_TOP / LIFT + .12, b.y, .13, [.15, .12, .1], 1, 1)
@@ -628,7 +664,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const [a, b, f] = posture(g, u, dt)
       // l'urto lo sposta un poco; chi colpisce ci mette il peso
       const swing = d.cooldown - u.cd, reach = !d.machine && u.cd > 0 && swing < .3 && d.range < 2 ? Math.sin(swing / .3 * Math.PI) * .07 : 0, face = tr?.face ?? 0
-      stand(look(u.kind), p.x + (tr?.push[0] ?? 0) + Math.cos(face) * reach, p.y + (tr?.push[1] ?? 0) + Math.sin(face) * reach, p.lift, face, a, b, f, MAN, tr?.hurt && tr.react === 'urto' ? -Math.sin(Math.min(1, tr.hurt / .38) * Math.PI) * .14 : 0, 1, tr?.hurt && tr.react === 'urto' ? .06 : 0, u.owner, u.id)
+      stand(dress(g, u.kind, u.owner), p.x + (tr?.push[0] ?? 0) + Math.cos(face) * reach, p.y + (tr?.push[1] ?? 0) + Math.sin(face) * reach, p.lift, face, a, b, f, MAN, tr?.hurt && tr.react === 'urto' ? -Math.sin(Math.min(1, tr.hurt / .38) * Math.PI) * .14 : 0, 1, tr?.hurt && tr.react === 'urto' ? .06 : 0, u.owner, u.id)
       if (pick || lens.over === u.id) mark(1, p.x, p.y, pick ? r + .07 + Math.sin(t * 6) * .02 : r, pick ? r + .07 + Math.sin(t * 6) * .02 : r, pick ? '#ffe66d' : colorOf(u.owner), pick ? 1 : .75, pick ? .045 : .03, p.lift)
       if (pick && u.goal !== null) mark(1, u.goal % MAP, (u.goal / MAP) | 0, .16, .16, '#ffe66d', .45, .03)
       if (orders.prey?.id === u.id) { const k = wall() - orders.prey.at; if (k < 1.6) mark(1, p.x, p.y, r + .14 + Math.sin(k * 14) * .06, r + .14 + Math.sin(k * 14) * .06, TINT.attacco, 1.6 - k, .06, p.lift); else orders.prey = null }
@@ -651,7 +687,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     for (const k of state.corpses) if (!unseen(k.x, k.y) && shown(k.x, k.y)) {
       const folk = k.kind.startsWith('popolo'), horse = UNITS[k.kind as keyof typeof UNITS]?.mounted, base = folk ? 17 : 25 + (horse ? 0 : k.way * 3), f = Math.min(1, k.age / .5) ** 1.6 * 3
       const i = Math.min(2, Math.floor(f))
-      stand(look(k.kind), k.x, k.y, 0, k.face, folk ? 0 : i ? base + i - 1 : 0, folk ? base : base + i, folk ? Math.min(1, f / 3) : Math.min(1, f - i), MAN, 0, Math.min(1, (state.rest - k.age) / 3), 0, k.owner ?? -1)
+      stand(dress(g, k.kind, k.owner ?? -1), k.x, k.y, 0, k.face, folk ? 0 : i ? base + i - 1 : 0, folk ? base : base + i, folk ? Math.min(1, f / 3) : Math.min(1, f - i), MAN, 0, Math.min(1, (state.rest - k.age) / 3), 0, k.owner ?? -1)
     }
 
     // --- effetti ---
@@ -742,12 +778,15 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const unit = (i: number, kind: number, tex: WebGLTexture) => { c.activeTexture(c.TEXTURE0 + i); c.bindTexture(kind, tex) }
     unit(0, c.TEXTURE_2D_ARRAY, sheets); unit(2, c.TEXTURE_2D, veil); unit(3, c.TEXTURE_2D, lamps); unit(4, c.TEXTURE_2D, heights); unit(5, c.TEXTURE_2D, kinds); unit(12, c.TEXTURE_2D, cover); unit(14, c.TEXTURE_2D, worn); unit(13, c.TEXTURE_2D, grain)
     const cut = lens.lowered ? .55 : 99, walls = (name: string) => /^(muro|porta|torre|palizzata)/.test(name)
-    const solids = (p: Program, shade: boolean, of = solid) => {
+    const solids = (p: Program, shade: boolean, of = solid, /** Solo gli organi mobili. */ part = false) => {
       const less = far || of === copse
       for (const [name, b] of of) {
         const m = models.get(name)
         if (!m || !b.n) continue
-        c.uniform1f(p.u.scale, m.scale); c.uniform1f(p.u.cut, walls(name) ? cut : 99)
+        const gear = gears.get(name)
+        if (part && !gear) continue
+        c.uniform1f(p.u.scale, m.scale); c.uniform1f(p.u.cut, walls(name) ? cut : 99); c.uniform1i(p.u.moves, gear?.n ?? 0)
+        if (gear) { c.uniform4fv(p.u['pivot[0]'], gear.pivot); c.uniform4fv(p.u['hinge[0]'], gear.hinge); c.uniform4fv(p.u['pace[0]'], gear.pace) }
         if (!shade) c.uniform1f(p.u.wear, /^(pino|quercia|palma|cesp|canna|sass|rocc?ia|masso|cava|erba)/.test(name) ? 0 : name.startsWith('casa') ? 1 : .5)
         from(m.vao, 2, b.at)
         const few = less || (shade && TREE.test(name))      // l'ombra di un albero viene bene anche dalle fette
@@ -761,7 +800,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         if (!m || !b.n) continue
         unit(6, c.TEXTURE_2D, m.data); if (!shade) { unit(7, c.TEXTURE_2D, m.skin); unit(15, c.TEXTURE_2D, m.ridge) }
         c.uniform1f(p.u.scale, m.scale); c.uniform1i(p.u.points, m.points)
-        c.uniform1f(p.u.tall, ENGINES.has(name) ? 0 : MOUNTS.has(name) ? 1.2 : name === 'bruto' ? .77 : .71)
+        c.uniform1f(p.u.tall, ENGINES.has(name) ? 0 : MOUNTS.has(name) ? 1.2 : name === 'bruto' || name === 'berserker' ? .77 : .71)
         c.uniform1f(p.u.robe, name.startsWith('popolo_donna') ? 1 : 0)
         from(m.vao, 3, b.at)
         // tre maglie: intera da vicino, mezza alla distanza solita, minima da lontano e per le ombre
@@ -776,7 +815,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     if (shade.fresh) {
       c.bindFramebuffer(c.FRAMEBUFFER, still); c.clear(c.DEPTH_BUFFER_BIT)
       c.useProgram(p.p); c.uniformMatrix4fv(p.u.sun, false, light); c.uniform1i(p.u.sheets, 0); c.uniform1f(p.u.time, t); c.uniform3fv(p.u.watch, toSun); c.uniform3fv(p.u.eye, toSun); c.uniform2f(p.u.lite, 2, 1e6)
-      solids(p, true, cast)
+      c.uniform1i(p.u.only, 1); solids(p, true, cast)
     }
     // sui telefoni, o in affanno, le ombre di chi si muove si rifanno un fotogramma sì e uno no
     if (shade.fresh || (fine && !lens.spare) || ++turn & 1) {
@@ -786,6 +825,11 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       p = P.figureShadow
       c.useProgram(p.p); c.uniformMatrix4fv(p.u.sun, false, light); c.uniform1i(p.u.poses, 6)
       crowd(p, true)
+      if (gears.size) {
+        p = P.modelShadow
+        c.useProgram(p.p); c.uniformMatrix4fv(p.u.sun, false, light); c.uniform1i(p.u.sheets, 0); c.uniform1f(p.u.time, t); c.uniform3fv(p.u.watch, toSun); c.uniform3fv(p.u.eye, toSun); c.uniform2f(p.u.lite, 2, 1e6)
+        c.uniform1i(p.u.only, 2); solids(p, true, solid, true)
+      }
     }
     c.disable(c.POLYGON_OFFSET_FILL)
 
@@ -841,6 +885,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     // le sagome da posare
     if (ghostAt.length) {
       p = dress(P.model); c.uniform1f(p.u.snow, 0); c.uniform1f(p.u.cut, 99)
+      c.uniform1i(p.u.moves, 0)
       ghostAt.forEach(([m, ok], i) => {
         c.uniform4f(p.u.paint, ok ? .5 : .85, ok ? .8 : .22, ok ? .35 : .1, .3); c.uniform1f(p.u.scale, m.scale)
         from(m.vao, 2, ghostly.at + i * 32); c.drawElementsInstanced(c.TRIANGLES, m.count, m.type, 0, 1)

@@ -9,6 +9,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import render_sprites as rs
 import edifici as ed
+import botteghe
 
 RAYS = 28
 INFO = {}                          # materiale -> tinta, lastra, ripetizioni, contrasto…
@@ -69,6 +70,7 @@ def scanned(m):
 IMAGES = {}
 ed.sheet, ed.info = sheet, lambda m: INFO.get(m.name) or scanned(m)
 ed.apply()
+botteghe.apply()
 
 def gather(limit):
     """Tutti i triangoli del modello: posizione, normale, uv, lastra, tinta."""
@@ -238,21 +240,24 @@ HIGHER = {n: 1.55 for n in ('caserma', 'officina', 'taverna', 'cappella', 'arcai
 def export(name, build, out, limit=0):
     rs.LIVE, rs.STATIC = False, True
     whole = name.removesuffix('Rotto')
-    random.seed(sum(map(ord, whole))); ed.TALL = HIGHER.get(whole, 1.0)
+    random.seed(sum(map(ord, whole))); ed.TALL = 1.0 if 'm_' + whole in botteghe.NEW else HIGHER.get(whole, 1.0)
+    ed.MOVES.clear()
     build()
     parts = gather(limit)
     if name != whole:
+        ed.MOVES.clear(); parts[4][:, 3] = 1
         ed.ruin(rs.RUINED[whole][0], rs.RUINED[whole][1] * (1.5 if whole in HIGHER or whole in ('casa', 'casa1', 'casa2', 'rocca', 'mulino') else 1), parts)
         for o in rs.OBJS: bpy.data.objects.remove(o)
         rs.OBJS.clear()
         parts = gather(limit)
-    P, N, T, L, C = parts
-    sky = ambient(P, N)
+    P, N, T, L, C = parts; part = np.round(C[:, 3] - 1).astype(int)
+    sky = ambient(P, N); sky[part > 0] = np.maximum(sky[part > 0], .35)
     seen = np.repeat(sky.reshape(-1, 3).max(1) > .02, 3)
     down = np.repeat((P.reshape(-1, 3, 3)[:, :, 2].max(1) < .003) & (N.reshape(-1, 3, 3)[:, 0, 2] < -.5), 3)
-    keep = seen & ~down
-    r = write(os.path.join(out, name + '.bin'), *(a[keep] for a in (P, N, T, L, C, sky)))
-    json.dump({'lastre': SHEETS, 'ritagliate': sorted(CUTOUT)}, open(os.path.join(out, name + '.json'), 'w'))
+    keep = seen & ~down | (part > 0)
+    # nel quarto byte della normale: 0 fermo, da 4 in su il numero dell'organo mobile
+    r = write(os.path.join(out, name + '.bin'), *(a[keep] for a in (P, N, T, L, C, sky)), axis=np.where(part[keep] > 0, part[keep] + 3, 0))
+    json.dump({'lastre': SHEETS, 'ritagliate': sorted(CUTOUT), 'moti': list(ed.MOVES)}, open(os.path.join(out, name + '.json'), 'w'))
     for k, (base, alpha) in IMAGES.items():
         save(out, k, base, alpha)
     print('MODELLO', name, *r, f'({len(P) // 3} prima)', flush=True)

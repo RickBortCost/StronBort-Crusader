@@ -26,11 +26,15 @@ const prepare = () => {
 
 async function main() {
   const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' })
+  // con la porta occupata si proverebbe un'altra versione senza accorgersene
+  let gone = false
+  server.on('exit', () => { gone = true })
   const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] })
   let failed = 0
   try {
     for (let i = 0; ; i++) {
-      try { if ((await fetch(URL)).ok) break } catch { /* non ancora pronto */ }
+      if (gone) throw new Error(`La porta ${PORT} è occupata da un altro programma`)
+      try { if (i > 2 && (await fetch(URL)).ok) break } catch { /* non ancora pronto */ }
       if (i > 50) throw new Error('Il server non risponde')
       await new Promise(r => setTimeout(r, 200))
     }

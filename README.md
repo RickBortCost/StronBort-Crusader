@@ -61,6 +61,8 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Popolo:** taverne e cappelle alzano l'animo; giardini (+animo, −lavoro) e gogne (il contrario) sono il fattore paura. La **fossa di pece** è invisibile al nemico e si incendia se hai un arciere a tiro. Nel **deserto** gli orti crescono solo nelle oasi.
 
+**Pannello di costruzione:** le schede seguono lo scopo (Popolo, Cibo, Risorse, Castello, Esercito, Macchine), divise in gruppi. **Consigli** dice cosa costruire adesso, guardando edifici, scorte e grado del castello (da Accampamento a Cittadella): un tocco porta la vista dove si può posare. Sul telefono vista, pausa, velocità, rapporto e menu stanno in un solo pulsante, il braciere.
+
 **Economia:** il pane viene dagli orti o dalla catena fattoria → mulino → forno. Le truppe chiedono armi: arcaio (archi), lanciaio (lance), miniera e fabbro (spade). Il **mercato** compra e vende a lotti e attira **carovane** cariche d'oro, da difendere lungo la strada. Le **stagioni** cambiano i raccolti; in autunno può arrivare una carestia.
 
 **Campagna:** 21 missioni in sequenza, di raccolta, difesa e conquista, ognuna con un obiettivo secondario che dà il 4% di scorte in più nelle missioni. I progressi restano nel browser, con medaglia e tempo migliore.

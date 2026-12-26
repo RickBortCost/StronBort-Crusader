@@ -22,6 +22,9 @@ import { colorOf } from './render'
 import { fetchSheets, forgetSheets, loaded, sharpen, waiting } from './sprites'
 import { Backdrop, portrait } from './backdrop'
 import { renderJourney } from './journey'
+import { advise, growth, type Advice } from './advice'
+import { createFan, GLYPH } from './fan'
+import { HOUSES } from './houses'
 import { Choice, closeRing, openRing, ringDrop, ringOpen, ringSlide } from './ring'
 import { aim as look3d, descent, drag, eye, project, reset as resetEye, swing, tilt, turn } from './tre/eye'
 import type { Scene } from './tre/scene'
@@ -475,22 +478,38 @@ function setTool(t: typeof tool) {
   beginDraft()
 }
 
-const CATEGORIES = [
-  { id: 'castello', name: 'Castello', tools: ['muro', 'porta', 'torre', 'scala', 'fossato', 'ponte', 'pece', 'casa', 'palizzata', 'pali', 'trappola', 'braciere'] },
-  { id: 'industria', name: 'Industria', tools: ['boscaiolo', 'cava', 'miniera', 'mercato'] },
-  { id: 'cibo', name: 'Cibo', tools: ['orto', 'fattoria', 'mulino', 'forno'] },
-  { id: 'armi', name: 'Armi', tools: ['arcaio', 'lanciaio', 'fabbro'] },
-  { id: 'popolo', name: 'Popolo', tools: ['taverna', 'cappella', 'granaio', 'giardino', 'gogna'] },
-  { id: 'esercito', name: 'Esercito', tools: ['caserma', 'campo', 'prigione', 'stendardo', 'tenda'] },
-  { id: 'macchine', name: 'Macchine', tools: ['officina'] },
-] as const
+/** Le schede, per scopo; dentro ognuna gli edifici stanno a gruppi. */
+const CATEGORIES: { id: string; name: string; groups: [string, BKind[]][] }[] = [
+  { id: 'consigli', name: 'Consigli', groups: [] },
+  { id: 'popolo', name: 'Popolo', groups: [['Case', ['casa']], ['Animo', ['cappella', 'taverna', 'giardino', 'gogna']]] },
+  { id: 'cibo', name: 'Cibo', groups: [['Subito', ['orto']], ['Dal grano al pane', ['fattoria', 'mulino', 'forno']], ['Scorte', ['granaio']]] },
+  { id: 'risorse', name: 'Risorse', groups: [['Materiali', ['boscaiolo', 'cava', 'miniera']], ['Commercio', ['mercato']], ['Armi', ['arcaio', 'lanciaio', 'fabbro']]] },
+  { id: 'castello', name: 'Castello', groups: [['Mura', ['muro', 'porta', 'torre', 'scala', 'palizzata']], ['Fossato', ['fossato', 'ponte']], ['Trappole e fuoco', ['pali', 'trappola', 'pece', 'braciere']]] },
+  { id: 'esercito', name: 'Esercito', groups: [['Edifici', ['caserma', 'campo', 'tenda', 'stendardo', 'prigione']]] },
+  { id: 'macchine', name: 'Macchine', groups: [['Edifici', ['officina']]] },
+]
 
-const TAB_ART = { castello: 'torre', industria: 'boscaiolo', cibo: 'fattoria', armi: 'fabbro', popolo: 'taverna', esercito: 'spadaccino', macchine: 'catapulta' }
+const TAB_ART: Record<string, string> = { consigli: 'signore', risorse: 'boscaiolo', cibo: 'fattoria', popolo: 'casa', castello: 'torre', esercito: 'spadaccino', macchine: 'catapulta' }
 const tabButtons: HTMLButtonElement[] = []
 function openTab(n: number) {
   tabButtons.forEach((b, i) => b.classList.toggle('on', i === n))
   CATEGORIES.forEach((cat, i) => $('cat-' + cat.id).hidden = i !== n)
   setTool(null)
+}
+/** Un gruppo di pulsanti col suo titoletto; restituisce il nome di dove metterli. */
+function group(row: string, title: string) {
+  const box = document.createElement('div'), id = `${row}-${$(row).childElementCount}`
+  box.className = 'group'
+  box.innerHTML = `<h3>${title}</h3><div id="${id}"></div>`
+  $(row).append(box)
+  return id
+}
+/** Quanti ce ne sono già, sull'angolo del pulsante. */
+const tallies: { u: HTMLElement; kind: string; shown: number }[] = []
+function tally(b: HTMLElement, kind: string) {
+  const u = document.createElement('u')
+  b.append(u)
+  tallies.push({ u, kind, shown: 0 })
 }
 
 CATEGORIES.forEach((cat, i) => {
@@ -498,18 +517,81 @@ CATEGORIES.forEach((cat, i) => {
   const row = document.createElement('div')
   row.id = 'cat-' + cat.id
   row.className = 'row'
+  // con la rotella le schede scorrono di lato
+  row.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) row.scrollLeft += e.deltaY }, { passive: true })
   $('rows').append(row)
-  for (const k of cat.tools) {
-    const b = button(row.id, BUILDINGS[k].name, price(BUILDINGS[k].cost), () => setTool(k), k)
-    toolButtons.set(k, b)
-    priced.push({ b, ok: () => game.canAfford(BUILDINGS[k].cost, me()) })
+  for (const [title, kinds] of cat.groups) {
+    const box = group(row.id, title)
+    for (const k of kinds) {
+      const b = button(box, BUILDINGS[k].name, price(BUILDINGS[k].cost), () => setTool(k), k)
+      b.title = HOUSES[k] ?? ''
+      toolButtons.set(k, b)
+      tally(b, k)
+      priced.push({ b, ok: () => game.canAfford(BUILDINGS[k].cost, me()) })
+    }
   }
 })
+const ranks = { esercito: group('cat-esercito', 'Reclute'), macchine: group('cat-macchine', 'Macchine e genieri') }
 for (const [k, d] of Object.entries(UNITS)) {
   if (!d.from) continue
   if (d.enemy) continue
-  const row = d.from === 'officina' ? 'cat-macchine' : 'cat-esercito'
-  priced.push({ b: button(row, '+ ' + d.name, price(d.cost), () => enlist(k as UKind), k), ok: () => canRecruit(k as UKind) })
+  const b = button(d.from === 'officina' ? ranks.macchine : ranks.esercito, '+ ' + d.name, price(d.cost), () => enlist(k as UKind), k)
+  tally(b, k)
+  priced.push({ b, ok: () => canRecruit(k as UKind) })
+}
+const adviceMark = document.createElement('u')
+tabButtons[0].append(adviceMark)
+let counsel: Advice[] = [], counselShown = '', counselAt = 0
+/** Due volte al secondo: conteggi sui pulsanti, e consigli. */
+function paintCounsel(now: number) {
+  if (now - counselAt < 500) return
+  counselAt = now
+  const have = new Map<string, number>()
+  for (const b of game.owned(me())) have.set(b.kind, (have.get(b.kind) ?? 0) + 1)
+  for (const u of game.soldiers(me())) have.set(u.kind, (have.get(u.kind) ?? 0) + 1)
+  for (const t of tallies) {
+    const n = have.get(t.kind) ?? 0
+    if (n !== t.shown) { t.shown = n; t.u.textContent = n ? String(n) : '' }
+  }
+  // con la caserma in piedi si viene qui per reclutare: le truppe passano davanti
+  $(ranks.esercito).parentElement!.classList.toggle('first', have.has('caserma'))
+  $(ranks.macchine).parentElement!.classList.toggle('first', have.has('officina'))
+  const list = advise(game, me()), hot = list.filter(a => a.urgent).length, mark = hot ? String(hot) : ''
+  if (adviceMark.textContent !== mark) adviceMark.textContent = mark
+  if ($('cat-consigli').hidden) return
+  const at = growth(game, me())
+  const html = `<div class="stage"><b>${at.name}</b><i style="--done:${at.done / at.of * 100}%"></i><small>${at.next ? `${at.done} passi su ${at.of} per diventare ${at.next}` : 'Il castello è compiuto'}</small></div>` +
+    (list.map((a, i) => {
+      const unit = a.kind in UNITS, name = a.instead === 'esercito' ? 'In marcia' : unit ? UNITS[a.kind as UKind].name : BUILDINGS[a.kind as BKind].name
+      const cost = a.instead ? '' : price(unit ? UNITS[a.kind as UKind].cost : BUILDINGS[a.kind as BKind].cost)
+      return `<button data-i="${i}" class="pictured${a.urgent ? ' urgent' : ''}">${art(a.kind)}<span class="label">${name}<em>${a.why}</em><small>${a.lacks.length ? `<span class="lack">mancano ${price(Object.fromEntries(a.lacks))}</span>` : cost}</small></span></button>`
+    }).join('') || '<p>Non manca niente: al castello basta il tempo.</p>')
+  if (html === counselShown) return
+  // sotto al dito niente deve cambiare
+  if (!$('cat-consigli').matches(':active')) { counsel = list; $('cat-consigli').innerHTML = counselShown = html }
+}
+/** Il posto migliore per un edificio, a partire dalla rocca. */
+function goodSpot(kind: BKind) {
+  const keep = game.owned(me()).find(b => b.kind === 'rocca')
+  if (!keep) return null
+  for (const reach of [12, 26, 48]) { const at = nearest(game, me(), kind, keep.x, keep.y, reach); if (at) return at }
+  return null
+}
+$('cat-consigli').onclick = e => {
+  const a = counsel[Number((e.target as HTMLElement).closest<HTMLElement>('[data-i]')?.dataset.i ?? -1)]
+  if (!a) return
+  if (a.instead === 'esercito') return selectArmy()
+  if (a.instead === 'riquadro') {
+    const b = game.owned(me()).filter(b => b.kind === a.kind).sort((x, y) => (x.up ?? 0) - (y.up ?? 0))[0]
+    if (b) { setTool(null); selected.clear(); focus = b.id }
+    return
+  }
+  if (a.kind in UNITS) return enlist(a.kind as UKind)
+  const kind = a.kind as BKind
+  if (tool === kind) return setTool(null)
+  // la vista va dove si può costruire: cava e boscaiolo vogliono roccia e bosco vicini
+  if (!isLine(kind)) { const at = goodSpot(kind); if (at) [cam.x, cam.y] = toWorld(at[0], at[1]) }
+  setTool(kind)
 }
 /** Uno solo esce subito; di più si mettono in coda. */
 function enlist(kind: UKind) {
@@ -522,11 +604,12 @@ function setBatch(n: number) {
   batch = n
   for (const b of batches) { b.querySelector('b')!.textContent = `×${n}`; b.classList.toggle('on', n > 1) }
 }
-for (const row of ['cat-esercito', 'cat-macchine']) {
-  const b = button(row, '<b>×1</b>', 'per tocco', () => setBatch(batch === 1 ? 5 : batch === 5 ? 10 : 1))
+for (const box of Object.values(ranks)) {
+  const b = button(box, '<b>×1</b>', 'per tocco', () => setBatch(batch === 1 ? 5 : batch === 5 ? 10 : 1))
   b.setAttribute('aria-label', 'Quante reclute per tocco')
   b.classList.add('batch')
-  $(row).prepend(b)
+  const all = button(box, 'Tutti', 'seleziona', selectArmy, 'signore')
+  $(box).prepend(b, all)
   batches.push(b)
 }
 let queueShown = ''
@@ -548,15 +631,22 @@ function selectArmy() {
   // il signore resta dov'è: si muove solo se lo si sceglie
   game.soldiers(me()).forEach(u => { if (u.kind !== 'signore') selected.add(u.id) })
 }
-button('cat-esercito', 'Tutti', 'seleziona', selectArmy, 'signore')
-button('cat-macchine', 'Tutti', 'seleziona', selectArmy, 'signore')
 toolButtons.set('demolisci', button('tabs', 'Demolisci', '', () => setTool('demolisci'), 'demolisci'))
+toolButtons.get('demolisci')!.classList.add('tear')
 openTab(0)
 // il resto dell'interfaccia sta sopra il pannello, quanto è alto
 document.querySelectorAll<HTMLElement>('.panel, #stats').forEach((el, i) => rootFrame(el, i + 1))
-new ResizeObserver(() => document.documentElement.style.setProperty('--hud', `${$('hud').offsetHeight}px`)).observe($('hud'))
-new ResizeObserver(() => document.documentElement.style.setProperty('--stats', `${$('top').offsetHeight}px`)).observe($('top'))
-new ResizeObserver(() => document.documentElement.style.setProperty('--guide', `${$('tutorial').offsetHeight && $('tutorial').offsetHeight + 12}px`)).observe($('tutorial'))
+// lo spazio libero tra i pannelli: le aree sicure del telefono sono già comprese
+const spaces: Record<string, number> = {}
+function space(name: string, px: number) { if (spaces[name] !== px) { spaces[name] = px; document.documentElement.style.setProperty(name, `${px}px`) } }
+function measure() {
+  if ($('top').offsetHeight) space('--stats', Math.round($('top').getBoundingClientRect().bottom))
+  if ($('hud').offsetHeight) space('--hud', Math.round(innerHeight - $('hud').getBoundingClientRect().top))
+  space('--guide', $('tutorial').offsetHeight && $('tutorial').offsetHeight + 12)
+  space('--say', $('lord').offsetHeight && $('lord').offsetHeight + 4)
+}
+const watcher = new ResizeObserver(measure)
+for (const id of ['hud', 'top', 'tutorial', 'lord']) watcher.observe($(id))
 
 // --- riquadro dell'edificio ---
 const focused = () => game.s.buildings.find(b => b.id === focus) ?? null
@@ -1138,13 +1228,18 @@ function renderMenu() {
     paragraph('Telefono: tocca un soldato, poi la destinazione; trascina e pizzica per la vista, gira due dita per ruotarla. Per costruire scegli l’edificio, spostalo col dito e conferma. Mura, fossati e pece si tracciano trascinando: i due capi si correggono, e con due dita si sposta la vista.')
     menuButton('Indietro', () => show(back))
   } else if (screen === 'opzioni') {
-    if (!net) menuButton('Velocità', () => { setSpeed(speed === 1 ? 2 : speed === 2 ? .5 : 1); renderMenu() }, `×${speed}`)
-    menuButton('Minimappa', () => { showMap = !showMap; $('minimap').hidden = !showMap; renderMenu() }, showMap ? 'visibile' : 'nascosta')
+    const half = (from: number) => [...card.children].slice(from).forEach(b => b.classList.add('half'))
+    card.classList.add('two')
+    heading('Suono')
+    let from = card.childElementCount
     const toggle = (name: string, key: 'music' | 'sfx' | 'voices') =>
       choice(name, settings[key] ? 'sì' : 'no', () => { settings[key] = !settings[key]; saveSettings() })
     toggle('Musica', 'music')
     toggle('Effetti sonori', 'sfx')
     toggle('Voci dei signori', 'voices')
+    half(from)
+    heading('Grafica')
+    from = card.childElementCount
     choice('Vista', settings.view === '3d' ? '3D: si gira e s’inclina' : 'fissa', () => { settings.view = settings.view === '3d' ? '2d' : '3d'; saveSettings(); if (settings.view === '2d') { release(sharpen()); void fetchSheets() } })
     choice('Fotogrammi', CAP_NAMES[settings.fps] ?? CAP_NAMES.auto, () => { settings.fps = CAPS[(CAPS.indexOf(settings.fps) + 1) % CAPS.length]; saveSettings() })
     choice('Contatore di fotogrammi', settings.meter ? 'visibile' : 'nascosto', () => { settings.meter = !settings.meter; saveSettings() })
@@ -1153,6 +1248,12 @@ function renderMenu() {
       saveSettings(); save()
       location.reload()
     }, settings.quality === 'alta' ? 'alta (tocca per la bassa)' : 'bassa (tocca per l’alta)')
+    half(from)
+    heading('Partita')
+    from = card.childElementCount
+    if (!net) menuButton('Velocità', () => { setSpeed(speed === 1 ? 2 : speed === 2 ? .5 : 1); renderMenu() }, `×${speed}`)
+    menuButton('Minimappa', () => { showMap = !showMap; $('minimap').hidden = !showMap; renderMenu() }, showMap ? 'visibile' : 'nascosta')
+    half(from)
     if (back === 'titolo') menuButton('Altro dispositivo', () => show('dispositivi'), 'porta i progressi dal computer al telefono, o viceversa')
     menuButton('Indietro', () => show(back))
   } else if (screen !== 'rapporto') {
@@ -1297,7 +1398,7 @@ function renderEditor() {
   add(files, 'Esci', closeEditor)
 }
 
-button('menu', 'Rapporto', '', () => show('rapporto'))
+const menuButtons = { rapporto: button('menu', 'Rapporto', '', () => show('rapporto')), menu: null as unknown as HTMLButtonElement }
 button('menu', 'Pausa', '', () => {
   setPaused(!paused)
   if (net?.role === 'client') net.link.send({ t: 'pause', v: paused })
@@ -1310,7 +1411,7 @@ function setSpeed(v: number) {
 const pace = button('menu', '1×', '', () => setSpeed(speed === 2 ? 1 : 2))
 pace.id = 'speed'
 pace.setAttribute('aria-label', 'Velocità')
-button('menu', 'Menu', '', () => show('pausa'))
+menuButtons.menu = button('menu', 'Menu', '', () => show('pausa'))
 $('again').onclick = () => {
   if (net?.role === 'host') {
     game = new Game(undefined, game.s.difficulty, game.s.mode, { lords: game.s.bots?.map(b => b.lord), humans: game.s.humans, desert: game.s.desert, size: game.s.size, rules: game.s.rules, aim: game.s.aim })
@@ -1552,7 +1653,7 @@ function placeBar() {
   }
   $('placebend').hidden = draft?.mode !== 'linea' || draft.from[0] === draft.to[0] || draft.from[1] === draft.to[1]
   $('placeyes').classList.toggle('poor', !n)
-  if (text + yes !== placeShown) { placeShown = text + yes; $('placetext').innerHTML = text; $('placeyes').textContent = yes }
+  if (text + yes !== placeShown) { placeShown = text + yes; $('placetext').innerHTML = text; $('placeabout').textContent = tool && tool !== 'demolisci' ? HOUSES[tool] ?? '' : ''; $('placeyes').textContent = yes }
   return p?.ghosts ?? []
 }
 $('placeyes').onclick = confirmDraft
@@ -1683,6 +1784,7 @@ function hold(e: PointerEvent) {
 
 canvas.onpointerdown = e => {
   closeRing()
+  fan?.toggle(false)
   canvas.setPointerCapture(e.pointerId)
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, button: e.button, mouse: e.pointerType === 'mouse' })
   if (pointers.size === 1) { dragged = false; gesture++ }
@@ -1818,13 +1920,41 @@ $('right').onclick = () => turn(1)
 $('needle').onclick = resetEye
 $('steep').onclick = () => tilt(eye.toPitch > 1.5 ? -4 : 1)
 $('lower').onclick = lowerWalls
-onresize = resize
+onresize = () => { resize(); measure() }
 resize()
 function setBoxMode(on: boolean) {
   boxMode = on
   $('boxmode').classList.toggle('on', on)
 }
 $('boxmode').onclick = () => setBoxMode(!boxMode)
+/** Al tocco i comandi sparsi stanno in un pulsante solo. */
+const fan = coarse ? createFan($('fan'), [
+  { button: $('lower') as HTMLButtonElement, label: 'Mura basse', near: true },
+  { button: $('left') as HTMLButtonElement, label: 'A sinistra', near: true },
+  { button: $('needle') as HTMLButtonElement, label: 'Nord', near: true },
+  { button: $('right') as HTMLButtonElement, label: 'A destra', near: true },
+  { button: $('steep') as HTMLButtonElement, label: 'Inclina', near: true },
+  { button: menuButtons.menu, label: 'Menu', near: false, once: true, glyph: GLYPH.menu },
+  { button: menuButtons.rapporto, label: 'Rapporto', near: false, once: true, glyph: GLYPH.rapporto },
+  { button: $('speed') as HTMLButtonElement, label: 'Velocità', near: false },
+  { button: $('pause') as HTMLButtonElement, label: 'Pausa', near: false, once: true, glyph: GLYPH.pausa },
+  { button: $('boxmode') as HTMLButtonElement, label: 'Riquadro', near: false, once: true, glyph: GLYPH.riquadro },
+]) : null
+if (fan) $('boxmode').hidden = false
+let fanAt = 0
+function paintFan(now: number) {
+  if (!fan) return
+  const away = !!screen || !!editor || !!game.s.over
+  $('fan').hidden = away
+  if (away) return fan.toggle(false)
+  for (const id of ['lower', 'left', 'needle', 'right', 'steep']) $(id).hidden = !eye.on
+  if (now - fanAt < 200) return
+  fanAt = now
+  const below = !$('placing').hidden ? $('placing') : $('hud').offsetHeight ? $('hud') : null
+  const undo = $('undo').hidden ? 0 : 50
+  fan.lay(spaces['--stats'] ?? 64, Math.round((below?.getBoundingClientRect().top ?? innerHeight) - (innerHeight < 500 ? undo : 0)))
+  fan.mark(paused ? 'II' : boxMode ? '▭' : speed !== 1 ? `${speed === .5 ? '½' : speed}×` : '')
+}
 $('council').onclick = e => {
   const cmd = (e.target as HTMLElement).closest<HTMLElement>('[data-cmd]')?.dataset.cmd
   if (cmd) act(JSON.parse(cmd) as Command)
@@ -1947,7 +2077,7 @@ function hud() {
   if (s.say && s.say.n !== heard) {
     heard = s.say.n
     $('lord').textContent = s.say.text
-    if (s.say.lord) speak(s.say.text.replace(/^[^«]*«|»$/g, ''), { fango: .7, ferro: 1.3, corvo: .9, visir: 1.1 }[s.say.lord])
+    if (s.say.lord) speak(s.say.text.replace(/^[^«]*«|»$/g, ''), s.say.lord)
     if (s.say.lord && s.say.text.includes(LORDS[s.say.lord].says.attack)) play('horn')
     $('lord').hidden = false
     clearTimeout(lordTimer)
@@ -2057,7 +2187,7 @@ function frame(now: number) {
   unveil(now); count(now)
   if (eye.on) { adapt(now, dt); look3d(cam, innerWidth, innerHeight, dt) }
   $('tre').hidden = $('note').hidden = !eye.on
-  $('compass').hidden = !eye.on || !!screen
+  $('compass').hidden = coarse || !eye.on || !!screen
   $('needle').style.transform = `rotate(${eye.yaw - Math.PI / 4}rad)`
   let ghosts = placeBar()
   if (tool && tool !== 'demolisci' && hover && !touching) {
@@ -2104,7 +2234,8 @@ function frame(now: number) {
     if ($('undo').textContent !== text) $('undo').textContent = text
   }
   $('army').classList.toggle('away', !!screen || !!editor)
-  $('boxmode').hidden = !coarse || !!screen || !!editor
+  paintFan(now)
+  if (!screen && !editor) paintCounsel(now)
   for (const { b, ok } of priced) b.classList.toggle('poor', !ok())
   updatePopup($('popup'), popupHost, !!screen || !!game.s.over)
   requestAnimationFrame(frame)

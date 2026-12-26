@@ -17,19 +17,19 @@ const LOOK: Step = { text: 'Guardatevi intorno: trascinate con il destro (sul te
 
 const FIRST: Step[] = [
   LOOK,
-  { text: 'Industria → Boscaiolo: costruitelo vicino al bosco. Dà legno.', tab: 'industria', tool: 'boscaiolo', done: has('boscaiolo') },
+  { text: 'Risorse → Boscaiolo: costruitelo vicino al bosco. Dà legno.', tab: 'risorse', tool: 'boscaiolo', done: has('boscaiolo') },
   { text: 'Cibo → Orto: senza pane la gente se ne va.', tab: 'cibo', tool: 'orto', done: has('orto', 2) },
-  { text: 'Castello → Casa: ogni casa ospita sei abitanti.', tab: 'castello', tool: 'casa', done: has('casa') },
+  { text: 'Popolo → Casa: ogni casa ospita sei abitanti.', tab: 'popolo', tool: 'casa', done: has('casa') },
   { text: 'Toccate la rocca (la casa grande con la bandiera) per regolare le tasse: più tasse, meno animo.', done: g => g.s.players[0].tax !== 1 },
   { text: 'Ancora case e orti, finché i traguardi in alto sono pieni.', done: g => g.s.players[0].pop >= 20 && g.s.players[0].res.pane >= 120 },
 ]
 
 const FULL: Step[] = [
   LOOK,
-  { text: 'Legno: Industria → Boscaiolo, accanto al bosco.', tab: 'industria', tool: 'boscaiolo', done: has('boscaiolo') },
-  { text: 'Pietra: Industria → Cava, accanto alla roccia. Servirà per le mura.', tab: 'industria', tool: 'cava', done: has('cava') },
+  { text: 'Legno: Risorse → Boscaiolo, accanto al bosco.', tab: 'risorse', tool: 'boscaiolo', done: has('boscaiolo') },
+  { text: 'Pietra: Risorse → Cava, accanto alla roccia. Servirà per le mura.', tab: 'risorse', tool: 'cava', done: has('cava') },
   { text: 'Pane: Cibo → Orto, due. Senza pane la gente se ne va.', tab: 'cibo', tool: 'orto', done: has('orto', 2) },
-  { text: 'Braccia: Castello → Casa, due. Operai e soldati vengono dagli abitanti.', tab: 'castello', tool: 'casa', done: has('casa', 2) },
+  { text: 'Braccia: Popolo → Casa, due. Operai e soldati vengono dagli abitanti.', tab: 'popolo', tool: 'casa', done: has('casa', 2) },
   { text: 'Tasse: toccate la rocca e cambiatele. Con animo sotto 50 non arriva più nessuno.', done: g => g.s.players[0].tax !== 1 },
   { text: 'Esercito → Caserma: da lì escono i soldati.', tab: 'esercito', tool: 'caserma', done: has('caserma') },
   { text: 'Reclutate quattro soldati: aprite la caserma o usate la scheda Esercito. Si schierano al campo di Marte.', tab: 'esercito', done: g => troops(g).length >= 4 },
@@ -40,7 +40,7 @@ const FULL: Step[] = [
   { text: 'Castello → Scala: posatela accanto al muro, dal lato interno. Sulle mura si sale solo da lì.', tab: 'castello', tool: 'scala', done: g => mine(g, 'scala').length >= 1 },
   { text: 'Mandate un soldato sul muro: seleziona e clic destro sul muro. Lassù si tira più lontano e si è riparati.', done: g => troops(g).some(u => g.occ.get(u.tile)?.kind === 'muro') },
   { text: 'Macchine → Officina, poi una Catapulta: apre brecce nelle mura.', tab: 'macchine', tool: 'officina', done: g => g.soldiers(0).some(u => u.kind === 'catapulta') },
-  { text: 'Radunate dieci soldati. Le armi si forgiano da arcaio, lanciaio e fabbro (scheda Armi), o si comprano al mercato.', tab: 'armi', done: g => troops(g).length >= 10 },
+  { text: 'Radunate dieci soldati. Le armi si forgiano da arcaio, lanciaio e fabbro (scheda Risorse), o si comprano al mercato.', tab: 'risorse', done: g => troops(g).length >= 10 },
   { text: 'All’attacco: selezionate tutti e ordinate di attaccare la rocca nemica, a destra sulla minimappa. Le macchine nemiche danneggiate, raggiunte in mischia, passano a voi.',
     done: g => !!g.s.over },
 ]

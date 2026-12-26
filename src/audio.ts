@@ -1,5 +1,7 @@
 /** Musica, effetti e voci. Le registrazioni (public/suoni) si scaricano al primo tocco; finché mancano suona la versione sintetizzata. */
+import type { LordId } from './data'
 import { settings } from './settings'
+import lines from './voci.json'
 
 let ac: AudioContext | null = null
 let musicOut: GainNode, sfxOut: GainNode, noiseBuffer: AudioBuffer
@@ -127,7 +129,7 @@ function band() {
     }
     if (!p) continue
     if (k === wanted && p.paused && !p.ended) void p.play().catch(() => {})
-    p.volume = Math.max(0, Math.min(k === 'guerra' ? .3 : .24, p.volume + (k === wanted ? .012 : -.012)))
+    p.volume = Math.max(0, Math.min(k === 'guerra' ? .3 : .24, p.volume + (k !== wanted ? -.012 : p.volume > (k === 'guerra' ? .3 : .24) * hush ? -.02 : .012)))
     if (k !== wanted && p.volume <= 0 && !p.paused) p.pause()
   }
 }
@@ -162,14 +164,57 @@ function schedule() {
   }
 }
 
-/** La battuta di un signore, con la voce di sistema italiana (se c'è). */
-export function speak(text: string, pitch: number) {
-  if (!settings.voices || typeof speechSynthesis === 'undefined') return
-  const u = new SpeechSynthesisUtterance(text)
-  u.lang = 'it-IT'
-  u.voice = speechSynthesis.getVoices().find(v => v.lang.startsWith('it')) ?? null
-  u.pitch = pitch
-  u.rate = .95
-  speechSynthesis.cancel()
-  speechSynthesis.speak(u)
+// --- voci: battute recitate e incise (tools/voci.py); dove mancano, la migliore voce di sistema ---
+let line: AudioBufferSourceNode | null = null, asked = 0
+/** Chi parla abbassa la musica. */
+let hush = 1
+/** Il nome del file di una battuta, o niente se non è stata incisa. Le cifre nel testo non contano. */
+export const lineOf = (text: string, lord: string) => {
+  const n = (lines as Record<string, number>)[text.replace(/\d+/g, '#')]
+  return n === undefined ? null : `./voci/${lord}-${n}.mp3`
+}
+/** Quanto promette una voce di sistema: le naturali e quelle in rete recitano, le compatte no. */
+export function voiceRank(v: Pick<SpeechSynthesisVoice, 'name' | 'voiceURI' | 'localService'>) {
+  const id = `${v.name} ${v.voiceURI}`.toLowerCase()
+  return (/natural|neural|premium/.test(id) ? 6 : 0) + (/enhanced|migliorat|siri|online/.test(id) ? 4 : 0) + (/google/.test(id) ? 3 : 0) + (v.localService ? 0 : 1) - (/compact|espeak|eloquence/.test(id) ? 4 : 0)
+}
+const WOMEN = /alice|elsa|isabella|federica|emma|paola|carla|bianca|lucia|female/i, MEN = /luca|diego|cosimo|giuseppe|marco|rocko|reed|male/i
+function systemVoice(text: string, lord: LordId) {
+  if (typeof speechSynthesis === 'undefined') return
+  const want = lord === 'ferro' ? WOMEN : MEN
+  const voice = speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith('it'))
+    .sort((a, b) => voiceRank(b) + +want.test(b.name) - voiceRank(a) - +want.test(a.name))[0]
+  if (!voice) return
+  const [pitch, rate] = { fango: [.9, 1.02], ferro: [1.02, .95], corvo: [.88, .98], visir: [.95, .86] }[lord]
+  // frase per frase: esclamazioni e domande salgono, le chiuse scendono
+  for (const part of text.match(/[^.!?…:]+[.!?…:]*/g) ?? [text]) {
+    const u = new SpeechSynthesisUtterance(part.trim()), last = part.trim().at(-1)
+    u.lang = 'it-IT'; u.voice = voice
+    u.pitch = pitch + (last === '!' ? .12 : last === '?' ? .1 : -.05)
+    u.rate = rate + (last === '!' ? .06 : last === '…' ? -.1 : 0)
+    speechSynthesis.speak(u)
+  }
+}
+/** La battuta di un signore. */
+export async function speak(text: string, lord: LordId) {
+  if (!settings.voices) return
+  const mine = ++asked, file = lineOf(text, lord)
+  try { line?.stop() } catch { /* già finita */ }
+  line = null; hush = 1
+  if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel()
+  if (!ac) return
+  if (file) try {
+    const answer = await fetch(file)
+    if (!answer.ok) throw new Error(file)
+    const sound = await ac.decodeAudioData(await answer.arrayBuffer())
+    if (mine !== asked) return
+    const src = line = ac.createBufferSource(), g = ac.createGain()
+    src.buffer = sound; g.gain.value = 1.9
+    src.connect(g).connect(sfxOut)
+    src.onended = () => { if (line === src) { line = null; hush = 1 } }
+    hush = .35
+    src.start()
+    return
+  } catch { /* senza rete: voce di sistema */ }
+  if (mine === asked) systemVoice(text, lord)
 }

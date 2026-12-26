@@ -330,6 +330,7 @@
     #army .pair { flex-wrap: wrap; }
     #army .pair button { flex: 1 0 44%; }
     #tutorial {  font-size: 12px; width: min(230px, 62%); }
+    @media (orientation: portrait) { #tutorial { display: flex; align-items: center; gap: 10px; width: calc(100% - 24px); padding: 6px 8px; line-height: 1.3; } #tutorial p { flex: 1; } #tutorial button { flex: none; margin: 0; min-height: 44px; max-width: 84px; } }
     #stats { font-size: 11px; padding: 2px 5px; gap: 1px 8px; }
     #stats .ico { width: 14px; height: 14px; }
     #stats .qty .ico { margin-right: 2px; }
@@ -351,7 +352,7 @@
     .shelf { max-height: none; }
     #menu button { padding: 4px 5px; }
     #lord { font-size: 13px; }
-    #tabs button { font-size: clamp(8.5px, 2.25vw, 10.5px); letter-spacing: -.1px; }
+    #tabs button { font-size: clamp(8px, 2.05vw, 10.5px); letter-spacing: -.2px; }
     #cat-consigli .stage { width: 116px; } .stage b { font-size: 15.5px; } #cat-consigli button { width: 178px; } #cat-consigli button .art { width: 36px; height: 36px; }
     #council { width: min(230px, 62%); font-size: 12px; }
   }

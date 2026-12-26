@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { think } from '../src/bot'
 import { Game } from '../src/game'
 import { RESOURCES, UNITS, SITES, CHOICES } from '../src/data'
 import { hook, nearest, preview, trace } from '../src/placing'
@@ -331,4 +332,21 @@ describe('posare col dito', () => {
     const next = nearest(g, 0, 'casa', at[0], at[1], 6, { x: at[0], y: at[1] })!
     expect(Math.max(Math.abs(next[0] - at[0]), Math.abs(next[1] - at[1]))).toBeGreaterThanOrEqual(2)
   })
+})
+it('signore a borgo finito: chi produce scorte in eccesso diventa braccia, e si riapre se calano', () => {
+  const run = (lord: 'corvo' | 'fango') => {
+    const g = new Game(undefined, 'normale', 'conquista', { lord, seed: 5 }), bot = g.s.bots![0], me = g.s.players[1]
+    bot.attack = 1e9
+    const n = (k: string) => g.owned(1).filter(b => b.kind === k).length
+    const go = (s: number) => { for (let i = 0; i < s; i++) { bot.think = 0; think(g, bot, 0) } }
+    for (let i = 0; i < 90; i++) { Object.assign(me.res, { legno: 2000, pietra: 2000, oro: 400 }); go(1) }
+    return { g, me, n, go }
+  }
+  const { me, n, go } = run('corvo')
+  expect(n('casa')).toBe(12)
+  expect(n('boscaiolo') + n('cava')).toBe(0)
+  Object.assign(me.res, { legno: 200, pietra: 200 }); go(3)
+  expect(n('boscaiolo')).toBeGreaterThan(0)
+  // il signore facile non si affina
+  expect(run('fango').n('boscaiolo')).toBe(2)
 })

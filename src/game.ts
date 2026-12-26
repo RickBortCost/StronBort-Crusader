@@ -617,7 +617,7 @@ export class Game extends Realm {
         u.cd = d.cooldown
       }
       // chi tira in marcia non si pianta nella porta: dietro c'è la fila. E chi deve salire sulle mura sale: in cima alla scala bloccherebbe gli altri a terra
-      if (!going && ranged && !d.machine && u.goal !== null && (this.doorway(u.tile))) this.travel(u, u.goal, dt)
+      if (!going && ranged && !d.machine && u.goal !== null && (this.doorway(u.tile) || this.wallAt(u.goal, u.owner))) this.travel(u, u.goal, dt)
       return
     }
     if (this.settle(u, dt)) { if (!(dt = this.spare)) return }

@@ -71,6 +71,8 @@
   #lord[hidden] { display: none; }
   #next[hidden], #review[hidden], #undo[hidden] { display: none; }
   #endstats { font-size: 14px; padding: 0 12px; text-align: center; }
+  #lessons { width: min(560px, calc(100% - 28px)); margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 14px; line-height: 1.4; }
+  #lessons:empty { display: none; } #lessons li { padding: 8px 12px; background: #2a1e12d0; border-left: 3px solid #ff9a3c; border-radius: 0 6px 6px 0; }
   #realm { padding: 6px 10px; flex: none; display: grid; grid-template-columns: auto auto; gap: 2px 10px; }
   #realm b { text-align: right; }
   .good { color: #8fe36a; } .bad { color: #ff7a5c; }
@@ -111,7 +113,7 @@
   #again[hidden] { display: none; }
   #end[hidden], #overlay[hidden] { display: none; }
   body.large :is(#card, #popup, #tutorial, #council, #placing, #realm) > * { zoom: 1.16; }
-  body.large :is(#lord, #toast, #stats, #tale p, #endstats) { font-size: 118%; } body.large #lord { font-size: 19px; }
+  body.large :is(#lord, #toast, #stats, #tale p, #endstats, #lessons) { font-size: 118%; } body.large #lord { font-size: 19px; }
   #photo { display: none; position: fixed; left: 50%; bottom: calc(16px + var(--sb)); transform: translateX(-50%); gap: 8px; z-index: 20; }
   #photo button { min-height: 50px; padding: 0 18px; } #photoshoot { border-color: #ffb65c; background: linear-gradient(#8a4a18, #6a3010); }
   body.photo #photo { display: flex; }
@@ -400,7 +402,7 @@
   <div id="realm" class="panel"><span data-ico="animo">Animo</span><b id="morale"></b><span data-ico="abitanti">Abitanti</span><b id="pop"></b><span data-ico="oro">Oro</span><b id="gold"></b></div>
 </div>
 <div id="fan" hidden></div>
-<div id="end" hidden><p id="endtext"></p><p id="endstats"></p><button id="review" hidden>Rivedi la partita</button><button id="next" hidden>Prossima missione</button><button id="again">Gioca ancora</button></div>
+<div id="end" hidden><p id="endtext"></p><p id="endstats"></p><ul id="lessons" aria-label="Che cosa insegna questa partita"></ul><button id="review" hidden>Rivedi la partita</button><button id="next" hidden>Prossima missione</button><button id="again">Gioca ancora</button></div>
 <div id="photo"><button id="photopaper">Carta: naturale</button><button id="photoshoot">Scatta</button><button id="photoend">Chiudi</button></div>
 <div id="tale" role="dialog" aria-label="Racconto" hidden><div class="panel"><img alt=""><div><b></b><p aria-live="polite"></p><nav><button id="onward">Avanti</button><button id="hasten">Salta</button></nav></div></div></div>
 <div id="overlay" hidden><div id="card" class="panel"></div></div>

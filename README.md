@@ -55,7 +55,7 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Imprese e fotografie:** ventiquattro traguardi si segnano a fine partita e restano nel menu; *Pausa → Fotografia* nasconde i comandi e salva il campo su carta naturale, pergamena o incisione.
 
-**Comodità:** porte e torri si mettono sopra i muri; ogni costruzione si annulla per dodici secondi (Ctrl+Z); *Accerchia* dispone gli uomini in cerchio; a fine partita mappa animata e grafici; *Opzioni → Altro dispositivo* manda i progressi con un collegamento (si uniscono a quelli già presenti) o tutto quanto in un file.
+**Comodità:** porte e torri si mettono sopra i muri; ogni costruzione si annulla per dodici secondi (Ctrl+Z); *Accerchia* dispone gli uomini in cerchio; a fine partita mappa animata, grafici e fino a tre **lezioni** ricavate da com'è andata (pane finito, oro fermo, pochi muri…); *Opzioni → Altro dispositivo* manda i progressi con un collegamento (si uniscono a quelli già presenti) o tutto quanto in un file.
 
 **Lettura** (Opzioni): testi più grandi e colori dei regni distinti anche per i daltonici.
 

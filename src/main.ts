@@ -44,7 +44,7 @@ import { SKILLS, SkillId, levelOf, nextStep } from './skills'
 import { daysLeft, decodeResult, encodeResult, keepResult, results, weekNow, weekly } from './weekly'
 import { apply as applyBundle, blend, fromCode, fromLink, gather, toCode, toLink, valid } from './transfer'
 import { closeTip, tip } from './tips'
-import { chronicle, hasChronicle, renderReplay, stopReplay } from './chronicle'
+import { chronicle, taught, hasChronicle, renderReplay, stopReplay } from './chronicle'
 import { Draft, hook, isLine, nearest, preview } from './placing'
 import { truce, might, Talk } from './world'
 import { CARRY, PROVINCES, RECRUITS, conquered, marchMap, newMarch, provinceOf, reachable, readMarch, settle, spare, storeMarch } from './province'
@@ -2236,7 +2236,10 @@ function hud() {
   if (s.wave > waveSeen && waveSeen >= 0) play('horn')
   waveSeen = s.wave
   if (s.over && !ended) play(s.over === 'vittoria' && (s.winner === undefined || s.winner === game.team(me())) ? 'win' : 'lose')
+  if (!s.over && $('lessons').childElementCount) $('lessons').replaceChildren()
   if (s.over && !ended) {
+    const advice = taught(game, me(), !!beaten)
+    $('lessons').replaceChildren(...advice.map(text => Object.assign(document.createElement('li'), { textContent: text })))
     const fresh = reckon({ game, me: me(), won: !!beaten })
     if (fresh.length) setTimeout(() => toast(`Impresa compiuta: ${fresh.map(d => d.name).join(', ')}`, 7000), 900)
   }

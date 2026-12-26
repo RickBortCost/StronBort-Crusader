@@ -1,5 +1,8 @@
 /** Le lezioni di fine partita: dalla cronaca si ricava che cosa è andato storto, coi numeri di questa partita. */
 
+import { UNITS } from './data'
+import type { Game } from './game'
+
 /** Una riga di cronaca vista da chi gioca. */
 export interface Moment { t: number; men: number; foes: number; gold: number; bread: number; morale: number; /** Case piene. */ full: boolean; walls: number; shots: number; engines: number }
 export interface Tally { won: boolean; /** Si doveva abbattere un avversario. */ conquest: boolean; lost: number; killed: number; /** Volte che il signore è caduto. */ falls: number }
@@ -31,4 +34,15 @@ export function lessons(log: Moment[], sum: Tally): string[] {
   if (sum.lost >= 15 && sum.lost > sum.killed * 1.5) add(1.2, `${sum.lost} uomini persi contro ${sum.killed} nemici: radunateli prima di attaccare, a gruppi si arriva e si muore uno alla volta.`)
   if (sum.conquest && most(m => m.engines) === 0 && (!sum.won || long > 1500)) add(1.1, 'Nessuna macchina d’assedio: contro le mura servono catapulte e genieri, dall’officina.')
   return out.sort((a, b) => b[0] - a[0]).slice(0, 3).map(o => o[1])
+}
+
+export function moment(g: Game, me: number): Moment {
+  const men = g.soldiers(me).filter(u => u.kind !== 'signore'), p = g.s.players[me]
+  return { t: g.s.time, men: men.length, foes: g.s.units.filter(u => g.hostile(me, u.owner) && u.kind !== 'signore' && u.kind !== 'carovana').length,
+    gold: p.res.oro, bread: p.res.pane, morale: p.morale, full: p.pop >= g.housing(me) - 1, walls: g.s.buildings.filter(b => b.owner === me && b.kind === 'muro').length,
+    shots: men.filter(u => !UNITS[u.kind].machine && UNITS[u.kind].range > 2).length, engines: men.filter(u => UNITS[u.kind].machine || u.kind === 'geniere').length }
+}
+export function tally(g: Game, me: number, won: boolean, falls: number): Tally {
+  const s = g.s, killed = [...s.players.keys(), -1].filter(p => g.hostile(me, p)).reduce((n, p) => n + (s.stats[p]?.lost ?? 0), 0)
+  return { won, conquest: s.mode !== 'solo', lost: s.stats[me].lost, killed, falls }
 }

@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { lessons, Moment, Tally } from '../src/lessons'
+import { lessons, moment, tally, Moment, Tally } from '../src/lessons'
+import { Game } from '../src/game'
 
 const good: Moment = { t: 0, men: 20, foes: 15, gold: 100, bread: 200, morale: 70, full: false, walls: 20, shots: 8, engines: 2 }
 const log = (change: Partial<Moment> = {}) => Array.from({ length: 200 }, (_, i) => ({ ...good, ...change, t: i * 4 }))
@@ -25,3 +26,10 @@ it('mai più di tre, la più grave per prima', () => {
 it('chi vince in fretta senza macchine non viene ripreso', () => {
   expect(lessons(log({ engines: 0 }), { ...sum, won: true })).toEqual([])
 })
+it('una partita vera porta alle sue lezioni', () => {
+  const g = new Game(undefined, 'normale', 'conquista', { lord: 'fango', rules: { war: true }, training: true }), seen: Moment[] = []
+  for (let i = 0; i < 200 * 20; i++) { g.s.players[0].res.pane = 0; g.s.players[0].res.oro = 900; g.tick(.05); if (i % 80 === 0) seen.push(moment(g, 0)) }
+  const said = lessons(seen, tally(g, 0, false, 0))
+  expect(said[0]).toMatch(/^Senza pane/)
+  expect(said).toHaveLength(3)
+}, 20000)

@@ -5,7 +5,7 @@ Servono: pip install chatterbox-tts kokoro-onnx faster-whisper librosa soundfile
          (github.com/thewh1teagle/kokoro-onnx, versione model-files-v1.0).
 Uso:     VOCI_DIR=/percorso python tools/voci.py [signore …]
 Riprende da dove si era fermato. Le voci di partenza sono sintetiche: nessuna persona reale è imitata.
-Ogni ripresa è riascoltata da Whisper: se il testo non torna, o l'intonazione è piatta, se ne fa un'altra.
+Ogni ripresa è riascoltata da Whisper: se il testo non torna, o l'intonazione è piatta o si spezza, se ne fa un'altra.
 Scrive public/voci/*.mp3 e src/voci.json (testo → numero della battuta).
 """
 import json, os, re, subprocess, sys, difflib
@@ -83,10 +83,10 @@ def main():
                 tone = float(np.std(12 * np.log2(f0[voiced] / np.median(f0[voiced])))) if voiced.any() else 0
                 # troppo lunga: il modello ha aggiunto qualcosa
                 long = len(w) / model.sr > len(words) * .12 + 1.5
-                score = match - long * .4 + min(tone, 4) * .04
+                score = match - long * .4 + min(tone, 4) * .04 - (tone > 6) * .3
                 if best is None or score > best[0]:
                     best = (score, wav, match, tone, heard)
-                if match > .9 and tone > 2 and not long:
+                if match > .9 and 2 < tone < 6 and not long:
                     break
             print(f'{dst.stem}\t{best[2]:.2f}\t{best[3]:.1f}\t{words}\t|{best[4]}', flush=True)
             subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', best[1], '-af', 'loudnorm=I=-17:TP=-1.5,afade=t=in:d=0.02', '-ar', '32000', '-ac', '1', '-b:a', '56k', dst], check=True)

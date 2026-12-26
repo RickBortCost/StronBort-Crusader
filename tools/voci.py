@@ -21,6 +21,9 @@ LORDS = {
     'ferro': ('bf_emma', .92, .6, .4, 'Ascoltatemi bene, perché non lo ripeterò. Queste mura le ho costruite pietra su pietra, e nessuno le ha mai passate. Restate al vostro posto, e tenete alta la testa.'),
     'corvo': ('am_fenrir', .95, .8, .35, 'Lo sentite questo silenzio? È quello che resta quando passano i miei cavalieri. Non abbiate fretta di scappare. Tanto, vi troverei comunque.'),
     'visir': ('bm_george', .88, .6, .35, 'Il vento cancella ogni passo, amico mio. Chi ha pazienza vede cadere anche le montagne. Sedetevi, bevete il mio tè, e ditemi: quanto vale, per voi, la pace?'),
+    'cenere': ('af_kore', .84, .5, .4, 'Ho visto molti banchetti finire in silenzio. La fame arriva piano, figlio mio, senza bussare. Pregate, se volete. Io aspetterò qui fuori, con le mie campane.'),
+    'volpe': ('am_puck', 1.0, .7, .35, 'Ah, finalmente ci conosciamo! No, non alzatevi. So già tutto di voi: i conti, gli amici, perfino il vino che bevete. Allora, parliamo di affari?'),
+    'siniscalco': ('bm_lewis', .9, .55, .4, 'Ho servito vostro padre per trent’anni, mio signore. Conosco ogni pietra di questo castello. Venite, vi mostro i granai, e poi parliamo di quello che ci aspetta domani.'),
 }
 # quel che si legge è diverso da quel che si recita
 SPOKEN = {'Eccovi # monete. Ora lasciatemi in pace.': 'Eccovi le vostre monete. Ora, lasciatemi in pace!',
@@ -32,6 +35,8 @@ def lines():
     out = {}
     data = (ROOT / 'src/data.ts').read_text()
     for lord in LORDS:
+        if lord == 'siniscalco':
+            continue
         block = data[data.index(f"  {lord}: {{ name: '"):]
         says = block[block.index('says: {'):]
         for t in re.findall(r"\w+: '([^']*)'", says[:says.index('} }')]):
@@ -41,7 +46,10 @@ def lines():
         for line in src.splitlines():
             for call in re.findall(r"(?:g\.speak\(bot, |\banswer\()(.*)", line):
                 for t in re.findall(r"'([^']{4,})'|`([^`]*)`", call.split('return')[0]):
-                    out[re.sub(r'\$\{.*?\}', '#', t[0] or t[1])] = list(LORDS)
+                    out[re.sub(r'\$\{.*?\}', '#', t[0] or t[1])] = [l for l in LORDS if l != 'siniscalco']
+    for lord, t in re.findall(r"\['(\w+)', '([^']+)'\]", (ROOT / 'src/story.ts').read_text()):
+        assert t not in out, t
+        out[t] = [lord]
     return out
 
 
@@ -54,7 +62,11 @@ def main():
     from faster_whisper import WhisperModel
     from kokoro_onnx import Kokoro
     said = lines()
-    ids = {t: i for i, t in enumerate(sorted(said))}
+    # i numeri già dati restano: sono i nomi dei file. Le battute nuove si accodano
+    ids = {t: i for t, i in json.loads((ROOT / 'src/voci.json').read_text()).items() if t in said}
+    free = max(ids.values(), default=-1) + 1
+    for i, t in enumerate(sorted(t for t in said if t not in ids)):
+        ids[t] = free + i
     (ROOT / 'src/voci.json').write_text(json.dumps(ids, ensure_ascii=False, indent=1) + '\n')
     OUT.mkdir(exist_ok=True)
     who = sys.argv[1:] or list(LORDS)

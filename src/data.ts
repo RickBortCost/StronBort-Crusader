@@ -250,7 +250,7 @@ export const DIFFICULTY: Record<Difficulty, {
     foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio', 'mangano', 'minatore'], early: 2 },
 }
 
-export type LordId = 'fango' | 'ferro' | 'corvo' | 'visir'
+export type LordId = 'fango' | 'ferro' | 'corvo' | 'visir' | 'cenere' | 'volpe'
 export interface Lord {
   name: string; about: string
   /** Grado: decide le risorse di partenza del giocatore. */
@@ -264,6 +264,10 @@ export interface Lord {
   pits: number
   /** Se accerchia prima di assalire, per quanti secondi. */
   siege?: number
+  /** Razzie: ogni quanti secondi manda pochi cavalieri a bruciare i campi. Chi affama non porta macchine finché può aspettare. */
+  raids?: number
+  /** Vive d'inganni: spie frequenti, sabotatori anche di giorno, mercenari appena ha oro. */
+  guile?: boolean
   says: { start: string; attack: string; threatened: string; winning: string; losing: string }
 }
 
@@ -278,13 +282,21 @@ export const LORDS: Record<LordId, Lord> = {
     says: { start: 'Le mie mura non sono mai cadute. Non cominceranno oggi.', attack: 'La mia colonna è in marcia. Contate i vostri giorni.',
       threatened: 'Alle torri! Balestre in posizione.', winning: 'La vostra rocca scricchiola.', losing: 'Ben combattuto. Non è finita.' } },
   corvo: { name: 'Conte Corvo', about: 'aggressivo · cavalleria e assalti continui, senza mura', level: 'normale',
-    think: 3, firstAttack: 240, gap: 70, army: 8, income: 0.5, units: ['cavaliere', 'lanciere', 'arcierecavallo', 'arciere'], walls: 'nessuno', pits: 0, temper: { betray: .14, memory: 400, way: 'cavalleria' },
+    think: 3, firstAttack: 300, gap: 85, army: 8, income: 0.5, units: ['cavaliere', 'lanciere', 'arcierecavallo', 'arciere'], walls: 'nessuno', pits: 0, temper: { betray: .14, memory: 400, way: 'cavalleria' },
     says: { start: 'Non costruite troppo: brucerà tutto.', attack: 'I miei cavalieri hanno fame.',
       threatened: 'Osate venire da me? Bene.', winning: 'Sento odore di cenere. La vostra.', losing: 'Un corvo torna sempre.' } },
   visir: { name: 'Visir delle Sabbie', about: 'difficile · economia ricca, mura ottagonali, trabucchi e pece', level: 'difficile',
     think: 2, firstAttack: 360, gap: 100, army: 18, income: 1.1, units: ['arciere', 'spadaccino', 'lanciere', 'balestriere', 'catapulta', 'cavaliere', 'trabucco', 'geniere', 'scalatore', 'pavese', 'medico'], walls: 'ottagono', pits: 5, siege: 90, temper: { betray: .06, memory: 600, way: 'assedio' },
     says: { start: 'Il deserto ha pazienza. Anch’io.', attack: 'Le mie pietre vi porgono i saluti.',
       threatened: 'Accendete la pece.', winning: 'La sabbia coprirà il vostro nome.', losing: 'Una duna si sposta, non scompare.' } },
+  cenere: { name: 'Badessa Cenere', about: 'media · brucia i campi, chiude le strade e aspetta la fame', level: 'normale',
+    think: 4, firstAttack: 360, gap: 120, army: 13, income: 0.6, units: ['picchiere', 'arciere', 'lanciere', 'balestriere', 'medico', 'pavese'], walls: 'quadrato', pits: 1, siege: 210, raids: 110, temper: { betray: 0, memory: 900, way: 'fortezza' },
+    says: { start: 'Il digiuno purifica. Lo imparerete presto.', attack: 'Le campane suonano per voi.',
+      threatened: 'Chiudete il chiostro. Nessuno entra.', winning: 'I vostri granai sono vuoti. Li sento da qui.', losing: 'La cenere non brucia due volte.' } },
+  volpe: { name: 'Mastro Volpe', about: 'difficile · spie, sabotatori e mercenari al posto delle mura', level: 'difficile',
+    think: 2.5, firstAttack: 420, gap: 130, army: 17, income: 1.5, units: ['arciere', 'spadaccino', 'scalatore', 'lanciere', 'arcierecavallo', 'balestriere'], walls: 'fronte', pits: 2, guile: true, temper: { betray: .2, memory: 150, way: 'cavalleria' },
+    says: { start: 'Tutto ha un prezzo. Anche il vostro cuoco.', attack: 'Adesso che sapete dove guardare, guardate altrove.',
+      threatened: 'Che maniere. Potevate scrivere.', winning: 'Metà dei vostri uomini è già mia.', losing: 'Una tana ha sempre due uscite.' } },
 }
 
 /** Animo: quanto pesano taverne, cappelle, giardini e gogne (contano al massimo `max` edifici). */
@@ -404,4 +416,8 @@ export const MISSIONS: Mission[] = [
     army: { picchiere: 8, balestriere: 6, medico: 2 }, bonus: { text: 'finite in meno di 35 minuti', time: 2100 } },
   { name: 'Sotto le fondamenta', brief: 'Il castello è già in piedi e i vostri sono genieri: selezionatene uno, premete Mina e toccate un muro.', goal: { conquest: true }, lords: ['ferro'], walled: true,
     army: { geniere: 6, lanciere: 8, arciere: 6 }, bonus: { text: 'fate crollare le mura con cinque mine', mine: 5 } },
+  { name: 'Campi di cenere', brief: 'La Badessa brucia gli orti e aspetta la fame: granai pieni, poi la sua rocca.', goal: { conquest: true }, lords: ['cenere'],
+    bonus: { text: 'perdete al massimo 6 edifici', razed: 6 } },
+  { name: 'La tana della Volpe', brief: 'Spie, incendi e mercenari. Una taverna aiuta a scoprire le spie.', goal: { conquest: true }, lords: ['volpe', 'corvo'], map: 'selva',
+    bonus: { text: 'mettete da parte 300 monete', oro: 300 } },
 ]

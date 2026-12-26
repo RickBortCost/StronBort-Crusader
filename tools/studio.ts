@@ -11,7 +11,7 @@ import { createSqueezer } from '../src/tre/squeeze'
 export interface Shot {
   name: string; /** Modello fermo, o figura in posa: da una posa all'altra, quanto tra le due. */ model?: string; figure?: string; a?: number; b?: number; f?: number; turn?: number; scale?: number
   /** Punti d'immagine per pixel della vista 2D. */ res: number; /** Metà lato e altezza dell'inquadratura, in pixel della vista 2D. */ wide: number; high: number; deep?: number
-  bare?: boolean; /** Dove lo si mette: cambia l'intonaco. */ seed?: number; /** Verso e altezza dello sguardo, se non quelli del gioco. */ yaw?: number; pitch?: number; owner?: number
+  bare?: boolean; /** Dove lo si mette: cambia l'intonaco. */ seed?: number; /** Verso e altezza dello sguardo, se non quelli del gioco. */ yaw?: number; pitch?: number; owner?: number; /** Statura, per provare barbe e corporature. */ tall?: number
   /** Altri modelli accanto: nome, x, z. */ beside?: [string, number, number][]
 }
 const canvas = document.createElement('canvas'), gl: GL = canvas.getContext('webgl2', { antialias: false, alpha: true })!
@@ -116,7 +116,7 @@ async function shoot(o: Shot): Promise<{ w: number; h: number; ox: number; oy: n
     for (const t of things) {
       const p = t.fig ? moving : still; gl.useProgram(p.p); set(p)
       gl.uniform1f(p.u.scale, t.m.scale); gl.uniform1f(p.u.cut, 99); gl.uniform1i(p.u.sheets, 0)
-      if (t.fig) { unit(4, gl.TEXTURE_2D, t.fig.data); unit(5, gl.TEXTURE_2D, t.fig.skin); unit(6, gl.TEXTURE_2D, t.fig.ridge); gl.uniform1i(p.u.poses, 4); gl.uniform1i(p.u.skin, 5); gl.uniform1i(p.u.ridge, 6); gl.uniform1i(p.u.points, t.fig.points) }
+      if (t.fig) { unit(4, gl.TEXTURE_2D, t.fig.data); unit(5, gl.TEXTURE_2D, t.fig.skin); unit(6, gl.TEXTURE_2D, t.fig.ridge); gl.uniform1i(p.u.poses, 4); gl.uniform1i(p.u.skin, 5); gl.uniform1i(p.u.ridge, 6); gl.uniform1i(p.u.points, t.fig.points); gl.uniform1f(p.u.tall, o.tall ?? 0); gl.uniform1f(p.u.robe, +/donna/.test(o.figure!)) }
       gl.uniform1f(p.u.wear, /^(pino|quercia|palma|cesp|canna|sass|rocc?ia|masso|cava|erba)/.test(t.name) ? 0 : t.name.startsWith('casa') ? 1 : .5)
       gl.bindVertexArray(t.m.vao); gl.bindBuffer(gl.ARRAY_BUFFER, stream)
       for (let i = 0; i < t.data.length / 4; i++) gl.vertexAttribPointer(5 + i, 4, gl.FLOAT, false, t.data.length * 4, t.at + i * 16)

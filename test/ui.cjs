@@ -78,6 +78,14 @@ async function main() {
 
     const first = await open()
     await press(first, /^Gioca/); await press(first, /^Campagna/); await press(first, /^1\./); await press(first, /^Iniziate/)
+    // la storia si racconta prima, e intanto il tempo è fermo
+    await first.locator('#tale').getByText('Oddo').waitFor()
+    if (process.env.SHOTS) await first.screenshot({ path: `${process.env.SHOTS}/ui-racconto.png` })
+    const told = await first.locator('#tale p').innerText()
+    await first.locator('#onward').click()
+    assert.notEqual(await first.locator('#tale p').innerText(), told)
+    await first.locator('#onward').click()
+    await first.locator('#tale').waitFor({ state: 'hidden' })
     await first.waitForTimeout(600)
     await read(first)
     const state = await first.evaluate(prepare)
@@ -541,7 +549,7 @@ async function main() {
         await press(other, /^Usate il codice/)
         await other.waitForFunction(() => !window.prima && document.querySelector('#card button'))
         await press(other, /^Gioca/)
-        await other.locator('#card').getByText('5/21 missioni').waitFor()
+        await other.locator('#card').getByText('5/23 missioni').waitFor()
         await press(other, /^Sfida della settimana/)
         await other.locator('#card').getByText('ancora').first().waitFor()
         return other
@@ -581,6 +589,55 @@ async function main() {
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-prima.png` })
         await page.reload()
         assert.equal(await page.getByRole('button', { name: /^Prima partita/ }).count(), 0, 'dopo la prima volta sta tra le lezioni')
+        return page
+      },
+      'fotografia: senza comandi, tre carte, e si salva un’immagine': async () => {
+        const page = await open({}, state, JSON.stringify({ view: '3d' }))
+        await press(page, /^Continua/)
+        await page.locator('#tre').waitFor({ state: 'visible' })
+        await page.keyboard.press('Escape'); await press(page, /^Fotografia/)
+        for (const id of ['#top', '#hud', '#minimap', '#compass']) assert.equal(await page.locator(id).isVisible(), false, id)
+        await page.waitForTimeout(3000)
+        for (const paper of ['naturale', 'pergamena', 'incisione']) {
+          await page.locator('#photopaper').filter({ hasText: paper }).waitFor()
+          if (paper === 'pergamena') { await page.locator('#photopaper').click(); continue }
+          const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#photoshoot').click()])
+          assert.equal(file.suggestedFilename(), 'regni-di-brace.jpg')
+          const path = await file.path(), size = require('node:fs').statSync(path).size
+          assert.ok(size > 60000, `immagine vuota: ${size}`)
+          if (process.env.SHOTS) await file.saveAs(`${process.env.SHOTS}/foto-${paper}.jpg`)
+          if (paper === 'naturale') await page.locator('#photopaper').click()
+        }
+        await page.locator('#photoend').click()
+        assert.equal(await page.locator('#top').isVisible(), true)
+        return page
+      },
+      'lettura: testi grandi e colori distinti': async () => {
+        const page = await open(devices['iPhone 14'])
+        await press(page, /^Opzioni/)
+        const size = () => page.locator('#card button').first().evaluate(b => b.getBoundingClientRect().height)
+        const before = await size()
+        await press(page, /^Testi/)
+        assert.ok(await size() > before * 1.08)
+        const wide = await page.locator('#card').evaluate(c => c.scrollWidth - c.clientWidth)
+        assert.ok(wide <= 1, `esce di ${wide}`)
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-testi.png` })
+        const again = await open({}, state, JSON.stringify({ large: true, distinct: true }))
+        assert.equal(await again.evaluate(() => document.body.classList.contains('large')), true)
+        await press(again, /^Opzioni/)
+        await again.getByRole('button', { name: /^Colori dei regni.*daltonici/ }).waitFor()
+        assert.deepEqual(again.errors, [])
+        return page
+      },
+      'imprese: il menu mostra quelle compiute e quelle da compiere': async () => {
+        const page = await open()
+        await page.evaluate(() => localStorage.setItem('regni-di-brace-imprese', JSON.stringify({ brace: 1766700000000, 'contro-ferro': 1766700000000 })))
+        await page.reload()
+        await press(page, /^Imprese/)
+        assert.equal(await page.locator('.deeds .on').count(), 2)
+        assert.equal(await page.locator('.deeds > div').count(), 24)
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-imprese.png` })
+        await press(page, /^Indietro/)
         return page
       },
       'al tocco la barra dell’esercito sta in basso': async () => {

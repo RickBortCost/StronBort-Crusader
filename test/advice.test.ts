@@ -2,7 +2,9 @@ import { existsSync, readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 import { advise, growth, GROWTH, threat } from '../src/advice'
 import { lineOf, voiceRank } from '../src/audio'
-import { BUILDINGS, BKind, LORDS, LordId, UKind } from '../src/data'
+import { BUILDINGS, BKind, LORDS, LordId, MAP, MISSIONS, UKind } from '../src/data'
+import { think } from '../src/bot'
+import { STORY } from '../src/story'
 import { Game } from '../src/game'
 
 const fresh = () => new Game(undefined, 'facile', 'conquista', { lord: 'fango' })
@@ -78,9 +80,39 @@ test('ogni battuta dei signori è incisa', () => {
   for (const [lord, l] of Object.entries(LORDS)) for (const text of Object.values(l.says)) {
     const file = lineOf(text, lord as LordId)
     expect(file, text).not.toBeNull()
-    expect(existsSync(`public/${file!.slice(2)}`), file!).toBe(true)
+    expect(existsSync(`public/${file!.slice(2).split('?')[0]}`), file!).toBe(true)
   }
   const said = [...'bot world'.split(' ')].flatMap(f => [...readFileSync(`src/${f}.ts`, 'utf8').matchAll(/(?:g\.speak\(bot, |\banswer\()('[^']+'|`[^`]+`)\)/g)].map(m => m[1].slice(1, -1).replace(/\$\{.*?\}/g, '80')))
   expect(said.length).toBeGreaterThan(12)
-  for (const text of said) for (const lord of Object.keys(LORDS)) expect(existsSync(`public/${lineOf(text, lord)?.slice(2)}`), `${lord}: ${text}`).toBe(true)
+  for (const text of said) for (const lord of Object.keys(LORDS)) expect(existsSync(`public/${lineOf(text, lord)?.slice(2).split('?')[0]}`), `${lord}: ${text}`).toBe(true)
+})
+
+test('la campagna si racconta: ogni missione ha chi parla prima e dopo', () => {
+  expect(STORY.length).toBe(MISSIONS.length)
+  STORY.forEach((t, i) => {
+    expect(t.before.length, MISSIONS[i].name).toBeGreaterThan(0)
+    expect(t.after.length, MISSIONS[i].name).toBeGreaterThan(0)
+    for (const lord of MISSIONS[i].lords ?? []) if (MISSIONS[i].lords!.length === 1) expect([...t.before, ...t.after].some(([w]) => w === lord), MISSIONS[i].name).toBe(true)
+    for (const [who, text] of [...t.before, ...t.after]) {
+      expect(existsSync(`public/figure/signore-${who}.webp`), who).toBe(true)
+      expect(existsSync(`public/${lineOf(text, who)?.slice(2).split('?')[0]}`), `${who}: ${text}`).toBe(true)
+    }
+  })
+})
+test('la Badessa razzia i campi e la Volpe manda sabotatori', () => {
+  for (const lord of ['cenere', 'volpe'] as LordId[]) {
+    const g = new Game(undefined, 'normale', 'conquista', { lord, rules: { war: true, world: true, tactics: true }, seed: 3 })
+    const bot = g.s.bots![0], keep = g.s.buildings.find(b => b.kind === 'rocca' && b.owner === 1)!
+    const home = g.s.buildings.find(b => b.kind === 'rocca' && b.owner === 0)!
+    let id = g.s.nextId
+    const put = (kind: string, x: number, y: number, owner: number) => { const b = { id: id++, kind, x, y, hp: 200, active: true, owner } as never; g.s.buildings.push(b); g.occ.set(y * MAP + x, b) }
+    put('caserma', keep.x + 6, keep.y + 6, 1); put('orto', home.x + 8, home.y + 8, 0); put('granaio', home.x - 8, home.y, 0)
+    for (let i = 0; i < 4; i++) { const x = keep.x + 4 + i, y = keep.y + 4; g.s.units.push({ id: id++, kind: 'esploratore', x, y, hp: 80, cd: 0, goal: null, owner: 1, tile: y * MAP + x, post: y * MAP + x, wait: 0 } as never) }
+    g.s.nextId = id; g.s.time = 700; g.s.players[1].pop = 40
+    let sent = false, blades = false
+    for (let k = 0; k < 200; k++) { Object.assign(g.s.players[1].res, { oro: 200, legno: 200, pane: 300 }); g.s.players[1].pop = 60; bot.think = 0; bot.attack = 999; think(g, bot, .05); g.s.time += 1
+      sent ||= g.s.units.some(u => u.kind === 'esploratore' && u.owner === 1 && u.goal !== null && Math.hypot(u.goal % MAP - home.x, Math.floor(u.goal / MAP) - home.y) < 16)
+      blades ||= g.s.units.some(u => u.kind === 'sabotatore' && u.owner === 1) || !!g.s.players[1].queue?.some((q: { kind: string }) => q.kind === 'sabotatore') }
+    if (lord === 'cenere') expect(sent).toBe(true); else expect(blades).toBe(true)
+  }
 })

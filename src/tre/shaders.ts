@@ -147,7 +147,7 @@ layout(location=0) in vec2 grid; layout(location=5) in vec4 chunk;   // x, z, qu
 out vec3 vAt; out vec4 vSun; out float vIce;
 layout(location=6) in vec4 more;
 void main() { vAt = vec3(chunk.x + (grid.x - .5) * chunk.w, chunk.z, chunk.y + (grid.y - .5) * chunk.w); vIce = more.x; vSun = sun * vec4(vAt, 1); gl_Position = vp * vec4(vAt, 1); }`
-export const WATER_F = `${COMMON}${NOISE}
+export const WATER_F = `${COMMON}${NOISE}${HEIGHTS}
 in float vIce; uniform sampler2D kinds;
 ${LIGHT}
 void main() {
@@ -160,8 +160,12 @@ void main() {
   vec3 look = normalize(eye - vAt); float f = .04 + .96 * pow(1. - max(0., dot(look, n)), 5.);
   vec3 r = reflect(-look, n); float up = clamp(r.y, 0., 1.);
   vec3 sky = mix(haze * haze * .8, skyColour * .45, up);
-  vec4 water = shade(vec3(.014, .026, .024), n, 1., 0., 1., .9);
+  // a riva l'acqua è bassa: si vede il fondo, e un filo di schiuma va e viene
+  float deep = vIce < 0. ? vAt.y - tall(p) + (noise(p * 5.) - .5) * .03 : 1., low = 1. - smoothstep(.02, .3, deep);
+  float lap = smoothstep(.028, .0, abs(deep - .03 - .018 * sin(t * 1.5 + noise(p * .9) * 6.))) * smoothstep(.42, .72, noise(p * 9. + vec2(t * .5, 0.)) * .7 + noise(p * 23.) * .3);
+  vec4 water = shade(mix(vec3(.014, .026, .024), vec3(.075, .078, .05) * (.7 + .6 * noise(p * 6.)), low * .8), n, 1., 0., 1., .9);
   water.rgb = mix(water.rgb, sqrt(sky) * (1. - texture(veil, (p + .5) / side).a), f * .8);
+  water.rgb = mix(water.rgb, vec3(.62, .66, .66) * (.35 + .65 * max(0., toSun.y)), lap * low * .5);
   if (vIce > .0) {
     float cloud = noise(p * 1.6) * .6 + noise(p * 5.) * .3 + noise(p * 17.) * .1;
     float a = abs(noise(p * 2.7 + cloud) - .5), b = abs(noise(p * 6.1 + 9. - cloud) - .5), crack = smoothstep(.016, .0, a) * .8 + smoothstep(.02, .0, b) * .45;
@@ -176,13 +180,14 @@ void main() {
 // --- edifici, alberi, sassi ---
 const STATIC_IN = `
 layout(location=0) in vec3 pos; layout(location=1) in uint sheet; layout(location=2) in vec4 side4; layout(location=3) in vec2 uv; layout(location=4) in vec4 tint;
-layout(location=5) in vec4 where; layout(location=6) in vec4 more;    // x y z verso | ampiezza, quanto è crollato, quanto si piega al vento, trasparenza
+layout(location=5) in vec4 where; layout(location=6) in vec4 more;    // x y z verso | ampiezza, quanto è crollato, quanto si piega al vento (se negativo: quanto è malconcio), trasparenza
 uniform float scale; uniform vec2 lite; uniform vec3 watch;
 vec3 stand(out vec3 n) {
   float s = sin(where.w), c = cos(where.w); vec3 normal = side4.xyz / 127.;
   vec3 p = pos * scale * more.x;
-  p.z *= 1. - more.y; p.xy += normal.xy * more.y * .25;
-  p.xy += more.z * p.z * p.z * vec2(sin(time * 1.3 + where.x * .7 + where.z * .4), cos(time * 1.1 + where.x)) * .02;
+  // il crollo non è un ascensore: ogni pezzo cede quando tocca a lui
+  if (more.y > 0.) { vec2 q = floor(p.xy * 2.4 + where.xz * 3.1); float late = fract(sin(dot(q, vec2(12.99, 78.23))) * 43758.5), go = clamp(more.y * 1.7 - late * .7, 0., 1.); p.z *= 1. - go; p.xy += normal.xy * go * .3 + (late - .5) * go * .3; }
+  p.xy += max(0., more.z) * p.z * p.z * vec2(sin(time * 1.3 + where.x * .7 + where.z * .4), cos(time * 1.1 + where.x)) * .02;
   n = vec3(normal.x * c + normal.y * s, normal.z, normal.x * s - normal.y * c);
   // le fette di una pianta viste di taglio non servono: si buttano prima di disegnarle
   if (side4.w > .5) { vec3 d = side4.w < 1.5 ? vec3(c, 0, s) : side4.w < 2.5 ? vec3(s, 0, -c) : vec3(0, 1, 0); 
@@ -193,8 +198,9 @@ vec3 stand(out vec3 n) {
 }`
 export const STATIC_V = `${COMMON}${STATIC_IN}
 invariant gl_Position;
-out vec3 vAt; out vec4 vSun; out vec3 vN; out vec2 vUv; out vec4 vTint; flat out int vSheet; flat out float vContrast; flat out float vAlpha; out float vHigh; flat out vec4 vLuck; uniform vec4 paint;
+out vec3 vAt; out vec4 vSun; out vec3 vN; out vec2 vUv; out vec4 vTint; flat out int vSheet; flat out float vContrast; flat out float vAlpha; out float vHigh; flat out vec4 vLuck; flat out float vHurt; uniform vec4 paint;
 void main() {
+  vHurt = max(0., -more.z);
   vec3 n; vAt = stand(n); vN = n; vUv = uv / 4096.; vTint = vec4(tint.rgb * tint.rgb, tint.a);
   vSheet = int(sheet & 63u); vContrast = sheet >= 32768u ? -1. : float((sheet >> 8) & 127u) / 100.; vAlpha = more.w; vHigh = pos.z * scale;
   vec2 seed = floor(where.xz + .5); vLuck = fract(sin(dot(seed, vec2(12.99, 78.23)) + vec4(0, 1.7, 3.1, 5.3)) * 43758.5);
@@ -214,7 +220,7 @@ export const LEAF_DEPTH_F = `in vec2 vUv; flat in int vSheet; flat in float vCon
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 void main() { float seen = 1.; if (vHigh > cut || (vAlpha < 1. && hash(floor(gl_FragCoord.xy)) > vAlpha)) discard; if (vContrast < 0. && vContrast > -5.) { seen = leafy(texture(sheets, vec3(vUv.x, 1. - vUv.y, vSheet)).a, vUv, sheets); if (seen < soft) discard; } colour = vec4(0, 0, 0, seen); }`
 export const STATIC_F = `${COMMON}${NOISE}${LEAFY}
-in vec3 vN; in vec2 vUv; in vec4 vTint; flat in int vSheet; flat in float vContrast; flat in float vAlpha; in float vHigh; flat in vec4 vLuck;
+in vec3 vN; in vec2 vUv; in vec4 vTint; flat in int vSheet; flat in float vContrast; flat in float vAlpha; in float vHigh; flat in vec4 vLuck; flat in float vHurt;
 uniform sampler2DArray sheets; uniform float snow, soft, cut, wear, mossy; uniform vec4 paint;
 ${LIGHT}
 void main() {
@@ -265,6 +271,17 @@ void main() {
       }
     }
   }
+  // i colpi restano: crepe che si allungano, pietre saltate, fuliggine
+  if (vHurt > .02 && !leaf) {
+    vec3 m = abs(normalize(vN)); vec2 q = m.y > .7 ? vAt.xz : m.x > m.z ? vAt.zy : vAt.xy;
+    float bend = noise(q * 3.1 + 7.) * .9, where2 = noise(q * 1.1 + 31.);
+    float line1 = abs(noise(q * vec2(2.6, 1.5) + bend) - .5), line2 = abs(noise(q * vec2(6.3, 4.1) - bend + 13.) - .5);
+    float reach = smoothstep(.95 - vHurt * .8, 1.05 - vHurt * .6, where2 + .25);
+    float crack = max(smoothstep(.022 + .022 * vHurt, .004, line1), smoothstep(.02, .004, line2) * step(.45, vHurt)) * reach;
+    float hole = smoothstep(.70, .76, noise(q * 5.2 + 51.) * .8 + noise(q * 13.) * .2 + max(0., vHurt - .5) * .14) * step(.3, vHurt);
+    c *= (1. - .86 * crack) * mix(vec3(1), vec3(.3, .27, .25), hole);
+    c = mix(c, vec3(.022, .019, .017), smoothstep(.45, .95, vHurt) * .42 * smoothstep(.4, .8, noise(q * 1.7 + 3.) + min(vHigh, 1.5) * .08));
+  }
   c = mix(c, vec3(.66, .71, .78), snow * smoothstep(.45, .8, n.y) * .85);
   c = mix(c, paint.rgb, paint.a);
   colour = shade(c, n, max(vTint.a, .2), metal ? .8 : 0., metal ? .55 : leaf ? -1. : .06, seen * (paint.a > 0. ? vAlpha : 1.));
@@ -278,22 +295,24 @@ void main() { if (vHigh > cut) discard; if (vCut > .5 && texture(sheets, vec3(vU
 // --- figure ---
 const FIGURE_IN = `
 layout(location=0) in vec2 uv; layout(location=5) in vec4 where; layout(location=6) in vec4 more; layout(location=7) in vec4 last;  // x y z verso | posa, posa, quanto tra le due, ampiezza | inclinazione, trasparenza, luce
-uniform isampler2D poses; uniform int points; uniform float scale;
+uniform isampler2D poses; uniform int points; uniform float scale, tall;
 vec3 bump(int bits) { vec2 o = vec2(float((bits + 32768) >> 8), float((bits + 32768) & 255)) / 255. * 2. - 1.; vec3 n = vec3(o, 1. - abs(o.x) - abs(o.y)); if (n.z < 0.) n.xy = (1. - abs(n.yx)) * vec2(n.x >= 0. ? 1. : -1., n.y >= 0. ? 1. : -1.); return normalize(n); }
 vec3 stand(out vec3 n) {
   int a = int(more.x) * points + gl_VertexID, b = int(more.y) * points + gl_VertexID;
   ivec4 A = texelFetch(poses, ivec2(a & 2047, a >> 11), 0), B = texelFetch(poses, ivec2(b & 2047, b >> 11), 0);
   vec3 p = mix(vec3(A.xyz), vec3(B.xyz), more.z) / 32767. * scale * more.w, m = mix(bump(A.w), bump(B.w), more.z);
+  // corporature: chi più alto, chi più largo; le macchine restano uguali
+  if (tall > 0.) { float l = fract(last.w); p *= vec3(vec2(.95 + .12 * fract(l * 17.3)), .965 + .075 * fract(l * 5.9)); }
   p.x += last.x * p.z;
   float s = sin(where.w), c = cos(where.w);
   n = normalize(vec3(m.x * c + m.y * s, m.z, m.x * s - m.y * c));
   return where.xyz + vec3(p.x * c + p.y * s, p.z, p.x * s - p.y * c);
 }`
 export const FIGURE_V = `precision highp isampler2D;${COMMON}${FIGURE_IN}
-out vec3 vAt; out vec4 vSun; out vec3 vN; out vec2 vUv; flat out vec3 vLast; out float vTall;
-void main() { vec3 n; vAt = stand(n); vTall = vAt.y - where.y; vN = n; vUv = vec2(uv.x, 4095. - uv.y) / 4095.; vLast = last.yzw; vSun = sun * vec4(vAt + n * .025, 1); gl_Position = vp * vec4(vAt, 1); }`
+out vec3 vAt; out vec4 vSun; out vec3 vN; out vec2 vUv; flat out vec3 vLast; out float vTall; out vec2 vRest;
+void main() { vec3 n; vAt = stand(n); vRest = vec2(texelFetch(poses, ivec2(gl_VertexID & 2047, gl_VertexID >> 11), 0).xz) / 32767. * scale / max(.01, tall); vTall = vAt.y - where.y; vN = n; vUv = vec2(uv.x, 4095. - uv.y) / 4095.; vLast = last.yzw; vSun = sun * vec4(vAt + n * .025, 1); gl_Position = vp * vec4(vAt, 1); }`
 export const FIGURE_F = `${COMMON}${NOISE}
-in vec3 vN; in vec2 vUv; in float vTall; flat in vec3 vLast; uniform sampler2D skin, ridge; uniform vec3 dyes[8];
+in vec3 vN; in vec2 vUv, vRest; in float vTall; flat in vec3 vLast; uniform float tall, robe; uniform sampler2D skin, ridge; uniform vec3 dyes[8];
 ${LIGHT}
 void main() {
   if (vLast.x < 1. && hash(floor(gl_FragCoord.xy)) > vLast.x) discard;
@@ -309,7 +328,21 @@ void main() {
   if (who >= 0.) { vec3 dye = dyes[int(who)]; dye /= max(.04, dot(dye, vec3(.3, .5, .2))); float lum = dot(c, vec3(.3, .5, .2)); c = mix(c, mix(vec3(1), dye, .72) * lum / (1. + lum * 8.) * 1.6, livery * .88); }
   // nessuno è uguale all'altro: panni più o meno vecchi, pelli più o meno scure
   float l2 = fract(luck * 7.3), l3 = fract(luck * 31.7);
-  c *= mix(vec3(1), mix(vec3(.72, .74, .8), vec3(1.12, 1.03, .92), l2) * (.86 + .22 * l3), cloth) * mix(vec3(1), vec3(.66, .59, .53) * (.78 + .3 * l2), flesh);
+  // lane tinte in casa: grigie, brune, ocra, verdastre
+  vec3 wool = l2 < .25 ? vec3(.78, .82, .9) : l2 < .5 ? vec3(1.1, .92, .76) : l2 < .75 ? vec3(1.18, 1.05, .74) : vec3(.86, .98, .78);
+  c *= mix(vec3(1), mix(vec3(1), wool, .75) * (.74 + .4 * l3), cloth) * mix(vec3(1), mix(vec3(.72, .62, .55), vec3(.5, .4, .33), l3 * l3) * (.85 + .25 * l2), flesh);
+  // barbe e capelli, sul viso della posa ferma
+  if (tall > 0. && vRest.y > .84 && vRest.y < 1.02) {
+    float l4 = fract(luck * 53.1), l5 = fract(luck * 91.3);
+    vec3 hair = l4 < .4 ? vec3(.018, .013, .01) : l4 < .7 ? vec3(.06, .034, .016) : l4 < .86 ? vec3(.17, .1, .04) : l4 < .94 ? vec3(.13, .045, .014) : vec3(.2, .19, .18);
+    float jaw = smoothstep(.862, .872, vRest.y) * (1. - smoothstep(.893, .905, vRest.y)) * smoothstep(.0, .02, vRest.x);
+    c = mix(c, hair, jaw * flesh * (1. - robe) * (l5 < .35 ? 0. : l5 < .6 ? .3 : .78));
+  }
+  // i popolani vestono quel che hanno: robbia, guado, erba, noce, o lana com'è
+  if (tall > 0. && who < 0. && vRest.y > mix(.3, .05, robe) && vRest.y < .84) {
+    float l6 = fract(luck * 29.9); vec3 dye = l6 < .22 ? vec3(1.) : l6 < .4 ? vec3(1.75, .62, .42) : l6 < .58 ? vec3(.6, .84, 1.35) : l6 < .74 ? vec3(.75, 1.02, .5) : l6 < .88 ? vec3(1.6, 1.1, .4) : vec3(.72, .52, .4);
+    c *= mix(vec3(1), dye, cloth * .72);
+  }
   c = mix(c, vec3(.075, .055, .036), (1. - smoothstep(.0, .2, vTall)) * .55 * (.5 + noise(vUv * 90.)));   // fango sulle gambe
   float s, under; around(s, lamp, under);
   float nv = max(.04, dot(n, look)), nl = dot(n, toSun), l = max(0., nl); vec3 h = normalize(look + toSun);

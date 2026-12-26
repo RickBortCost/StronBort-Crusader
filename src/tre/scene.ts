@@ -163,6 +163,14 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     if (key === groundKey && groundOf === g.terrain) return
     const n = MAP * 2 + 1, h = new Float32Array(n * n)
     const low = (x: number, y: number) => inside(x, y) && g.terrain[idx(x, y)] === 'acqua' ? 1 : 0
+    // la riva segue l'acqua sfumata, non le caselle: le punte si assottigliano e spariscono, i prati non si allagano mai
+    let lake = Float32Array.from(g.terrain, t => t === 'acqua' ? 1 : 0)
+    for (const step of [1, MAP]) {
+      const out = new Float32Array(MAP * MAP)
+      for (let i = 0; i < MAP * MAP; i++) out[i] = ((lake[i - step] ?? 0) + lake[i] + (lake[i + step] ?? 0)) / 3
+      lake = out
+    }
+    const full = (x: number, y: number) => inside(x, y) ? lake[idx(x, y)] : 0
     const ditch = new Set<number>()
     for (const b of g.s.buildings) if (b.kind === 'fossato' || b.kind === 'ponte') ditch.add(idx(b.x, b.y))
     const dug = (x: number, y: number) => inside(x, y) && ditch.has(idx(x, y))
@@ -170,7 +178,10 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const x = i / 2 - .5, y = j / 2 - .5, a = Math.floor(x), b = Math.floor(y), c = Math.ceil(x), d = Math.ceil(y)
       let v = rise(x, y) / LIFT + (hash(i, j, 5) - .5) * .016
       const wet = (low(a, b) + low(c, b) + low(a, d) + low(c, d)) / 4
-      if (wet) v = wet === 1 ? -.35 - hash(i >> 2, j >> 2) * .2 : Math.min(v, .02) - wet * .2
+      if (wet) {
+        const near = (full(a, b) + full(c, b) + full(a, d) + full(c, d)) / 4 + (hash(i, j, 9) - .5) * .12, deep = wet * Math.max(0, Math.min(1, (near - .3) / .42))
+        v = Math.min(v, .02) - deep * (.38 + hash(i >> 2, j >> 2) * .2)
+      }
       // il fossato è scavato al centro delle sue caselle e dove due si toccano
       if (dug(a, b) && dug(c, b) && dug(a, d) && dug(c, d)) v = rise(x, y) / LIFT - .55
       h[j * n + i] = v
@@ -323,6 +334,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     if (big > .5) smoke(x, y + .35, z, t, seed)
   }
 
+  const ENGINES = new Set(Object.keys(UNITS).filter(k => UNITS[k as keyof typeof UNITS].machine)), MOUNTS = new Set(Object.keys(UNITS).filter(k => UNITS[k as keyof typeof UNITS].mounted))
+
   /** Su che posa sta ognuno, e da quale arriva: i cambi si sfumano. */
   const poses = new Map<number, { a: number; b: number; f: number; mode: string; was: number; mix: number }>()
   const SECOND = [0, .45, .7, 1]
@@ -408,7 +421,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   let packed = new Float32Array(65536), samples = 4
   let viewerOf = 0, lastT = 0, veilVersion = -1
   const pen = over.getContext('2d')!
-  const lens = { lowered: false, /** Chi sta sotto il puntatore: solo lui, chi è scelto e chi è ferito mostrano i segni. */ over: 0, /** Quanti dei punti dello schermo si disegnano davvero, da mezzo a uno. */ detail: 1, /** Scheda grafica in affanno: le piante non fanno ombra, niente ritocchi. */ spare: false }
+  const lens = { lowered: false, /** Chi sta sotto il puntatore: solo lui, chi è scelto e chi è ferito mostrano i segni. */ over: 0, /** Quanti dei punti dello schermo si disegnano davvero, da mezzo a uno. */ detail: 1, /** Fotografia: niente barre né scritte. */ clean: false, /** Scheda grafica in affanno: le piante non fanno ombra, niente ritocchi. */ spare: false }
 
   function draw(g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghosts: Ghost[], t: number, focus: Building | null = null, viewer = 0) {
     setMap(g.s.size); viewerOf = viewer
@@ -513,7 +526,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         if (redo && model(name)) put(into(cast, name), b.x, y0(b.x, b.y), b.y, 0, 1, 0, 0, 1)
       }
       if (!seen) continue
-      add(name, b.x, b.y)
+      add(name, b.x, b.y, { sway: b.hp < top * .85 ? -Math.min(1, 1 - b.hp / top) : 0 })
       if (team && !['muro', 'porta', 'torre', 'scala', 'palizzata'].includes(b.kind) && b.owner !== viewer) mark(0, mx, mz, n / 2, n / 2, team, .28)
       const Y = y0(mx, mz)
       if (b.kind === 'rocca') flag(mx, Y + 3.78, mz, team ?? '#8c3b22', .7)
@@ -539,6 +552,23 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const mx = r.x + (r.n - 1) / 2, mz = r.y + (r.n - 1) / 2
       if (!shown(mx, mz)) continue
       if (r.age < 1.2) add(r.name, r.x, r.y, { sink: (r.age / 1.2) ** 2, alpha: 1 - (r.age / 1.2) ** 3 })
+      const high = Math.max(.5, (HEIGHT[r.name.replace(/\d+$/, '') as BKind] ?? 40) / LIFT), y = y0(mx, mz)
+      // massi e travi che volano, rimbalzano e si fermano; poi il polverone, che resta più a lungo
+      if (r.age < 2.2) for (let i = 0; i < 7 * r.n; i++) {
+        const at = r.age - hash(i, r.x, 11) * .5
+        if (at < 0) continue
+        const way = hash(i, r.y, 12) * Math.PI * 2, fast = .5 + hash(i, r.x, 13) * 1.3, from = high * hash(i, r.y, 14), up = 1 + hash(i, r.x, 15) * 1.6
+        const land = (up + Math.sqrt(up * up + 14 * from)) / 7, slid = Math.min(at, land) + Math.max(0, Math.min(.25, at - land)) * .4
+        const lift = at < land ? from + up * at - 3.5 * at * at : Math.max(0, .5 * Math.sin(Math.min(1, (at - land) / .25) * Math.PI) * .12)
+        const x = mx + (hash(i, r.x, 16) - .5) * r.n * .8 + Math.cos(way) * fast * slid, z = mz + (hash(i, r.y, 17) - .5) * r.n * .8 + Math.sin(way) * fast * slid
+        ball(x, y + lift + .03, z, .035 + hash(i, r.x, 18) * .06, [.33, .3, .26], Math.min(1, (2.2 - r.age) * 2), 1)
+      }
+      if (r.age < 4.5) for (let i = 0; i < 9 * r.n; i++) {
+        const f = r.age / (2.4 + hash(i, r.x, 21) * 2.1)
+        if (f >= 1) continue
+        const way = i * 2.4, out = (.25 + r.n * .55 * hash(i, r.y, 22)) * (.4 + 1.4 * Math.sqrt(f))
+        ball(mx + Math.cos(way) * out, y + .12 + high * .45 * hash(i, r.x, 23) * (1 - f) + f * .5, mz + Math.sin(way) * out, .16 + .5 * Math.sqrt(f) * (.6 + hash(i, r.y, 24) * .6), [.56, .51, .43], .5 * (1 - f) * Math.min(1, r.age * 5))
+      }
       if (['muro0', 'porta0', 'torre'].includes(r.name)) continue
       mark(2, mx, mz, r.n * .6, r.n * .6, '#120c06', .65)
       for (let i = 0; i < 5 * r.n; i++) add('roccia' + i % 3, r.x - .4 + hash(i, r.x, 2) * (r.n - .2), r.y - .4 + hash(i, r.y, 3) * (r.n - .2), { scale: .16 + hash(i, r.x, 4) * .14, turn: i })
@@ -673,6 +703,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         if (!m || !b.n) continue
         unit(6, c.TEXTURE_2D, m.data); if (!shade) { unit(7, c.TEXTURE_2D, m.skin); unit(15, c.TEXTURE_2D, m.ridge) }
         c.uniform1f(p.u.scale, m.scale); c.uniform1i(p.u.points, m.points)
+        c.uniform1f(p.u.tall, ENGINES.has(name) ? 0 : MOUNTS.has(name) ? 1.2 : name === 'bruto' ? .77 : .71)
+        c.uniform1f(p.u.robe, name.startsWith('popolo_donna') ? 1 : 0)
         from(m.vao, 3, b.at)
         // tre maglie: intera da vicino, mezza alla distanza solita, minima da lontano e per le ombre
         const few = shade || at.px < 34, mid = !few && at.px < (fine ? 72 : 100), n = few ? m.low : mid ? m.half : m.count
@@ -773,6 +805,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const c = pen
     c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h)
     c.textAlign = 'center'
+    if (lens.clean) { if (effects.weather) precipitation(c, w, h, t, rain, !!g.s.desert, g.sky.ice); return }
     const bar = (x: number, y: number, f: number) => { c.fillStyle = '#000a'; c.fillRect(x - 13, y - 1, 26, 5); c.fillStyle = f > .5 ? '#7bd14f' : '#e8572c'; c.fillRect(x - 12, y, 24 * Math.max(0, Math.min(1, f)), 3) }
     for (const b of g.s.buildings) {
       const top = fullHp(b)
@@ -801,7 +834,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       c.fillStyle = '#f6efdce6'; c.beginPath(); c.ellipse(x, y, 10, 8, 0, 0, 7); c.fill(); c.beginPath(); c.moveTo(x - 3, y + 6); c.lineTo(x + 3, y + 6); c.lineTo(x - 1, y + 12); c.fill()
       c.fillStyle = '#4a3020'; c.font = 'bold 11px sans-serif'; c.fillText(p.say, x, y + 4)
     }
-    if (effects.weather) precipitation(c, w, h, t, rain, !!g.s.desert, g.sky.ice)
+    if (effects.weather && !(lens.spare && dpr > 1.4)) precipitation(c, w, h, t, rain, !!g.s.desert, g.sky.ice)
     void FIELD; void height
   }
 

@@ -110,6 +110,26 @@
   .replay .grid { stroke: #ffffff18; } .replay polyline { fill: none; stroke-width: 2; stroke-linejoin: round; } .replay .cursor { stroke: #f4e7c3; stroke-opacity: .6; }
   #again[hidden] { display: none; }
   #end[hidden], #overlay[hidden] { display: none; }
+  body.large :is(#card, #popup, #tutorial, #council, #placing, #realm) > * { zoom: 1.16; }
+  body.large :is(#lord, #toast, #stats, #tale p, #endstats) { font-size: 118%; } body.large #lord { font-size: 19px; }
+  #photo { display: none; position: fixed; left: 50%; bottom: calc(16px + var(--sb)); transform: translateX(-50%); gap: 8px; z-index: 20; }
+  #photo button { min-height: 50px; padding: 0 18px; } #photoshoot { border-color: #ffb65c; background: linear-gradient(#8a4a18, #6a3010); }
+  body.photo #photo { display: flex; }
+  body.photo :is(#top, #hud, #popup, #council, #tutorial, #lord, #army, #alarm, #fan, #compass, #undo, #halt, #minimap, #queue, #end, #tabs, #loading, #meter) { display: none !important; }
+  body[data-paper=pergamena] canvas { filter: sepia(.82); } body[data-paper=incisione] canvas { filter: grayscale(1) contrast(1.5) sepia(.25); }
+  .deeds { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+  .deeds > div { display: flex; gap: 10px; align-items: center; text-align: left; padding: 8px; border: 1px solid #8b724355; border-radius: 6px; background: #0004; }
+  .deeds .art { width: 52px; height: 52px; flex: none; filter: grayscale(1) brightness(.45); } .deeds span span { display: block; }
+  .deeds b { display: block; font: 16px Georgia, serif; color: #a99a78; } .deeds small { display: block; font-size: 12px; line-height: 1.25; opacity: .8; } .deeds i { font-size: 11px; color: #cbb27a; }
+  .deeds .on { border-color: #ffb65c; background: #6a301033; } .deeds .on .art { filter: none; } .deeds .on b { color: #f0cd7a; }
+  #tale { position: fixed; inset: 0; z-index: 30; display: flex; align-items: flex-end; justify-content: center; padding: 14px 14px calc(18px + var(--sb)); background: linear-gradient(#0000 35%, #0b0704d0); }
+  #tale[hidden] { display: none; }
+  #tale .panel { --w: 40px; position: relative; display: flex; gap: 16px; align-items: flex-end; width: min(720px, 100%); padding: 14px 18px 14px 8px; animation: tale .35s ease-out; }
+  #tale img { width: clamp(104px, 26vw, 190px); margin-top: -70px; flex: none; align-self: flex-end; filter: drop-shadow(0 6px 10px #000a); -webkit-mask: linear-gradient(#000 86%, #0000); mask: linear-gradient(#000 86%, #0000); }
+  #tale .panel > div { flex: 1; min-width: 0; }
+  #tale b { font: 18px Georgia, serif; color: #f0cd7a; } #tale p { margin: 6px 0 10px; font: 17px/1.45 Georgia, serif; min-height: 4.4em; }
+  #tale nav { display: flex; gap: 8px; } #tale nav button { min-height: 44px; } #onward { flex: 1; } #hasten { opacity: .8; }
+  @keyframes tale { from { opacity: 0; transform: translateY(24px); } }
   #tutorial { position: fixed; left: calc(12px + var(--sl)); top: calc(var(--stats, 64px) + var(--say, 0px) + 10px); transition: top .25s; width: min(300px, calc(100% - 12px)); padding: 10px; line-height: 1.4; }
   #tutorial[hidden] { display: none; }
   #tutorial button { margin-top: 6px; min-height: 32px; }
@@ -380,6 +400,8 @@
 </div>
 <div id="fan" hidden></div>
 <div id="end" hidden><p id="endtext"></p><p id="endstats"></p><button id="review" hidden>Rivedi la partita</button><button id="next" hidden>Prossima missione</button><button id="again">Gioca ancora</button></div>
+<div id="photo"><button id="photopaper">Carta: naturale</button><button id="photoshoot">Scatta</button><button id="photoend">Chiudi</button></div>
+<div id="tale" role="dialog" aria-label="Racconto" hidden><div class="panel"><img alt=""><div><b></b><p aria-live="polite"></p><nav><button id="onward">Avanti</button><button id="hasten">Salta</button></nav></div></div></div>
 <div id="overlay" hidden><div id="card" class="panel"></div></div>
 <script type="module" src="/src/main.ts"></script>
 </body>

@@ -33,7 +33,7 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Comandi militari:** riquadro a destra con i selezionati; doppio clic per tutti quelli di un tipo; `Ctrl+1…5` salva un gruppo, `1…5` lo richiama; `T` avanza attaccando, `G` pattuglia, `X` ferma; formazioni a blocco, linea o larga; `V` porta dove siete attaccati. Da caserma, officina e campo si fissa il **punto di raduno**. Chi abbatte 3 e poi 7 nemici diventa veterano (★) e colpisce più forte. In LAN, se cade il collegamento si ritenta da soli e l'host può riprendere l'ultima partita. Senza pane o con tasse alte la gente se ne va.
 
-**Avversari:** Barone Fango (facile), Dama di Ferro (mura e catapulte), Conte Corvo (cavalleria, assalti continui), Visir delle Sabbie (difficile, ricco, trabucchi e pece).
+**Avversari:** Barone Fango (facile), Dama di Ferro (mura e catapulte), Conte Corvo (cavalleria, assalti continui), Visir delle Sabbie (difficile, ricco, trabucchi e pece), Badessa Cenere (razzia i campi e affama), Mastro Volpe (spie, sabotatori e mercenari).
 
 **Assedi:** le mura abbattute feriscono chi è sotto e lasciano una **breccia** che si attraversa piano finché restano le macerie; ricostruirci sopra la chiude. Una **macchina nemica** sotto il 40% di resistenza, colpita in mischia, passa a voi se avete abitanti liberi. Con una **prigione** la mischia può fare **prigionieri**: aumentano la produzione, oppure si riscattano o si accolgono tra gli abitanti.
 
@@ -53,7 +53,11 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Conquista a mappa:** il proprio signore guadagna esperienza e sceglie una dote per livello.
 
+**Imprese e fotografie:** ventiquattro traguardi si segnano a fine partita e restano nel menu; *Pausa → Fotografia* nasconde i comandi e salva il campo su carta naturale, pergamena o incisione.
+
 **Comodità:** porte e torri si mettono sopra i muri; ogni costruzione si annulla per dodici secondi (Ctrl+Z); *Accerchia* dispone gli uomini in cerchio; a fine partita mappa animata e grafici; *Opzioni → Altro dispositivo* manda i progressi con un collegamento (si uniscono a quelli già presenti) o tutto quanto in un file.
+
+**Lettura** (Opzioni): testi più grandi e colori dei regni distinti anche per i daltonici.
 
 **Piante:** il proprio castello si salva come codice, si ricostruisce in un'altra partita o si condivide perché altri lo espugnino.
 
@@ -65,13 +69,13 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Economia:** il pane viene dagli orti o dalla catena fattoria → mulino → forno. Le truppe chiedono armi: arcaio (archi), lanciaio (lance), miniera e fabbro (spade). Il **mercato** compra e vende a lotti e attira **carovane** cariche d'oro, da difendere lungo la strada. Le **stagioni** cambiano i raccolti; in autunno può arrivare una carestia.
 
-**Campagna:** 21 missioni in sequenza, di raccolta, difesa e conquista, ognuna con un obiettivo secondario che dà il 4% di scorte in più nelle missioni. I progressi restano nel browser, con medaglia e tempo migliore.
+**Campagna:** 23 missioni in sequenza, raccontate dai signori e dal siniscalco, di raccolta, difesa e conquista, ognuna con un obiettivo secondario che dà il 4% di scorte in più nelle missioni. I progressi restano nel browser, con medaglia e tempo migliore.
 
 **Per cominciare:** *Prima partita* dura cinque minuti e spiega tutto giocando; *Addestramento* è una guida completa contro un avversario che non attacca; il grado *Contadino* e l'opzione *molto facile* rallentano gli avversari.
 
 **Mappe:** cinque predefinite e un editor (esporta/importa). **Salvataggi:** tre caselle e file. 
 
-**Qualità grafica** (Opzioni): *alta* usa WebGL, popolani in giro, giorno/notte e meteo (questi due solo su computer); *bassa* è più leggera e carica immagini a metà risoluzione. La versione pubblicata si può installare come app e funziona senza rete.
+**Qualità grafica** (Opzioni): *alta* usa WebGL, popolani in giro, giorno/notte e meteo (sul telefono solo nella vista 3D); *bassa* è più leggera e carica immagini a metà risoluzione. La versione pubblicata si può installare come app e funziona senza rete.
 
 ## Grafica
 
@@ -97,7 +101,7 @@ python tools/render_menu.py fregio; python tools/render_menu.py ritratti
 unset OUT_DIR; python tools/render_menu.py miniature; python tools/render_menu.py chiudi
 ```
 
-Figure dell'enciclopedia e ritratti dei signori (`public/figure`): `GRANDE=4 python tools/render_menu.py ritratti` e `LORD=fango|ferro|corvo|visir python tools/render_menu.py signori`, con la stessa `OUT_DIR`, poi `figure`. La pergamena della campagna è disegnata da `tools/mappa.py`; le tappe sono in `src/menu/tappe.json`.
+Figure dell'enciclopedia e ritratti dei signori (`public/figure`): `GRANDE=4 python tools/render_menu.py ritratti` e `LORD=nome python tools/render_menu.py signori`, con la stessa `OUT_DIR`, poi `figure`. La pergamena della campagna è disegnata da `tools/mappa.py`; le tappe sono in `src/menu/tappe.json`.
 
 ## Multigiocatore (2-4 giocatori)
 

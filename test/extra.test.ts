@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { Game } from '../src/game'
 import { BUILDINGS, RESOURCES, SIEGE, UNDO, UNITS } from '../src/data'
 import { QUICK_IDS, QuickId, quickSetup } from '../src/quick'
@@ -335,4 +336,26 @@ describe('prima partita', () => {
     expect(g.s.over).toBe('vittoria')
     expect(g.s.time).toBeLessThan(420)
   }, 30000)
+})
+
+describe('imprese', () => {
+  const store = new Map<string, string>()
+  const fake = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) }
+  it('ogni impresa ha nome e disegno, e si segna una volta sola', async () => {
+    vi.stubGlobal('localStorage', fake)
+    const { DEEDS, done, reckon } = await import('../src/deeds')
+    const names = JSON.parse(readFileSync('src/menu/miniature.json', 'utf8')) as string[]
+    expect(new Set(DEEDS.map(d => d.id)).size).toBe(DEEDS.length)
+    for (const d of DEEDS) expect(names, d.id).toContain(d.art)
+    const g = new Game(undefined, 'normale', 'conquista', { lord: 'corvo' })
+    expect(reckon({ game: g, me: 0, won: false })).toEqual([])
+    g.s.time = 500
+    const first = reckon({ game: g, me: 0, won: true }, 5).map(d => d.id)
+    expect(first).toEqual(expect.arrayContaining(['brace', 'contro-corvo', 'lampo', 'nessuno', 'pietra']))
+    expect(first).not.toContain('contro-fango')
+    expect(done().lampo).toBe(5)
+    expect(reckon({ game: new Game(undefined, 'difficile', 'solo'), me: 0, won: true }).map(d => d.id)).toEqual(['arduo'])
+    expect(reckon({ game: g, me: 0, won: true })).toEqual([])
+    vi.unstubAllGlobals()
+  })
 })

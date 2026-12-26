@@ -32,6 +32,8 @@ export function toTile(cam: Camera, w: number, h: number, sx: number, sy: number
 
 /** Un colore per regno. */
 export const OWNER_COLOR = ['#3f9be8', '#f0a030', '#d9483b', '#5fb04a', '#a565c9', '#e6dfc8']
+/** Tinte che restano diverse anche per chi confonde rosso e verde. */
+export function distinct() { OWNER_COLOR.splice(0, 4, '#4aa8f0', '#d55e00', '#f0e442', '#8a4fa8') }
 export const colorOf = (owner: number) => OWNER_COLOR[owner] ?? '#ff4a3a'
 
 // --- sprite ---

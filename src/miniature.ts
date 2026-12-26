@@ -20,6 +20,7 @@ export const MENU_ART: Record<string, string> = {
   Addestramento: 'picchiere', 'Seconda lezione': 'balestriere', Campagna: 'spadaccino', 'Le dodici province': 'rocca', 'Nuova conquista': 'catapulta',
   'Partite rapide': 'incursore', 'Sfida della settimana': 'bruto', 'Assedio a ondate': 'torre',
   'Piante di castello': 'muro', 'Editor di mappe': 'giardino', Ospita: 'taverna', Partecipa: 'porta', Trattative: 'mercato', 'Altro dispositivo': 'casa',
+  Imprese: 'stendardo', Fotografia: 'giardino',
   'Menu principale': 'ponte', 'Abbandona la partita': 'ponte',
   guado: 'lanciere', scorta: 'ariete', colpo: 'signore', bastione: 'torre',
 }

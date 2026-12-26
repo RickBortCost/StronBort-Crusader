@@ -37,12 +37,13 @@ function craft(g: Game, bot: Bot, own: Building[], keep: Building, gates: { x: n
   const foe = s.buildings.filter(b => b.kind === 'rocca' && g.hostile(p, b.owner)).sort((a, b) => Math.hypot(a.x - keep.x, a.y - keep.y) - Math.hypot(b.x - keep.x, b.y - keep.y))[0]
   if (!foe) return
   // chi tradisce volentieri paga anche spie e sabotatori
-  if (g.temper(bot).betray > .05 && me.res.oro > 260) {
-    if (g.random() < .1) sendSpy(g, p, foe.owner, 'sabota')
+  const guile = LORDS[bot.lord].guile
+  if (g.temper(bot).betray > .05 && me.res.oro > (guile ? 120 : 260)) {
+    if (g.random() < (guile ? .35 : .1)) sendSpy(g, p, foe.owner, 'sabota')
     const men = s.units.filter(u => u.owner === p && u.kind === 'sabotatore')
-    if (!men.length && g.sky.dark > .2 && g.random() < .15) g.recruit('sabotatore', p)
+    if (men.length < (guile ? 2 : 1) && (guile || g.sky.dark > .2) && g.random() < .15) g.recruit('sabotatore', p)
     const doors = s.buildings.filter(b => b.owner === foe.owner && (b.kind === 'porta' || b.kind === 'granaio'))
-    if (g.sky.dark > .4 && doors.length) for (const u of men) if (u.goal === null) { const d = doors[Math.floor(g.random() * doors.length)]; g.order([u.id], Math.floor(d.x), Math.floor(d.y), p) }
+    if ((g.sky.dark > .4 || guile) && doors.length) for (const u of men) if (u.goal === null) { const d = doors[Math.floor(g.random() * doors.length)]; g.order([u.id], Math.floor(d.x), Math.floor(d.y), p) }
   }
   // i trabucchi alternano pietre e fuoco, ma non mentre si apre la breccia
   if (!bot.camp) for (const u of s.units) if (u.owner === p && LOBS.includes(u.kind)) { if (!s.rubble?.length && way === 'assedio' && u.id % 2 && me.res.legno > 80) u.ammo = 'fuoco'; else delete u.ammo }
@@ -144,6 +145,20 @@ function sell(g: Game, p: number, own: Building[]) {
   if (own.some(b => b.kind === 'mercato') && g.s.players[p].res.pane > 450) g.trade('pane', true, p)
 }
 
+const FARMS: BKind[] = ['orto', 'fattoria', 'mulino', 'forno', 'granaio']
+/** Pochi uomini veloci sui campi più lontani dalla rocca: chi li perde ha fame. */
+function raid(g: Game, bot: Bot, keep: Building, free: Unit[], every: number) {
+  const s = g.s, p = bot.p
+  if (s.time < 240 || (bot.raid ?? 0) > s.time) return
+  const riders = free.filter(u => u.kind === 'esploratore' && u.goal === null)
+  if (riders.length < 3) { if (free.filter(u => u.kind === 'esploratore').length < 4) g.recruit('esploratore', p); return }
+  const home = (o: number) => s.buildings.find(b => b.kind === 'rocca' && b.owner === o)
+  const prey = s.buildings.filter(b => FARMS.includes(b.kind) && g.hostile(p, b.owner)).map(b => ({ b, k: far(b, keep) - far(b, home(b.owner) ?? b) * 2 })).sort((a, b) => a.k - b.k)[0]?.b
+  if (!prey) return
+  g.order(riders.map(u => u.id), Math.floor(prey.x), Math.floor(prey.y), p, 'attacca')
+  bot.raid = s.time + every
+}
+
 /** Chi non combatte: pochi bastano. */
 const helpers: UKind[] = ['medico', 'pavese']
 
@@ -194,7 +209,9 @@ export function think(g: Game, bot: Bot, dt: number) {
   const walled = level.level !== 'facile' && s.buildings.filter(b => g.hostile(p, b.owner) && STONES.includes(b.kind)).length >= 12
   const crews = army.filter(breaker).length
   // contro le mura servono macchine e genieri, prima della prossima spada
-  const wanted = walled && army.length >= 5 && crews < 6 ? (['catapulta', 'geniere', 'trabucco'] as const)[crews % 3] : level.units[army.length % level.units.length]
+  // chi affama tiene le macchine per ultime
+  const patient = !!level.raids && s.time < 1500
+  const wanted = walled && !patient && army.length >= 5 && crews < 6 ? (['catapulta', 'geniere', 'trabucco'] as const)[crews % 3] : level.units[army.length % level.units.length]
   // se la voce di turno costa troppo si ripiega sulle altre
   // prima chi lavora: senza braccia nei campi l'esercito muore di fame
   const demand = own.reduce((n, b) => n + (BUILDINGS[b.kind].workers ?? 0), 0)
@@ -202,7 +219,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   if (army.length < size * 2 && (spare >= 1 || army.length < 6)) [wanted, ...level.units].some(k => (!helpers.includes(k) || army.filter(u => u.kind === k).length < 3) && g.recruit(k, p) === null)
 
   // oro fermo in cassa: mercenari, e macchine loro contro le mura
-  if (!easy && level.level !== 'facile' && wallet.oro > 450) {
+  if (!easy && level.level !== 'facile' && wallet.oro > (level.guile ? 220 : 450)) {
     const paid = army.filter(u => u.hired)
     hire(g, walled && paid.filter(u => u.kind === 'mangano').length < 2 ? 'mangano' : walled && !paid.some(u => u.kind === 'ariete') ? 'ariete' : paid.length % 2 ? 'incursore' : 'bruto', p)
   }
@@ -253,6 +270,7 @@ export function think(g: Game, bot: Bot, dt: number) {
     g.order(home.map(u => u.id), near.tile % MAP, (near.tile / MAP) | 0, p, 'attacca', 'linea')
     if (!bot.camp) return
   }
+  if (level.raids && !easy) raid(g, bot, keep, free, level.raids)
   // qualcuno tiene i luoghi contesi, senza sguarnire la rocca
   const idleHome = free.filter(u => u.goal === null && !UNITS[u.kind].machine && Math.hypot(u.x - keep.x, u.y - keep.y) < 20)
   if (idleHome.length >= 5 && bot.attack > 40) {

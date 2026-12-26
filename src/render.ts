@@ -7,8 +7,11 @@ import { has, sprite, spriteSlice } from './sprites'
 import { damage, fire, flag, smoke } from './fx'
 import { drawGround } from './ground'
 import { carriers, folkWalkers, walkerOn } from './citizens'
+import { bubble as scroll } from './bubble'
+import { orders, SPEECH, standing, TINT, wall } from './orders'
+import { airOf } from './air'
 import { HILL, MUD } from './climate'
-import { darkness, lights, night, precipitation, storm, torch, torchOn } from './weather'
+import { lights, night, precipitation, torch, torchOn } from './weather'
 import { play } from './audio'
 import { unknown, unseen } from './fog'
 import { ahead, GATE_TOP, glide, placeOf, TOWER_TOP, WALL_TOP } from './smooth'
@@ -516,7 +519,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   }
 
   // con le regole tattiche il cielo è quello della partita, uguale per tutti
-  const real = !!g.s.rules?.tactics, dusk = real ? g.sky.dark : effects.weather ? darkness(t) : 0
+  const air = airOf(g, t, effects.weather), dusk = air.dusk < .004 ? 0 : air.dusk
   const items: [number, () => void][] = []
   // si scorrono solo le caselle nella vista: x - y e x + y stanno tra questi limiti
   const across = w / cam.zoom / TW + 4, down = h / cam.zoom / TH + 6
@@ -717,6 +720,15 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     }
   }
 
+  // la risposta ai comandi: cerchi, bandiera e chi parla
+  for (const s of standing(g)) if (visible(s.x, s.y)) {
+    const [x, y0] = toWorld(s.x, s.y), y = y0 - (g.wallAt(idx(s.x, s.y), viewer) ? WALL_TOP : 0), k = wall() - s.at, v = Math.min(1, k / .75), r = 10 + (1 - v) ** 2 * 40
+    c.strokeStyle = TINT[s.call]; c.lineWidth = 2; c.beginPath(); c.ellipse(x, y, r, r / 2, 0, 0, Math.PI * 2); c.stroke()
+    if (s.call !== 'no') { line(c, [x, y], [x, y - 34], '#2c2016', 2); poly(c, [[x, y - 34], [x + 15, y - 29], [x, y - 23]], TINT[s.call]) }
+  }
+  const said = orders.words, saidAge = said ? wall() - said.at : 9, voice = said && saidAge < SPEECH && g.s.units.find(u => u.id === said.id)
+  if (voice) { const s = unitSpot(g, voice); c.save(); c.setTransform(dpr, 0, 0, dpr, 0, 0); scroll(c, said!.text, (s.x - cam.x) * cam.zoom + w / 2, (s.y - 34 - cam.y) * cam.zoom + h / 2, w, saidAge); c.restore() }
+
   // ombre di nuvole in movimento
   for (let i = 0; effects.ambience && i < 4; i++) {
     const span = MAP * TW
@@ -728,7 +740,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     c.save()
     c.setTransform(dpr, 0, 0, dpr, 0, 0)
     if (dusk > 0) night(c, g, w, h, t, dusk, cam, visible)
-    if (effects.weather) precipitation(c, w, h, t, real ? g.sky.rain : storm(t), !!g.s.desert, g.sky.ice)
+    if (effects.weather) precipitation(c, w, h, t, air.rain, !!g.s.desert, air.snow)
     c.restore()
     if (dusk > 0 && effects.weather) lights(c, g, t, dusk, visible)
   }

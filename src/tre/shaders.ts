@@ -72,7 +72,7 @@ void main() {
 }`
 export const GROUND_F = `${COMMON}${NOISE}
 in vec3 vN;
-uniform sampler2D kinds; uniform sampler2DArray sheets; uniform int soil[6]; uniform float desert, snow, wet;
+uniform sampler2D kinds; uniform sampler2DArray sheets; uniform int soil[6]; uniform float desert, snow, wet; uniform vec3 year;
 ${LIGHT}
 vec4 lay(int i, vec2 p) {
   vec3 a = texture(sheets, vec3(p * .25, soil[i])).rgb;
@@ -92,6 +92,7 @@ void main() {
   else if (dry > .01) c = mix(c, lay(1, p).rgb, dry * .85);
   float forest = smoothstep(.1, .8, k.r) * (desert > .5 ? .35 : .9);
   if (forest > .01) c = mix(c, lay(2, p).rgb, forest);
+  c *= 1. + year * (.6 + .8 * noise(p * .5 + 21.));   // i colori della stagione, a chiazze
   float steep = 1. - normalize(vN).y;
   // terra calpestata: attorno agli edifici e lungo i sentieri, a chiazze, più scura e bagnata dove si passa di più
   float trod = texture(worn, (p + w * .35 + .5) / side).r;
@@ -102,7 +103,7 @@ void main() {
   rock = max(max(rock, shore * .8), smoothstep(-.03, -.16, vAt.y));
   if (rock > .01) { vec4 r = lay(3, p); c = mix(c, r.rgb, rock); rough = mix(rough, r.a, rock); }
   c *= 1. - .55 * smoothstep(-.02, -.12, vAt.y);
-  if (snow > 0.) c = mix(c, vec3(.62, .67, .74) * (.8 + .4 * noise(p * 6.)), snow * smoothstep(.62, .95, noise(p * .8) * .5 + noise(p * 3.1) * .22 + normalize(vN).y * .45 + (.4 - rough) * .5) * .9 * step(-.02, vAt.y));
+  if (snow > 0.) c = mix(c, vec3(.54, .59, .66) * (.8 + .4 * noise(p * 6.)), min(1., snow * 2.5) * smoothstep(1.02 - .4 * snow, 1.35 - .4 * snow, noise(p * .8) * .5 + noise(p * 3.1) * .22 + normalize(vN).y * .45 + (.4 - rough) * .5) * .9 * step(-.02, vAt.y));
   c *= 1. - wet * .3;
   vec3 g = vec3(dFdx(rough), dFdy(rough), 0.), n = normalize(vN);
   vec3 dx = dFdx(vAt), dy = dFdy(vAt), r1 = cross(dy, n), r2 = cross(n, dx); float det = dot(dx, r1);
@@ -132,11 +133,12 @@ void main() {
   vAt = vec3(q.x, tall(p) + h * u, q.y); vUp = u; vHue = b; vSun = sun * vec4(vAt + vec3(0, .05, 0), 1); gl_Position = vp * vec4(vAt, 1);
 }`
 export const GRASS_F = `${COMMON}${NOISE}
-in float vUp; flat in float vHue; uniform sampler2DArray sheets; uniform int soil[6]; uniform float snow;
+in float vUp; flat in float vHue; uniform sampler2DArray sheets; uniform int soil[6]; uniform float snow; uniform vec3 year;
 ${LIGHT}
 void main() {
   vec3 c = textureLod(sheets, vec3(vAt.xz * .25, soil[0]), 5.).rgb;
   c = mix(c, textureLod(sheets, vec3(.5, .5, soil[1]), 9.).rgb, vHue * vHue * .6) * mix(.62, 1.5, vUp);
+  c *= 1. + year * (.6 + .8 * noise(vAt.xz * .5 + 21.));
   c = mix(c, vec3(.6, .65, .72), snow * .7 * vUp);
   colour = shade(c, normalize(vec3(0, 1, 0) + (toSun - .5) * .15), mix(.6, 1., vUp), 0., 0., 1.);
 }`
@@ -221,7 +223,7 @@ float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32)
 void main() { float seen = 1.; if (vHigh > cut || (vAlpha < 1. && hash(floor(gl_FragCoord.xy)) > vAlpha)) discard; if (vContrast < 0. && vContrast > -5.) { seen = leafy(texture(sheets, vec3(vUv.x, 1. - vUv.y, vSheet)).a, vUv, sheets); if (seen < soft) discard; } colour = vec4(0, 0, 0, seen); }`
 export const STATIC_F = `${COMMON}${NOISE}${LEAFY}
 in vec3 vN; in vec2 vUv; in vec4 vTint; flat in int vSheet; flat in float vContrast; flat in float vAlpha; in float vHigh; flat in vec4 vLuck; flat in float vHurt;
-uniform sampler2DArray sheets; uniform float snow, soft, cut, wear, mossy; uniform vec4 paint;
+uniform sampler2DArray sheets; uniform float snow, soft, cut, wear, mossy; uniform vec3 year; uniform vec4 paint;
 ${LIGHT}
 void main() {
   float contrast = vContrast; bool metal = contrast < -5.; if (metal) contrast += 10.;
@@ -235,7 +237,7 @@ void main() {
 #ifndef READY
     seen = leafy(t.a, vUv, sheets); if (seen < soft) discard;
 #endif
-    c = t.rgb * vTint.rgb * 1.15; n = normalize(n + vec3(0, .3, 0));
+    c = t.rgb * vTint.rgb * 1.15 * (1. + year * (.35 + vLuck.y)); n = normalize(n + vec3(0, .3, 0));
   } else {
     bool full = contrast > 20.; float k = full ? t.g * 4. : t.r / .214;   // le lastre grigie hanno media un mezzo
     c = full ? t.rgb * vTint.rgb / .7 : vTint.rgb * (k * contrast + 1. - contrast);

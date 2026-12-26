@@ -1,5 +1,6 @@
 /** Che cosa si sente guardando un punto della mappa: ogni edificio e ogni folla mette il suo, più forte se è al centro e da vicino. */
 import { BUILDINGS, MAP, type BKind } from './data'
+import { chill } from './climate'
 import type { Game } from './game'
 import { unseen } from './fog'
 import { idx, inside } from './path'
@@ -11,7 +12,7 @@ const SOURCES: Partial<Record<BKind, [keyof Ambience, number][]>> = {
 }
 /** Quanto si sente ogni cosa, da 0 a 1. `span`: quante caselle entrano nell'inquadratura. */
 export function ambienceAt(g: Game, x: number, y: number, span: number, dark = 0): Ambience {
-  const out: Ambience = { wind: 0, wood: 0, water: 0, crowd: 0, forge: 0, saw: 0, stone: 0, fire: 0, rain: g.sky.rain ?? 0, mill: 0, animals: 0, night: dark }
+  const out: Ambience = { wind: 0, wood: 0, water: 0, crowd: 0, forge: 0, saw: 0, stone: 0, fire: 0, rain: (g.sky.rain ?? 0) * (1 - .85 * chill(g.s)), mill: 0, animals: 0, night: dark }
   const reach = Math.max(6, Math.min(16, span * .6)), near = Math.max(.25, Math.min(1, 22 / span))
   const heard = (px: number, py: number) => Math.max(0, 1 - Math.hypot(px - x, py - y) / reach) ** 1.3 * near
   for (const b of g.s.buildings) {

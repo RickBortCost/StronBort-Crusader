@@ -152,7 +152,7 @@ export class Game extends Realm {
         // toccare un luogo conteso vuol dire andarci accanto
         const spot = this.landmarks.has(idx(c.x, c.y)) ? this.freeNear(c.x, c.y, new Set()) : idx(c.x, c.y)
         const gone = this.order(c.ids, spot % MAP, (spot / MAP) | 0, p, c.stance, c.form)
-        if (gone && c.stance === 'attacca') this.column(c.ids, p)
+        if (gone) this.column(c.ids, p)
         return gone ? this.grounded ? 'Per salire serve una scala accanto a queste mura' : null : 'Non raggiungibile'
       }
       case 'stop':
@@ -489,11 +489,11 @@ export class Game extends Realm {
     return true
   }
 
-  /** Macchine e fanteria mandate insieme ad attaccare arrivano insieme. */
+  /** Chi parte insieme arriva insieme: tutti al passo del più lento del gruppo. */
   private column(ids: number[], p: number) {
     const chosen = new Set(ids), men = this.s.units.filter(u => u.owner === p && chosen.has(u.id) && u.goal !== null)
-    const slow = Math.min(...men.filter(u => UNITS[u.kind].machine).map(u => UNITS[u.kind].speed))
-    if (slow < 9) for (const u of men) if (UNITS[u.kind].speed > slow) u.march = slow
+    const slow = Math.min(...men.map(u => UNITS[u.kind].speed))
+    for (const u of men) if (UNITS[u.kind].speed > slow) u.march = slow
   }
 
   private spawnWave() {
@@ -618,8 +618,8 @@ export class Game extends Realm {
         }
       }
     }
-    // visto il nemico ognuno torna al suo passo
-    if (u.march !== undefined && (seen || foe || u.goal === null)) delete u.march
+    // all'attacco, visto il nemico, ognuno torna al suo passo; in semplice marcia il gruppo resta unito fino all'arrivo
+    if (u.march !== undefined && (u.goal === null ? !u.patrol : (seen || foe) && (u.amove || this.assaults(u)))) delete u.march
     if (foe) {
       // prima finisce il passo: non resta a cavallo di due caselle
       const going = this.settle(u, dt)
@@ -670,13 +670,16 @@ export class Game extends Realm {
     this.s.units = this.s.units.filter(o => o !== u)
   }
 
+  /** Ha l'ordine di abbattere un edificio nemico. */
+  private assaults(u: Unit) { const b = u.goal === null ? undefined : this.occ.get(u.goal); return !!b && !isFlat(b.kind) && this.hostile(u.owner, b.owner) }
+
   /** Velocità, contando terreno, pioggia, stanchezza e dottrina. */
   private pace(u: Unit) {
     const d = UNITS[u.kind], heavy = d.machine || d.mounted
-    let v = Math.min(d.speed, u.march ?? 9) * (1 - SUPPLY.tired * (u.tired ?? 0) / 100)
+    let v = d.speed * (1 - SUPPLY.tired * (u.tired ?? 0) / 100)
     if (d.mounted && this.s.players[u.owner]?.doctrine === 'cavalleria') v *= DOCTRINE.ride
     if (heavy && this.relief) v *= this.relief[u.tile] === MUD && !this.sky.ice ? FIELD.mud : this.sky.rain > .4 ? FIELD.wet : 1
-    return v
+    return Math.min(v, u.march ?? 9)
   }
 
   private spare = 0

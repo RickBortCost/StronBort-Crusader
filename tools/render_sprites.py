@@ -1583,7 +1583,7 @@ def m_ariete(phase, attack):
             rod((x, y - .035, .13), (x, y + .035, .13), .13, wood(1), verts=16)
             rod((x, y - .045, .13), (x, y + .045, .13), .04, iron())
             for k in range(3):
-                a = phase * math.tau / 3 + k * math.tau / 6
+                a = phase * math.tau + k * math.tau / 6
                 d = Vector((math.cos(a), 0, math.sin(a))) * .115
                 c = Vector((x, y + (.04 if y > 0 else -.04), .13))
                 rod(c - d, c + d, .012, wood(2))
@@ -1631,28 +1631,126 @@ def wheels(phase, xs, y, r):
             rod((x, s - .035, r), (x, s + .035, r), r, wood(1), verts=16)
             rod((x, s - .048, r), (x, s + .048, r), r * .3, iron())
             for k in range(3):
-                a = phase * math.tau / 3 + k * math.tau / 6
+                a = phase * math.tau + k * math.tau / 6
                 d = Vector((math.cos(a), 0, math.sin(a))) * r * .85
                 c = Vector((x, s + (.04 if s > 0 else -.04), r))
                 rod(c - d, c + d, .012, wood(2))
 
-def crewman(x, y, kind='operaio'):
-    scaled(lambda: person(kind, 'idle'), .85, (x, y, 0))
+def crewman(x, y, phase, job='spinge', kind='operaio', beat=0):
+    """Uomo di una macchina: se questa si muove cammina, spingendo o tirando. `beat` sfasa il passo dal compagno."""
+    scaled(lambda: person(kind, 'walk' if phase else 'idle', (phase + beat) % 1 if phase else 0, carry=job), .85, (x, y, 0))
 
-def m_balista(phase, attack):
-    wheels(phase, (-.18,), .2, .12)
-    rod((.2, 0, 0), (.12, 0, .2), .03, wood(0))
-    box(-.04, 0, .2, .56, .09, .06, wood(1))
-    box(.2, 0, .2, .07, .42, .12, wood(0))
-    for s in (-.18, .18):
-        rod((.2, s, .14), (.2, s, .38), .035, iron())
-        tip = (.1 + attack * .16, s * 1.9, .27)
-        rod((.2, s, .28), tip, .022, wood(2), .012)
-        rod(tip, (-.2 + .38 * attack, 0, .28), .004, mat('string', (220, 215, 200)))
-    if not attack:
-        rod((-.2, 0, .285), (.34, 0, .285), .012, wood(2))
-        rod((.34, 0, .285), (.44, 0, .285), .03, steel(), .001, 6)
-    crewman(-.4, .1)
+def chain(pts, r, m, verts=8):
+    """Asta curva fatta di tratti: `r` un raggio per punto."""
+    for a, b, ra, rb in zip(pts, pts[1:], r, r[1:]): rod(a, b, ra, m, rb, verts)
+
+def reloading(load):
+    """Il caricamento, da 0 (ha appena tirato) a 1 (pronta): quanto è lenta la corda, quanto ha girato il verricello, dov'è il dardo, che fa l'uomo."""
+    ease = lambda a, b: (lambda t: t * t * (3 - 2 * t))(max(0, min(1, (load - a) / (b - a))))
+    slack, turned, bring = 1 - ease(.08, .66), ease(.08, .66) * math.tau, ease(.7, .9)
+    job = ('gira', turned * 1.0) if load < .67 else ('posa', bring) if load < .97 else 'spinge'
+    return slack, turned, bring, job
+
+def engine_head(z, attack, load=None):
+    """La parte che tira: telaio ferrato, due matasse di tendini ritorti, bracci, corda, canna col verricello. Verso +x."""
+    wound, bring = attack * -2.6, 1 if attack < .3 else 0
+    if load is not None:
+        attack, wound, bring, _ = reloading(load); wound = -2.6 + wound + 2.6 * (1 - attack)
+    P = people()
+    ferro = P.stuff('ferro bruno', (62, 58, 55), 'rust_coarse_01', 1.6, .7, .001, .55, 1.0)
+    ottone = P.stuff('bronzo', (126, 92, 48), 'rust_coarse_01', 1.4, .5, .0008, .42, 1.0)
+    legno, scuro = wood(1), wood(0)
+    corda = mat('rope', (168, 140, 90), scale=60, noise=.4)
+    # telaio: due traverse, quattro montanti, fasce di ferro coi chiodi
+    for h in (z - .075, z + .115): box(.17, 0, h, .1, .5, .042, legno, bevel=.007)
+    for y in (-.225, -.085, .085, .225): box(.17, y, z - .035, .062, .034, .152, scuro, bevel=.005)
+    for h in (z - .077, z + .113):
+        for y in (-.226, 0, .226):
+            box(.17, y, h, .106, .03, .046, ferro, bevel=.003)
+            for x in (.115, .225): sphere(x, y, h + .023, .0055, ferro)
+    for s in (-1, 1):
+        y = s * .155
+        # la matassa: trefoli ritorti, stretti a metà dove passa il braccio, tra due ghiere di bronzo
+        for k in range(9):
+            a = k * math.tau / 9
+            chain([(.17 + math.cos(a + t * 2.2) * (.034 - .013 * (1 - abs(t * 2 - 1))), y + math.sin(a + t * 2.2) * (.034 - .013 * (1 - abs(t * 2 - 1))), z - .1 + .28 * t) for t in (0, .25, .5, .75, 1)], [.012] * 5, corda, 5)
+        for h in (z - .098, z + .165):
+            rod((.17, y, h - .012), (.17, y, h + .012), .052, ottone, .047, 16)
+            rod((.17 - .05, y, h + (.012 if h > z else -.012)), (.17 + .05, y, h + (.012 if h > z else -.012)), .007, ferro)
+        # braccio: grosso alla matassa, sottile e ricurvo in punta, legato di tendine
+        root, tip = Vector((.17, y, z + .04)), Vector((-.03 + .3 * attack, s * (.4 + .035 * math.sin(attack * math.pi)), z + .045))
+        mid = (root + tip) / 2 + Vector((.035 * (1 - attack * .5), 0, 0))
+        chain([root, root.lerp(mid, .5) + Vector((.01, 0, 0)), mid, mid.lerp(tip, .55) + Vector((.004, 0, 0)), tip], [.021, .0205, .018, .015, .011], legno, 10)
+        for f in (.45, .62, .78):
+            q = mid.lerp(tip, f - .3) if f > .5 else mid; d = (tip - mid).normalized() * .008
+            rod(q - d, q + d, .0195 - f * .004, corda, None, 10)
+        rod(tip - Vector((0, 0, .014)), tip + Vector((0, 0, .014)), .0095, ferro)
+        hold = Vector((-.24 + .44 * attack, 0, z + .058))
+        chain([tip, tip.lerp(hold, .5), hold], [.0048, .0042, .0052], corda, 6)
+    # canna, slitta e guide ferrate
+    box(-.06, 0, z - .012, .62, .062, .046, legno, bevel=.006)
+    for y in (-.026, .026): box(-.06, y, z + .034, .6, .013, .016, scuro, bevel=.003)
+    slide = -.03 + .2 * attack
+    box(slide, 0, z + .034, .46, .034, .015, wood(2), bevel=.003)
+    for x in (-.32, -.14, .06, .235): box(x, 0, z - .015, .02, .069, .068, ferro, bevel=.002)
+    for y in (-.037, .037):                           # cremagliere
+        box(-.14, y, z + .004, .3, .008, .012, ferro, bevel=0)
+        for k in range(12): box(-.28 + k * .026, y, z + .014, .01, .008, .008, ferro, (0, .5, 0), bevel=0)
+    box(-.25 + .2 * attack, 0, z + .05, .04, .026, .03, ferro, bevel=.004)   # noce e grilletto
+    rod((-.26 + .2 * attack, 0, z + .075), (-.31 + .2 * attack, 0, z + .1), .005, ferro)
+    # verricello con le stanghe
+    for y in (-.05, .05): box(-.35, y, z - .02, .06, .018, .08, scuro, bevel=.004)
+    rod((-.35, -.1, z + .03), (-.35, .1, z + .03), .017, wood(2), None, 12)
+    for t in (-.03, -.015, 0, .015, .03): rod((-.35, t - .006, z + .03), (-.35, t + .006, z + .03), .023, corda, None, 10)
+    for y in (-.088, .088):
+        rod((-.35, y - .01, z + .03), (-.35, y + .01, z + .03), .024, ferro, None, 12)
+        for k in range(2):
+            a = .5 + k * math.pi / 2 - wound
+            d = Vector((math.cos(a), 0, math.sin(a))) * .072
+            rod(Vector((-.35, y, z + .03)) - d, Vector((-.35, y, z + .03)) + d, .0065, wood(2), None, 6)
+    def bolt():                                       # dardo: asta, cuspide a quattro facce, alette di cuoio
+        rod((-.23, 0, 0), (.3, 0, 0), .0085, wood(2), None, 8)
+        rod((.29, 0, 0), (.33, 0, 0), .0115, ferro, None, 8); rod((.33, 0, 0), (.41, 0, 0), .017, steel(), .001, 4)
+        for a in (.5, 2.6, 4.7):
+            v = Vector((0, math.cos(a), math.sin(a)))
+            poly3([Vector((-.21, 0, 0)) + v * .007, Vector((-.2, 0, 0)) + v * .03, Vector((-.13, 0, 0)) + v * .024, Vector((-.1, 0, 0)) + v * .007], P.leather('alette', (120, 44, 34)), .002)
+    # portato dalle mani alla canna; quando non c'è resta un punto dentro la canna, così le maglie combaciano
+    scaled(bolt, max(.004, min(1, bring * 5)), (-.13 * (1 - bring), -.05 * (1 - bring), z + .062 + .06 * (1 - bring) * (bring > 0)))
+
+def m_balista(phase, attack, load=None):
+    """Da campo: sul suo carretto a due ruote, spinta da un servente."""
+    wheels(phase, (.03,), .2, .125)
+    ferro = people().stuff('ferro bruno', (62, 58, 55), 'rust_coarse_01', 1.6, .7, .001, .55, 1.0)
+    rod((.03, -.2, .125), (.03, .2, .125), .02, wood(0), None, 10)
+    for y in (-.09, .09):
+        box(-.08, y, .125, .5, .04, .05, wood(1), (0, .06, 0), bevel=.007)
+        rod((.1, y, .16), (.06, y * .35, .3), .021, wood(0), None, 8); rod((-.16, y, .17), (-.02, y * .35, .3), .018, wood(0), None, 8)
+        box(.1, y, .13, .03, .046, .056, ferro, bevel=.003)
+    for x in (-.28, .12): box(x, 0, .135, .045, .22, .035, wood(2), bevel=.005)
+    rod((-.3, 0, .13), (-.36, 0, .01), .016, wood(0), .012, 8)      # puntello di coda
+    box(.02, 0, .27, .13, .1, .06, wood(0), bevel=.008); rod((.02, 0, .24), (.02, 0, .335), .034, ferro, None, 14)
+    engine_head(.335, attack, load)
+    crewman(-.52, .05, phase, 'spinge' if load is None else reloading(load)[3])
+
+def m_balistatorre(phase, attack, load=None):
+    """Da torre: più grande, su un cavalletto fisso che gira, coi dardi di scorta e il servente al verricello."""
+    ferro = people().stuff('ferro bruno', (62, 58, 55), 'rust_coarse_01', 1.6, .7, .001, .55, 1.0)
+    for a in (0, math.pi / 2): box(0, 0, 0, .62, .07, .05, wood(0), (0, 0, a + math.pi / 4), bevel=.008)
+    rod((0, 0, .04), (0, 0, .36), .045, wood(1), .038, 12)
+    for h in (.07, .2, .32): rod((0, 0, h - .012), (0, 0, h + .012), .049, ferro, None, 14)
+    for k in range(4):
+        a = math.pi / 4 + k * math.pi / 2; d = Vector((math.cos(a), math.sin(a), 0))
+        rod(d * .27 + Vector((0, 0, .04)), d * .035 + Vector((0, 0, .27)), .02, wood(2), None, 8)
+        p = d * .27; box(p.x, p.y, .0, .05, .078, .056, ferro, (0, 0, a), bevel=.003)
+    rod((0, 0, .35), (0, 0, .375), .075, ferro, None, 18); box(0, 0, .37, .17, .11, .05, wood(0), bevel=.008)
+    def head(): engine_head(0, attack, load)
+    scaled(head, 1.22, (0, 0, .42))
+    # rastrelliera dei dardi, accanto
+    for x in (-.2, .12): box(x, -.42, 0, .035, .15, .13, wood(1), bevel=.005)
+    for i in range(6):
+        y, h = -.465 + (i % 3) * .045, .135 + (i // 3) * .03
+        rod((-.3, y, h), (.22, y, h), .009, wood(2), None, 6); rod((.22, y, h), (.3, y, h), .016, steel(), .001, 4)
+    crewman(-.56, .06, phase, 'spinge' if load is None else reloading(load)[3])
 
 def m_pavese(phase, attack):
     """Riparo di assi su ruote, spinto da un uomo."""
@@ -1670,7 +1768,7 @@ def m_pavese(phase, attack):
         rod((.17, s, .62), (-.24, s, .08), .02, wood(2))
         rod((.14, s, .3), (-.42, s * .8, .34), .016, wood(0))
     rod((-.4, -.24, .34), (-.4, .24, .34), .015, wood(0))
-    crewman(-.5, 0)
+    crewman(-.5, 0, phase)
 
 def m_carovana(phase, attack):
     wheels(phase, (-.3,), .22, .15)
@@ -1683,7 +1781,7 @@ def m_carovana(phase, attack):
         sphere(x, y, .36, r, canvas, .85)
     barrel(-.47, -.08)
     scaled(lambda: horse(('tiro', (104, 68, 42), (38, 28, 22)), None, 'walk' if phase else 'idle', phase), .78, (.34, 0, 0))
-    crewman(-.05, .36, 'uomo')
+    crewman(-.05, .36, phase, None, 'uomo')
 
 def m_catapulta(phase, attack, colour=(124, 50, 36)):
     wheels(phase, (-.27, .27), .23, .11)
@@ -1701,7 +1799,7 @@ def m_catapulta(phase, attack, colour=(124, 50, 36)):
     box(-.36, .0, .11, .07, .36, .07, wood(1))
     rod((.36, .17, .19), (.36, .17, .55), .01, wood(1))
     box(.42, .17, .44, .13, .012, .09, cloth('flag' + str(colour[0]), colour), bevel=0)
-    crewman(-.5, -.2)
+    crewman(-.5, -.2, phase)
 
 def m_mangano(phase, attack):
     """Petriera a trazione: niente contrappeso, la trave la tirano gli uomini con le funi."""
@@ -1743,8 +1841,8 @@ def m_mangano(phase, attack):
         end = Vector((.42 + abs(y) * .4, y * 1.7, pull))
         rod(short + Vector((0, y, 0)), end, .006, rope)
         rod(end, (end.x + .02, end.y, end.z - .16), .006, rope)
-    crewman(.52, .2)
-    crewman(.55, -.2, 'uomo')
+    crewman(.52, .2, phase, 'traina')
+    crewman(.55, -.2, phase, 'traina', 'uomo', .4)
 
 def m_trabucco(phase, attack):
     wheels(phase, (-.3, .3), .28, .09)
@@ -1766,8 +1864,8 @@ def m_trabucco(phase, attack):
     rod(tip, pouch, .006, mat('rope', (168, 140, 90)))
     if not attack:
         sphere(pouch.x, pouch.y, pouch.z, .075, stone(1))
-    crewman(-.45, .38)
-    crewman(.45, -.38)
+    crewman(-.45, .38, phase)
+    crewman(.45, -.38, phase, 'traina', beat=.4)
 
 def m_torreassedio(phase):
     wheels(phase, (-.25, .25), .33, .13)

@@ -24,6 +24,34 @@ const CLEAR: Sky = { dark: 0, rain: 0, ice: false }
 export const skyOf = (s: State): Sky => !s.rules?.tactics ? CLEAR
   : { dark: s.sky === 'notte' ? .9 : darkness(s.time), rain: storm(s.time), ice: (s.sky === 'inverno' || winter(s.time)) && !s.desert }
 
+// --- stagioni, per l'occhio: nessun salto, un passo alla volta ---
+const ease = (a: number, b: number, v: number) => { const f = Math.max(0, Math.min(1, (v - a) / (b - a))); return f * f * (3 - 2 * f) }
+/** A che punto è l'anno, da 0 (inizio della primavera) a 4; il primo anno non comincia tra le nevi. */
+const yearOf = (s: State) => s.time / SEASON_TIME % 4
+const snows = (s: State) => !!s.rules?.tactics && !s.desert
+/** Quanta neve sta a terra: le prime chiazze a fine autunno, il disgelo in primavera. */
+export function snowOn(s: State) {
+  if (!snows(s)) return 0
+  if (s.sky === 'inverno') return 1
+  const y = yearOf(s)
+  return Math.max(ease(2.9, 3.25, y), s.time > SEASON_TIME ? 1 - ease(0, .32, y) : 0)
+}
+/** Quanta della pioggia cade come neve. */
+export function chill(s: State) {
+  if (!snows(s)) return 0
+  if (s.sky === 'inverno') return 1
+  const y = yearOf(s)
+  return Math.max(ease(2.86, 3.06, y), s.time > SEASON_TIME ? 1 - ease(0, .18, y) : 0)
+}
+/** Di quanto cambiano i verdi, a metà di ogni stagione: rosso, verde, blu in più o in meno. */
+const TINTS = [[-.06, .07, -.06], [.07, .01, -.1], [.2, -.03, -.22], [.06, -.03, .06]]
+export function foliage(s: State): number[] {
+  if (s.desert) return [0, 0, 0]
+  if (s.sky === 'inverno') return TINTS[3]
+  const y = yearOf(s) + 3.5, i = Math.floor(y), f = ease(0, 1, y - i)
+  return TINTS[i % 4].map((v, k) => v + (TINTS[(i + 1) % 4][k] - v) * f)
+}
+
 // --- rilievo ---
 
 /** Colline: scostamento dal centro della mappa e raggio. Speculari, perché nessun regno sia favorito. */

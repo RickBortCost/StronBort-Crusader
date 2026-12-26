@@ -268,35 +268,22 @@ export interface Lord {
   raids?: number
   /** Vive d'inganni: spie frequenti, sabotatori anche di giorno, mercenari appena ha oro. */
   guile?: boolean
-  says: { start: string; attack: string; threatened: string; winning: string; losing: string }
 }
 
 /** Gli avversari comandati dal computer. */
 export const LORDS: Record<LordId, Lord> = {
   fango: { name: 'Barone Fango', about: 'facile · un fortino e poche lance', level: 'facile',
-    think: 6, firstAttack: 540, gap: 150, army: 8, income: 0, units: ['lanciere', 'arciere'], walls: 'fronte', pits: 0, temper: { betray: .01, memory: 200, way: 'fortezza' },
-    says: { start: 'Questa terra è mia. Credo. Fatevi da parte!', attack: 'Avanti, miei valorosi! Qualcuno pensi ai cavalli.',
-      threatened: 'Come sarebbe a dire che sono già qui?', winning: 'Visto? Ve l’avevo detto. Quasi.', losing: 'Parliamone da buoni vicini…' } },
+    think: 6, firstAttack: 540, gap: 150, army: 8, income: 0, units: ['lanciere', 'arciere'], walls: 'fronte', pits: 0, temper: { betray: .01, memory: 200, way: 'fortezza' } },
   ferro: { name: 'Dama di Ferro', about: 'media · mura quadrate, torri e catapulte', level: 'normale',
-    think: 4, firstAttack: 420, gap: 130, army: 14, income: 0.5, units: ['balestriere', 'spadaccino', 'arciere', 'picchiere', 'catapulta', 'geniere', 'pavese', 'medico'], walls: 'quadrato', pits: 2, siege: 70, temper: { betray: 0, memory: 1e9, way: 'fortezza' },
-    says: { start: 'Le mie mura non sono mai cadute. Non cominceranno oggi.', attack: 'La mia colonna è in marcia. Contate i vostri giorni.',
-      threatened: 'Alle torri! Balestre in posizione.', winning: 'La vostra rocca scricchiola.', losing: 'Ben combattuto. Non è finita.' } },
+    think: 4, firstAttack: 420, gap: 130, army: 14, income: 0.5, units: ['balestriere', 'spadaccino', 'arciere', 'picchiere', 'catapulta', 'geniere', 'pavese', 'medico'], walls: 'quadrato', pits: 2, siege: 70, temper: { betray: 0, memory: 1e9, way: 'fortezza' } },
   corvo: { name: 'Conte Corvo', about: 'aggressivo · cavalleria e assalti continui, senza mura', level: 'normale',
-    think: 3, firstAttack: 300, gap: 85, army: 8, income: 0.5, units: ['cavaliere', 'lanciere', 'arcierecavallo', 'arciere'], walls: 'nessuno', pits: 0, temper: { betray: .14, memory: 400, way: 'cavalleria' },
-    says: { start: 'Non costruite troppo: brucerà tutto.', attack: 'I miei cavalieri hanno fame.',
-      threatened: 'Osate venire da me? Bene.', winning: 'Sento odore di cenere. La vostra.', losing: 'Un corvo torna sempre.' } },
+    think: 3, firstAttack: 300, gap: 85, army: 8, income: 0.5, units: ['cavaliere', 'lanciere', 'arcierecavallo', 'arciere'], walls: 'nessuno', pits: 0, temper: { betray: .14, memory: 400, way: 'cavalleria' } },
   visir: { name: 'Visir delle Sabbie', about: 'difficile · economia ricca, mura ottagonali, trabucchi e pece', level: 'difficile',
-    think: 2, firstAttack: 360, gap: 100, army: 18, income: 1.1, units: ['arciere', 'spadaccino', 'lanciere', 'balestriere', 'catapulta', 'cavaliere', 'trabucco', 'geniere', 'scalatore', 'pavese', 'medico'], walls: 'ottagono', pits: 5, siege: 90, temper: { betray: .06, memory: 600, way: 'assedio' },
-    says: { start: 'Il deserto ha pazienza. Anch’io.', attack: 'Le mie pietre vi porgono i saluti.',
-      threatened: 'Accendete la pece.', winning: 'La sabbia coprirà il vostro nome.', losing: 'Una duna si sposta, non scompare.' } },
+    think: 2, firstAttack: 360, gap: 100, army: 18, income: 1.1, units: ['arciere', 'spadaccino', 'lanciere', 'balestriere', 'catapulta', 'cavaliere', 'trabucco', 'geniere', 'scalatore', 'pavese', 'medico'], walls: 'ottagono', pits: 5, siege: 90, temper: { betray: .06, memory: 600, way: 'assedio' } },
   cenere: { name: 'Badessa Cenere', about: 'media · brucia i campi, chiude le strade e aspetta la fame', level: 'normale',
-    think: 4, firstAttack: 360, gap: 120, army: 13, income: 0.6, units: ['picchiere', 'arciere', 'lanciere', 'balestriere', 'medico', 'pavese'], walls: 'quadrato', pits: 1, siege: 210, raids: 110, temper: { betray: 0, memory: 900, way: 'fortezza' },
-    says: { start: 'Il digiuno purifica. Lo imparerete presto.', attack: 'Le campane suonano per voi.',
-      threatened: 'Chiudete il chiostro. Nessuno entra.', winning: 'I vostri granai sono vuoti. Li sento da qui.', losing: 'La cenere non brucia due volte.' } },
+    think: 4, firstAttack: 360, gap: 120, army: 13, income: 0.6, units: ['picchiere', 'arciere', 'lanciere', 'balestriere', 'medico', 'pavese'], walls: 'quadrato', pits: 1, siege: 210, raids: 110, temper: { betray: 0, memory: 900, way: 'fortezza' } },
   volpe: { name: 'Mastro Volpe', about: 'difficile · spie, sabotatori e mercenari al posto delle mura', level: 'difficile',
-    think: 2.5, firstAttack: 420, gap: 130, army: 17, income: 1.5, units: ['arciere', 'spadaccino', 'scalatore', 'lanciere', 'arcierecavallo', 'balestriere'], walls: 'fronte', pits: 2, guile: true, temper: { betray: .2, memory: 150, way: 'cavalleria' },
-    says: { start: 'Tutto ha un prezzo. Anche il vostro cuoco.', attack: 'Adesso che sapete dove guardare, guardate altrove.',
-      threatened: 'Che maniere. Potevate scrivere.', winning: 'Metà dei vostri uomini è già mia.', losing: 'Una tana ha sempre due uscite.' } },
+    think: 2.5, firstAttack: 420, gap: 130, army: 17, income: 1.5, units: ['arciere', 'spadaccino', 'scalatore', 'lanciere', 'arcierecavallo', 'balestriere'], walls: 'fronte', pits: 2, guile: true, temper: { betray: .2, memory: 150, way: 'cavalleria' } },
 }
 
 /** Animo: quanto pesano taverne, cappelle, giardini e gogne (contano al massimo `max` edifici). */

@@ -22,7 +22,7 @@ const TIPS: Tip[] = [
   { id: 'dottrina', when: (g, me) => !!g.s.rules?.tactics && !g.isBot(me) && !doctrineError(g, me), text: 'Potete scegliere una dottrina dal riquadro della rocca: una sola, per tutta la partita.' },
   { id: 'scale', when: (g, me) => g.owned(me).filter(b => b.kind === 'muro').length >= 6 && !g.owned(me).some(b => b.kind === 'scala'), text: 'Sulle mura si sale solo da una Scala: posatela accanto al muro, dal lato interno, o toccate il muro e premete “Scala”.' },
   { id: 'siniscalco', when: (g, me) => g.s.time > 150 && !g.s.quick && g.s.players[me].steward === undefined && !g.s.buildings.some(b => b.owner === me && b.kind === 'caserma'), text: 'Nella scheda Consigli c’è il siniscalco: acceso, costruisce da sé case, cibo e botteghe. A voi restano mura e soldati.' },
-  { id: 'colonna', when: (g, me) => g.s.units.some(u => u.owner === me && u.march !== undefined), text: 'Con “Attacca” macchine e soldati marciano insieme, al passo più lento. Senza, ognuno va col suo.' },
+  { id: 'colonna', when: (g, me) => g.s.units.some(u => u.owner === me && u.march !== undefined), text: 'Un gruppo misto marcia unito, al passo del più lento. Chi ha fretta va mandato da solo.' },
   { id: 'breccia', when: g => !!g.s.rubble?.length, text: 'Un muro è crollato: dalla breccia si passa, piano. Una Porta o una Torre si possono mettere anche sopra un muro già in piedi.' },
 ]
 let read: Set<string> | null = null

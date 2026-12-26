@@ -15,7 +15,7 @@ SKIN = ('pelle', 'skin', 'hide')
 ATTACK = (0, .22, .35, .45, .7, .75, .85, 1)
 FOOT = ('arciere', 'balestriere', 'lanciere', 'picchiere', 'spadaccino', 'predone', 'fromboliere', 'bruto', 'geniere', 'scalatore', 'signore', 'medico', 'sabotatore')
 HORSE = ('cavaliere', 'incursore', 'arcierecavallo')
-ENGINES = {'ariete': rs.m_ariete, 'balista': rs.m_balista, 'catapulta': rs.m_catapulta, 'mangano': rs.m_mangano, 'trabucco': rs.m_trabucco,
+ENGINES = {'ariete': rs.m_ariete, 'balista': rs.m_balista, 'balistatorre': rs.m_balistatorre, 'catapulta': rs.m_catapulta, 'mangano': rs.m_mangano, 'trabucco': rs.m_trabucco,
            'torreassedio': lambda p, a: rs.m_torreassedio(p), 'carovana': rs.m_carovana, 'pavese': rs.m_pavese}
 
 def poses(name):
@@ -33,7 +33,10 @@ def poses(name):
         return [make('idle', 0)] + [make('walk', i / 16) for i in range(16)] + [make('attack', v) for v in ATTACK] + [(lambda v=v: rs.lying_horse(name, v)) for v in (.3, .68, 1)] + [make('parry', 0), make('stagger', 0)]
     if name in ENGINES:
         f = ENGINES[name]
-        return [(lambda: f(0, 0))] + [(lambda i=i: f(i / 8, 0)) for i in range(8)] + [(lambda v=v: f(0, v)) for v in (0, .25, .5, .75, 1)]
+        # la balista si ricarica: sulla torre, che non cammina, al posto dei passi; da campo in coda
+        tower, field = name == 'balistatorre', name == 'balista'
+        steps = [(lambda i=i: f(0, 0, i / 15)) for i in range(16)] if tower else [(lambda i=i: f(i / 16 or 1e-9, 0)) for i in range(16)]
+        return [(lambda: f(0, 0))] + steps + [(lambda v=v: f(0, v)) for v in (0, .25, .5, .75, 1)] + ([(lambda i=i: f(0, 0, i / 11)) for i in range(12)] if field else [])
     carry = name.split('_')[1]                     # popolo_legno…
     who = 'donna' if carry == 'donna' else 'uomo'
     make = lambda pose, ph: (lambda: rs.person(who, pose, ph, carry=carry))
@@ -105,7 +108,7 @@ def shown(P, T):
 def export(name, out, budget=0, side=1024):
     t0 = time.time()
     rs.LIVE, rs.STATIC = True, False
-    budget = budget or (3400 if name in ENGINES else 8200 if name in HORSE else 5200)
+    budget = budget or (6400 if name.startswith('balista') else 4200 if name in ENGINES else 8200 if name in HORSE else 5200)
     build = poses(name)
     build[0](); ref = grab()
     # le ciocche di barba e capelli restano solo nell'immagine

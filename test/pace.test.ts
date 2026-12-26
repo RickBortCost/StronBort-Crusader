@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { gate, governor, rate } from '../src/pace'
+import { density, gate, governor, rate, tempo } from '../src/pace'
 
 const count = (hz: number, fps: number) => { const go = gate(); let n = 0; for (let i = 0; i < hz * 4; i++) if (go(1000 + i * 1000 / hz, fps)) n++; return n / 4 }
 test('il limite di fotogrammi vale su ogni schermo', () => {
@@ -34,4 +34,13 @@ test('telefono fermo a 30 fotogrammi: si prova a calare, non serve, si torna nit
   // se poi rallenta davvero, si cala lo stesso
   for (let t = 120000; t < 124000; t += 60 * g.detail) g.step(t, 60 * g.detail, 0, 60)
   expect(g.detail).toBeLessThan(.8)
+})
+test('batteria: ritmo pieno solo quando serve', () => {
+  expect([tempo('auto', false, 100, false), tempo('auto', false, 5000, false), tempo('auto', true, 5000, false), tempo('auto', true, 100, false)]).toEqual([60, 30, 5, 60])
+  expect([tempo('60', false, 5000, false), tempo('60', true, 5000, false), tempo('libero', true, 5000, false)]).toEqual([60, 5, 0])
+  // da fermo, al primo tocco si ridisegna subito
+  const go = gate(); go(1000, 5); go(1040, 5); expect(go(1060, 5)).toBe(false); expect(go(1065, 60)).toBe(true)
+})
+test('punti per punto schermo: pieni sul telefono, meno sugli schermi grandi', () => {
+  expect(density(430, 932, 3)).toBe(2); expect(density(1512, 982, 2)).toBeCloseTo(1.51, 1); expect(density(1920, 1080, 1)).toBe(1); expect(density(3840, 2160, 2)).toBe(1)
 })

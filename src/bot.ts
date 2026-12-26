@@ -1,10 +1,11 @@
 /** L'avversario comandato dal computer: usa gli stessi comandi di un giocatore. */
-import { BUILDINGS, EASE, LORDS, MAP, SIEGE, UNITS, WORKS, BKind, UKind } from './data'
+import { BUILDINGS, EASE, LORDS, MAP, SEASON_TIME, SIEGE, UNITS, WORKS, BKind, UKind } from './data'
 import type { Bot, Building, Game } from './game'
 import { fullHp } from './state'
 import type { Spot, Unit } from './state'
 import { decodePlan } from './plan'
 import { callRelief, follow, LOBS, mine, rocksError, stack, sendSpy } from './tactics'
+import { snowOn } from './climate'
 import { besieger, encircled, hire, might, scheme, sortie } from './world'
 import { manPosts } from './posts'
 import { castle } from './castle'
@@ -110,7 +111,7 @@ function besiege(g: Game, bot: Bot, prey: Building, free: Unit[], open: boolean,
     camp.tries = (camp.tries ?? 0) + 1
     camp.step = 0; camp.until = s.time + CAMP.muster * .7; camp.men = free.length
     send(free, camp.x, camp.y)
-    g.speak(bot, 'Al campo! Si riordinano le file e si torna dentro.')
+    g.say(bot, 'regroup')
     return true
   }
   const away = free.filter(u => u.goal === null && !u.dig && far(u, here) > CAMP.near + 3)
@@ -121,7 +122,7 @@ function besiege(g: Game, bot: Bot, prey: Building, free: Unit[], open: boolean,
     // coi soli superstiti non si torna sotto: si va a casa e si rifà l'esercito
     if (camp.tries && free.length < size * .6) return false
     camp.step = 1; camp.until = s.time + CAMP.breach
-    if (camp.wall !== undefined) g.speak(bot, 'Il campo è pronto. Aprite quelle mura.')
+    if (camp.wall !== undefined) g.say(bot, 'camp')
   }
   let wall = s.buildings.find(b => b.id === camp.wall)
   if (!wall) {
@@ -162,8 +163,7 @@ function besiege(g: Game, bot: Bot, prey: Building, free: Unit[], open: boolean,
     for (const u of free) { delete u.dig; if (u.ammo === 'carogne') delete u.ammo }
     send(free, prey.x + 1, prey.y + 1)
     bot.sent = free.length
-    g.say(bot, 'attack')
-    if (through || open) g.speak(bot, 'La breccia è aperta. Dentro, tutti insieme!')
+    g.say(bot, through || open ? 'breach' : 'attack')
     return true
   }
   // assalto: nessuno resta indietro finché dura
@@ -190,6 +190,18 @@ function raid(g: Game, bot: Bot, keep: Building, free: Unit[], every: number) {
   bot.raid = s.time + every
 }
 
+/** Quando non succede niente un signore fa due chiacchiere; e la prima neve la commenta. Uno alla volta, senza affollarsi. */
+function gossip(g: Game, bot: Bot) {
+  const s = g.s
+  bot.chat ??= s.time + 100 + bot.p * 45
+  if (s.time < bot.chat || (s.hushed ?? 0) > s.time) return
+  bot.chat = s.time + 170 + bot.p * 23 % 60
+  s.hushed = s.time + 40
+  const cold = snowOn(s) > .3 && bot.told?.winter !== Math.floor(s.time / (SEASON_TIME * 4))
+  g.say(bot, cold ? 'winter' : 'idle')
+  if (cold) bot.told!.winter = Math.floor(s.time / (SEASON_TIME * 4))
+}
+
 /** Chi non combatte: pochi bastano. */
 const helpers: UKind[] = ['medico', 'pavese']
 
@@ -203,6 +215,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   if ((bot.think -= dt) > 0) return
   bot.think = level.think
   if (!bot.said) g.say(bot, 'start')
+  gossip(g, bot)
   scheme(g, bot)
 
   const own = s.buildings.filter(b => b.owner === p)
@@ -304,7 +317,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   // chiuso in trappola e con uomini abbastanza, prova a rompere il cerchio
   if ((s.players[p].siege ?? 0) > 25) {
     const foe = besieger(g, p)
-    if (foe !== null && might(g, p) > might(g, foe) * .5 && sortie(g, p) === null) { g.speak(bot, 'Aprite le porte! Si esce tutti insieme.'); return }
+    if (foe !== null && might(g, p) > might(g, foe) * .5 && sortie(g, p) === null) { g.say(bot, 'sortie'); return }
   }
   if (s.rules?.tactics) craft(g, bot, own, keep, walls.filter(w => w.kind === 'porta'))
   const near = s.units.find(u => g.hostile(p, u.owner) && !g.hidden(u, p) && Math.hypot(u.x - keep.x, u.y - keep.y) < 16)
@@ -353,7 +366,7 @@ export function think(g: Game, bot: Bot, dt: number) {
     if (!gone) {
       delete bot.sent
       g.order(free.map(u => u.id), Math.floor(keep.x) + 1, Math.floor(keep.y) + 5, p)
-      g.speak(bot, 'Indietro! Torneremo in numero.')
+      g.say(bot, 'retreat')
     }
     return
   }
@@ -374,7 +387,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   if (bot.sent && marching.length && free.length < bot.sent * .3 && might(g, prey.owner) > might(g, p) && prey.hp > BUILDINGS.rocca.hp * .35) {
     delete bot.sent
     g.order(marching.map(u => u.id), Math.floor(keep.x) + 1, Math.floor(keep.y) + 5, p)
-    g.speak(bot, 'Indietro! Torneremo in numero.')
+    g.say(bot, 'retreat')
     return
   }
   // una breccia ancora aperta affretta l'assalto
@@ -384,7 +397,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   if (bot.attack <= 0 && s.rules?.war && level.siege && walls2 >= 12 && foot.length >= SIEGE.full && !free.some(breaker) && !open && !encircled(g, prey.owner) && g.surround(foot.map(u => u.id), prey.owner, p) === null) {
     bot.ring = s.time + level.siege
     bot.attack = level.gap
-    g.speak(bot, 'Chiudete ogni strada. Usciranno loro da noi.')
+    g.say(bot, 'siege')
     return
   }
   // chi non può più crescere non aspetta oltre
@@ -392,7 +405,7 @@ export function think(g: Game, bot: Bot, dt: number) {
     // castello murato e chiuso: prima il campo, poi la breccia, poi tutti insieme
     if (walled && walls2 >= 12 && !open && free.some(breaker) && pitch(g, bot, keep, prey, free)) {
       bot.attack = level.gap
-      g.speak(bot, 'In marcia. Ci si ritrova sotto le loro mura.')
+      g.say(bot, 'march')
       return
     }
     if (level.level !== 'facile' && !easy && !open && rally(g, bot, keep, prey, free)) { bot.attack = level.gap; return }

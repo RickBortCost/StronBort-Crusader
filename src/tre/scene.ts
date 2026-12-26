@@ -1,14 +1,18 @@
 /** La vista 3D: lo stesso campo di render.ts, con modelli veri, ombre e un occhio che gira. */
+import { settings } from '../settings'
+import { bubble } from '../bubble'
+import { NOD, orders, SPEECH, standing, TINT, wall } from '../orders'
 import { BKind, BUILDINGS, FIELD, MAP, MINE, setMap, SIEGE, UNITS } from '../data'
 import type { Building, Game, Unit } from '../game'
 import { isFlat, onGrid, rankOf, SHOT_TIME } from '../game'
 import { fullHp } from '../state'
 import { idx, inside } from '../path'
 import { hash, rise } from '../draw'
-import { crests, height } from '../climate'
+import { type Air, airOf } from '../air'
+import { crests, foliage, height } from '../climate'
 import { parseColour } from '../glcanvas'
 import { carriers, folkWalkers, walkerOn } from '../citizens'
-import { darkness, precipitation, storm, torchOn } from '../weather'
+import { torchOn } from '../weather'
 import { unknown, unseen, veilBits } from '../fog'
 import { ahead, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
 import { form, shape } from '../land'
@@ -40,7 +44,7 @@ function put(b: Batch, ...v: number[]) {
 export const drawn = { tris: 0, calls: 0, figures: 0, models: 0 }
 
 export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasElement, fine: boolean, smooth: boolean) {
-  const got = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'high-performance' })
+  const got = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: settings.fps === 'libero' ? 'high-performance' : 'default' })
   if (!got) return null
   const gl: GL = got
   const list = await catalogue(), side = fine ? 1024 : 512, SHADOW = fine ? 2048 : 1024
@@ -334,34 +338,63 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     if (big > .5) smoke(x, y + .35, z, t, seed)
   }
 
-  const ENGINES = new Set(Object.keys(UNITS).filter(k => UNITS[k as keyof typeof UNITS].machine)), MOUNTS = new Set(Object.keys(UNITS).filter(k => UNITS[k as keyof typeof UNITS].mounted))
+  /** Pioggia, neve e sabbia: gocce vere in aria, ognuna compare e svanisce per conto suo. */
+  function falling(air: Air, desert: boolean, reach: number) {
+    const N = lens.spare ? 450 : 950, wide = reach * 1.5, px = 1 / at.px, tall = Math.min(at.dist * .55, 420 * px + 2), light = 1 - .55 * shadeNow
+    const wrap = (v: number) => ((v % 1) + 1) % 1
+    for (let i = 0; i < N; i++) {
+      const force = Math.min(1, Math.max(0, air.rain * 1.3 - i / N) / .3)
+      if (force <= 0) break
+      // ogni goccia ha la sua soglia: quando gela, una alla volta diventano fiocchi
+      const flake = desert ? 0 : Math.min(1, Math.max(0, air.snow * 1.2 - hash(i, 7)) / .2), h = hash(i, 1), k = hash(i, 3)
+      const fall = wrap(hash(i, 2) - air.fall * (desert ? .12 : flake > .5 ? .1 + .08 * k : 1.5 + .7 * k)), drift = air.fall * (desert ? .55 + .3 * k : flake > .5 ? -.02 : -.06)
+      const x = at.fx + (wrap(h + drift - at.fx / wide) - .5) * wide, z = at.fz + (wrap(hash(i, 4) - at.fz / wide) - .5) * wide, y = y0(x, z) + fall * tall
+      const edge = Math.min(1, fall * 8, (1 - fall) * 8) * force * Math.abs(flake * 2 - 1)
+      if (flake > .5) { const s = Math.sin(air.fall * (.8 + k) + i) * 9 * px; ball(x + s, y, z + s * .6, (1.5 + 1.5 * k) * px, [.86 * light, .9 * light, .96 * light], .85 * edge) }
+      else if (desert) ribbon([x, y, z], [x + 26 * px, y - 2 * px, z], .7 * px, '#d9b47c', .4 * edge)
+      else ribbon([x + 2 * px, y + 20 * px, z], [x, y, z], .6 * px, '#b9c6d6', .42 * edge * light)
+    }
+  }
+
+  /** Dove guardano le baliste delle torri: girano, non saltano. */
+  const turret = new Map<number, number>()
+  const swivel = (a: number, to: number, by: number) => { const d = Math.atan2(Math.sin(to - a), Math.cos(to - a)); return a + Math.max(-by, Math.min(by, d)) }
+  const ENGINES = new Set(['balistatorre', ...Object.keys(UNITS).filter(k => UNITS[k as keyof typeof UNITS].machine)]), MOUNTS = new Set(Object.keys(UNITS).filter(k => UNITS[k as keyof typeof UNITS].mounted))
 
   /** Su che posa sta ognuno, e da quale arriva: i cambi si sfumano. */
   const poses = new Map<number, { a: number; b: number; f: number; mode: string; was: number; mix: number }>()
   const SECOND = [0, .45, .7, 1]
   const STRIKE = [0, .22, .35, .45, .7, .75, .85, 1]
+  /** La balista dopo il colpo: lo scatto in un lampo, poi il servente gira il verricello, tira la corda e posa il dardo. `n` pose da `first`. */
+  function reload(gone: number, first: number, n: number): [number, number, number] {
+    if (gone < .1) { const v = gone / .1 * 4, i = Math.min(3, Math.floor(v)); return [17 + i, 18 + i, v - i] }
+    const v = Math.min(1, (gone - .1) / (UNITS.balista.cooldown - .3)) * (n - 1), i = Math.min(n - 2, Math.floor(v))
+    return [first + i, first + i + 1, v - i]
+  }
   function posture(g: Game, u: Unit, dt: number): [number, number, number] {
     const p = stage().tracks.get(u.id), d = UNITS[u.kind], walking = !!p && p.walk > 0, swing = d.cooldown - u.cd
     let a = 0, b = 0, f = 0, mode = 'fermo'
     const between = (v: number) => { let i = 0; while (i < STRIKE.length - 2 && STRIKE[i + 1] <= v) i++; return [i, i + 1, Math.max(0, Math.min(1, (v - STRIKE[i]) / (STRIKE[i + 1] - STRIKE[i])))] }
     if (d.machine) {
-      if (u.cd > 0 && swing < .9 && d.dmg && u.kind !== 'torreassedio' && !walking) {
-        const v = Math.min(1, swing < .2 ? swing / .2 : 1 - (swing - .2) / .7) * 4
-        a = 9 + Math.floor(Math.min(3.99, v)); b = a + 1; f = v - Math.floor(Math.min(3.99, v)); mode = 'colpo'
-      } else { const v = walking ? p!.walk / 3 * 8 % 8 : 0; a = 1 + Math.floor(v) % 8; b = 1 + (Math.floor(v) + 1) % 8; f = v % 1; mode = 'passo' }
-      return [a, b, f]
-    }
-    if (u.cd > 0 && swing < .44) { const [i, j, k] = between(Math.max(0, 1 - Math.max(0, swing - .06) / .38)); a = 17 + i; b = 17 + j; f = k; mode = 'colpo' }
+      const slow = d.cooldown * .6
+      if (u.kind === 'balista' && u.cd > 0 && !walking) { [a, b, f] = reload(swing, 22, 12); mode = 'colpo' }
+      else if (u.cd > 0 && swing < .2 + slow && d.dmg && u.kind !== 'torreassedio' && !walking) {
+        const v = Math.min(1, swing < .2 ? swing / .2 : 1 - (swing - .2) / slow) * 4
+        a = 17 + Math.floor(Math.min(3.99, v)); b = a + 1; f = v - Math.floor(Math.min(3.99, v)); mode = 'colpo'
+      } else if (walking) { const v = p!.walk / 6 % 1 * 16; a = 1 + Math.floor(v); b = 1 + (Math.floor(v) + 1) % 16; f = v % 1; mode = 'passo' }
+    } else if (u.cd > 0 && swing < .44) { const [i, j, k] = between(Math.max(0, 1 - Math.max(0, swing - .06) / .38)); a = 17 + i; b = 17 + j; f = k; mode = 'colpo' }
     else if (walking) { const v = p!.walk * 2.4 % 16; a = 1 + Math.floor(v); b = 1 + (Math.floor(v) + 1) % 16; f = v % 1; mode = 'passo' }
     else if (u.cd > 0 && u.cd < .42 && engaged(g, u)) { const [i, j, k] = between(1 - u.cd / .42); a = 17 + i; b = 17 + j; f = k; mode = 'carica' }
     // le pose in più stanno in coda: parata, barcollamento, poi i quattro momenti del colpo di traverso
     const all = men.get(look(u.kind))?.poses ?? 0, extra = d.mounted ? 28 : 34
-    if (all > extra + 1) {
+    if (!d.machine && all > extra + 1) {
       if (p?.second && all > extra + 5 && (mode === 'colpo' || mode === 'carica')) {
         const v = STRIKE[a - 17] + (STRIKE[b - 17] - STRIKE[a - 17]) * f, i = v < .45 ? 0 : v < .7 ? 1 : 2
         a = extra + 2 + i; b = a + 1; f = Math.min(1, (v - SECOND[i]) / (SECOND[i + 1] - SECOND[i]))
       }
       // chi sta colpendo o camminando non s'interrompe: lo si vede solo spinto via
+      // un cenno a chi comanda: l'arma si alza per un ordine, appena per dire «eccomi»
+      if (mode === 'fermo' && orders.hail.ids.has(u.id)) { const k = (wall() - orders.hail.at - u.id % 7 * .03) / NOD; if (k > 0 && k < 1) { mode = 'cenno'; a = 0; b = extra; f = Math.sin(k * Math.PI) * (orders.hail.bold ? .9 : .45) } }
       if (p?.hurt && p.react && mode !== 'colpo' && mode !== 'passo') { mode = p.react; a = b = extra + (mode === 'parata' ? 0 : 1); f = 0 }
     }
     const s = poses.get(u.id) ?? { a, b, f, mode, was: a, mix: 1 }
@@ -440,8 +473,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     ghostly.n = 0
     for (const m of troops.values()) m.n = 0
     marks.n = puffs.n = waters.n = chunks.n = 0
-    const state = stage(), frost = frostOf(g, t), real = !!g.s.rules?.tactics
-    const dusk = real ? g.sky.dark : effects.weather ? darkness(t) : 0, rain = effects.weather ? real ? g.sky.rain : storm(t) : 0
+    const state = stage(), frost = frostOf(g, t), real = !!g.s.rules?.tactics, air = airOf(g, t, effects.weather)
+    const dusk = air.dusk < .004 ? 0 : air.dusk, rain = air.rain
 
     shadeNow = Math.max(dusk, rain * .4)
     // quanto terreno si vede: più in là la foschia chiude
@@ -543,7 +576,12 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       if (b.oil) ball(b.x, Y + GATE_TOP / LIFT + .12, b.y, .13, [.15, .12, .1], 1, 1)
       if (b.oil && b.burn !== undefined) { fire(b.x - .3, Y, b.y + .3, t, seed); fire(b.x + .3, Y, b.y + .3, t, seed + .5) }
       if (b.rocks) for (let i = 0; i < Math.min(4, b.rocks.left); i++) ball(mx + (i - 1.5) * .17, Y + (b.kind === 'torre' ? TOWER_TOP : b.kind === 'porta' ? GATE_TOP : WALL_TOP) / LIFT + .08, mz + .1, .1, [.38, .36, .32], 1, 1)
-      if (b.ballista) stand('balista', b.x + .5, b.y + .5, TOWER_TOP, b.ballista.aim * Math.PI / 4, b.ballista.cd > UNITS.balista.cooldown - .4 ? 13 : 0, 0, 0, MAN)
+      if (b.ballista) {
+        // lo scatto è un lampo; il resto del tempo si ricarica
+        const [i, j, k] = b.ballista.cd > 0 ? reload(UNITS.balista.cooldown - b.ballista.cd, 1, 16) : [0, 0, 0]
+        turret.set(b.id, swivel(turret.get(b.id) ?? b.ballista.aim * Math.PI / 4, b.ballista.aim * Math.PI / 4, dt * 1.8))
+        stand('balistatorre', b.x + .5, b.y + .5, TOWER_TOP, turret.get(b.id)!, i, j, k, MAN)
+      }
       if (b.ramp) add('rampa', b.x, b.y)
       if (b.fire) for (let i = 0; i < n + 1; i++) fire(b.x + hash(b.id, i, 1) * (n - 1), Y + HEIGHT[b.kind] / LIFT * (.25 + hash(b.id, i, 3) * .4), b.y + hash(b.id, i, 2) * (n - 1), t, hash(b.id, i, 4))
       else if (b.hp < top * .4) fire(mx, Y + HEIGHT[b.kind] / LIFT * .5, mz, t, seed, .8)
@@ -592,10 +630,17 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const swing = d.cooldown - u.cd, reach = !d.machine && u.cd > 0 && swing < .3 && d.range < 2 ? Math.sin(swing / .3 * Math.PI) * .07 : 0, face = tr?.face ?? 0
       stand(look(u.kind), p.x + (tr?.push[0] ?? 0) + Math.cos(face) * reach, p.y + (tr?.push[1] ?? 0) + Math.sin(face) * reach, p.lift, face, a, b, f, MAN, tr?.hurt && tr.react === 'urto' ? -Math.sin(Math.min(1, tr.hurt / .38) * Math.PI) * .14 : 0, 1, tr?.hurt && tr.react === 'urto' ? .06 : 0, u.owner, u.id)
       if (pick || lens.over === u.id) mark(1, p.x, p.y, pick ? r + .07 + Math.sin(t * 6) * .02 : r, pick ? r + .07 + Math.sin(t * 6) * .02 : r, pick ? '#ffe66d' : colorOf(u.owner), pick ? 1 : .75, pick ? .045 : .03, p.lift)
-      if (pick && u.goal !== null) mark(1, u.goal % MAP, (u.goal / MAP) | 0, .15 + t * .3 % .2, .15 + t * .3 % .2, '#ffe66d', .9, .04)
+      if (pick && u.goal !== null) mark(1, u.goal % MAP, (u.goal / MAP) | 0, .16, .16, '#ffe66d', .45, .03)
+      if (orders.prey?.id === u.id) { const k = wall() - orders.prey.at; if (k < 1.6) mark(1, p.x, p.y, r + .14 + Math.sin(k * 14) * .06, r + .14 + Math.sin(k * 14) * .06, TINT.attacco, 1.6 - k, .06, p.lift); else orders.prey = null }
       if (u.kind === 'signore') flag(p.x - .14, y0(p.x, p.y, p.lift) + 1.15, p.y - .14, colorOf(u.owner), 1.05)
     }
     for (const id of poses.keys()) if (!state.tracks.has(id)) poses.delete(id)
+    // dove si va: due cerchi che si chiudono, poi una bandiera finché qualcuno è in cammino
+    if (!lens.clean) for (const s of standing(g)) if (shown(s.x, s.y)) {
+      const k = wall() - s.at, wallTop = g.wallAt(idx(s.x, s.y), viewer) ? WALL_TOP : 0
+      for (const lag of [0, .22]) { const v = (k - lag) / .75; if (v > 0 && v < 1) { const r = .2 + (1 - v) ** 2 * 1.1; mark(1, s.x, s.y, r, r, TINT[s.call], Math.min(1, v * 4) * (1 - v ** 4), .05, wallTop) } }
+      if (s.call !== 'no') { const up = Math.min(1, k / .18), Y = y0(s.x, s.y, wallTop); flag(s.x, Y + .95 * up, s.y, TINT[s.call], .95 * up); mark(1, s.x, s.y, .2, .2, TINT[s.call], .8, .04, wallTop) }
+    }
     const people = effects.citizens ? carriers(g).map(r => walkerOn(r, t)) : []
     people.push(...folkWalkers(g, t))
     for (const p of people) {
@@ -654,18 +699,19 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       if (o.kind !== 'campo') hazy.push([o.kind === 'muro' || o.kind === 'palizzata' ? `${o.kind}${joined(-1, 0, 1) | joined(0, -1, 2) | joined(1, 0, 4) | joined(0, 1, 8)}` : o.kind === 'porta' ? 'porta0' : o.kind === 'scala' ? stairName(g.stairWay(o.x, o.y, viewer)) : o.kind === 'ponte' ? 'ponte5' : o.kind, o.x, o.y, o.ok])
     }
 
+    if (rain > .02) falling(air, !!g.s.desert, reach)
     lanterns(g, dusk, t)
     const v = veilBits()
     if (v.version !== veilVersion) { veilVersion = v.version; gl.bindTexture(gl.TEXTURE_2D, veil); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, v.side, v.side, 0, gl.RGBA, gl.UNSIGNED_BYTE, v.bits) }
     clock.begin()
-    paint(g, t, W, H, reach, dusk, rain, real ? g.sky.ice : false, hazy)
+    paint(g, t, W, H, reach, air, dusk, hazy)
     clock.end()
-    notes(g, w, h, dpr, selected, t, viewer, people, rain, focus, shown)
+    notes(g, w, h, dpr, selected, t, viewer, people, focus, shown)
   }
 
   // --- luce ---
-  function paint(g: Game, t: number, W: number, H: number, reach: number, dusk: number, rain: number, cold: boolean, hazy: [string, number, number, boolean][]) {
-    const c = gl, bright = (1 - dusk) * (1 - rain * .45)
+  function paint(g: Game, t: number, W: number, H: number, reach: number, air: Air, dusk: number, hazy: [string, number, number, boolean][]) {
+    const c = gl, rain = air.rain, bright = (1 - dusk) * (1 - rain * (.45 - .2 * air.snow))
     const toSun = [-.45, 1, -.62 * -1].map((v, _, a) => v / Math.hypot(a[0], a[1], a[2]))
     const sun = [2.5 * bright + .34 * dusk, 2.2 * bright + .42 * dusk, 1.78 * bright + .72 * dusk], sky = [.42 * bright + .07, .5 * bright + .1, .64 * bright + .2], earth = [.3 * bright + .03, .26 * bright + .035, .2 * bright + .06]
     const haze = g.s.desert ? [.78 * bright + .05, .68 * bright + .06, .52 * bright + .1] : [.6 * bright + .05, .67 * bright + .07, .74 * bright + .13]
@@ -757,7 +803,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       c.uniform1i(n.sheets, 0); c.uniform1i(n.shadows, 1); c.uniform1i(n.veil, 2); c.uniform1i(n.lamps, 3); c.uniform1i(n.heights, 4); c.uniform1i(n.kinds, 5); c.uniform1i(n.poses, 6); c.uniform1i(n.skin, 7); c.uniform1i(n.cover, 12); c.uniform1i(n.grain, 13); c.uniform1i(n.worn, 14)
       return q
     }
-    const snow = cold ? Math.min(1, frostOf(g, t)) : 0
+    const snow = air.cover < .004 ? 0 : air.cover, year = foliage(g.s)
     if (eye.pitch < .42) {   // più in alto il cielo non si vede
       const way = axes(), q = use(P.sky)
       c.uniform3fv(q.u.aheadWay, way.ahead); c.uniform3fv(q.u.rightWay, way.right); c.uniform3fv(q.u.upWay, way.up); c.uniform3f(q.u.dusk, dusk, rain, g.s.desert ? 1 : 0)
@@ -765,7 +811,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     }
     p = use(P.figure); c.uniform3fv(p.u['dyes[0]'], dyes); c.uniform1i(p.u.ridge, 15); crowd(p, false)
     const dress = (q: Program) => {
-      use(q); c.uniform1f(q.u.snow, snow * .8); c.uniform4f(q.u.paint, 0, 0, 0, 0)
+      use(q); c.uniform1f(q.u.snow, snow * .8); c.uniform3fv(q.u.year, year); c.uniform4f(q.u.paint, 0, 0, 0, 0)
       c.uniform3f(q.u.watch, (at.x - at.fx) / at.dist, (at.y - at.fy) / at.dist, (at.z - at.fz) / at.dist)
       c.uniform2f(q.u.lite, fine ? .5 : eye.pitch > 1 ? .5 : 2, at.px * at.dist / 640); c.uniform1f(q.u.mossy, g.s.desert ? 0 : 1); c.uniform1f(q.u.soft, blend ? .06 : .5)
       return q
@@ -777,13 +823,13 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     c.depthFunc(c.EQUAL); c.depthMask(false)
     p = dress(P.leaf); solids(p, false); solids(p, false, plants); solids(p, false, copse)
     c.depthFunc(c.LESS); c.depthMask(true)
-    p = use(P.ground); c.uniform1iv(p.u['soil[0]'], soil); c.uniform1f(p.u.desert, g.s.desert ? 1 : 0); c.uniform1f(p.u.snow, snow); c.uniform1f(p.u.wet, cold ? 0 : rain)
+    p = use(P.ground); c.uniform1iv(p.u['soil[0]'], soil); c.uniform1f(p.u.desert, g.s.desert ? 1 : 0); c.uniform1f(p.u.snow, snow); c.uniform1f(p.u.wet, air.wet); c.uniform3fv(p.u.year, year)
     from(land.vao, 1, chunks.at); c.drawElementsInstanced(c.TRIANGLES, land.count, c.UNSIGNED_SHORT, 0, chunks.n / 4)
     drawn.tris += land.count / 3 * chunks.n / 4
     // erba vera solo da vicino e a qualità alta: da lontano basta la lastra del prato
     if (fine && !lens.spare && !g.s.desert && at.px > 30) {
       const step = .24, wide = Math.min(108, Math.ceil(reach * 2.2 / step))
-      p = use(P.grass); c.uniform1iv(p.u['soil[0]'], soil); c.uniform1f(p.u.snow, snow); c.uniform3f(p.u.field, at.fx, at.fz, step); c.uniform1i(p.u.wide, wide); c.uniform1f(p.u.reachOut, wide * step / 2)
+      p = use(P.grass); c.uniform1iv(p.u['soil[0]'], soil); c.uniform3fv(p.u.year, year); c.uniform1f(p.u.snow, snow); c.uniform3f(p.u.field, at.fx, at.fz, step); c.uniform1i(p.u.wide, wide); c.uniform1f(p.u.reachOut, wide * step / 2)
       c.bindVertexArray(tuft); c.drawArraysInstanced(c.TRIANGLES, 0, 27, wide * wide); drawn.tris += 9 * wide * wide; drawn.calls++
     }
     c.enable(c.BLEND); c.blendFunc(c.SRC_ALPHA, c.ONE_MINUS_SRC_ALPHA)
@@ -813,11 +859,11 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   }
 
   // --- scritte e barre, sopra a tutto ---
-  function notes(g: Game, w: number, h: number, dpr: number, selected: Set<number>, t: number, viewer: number, people: ReturnType<typeof folkWalkers>, rain: number, focus: Building | null, shown: (x: number, z: number, r?: number) => boolean) {
+  function notes(g: Game, w: number, h: number, dpr: number, selected: Set<number>, t: number, viewer: number, people: ReturnType<typeof folkWalkers>, focus: Building | null, shown: (x: number, z: number, r?: number) => boolean) {
     const c = pen
     c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h)
     c.textAlign = 'center'
-    if (lens.clean) { if (effects.weather) precipitation(c, w, h, t, rain, !!g.s.desert, g.sky.ice); return }
+    if (lens.clean) return
     const bar = (x: number, y: number, f: number) => { c.fillStyle = '#000a'; c.fillRect(x - 13, y - 1, 26, 5); c.fillStyle = f > .5 ? '#7bd14f' : '#e8572c'; c.fillRect(x - 12, y, 24 * Math.max(0, Math.min(1, f)), 3) }
     for (const b of g.s.buildings) {
       const top = fullHp(b)
@@ -846,7 +892,11 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       c.fillStyle = '#f6efdce6'; c.beginPath(); c.ellipse(x, y, 10, 8, 0, 0, 7); c.fill(); c.beginPath(); c.moveTo(x - 3, y + 6); c.lineTo(x + 3, y + 6); c.lineTo(x - 1, y + 12); c.fill()
       c.fillStyle = '#4a3020'; c.font = 'bold 11px sans-serif'; c.fillText(p.say, x, y + 4)
     }
-    if (effects.weather && !(lens.spare && dpr > 1.4)) precipitation(c, w, h, t, rain, !!g.s.desert, g.sky.ice)
+    const said = orders.words, age = said ? wall() - said.at : 9
+    if (said && age < SPEECH) {
+      const u = g.s.units.find(u => u.id === said.id)
+      if (u) { const p = placeOf(g, u), [x, y] = project(p.x, p.y, p.lift + (UNITS[u.kind].machine ? 60 : UNITS[u.kind].mounted ? 52 : 42)); bubble(c, said.text, x, y, w, age) }
+    }
     void FIELD; void height
   }
 

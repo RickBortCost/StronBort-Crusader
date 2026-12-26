@@ -96,23 +96,24 @@ export function torch(c: C, x: number, y: number, t: number, seed: number) {
 }
 
 /** Pioggia o sabbia, in coordinate dello schermo. */
-export function precipitation(c: C, w: number, h: number, t: number, force: number, desert: boolean, snow = false) {
+export function precipitation(c: C, w: number, h: number, t: number, force: number, desert: boolean, snow = 0) {
   if (force < .03) return
   c.fillStyle = desert ? `rgba(196,150,88,${(force * .28).toFixed(3)})` : `rgba(70,84,104,${(force * .24).toFixed(3)})`
   c.fillRect(0, 0, w, h)
-  if (snow) {
+  // al cambio di stagione cadono insieme, sempre meno dell'una e sempre più dell'altra
+  if (snow > .01) {
     c.fillStyle = 'rgba(244,247,252,0.8)'
-    const flakes = Math.floor(320 * force * Math.min(1, w * h / 900000))
+    const flakes = Math.floor(320 * force * snow * Math.min(1, w * h / 900000))
     for (let i = 0; i < flakes; i++) {
       const x = ((hash(i, 1) * w + Math.sin(t + i) * 14 - t * 24) % w + w) % w, y = (hash(i, 2) * h + t * (46 + hash(i, 3) * 40)) % h, r = 1 + hash(i, 4) * 1.6
       c.fillRect(x, y, r, r)
     }
-    return
   }
+  if (snow > .99) return
   c.strokeStyle = desert ? 'rgba(240,210,150,0.4)' : 'rgba(200,215,240,0.45)'
   c.lineWidth = 1.2
   c.beginPath()
-  const drops = Math.floor(260 * force * Math.min(1, w * h / 900000))
+  const drops = Math.floor(260 * force * (1 - snow) * Math.min(1, w * h / 900000))
   for (let i = 0; i < drops; i++) {
     const vx = desert ? 620 : -90, vy = desert ? 60 : 720
     const x = ((hash(i, 1) * w + t * vx) % w + w) % w, y = (hash(i, 2) * h + t * vy * (.8 + hash(i, 3) * .4)) % h

@@ -734,6 +734,8 @@ def key(f, *frames):
             return lerp(a, b, (f - t0) / (t1 - t0))
     return np.asarray(frames[-1][1], float)
 
+PUSH = ('spinge', 'traina')
+
 def stance(who, pose, phase, mounted=False, chest=(0, 0, 0), look=(0, 0), lunge=True, wide=1.0, carry=False):
     """Gambe e busto; `chest` = (torsione, inclinazione avanti, inclinazione di lato)."""
     b = body(who)
@@ -755,7 +757,7 @@ def stance(who, pose, phase, mounted=False, chest=(0, 0, 0), look=(0, 0), lunge=
         t = phase * math.tau
         turn = 7 * math.cos(t)
         drop = -.035 - .022 * abs(math.sin(t))
-        p = U.Pose(b, (0, .018 * math.sin(t), drop * k), yaw(-turn), C(yaw(turn * 1.2) @ pitch(5 if carry else 3)), L)
+        p = U.Pose(b, (0, .018 * math.sin(t), drop * k), yaw(-turn), C(yaw(turn * (.4 if carry in PUSH else 1.2)) @ pitch(15 if carry in PUSH else 5 if carry else 3)), L)
         for s, y, f in (('L', .095, phase % 1), ('R', -.095, (phase + .5) % 1)):
             if f < .5:                             # appoggio: dal tallone alla punta
                 g = f / .5
@@ -864,7 +866,7 @@ def build(kind, pose, phase, mounted, carry):
         chest = (float(key(f, (0, -20), (1, 12))), float(key(f, (0, -6), (1, 26))), 0)
     if mounted:
         wide = float(kind == 'cavaliere')        # la gualdrappa è larga
-    p, sw = stance(who, pose, phase, mounted, chest, look, lunge, wide, bool(carry))
+    p, sw = stance(who, pose, phase, mounted, chest, look, lunge, wide, carry)
     b = p.b
     C = p.R['spine01']
     sR, sL = p.at('upperarm01.R'), p.at('upperarm01.L')
@@ -1292,6 +1294,17 @@ def burden(p, carry, sw, after):
                     with On(at=c + [.02 * i - .04, -.45, .02 * (i % 2)], up=(.05 * (i - 2), 1, 0), front=(1, 0, 0)):
                         spear(.2, .75, .2)
         after.append(load)
+    elif carry in PUSH:        # le mani sulla macchina, o sulla fune davanti al petto
+        for s, k, h in (('R', -1, sR), ('L', 1, sL)):
+            if carry == 'spinge': p.arm(s, h + [.42, k * -.03, -.3], (-.3, k * .7, -.7), curl=.25, palm=(1, 0, -.1))
+            else: p.arm(s, h + [.2 - k * .06, k * -.12, -.26], (-.5, k * .8, -.5), curl=.95, palm=(0, -k, 0))
+    elif carry and carry[0] == 'gira':          # al verricello: le mani girano con le stanghe, una su e una giù
+        for s, k, h, a in (('R', -1, sR, 0), ('L', 1, sL, math.pi)):
+            p.arm(s, h + [.38 + .17 * math.cos(carry[1] + a), k * -.02, -.12 - .17 * math.sin(carry[1] + a)], (-.4, k * .8, -.5), curl=.95, palm=(0, 0, -1))
+    elif carry and carry[0] == 'posa':          # il dardo dalla rastrelliera, alla sua destra, alla canna
+        v = carry[1]
+        for s, k, h in (('R', -1, sR), ('L', 1, sL)):
+            p.arm(s, h + [.4 + .08 * v, -.12 * (1 - v) + (-.11 if k > 0 else .13), .12 - .1 * v], (-.3, k * .7, -.7), curl=.9, palm=(0, 0, -1))
     else:
         swing_arm(p, 'R', -sw)
         swing_arm(p, 'L', sw)

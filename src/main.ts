@@ -666,11 +666,12 @@ function space(name: string, px: number) { if (spaces[name] !== px) { spaces[nam
 function measure() {
   if ($('top').offsetHeight) space('--stats', Math.round($('top').getBoundingClientRect().bottom))
   if ($('hud').offsetHeight) space('--hud', Math.round(innerHeight - $('hud').getBoundingClientRect().top))
+  if ($('army').offsetHeight) space('--army', $('army').offsetHeight)
   space('--guide', $('tutorial').offsetHeight && $('tutorial').offsetHeight + 12)
   space('--say', $('lord').offsetHeight && $('lord').offsetHeight + 4)
 }
 const watcher = new ResizeObserver(measure)
-for (const id of ['hud', 'top', 'tutorial', 'lord']) watcher.observe($(id))
+for (const id of ['hud', 'top', 'tutorial', 'lord', 'army']) watcher.observe($(id))
 
 // --- riquadro dell'edificio ---
 const focused = () => game.s.buildings.find(b => b.id === focus) ?? null
@@ -1383,7 +1384,7 @@ function renderMenu() {
     paragraph('Taverne (consumano pane) e cappelle alzano l’animo. I giardini pure, ma si lavora meno; le gogne al contrario.')
     paragraph('Fossa di pece: invisibile al nemico, prende fuoco quando ci passa sopra e hai un arciere o balestriere a tiro.')
     paragraph('I soldati salgono su mura e torri: ordina loro di andarci. Lassù tirano più lontano e sono riparati.')
-    paragraph('Notte, pioggia e inverno contano: al buio si vede e si tira meno, la pioggia spegne il fuoco e rallenta macchine e cavalli, il gelo rende i fossati attraversabili. Dalle colline si tira più lontano; nel bosco non si è visti e il primo colpo vale di più; il fango rallenta. Con uomini selezionati le colline hanno il bordo chiaro; accanto a ciascuno un segno dice se è in altura, nascosto o nel fango.')
+    paragraph('Notte, pioggia e inverno contano: al buio si vede e si tira meno, la pioggia spegne il fuoco e rallenta macchine e cavalli, il gelo rende i fossati attraversabili. Dalle colline si tira più lontano; nel bosco non si è visti e il primo colpo vale di più; il fango rallenta. Con tiratori selezionati le colline hanno il bordo chiaro; accanto a ciascuno un segno dice se è in altura, nascosto o nel fango.')
     paragraph('Con i nemici a pochi passi non si alzano né si riparano mura e torri. Chi cade in battaglia manca al borgo, e dopo un quarto d’ora la guerra logora: la gente torna più piano e le pietre cedono prima. Il computer si accampa fuori tiro, apre una breccia e assalta tutto insieme.')
     paragraph('Lontano da casa l’esercito mangia da un accampamento o da una salmeria, che fa la spola da sola. Chi non mangia si indebolisce; chi combatte a lungo si stanca e va fatto riposare.')
     paragraph('Assedio: il pavese ripara dai tiri, il geniere scava una mina sotto le mura (30 secondi, ma un geniere avversario la scopre), catapulte e trabucchi cambiano munizioni. Il sabotatore passa le mura di notte e apre una porta. Il difensore ha massi, olio, pali, trappole, bracieri e soccorsi.')

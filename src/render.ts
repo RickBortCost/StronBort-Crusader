@@ -104,7 +104,7 @@ function decorate(c: C, b: Building, t: number, duo: boolean) {
 // --- effetti visivi, dedotti dai cambiamenti di stato ---
 interface Track { kind: UKind; owner: number; x: number; y: number; walk: number; dir: number; /** Verso dove è girato e dove vorrebbe esserlo, in radianti. */ face: number; want: number; idle: number; hp: number; /** Da quanto accusa un colpo. */ hurt: number
   /** Che cosa fa mentre lo accusa, e per quanto lo sposta. */ react?: 'parata' | 'urto'; push: [number, number]; /** Il prossimo colpo è quello di traverso. */ second?: boolean; picked?: boolean; /** Da dove gli è arrivato l'ultimo, e quanto pesante. */ from?: number; heavy?: boolean }
-interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; color: string; /** Sangue: cade filato e macchia. */ wet?: boolean }
+interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; color: string; /** Sangue: cade filato e macchia. */ wet?: boolean; /** Scintilla: una scia di luce che dura un lampo. */ hot?: boolean }
 /** Sangue per terra: `r` a macchia finita, `grow` i secondi che ci mette. */
 export interface Stain { x: number; y: number; r: number; age: number; life: number; grow: number; seed: number }
 interface Corpse { kind: string; x: number; y: number; age: number; /** Come cade: in avanti, sulla schiena, sul fianco. */ way: number; /** Dov'era voltato. */ face: number; owner?: number; /** Di quanto l'urto lo trascina. */ slide?: [number, number] }
@@ -164,6 +164,18 @@ function burst(x: number, y: number, n: number, spread: number, z: number, color
   }
 }
 
+/** Il colore della polvere: in 3D non sono sassi ma sbuffi. */
+export const DUST = '#c2ab80'
+
+/** Ferro contro ferro: qualche scintilla dal punto dell'urto, verso chi para. */
+function spark(x: number, y: number, from: number) {
+  const px = x + Math.cos(from) * .28, py = y + Math.sin(from) * .28, z = 24 + Math.random() * 10
+  for (let i = 4 + Math.floor(Math.random() * 5); i--;) {
+    const a = from + Math.PI + (Math.random() - .5) * 2.6, v = .8 + Math.random() * 2.2
+    particles.push({ x: px, y: py, z, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: 10 + Math.random() * 90, age: 0, life: .1 + Math.random() * .2, size: 1, color: '#ffc56b', hot: true })
+  }
+}
+
 function update(g: Game, dt: number) {
   const alive = new Set<number>()
   for (const u of g.s.units) {
@@ -183,7 +195,7 @@ function update(g: Game, dt: number) {
       p.react = parry ? 'parata' : 'urto'; p.hurt = parry ? .3 : .38
       const k = d.mounted ? .02 : parry ? .03 : p.heavy ? .17 : .07
       if (p.from !== undefined) p.push = [-Math.cos(p.from) * k, -Math.sin(p.from) * k]
-      if (!unseen(u.x, u.y)) { if (parry) { burst(u.x, u.y, 3, .5, 26, '#ffd98a'); play('clang') } else spill(u.x, u.y, p.heavy ? 9 : 5, p.from) }
+      if (!unseen(u.x, u.y)) { if (parry) { spark(u.x, u.y, p.from!); play('clang') } else spill(u.x, u.y, p.heavy ? 9 : 5, p.from) }
     }
     // tra un colpo e l'altro si sceglie il prossimo
     const swing = d.cooldown - u.cd
@@ -226,7 +238,7 @@ function update(g: Game, dt: number) {
     if (!known.has(b.id)) {
       const n = BUILDINGS[b.kind].size
       if (owner === g && lastT > 0) {
-        burst(b.x + (n - 1) / 2, b.y + (n - 1) / 2, 6 * n, 1.2, 6, '#c2ab80')
+        burst(b.x + (n - 1) / 2, b.y + (n - 1) / 2, 6 * n, 1.2, 6, DUST)
         play('build')
       }
     }
@@ -237,7 +249,7 @@ function update(g: Game, dt: number) {
     known.delete(id)
     const n = BUILDINGS[b.kind].size, cx = b.x + (n - 1) / 2, cy = b.y + (n - 1) / 2
     burst(cx, cy, 14 * n, 1.6, HEIGHT[b.kind], '#8d877b')
-    burst(cx, cy, 10 * n, 1, 10, '#c2ab80')
+    burst(cx, cy, 10 * n, 1, 10, DUST)
     if (!unseen(cx, cy)) play('crumble')
     if (!isFlat(b.kind)) ruins.push({ x: b.x, y: b.y, n, age: 0, name: b.kind === 'scala' ? 'scala2' : b.kind === 'muro' ? 'muro0' : b.kind === 'palizzata' ? 'palizzata5' : b.kind === 'porta' ? 'porta0' : b.kind })
   }
@@ -683,6 +695,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   for (const p of particles) {
     const [px, py] = at(p.x, p.y, p.z)
     c.globalAlpha = 1 - p.age / p.life
+    if (p.hot) { ellipse(c, px, py, .7, .7, p.color); continue }
     if (p.wet) { c.globalAlpha = .9; ellipse(c, px, py, .9, 1.3, p.color) } else ellipse(c, px, py, p.size, p.size * .8, p.color)
   }
   c.globalAlpha = 1

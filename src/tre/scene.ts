@@ -16,7 +16,7 @@ import { torchOn } from '../weather'
 import { unknown, unseen, veilBits } from '../fog'
 import { ahead, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
 import { form, shape } from '../land'
-import { advance, buildingName, canal, Camera, colorOf, effects, frostOf, Ghost, HEIGHT, look, OWNER_COLOR, seedOf, stairName, stage, stainSize, variant } from '../render'
+import { advance, buildingName, canal, Camera, colorOf, DUST, effects, frostOf, Ghost, HEIGHT, look, OWNER_COLOR, seedOf, stairName, stage, stainSize, variant } from '../render'
 import { aim, at, axes, eye, LIFT, lookFrom, M4, multiply, project, vp } from './eye'
 import { catalogue, Figure, GL, instanced, loadFigure, loadModel, Model, picture, Program, programs } from './gl'
 import { createSqueezer } from './squeeze'
@@ -664,7 +664,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const [a, b, f] = posture(g, u, dt)
       // l'urto lo sposta un poco; chi colpisce ci mette il peso
       const swing = d.cooldown - u.cd, reach = !d.machine && u.cd > 0 && swing < .3 && d.range < 2 ? Math.sin(swing / .3 * Math.PI) * .07 : 0, face = tr?.face ?? 0
-      stand(dress(g, u.kind, u.owner), p.x + (tr?.push[0] ?? 0) + Math.cos(face) * reach, p.y + (tr?.push[1] ?? 0) + Math.sin(face) * reach, p.lift, face, a, b, f, MAN, tr?.hurt && tr.react === 'urto' ? -Math.sin(Math.min(1, tr.hurt / .38) * Math.PI) * .14 : 0, 1, tr?.hurt && tr.react === 'urto' ? .06 : 0, u.owner, u.id)
+      stand(dress(g, u.kind, u.owner), p.x + (tr?.push[0] ?? 0) + Math.cos(face) * reach, p.y + (tr?.push[1] ?? 0) + Math.sin(face) * reach, p.lift, face, a, b, f, MAN, tr?.hurt && tr.react === 'urto' ? -Math.sin(Math.min(1, tr.hurt / .38) * Math.PI) * .14 : 0, 1, 0, u.owner, u.id)
       if (pick || lens.over === u.id) mark(1, p.x, p.y, pick ? r + .07 + Math.sin(t * 6) * .02 : r, pick ? r + .07 + Math.sin(t * 6) * .02 : r, pick ? '#ffe66d' : colorOf(u.owner), pick ? 1 : .75, pick ? .045 : .03, p.lift)
       if (pick && u.goal !== null) mark(1, u.goal % MAP, (u.goal / MAP) | 0, .16, .16, '#ffe66d', .45, .03)
       if (orders.prey?.id === u.id) { const k = wall() - orders.prey.at; if (k < 1.6) mark(1, p.x, p.y, r + .14 + Math.sin(k * 14) * .06, r + .14 + Math.sin(k * 14) * .06, TINT.attacco, 1.6 - k, .06, p.lift); else orders.prey = null }
@@ -696,10 +696,11 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const r = stainSize(s), dry = Math.min(1, s.age / 25), light = 1 - .6 * shadeNow
       put(marks, s.x, s.y, r, r, (.17 - .09 * dry) * light, (.016 + .02 * dry) * light, (.012 + .012 * dry) * light, Math.min(1, (s.life - s.age) / 8) * (.94 - .2 * dry), 4, s.seed, 0, 1 - dry)
     }
-    for (const p of state.particles) if (p.wet) {
-      const k = .035, y = (z: number) => y0(p.x, p.y, Math.max(1, z))
-      ribbon([p.x - p.vx * k, y(p.z - p.vz * k), p.y - p.vy * k], [p.x, y(p.z), p.y], p.size, p.color, .9)
-    } else ball(p.x, y0(p.x, p.y, p.z), p.y, p.size / 45, rgb(p.color), 1 - p.age / p.life, 1)
+    for (const p of state.particles) if (p.wet || p.hot) {
+      const k = p.hot ? .03 : .035, y = (z: number) => y0(p.x, p.y, Math.max(1, z))
+      ribbon([p.x - p.vx * k, y(p.z - p.vz * k), p.y - p.vy * k], [p.x, y(p.z), p.y], p.hot ? .006 : p.size, p.color, p.hot ? -(1 - p.age / p.life) : .9)
+    } else if (p.color === DUST) ball(p.x, y0(p.x, p.y, p.z + 4), p.y, (.12 + .3 * p.age / p.life) * p.size / 3, rgb(p.color), .3 * (1 - p.age / p.life), 0)      // polvere: sbuffi che si allargano
+    else ball(p.x, y0(p.x, p.y, p.z), p.y, p.size / 45, rgb(p.color), 1 - p.age / p.life, 1)
     for (const u of g.s.units) {
       const o = u.dig && u.goal === null && g.s.buildings.find(b => b.id === u.dig!.to)
       if (!o || (g.foes(viewer, u.owner) && (unseen(u.x, u.y) || !g.s.units.some(k => !g.foes(viewer, k.owner) && Math.hypot(k.x - u.x, k.y - u.y) < 5)))) continue

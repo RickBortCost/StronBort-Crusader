@@ -9,7 +9,7 @@ const [what, list, slice = '0/1'] = process.argv.slice(2), [part, parts] = slice
 const dir = what === 'disegni' ? process.env.SPRITE_DIR : process.env.RENDER_DIR, only = process.env.SOLO?.split(',')
 const index = JSON.parse(fs.readFileSync(path.join(__dirname, '../public/3d/indice.json')))
 const models = new Set(index.models), men = new Set(index.men)
-const ATTACK = [0, 3, 7, 4, 1, 5, 6, 2], MOUNTED = ['cavaliere', 'incursore', 'arcierecavallo'], MACHINE = ['ariete', 'balista', 'catapulta', 'mangano', 'trabucco', 'torreassedio', 'carovana', 'pavese']
+const ATTACK = [0, 3, 7, 4, 1, 5, 6, 2], MOUNTED = ['cavaliere', 'incursore', 'arcierecavallo'], MACHINE = ['ariete', 'balista', 'catapulta', 'mangano', 'trabucco', 'torreassedio', 'carovana', 'pavese', 'balistatorre']
 
 /** Dal nome del disegno alla posa del modello, come in scene.ts. */
 function shot(name, res) {
@@ -22,7 +22,7 @@ function shot(name, res) {
   if (!men.has(figure)) return null
   const n = +code.replace(/\D/g, '') || 0, big = engine ? 125 : MOUNTED.includes(figure) ? 75 : 55
   const o = { name, figure, turn: rest.length > 1 ? rest[0] * Math.PI / 4 : 0, res: res * 2, wide: /picchiere|lanciere/.test(figure) ? 75 : big, high: engine ? 145 : MOUNTED.includes(figure) ? 95 : /icchiere|lanciere/.test(figure) ? 95 : 62, deep: engine ? 75 : 42, scale: folk ? .95 * 1.15 / 1.2 : .95, a: 0, b: 0, f: 0 }
-  if (engine) { const v = 8 * n / 3; if (code[0] === 'a') o.a = o.b = n ? 13 : 11; else { o.a = 1 + Math.floor(v) % 8; o.b = 1 + (Math.floor(v) + 1) % 8; o.f = v % 1 } }
+  if (engine) { const v = 16 * n / 3; if (code[0] === 'a') o.a = o.b = n ? 21 : 19; else { o.a = 1 + Math.floor(v) % 16; o.b = 1 + (Math.floor(v) + 1) % 16; o.f = v % 1 } }
   else if (code === 'i') o.a = o.b = 0
   else if (code[0] === 'w') o.a = o.b = n < 8 ? 1 + 2 * n : 2 + 2 * (n - 8)
   else if (/^p\d/.test(code)) o.a = o.b = n          // una posa qualsiasi, per guardarla

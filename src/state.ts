@@ -21,7 +21,7 @@ export interface Unit {
   kills?: number
   /** Avanza attaccando chi avvista. */
   amove?: boolean
-  /** In colonna: passo del più lento del gruppo, finché non si vede il nemico. */
+  /** Passo del più lento del gruppo, fino all'arrivo o, all'attacco, finché non si vede il nemico. */
   march?: number
   /** Le due caselle tra cui fa la ronda: prima quella a cui tornare. */
   patrol?: [number, number]
@@ -64,7 +64,7 @@ export type Formation = 'blocco' | 'linea' | 'largo'
 export type Mode = 'solo' | 'conquista' | 'coop' | 'sfida'
 export interface Stats { recruited: number; lost: number; razed: number; /** Macchine catturate e prigionieri presi. */ seized?: number; jailed?: number; /** Mine riuscite. */ mines?: number }
 /** Un avversario comandato dal computer: `said` è l'ultima battuta. */
-export interface Bot { p: number; lord: LordId; think: number; attack: number; /** Assedi falliti: la volta dopo si parte in più. */ beaten?: number; said?: string; /** Quando può partire la prossima razzia. */ raid?: number; /** Quando l'accerchiamento diventa assalto, e quanti erano a partire. */ ring?: number; sent?: number; prey?: number; /** Assedio in corso: campo, muro da aprire, momento (0 raduno, 1 breccia, 2 assalto) e scadenza. */ camp?: Camp }
+export interface Bot { p: number; lord: LordId; think: number; attack: number; /** Assedi falliti: la volta dopo si parte in più. */ beaten?: number; said?: string; /** Quando può partire la prossima razzia. */ raid?: number; /** Quando l'accerchiamento diventa assalto, e quanti erano a partire. */ ring?: number; sent?: number; /** L'ultima battuta di ogni gruppo, e quando fa due chiacchiere. */ told?: Record<string, number>; chat?: number; prey?: number; /** Assedio in corso: campo, muro da aprire, momento (0 raduno, 1 breccia, 2 assalto) e scadenza. */ camp?: Camp }
 export interface Camp { x: number; y: number; wall?: number; at: Spot; step: 0 | 1 | 2; until: number; /** Uomini al via. */ men: number; /** Assalti già respinti. */ tries?: number }
 export type Spot = [number, number]
 /** `done` su `n`; `t`: secondi alla prossima; `wait`: cosa manca. */
@@ -149,7 +149,9 @@ export interface State {
   sky?: 'notte' | 'inverno'
   desert?: boolean
   /** L'ultimo messaggio del signore avversario. */
-  say?: { n: number; text: string; lord?: LordId }
+  /** Fino a quando i signori non fanno chiacchiere. */
+  hushed?: number
+  say?: { n: number; text: string; lord?: LordId; horn?: boolean }
   stats: Stats[]
   time: number
   players: Player[]

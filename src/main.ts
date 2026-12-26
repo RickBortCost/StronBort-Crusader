@@ -2,8 +2,8 @@ import { BIG, SMALL, setMap, BUILDINGS, PACT, SITES, UNITS, MAP, WAVES, DIFFICUL
 import { Building, Command, Game, Unit, MAX_REALMS, Mode, State, Terrain, keepsOf, layout, onGrid } from './game'
 import { createGL } from './glcanvas'
 import { settings, saveSettings } from './settings'
-import { CAP_NAMES, CAPS, gate, governor, meter, rate, watchBattery } from './pace'
-import { play, setAmbience, silence, speak, unlock } from './audio'
+import { CAP_NAMES, CAPS, density, gate, governor, meter, rate, tempo, watchBattery } from './pace'
+import { play, setAmbience, silence, shout, speak, unlock } from './audio'
 import { DEEDS, done as deedsDone, reckon } from './deeds'
 import { develop, PAPERS, Paper } from './photo'
 import { Line, tale, tellerName } from './story'
@@ -21,6 +21,8 @@ import { Host, TAXES, updatePopup } from './popup'
 import { attacked, paintAlerts, recent, watch } from './alarm'
 import { bonusCount, clockText, keepBonus, keepRecord, records } from './records'
 import { PHASES, aimProgress, siegePhase, spyError } from './tactics'
+import { Call, crewOf, reply } from './banter'
+import { clearOrders, orders, sign, wall as wallClock, meaning } from './orders'
 import { Army, GROUPS, armyPanel, saveGroup, recallGroup } from './army'
 import type { Link } from './net'
 import { colorOf, distinct } from './render'
@@ -119,7 +121,7 @@ const selected = new Set<number>()
 const army: Army = { selected, groups: Array.from({ length: GROUPS }, () => new Set<number>()), stance: null, formation: 'blocco' }
 /** Al tocco: il dito disegna il riquadro invece di spostare la vista. */
 let boxMode = false
-const forget = () => { selected.clear(); army.groups.forEach(g => g.clear()); army.stance = null }
+const forget = () => { clearOrders(); selected.clear(); army.groups.forEach(g => g.clear()); army.stance = null }
 /** Edificio di cui è aperto il riquadro. */
 let focus: number | null = null
 /** Modalità della prossima partita in solitaria. */
@@ -654,6 +656,7 @@ function selectArmy() {
   setTool(null)
   // il signore resta dov'è: si muove solo se lo si sceglie
   game.soldiers(me()).forEach(u => { if (u.kind !== 'signore') selected.add(u.id) })
+  answer('scelto')
 }
 toolButtons.set('demolisci', button('tabs', 'Demolisci', '', () => setTool('demolisci'), 'demolisci'))
 toolButtons.get('demolisci')!.classList.add('tear')
@@ -1700,18 +1703,61 @@ function place(t: [number, number], quiet = false) {
 }
 
 function march(x: number, y: number) {
+  answer(meaning(game, me(), x, y, army.stance), x, y)
   act({ k: 'order', ids: [...selected], x, y, stance: army.stance ?? undefined, form: army.formation })
   army.stance = null
+}
+/** Gli uomini rispondono: uno parla, tutti fanno un cenno, e a terra resta il segno di dove si va. */
+function answer(call: Call, x = -1, y = -1) {
+  const men = game.soldiers(me()).filter(u => selected.has(u.id) && u.rout === undefined)
+  if (!men.length) return
+  const now = wallClock(), ids = men.map(u => u.id)
+  if (call !== 'scelto') sign(x, y, call, ids, now)
+  orders.hail = { ids: new Set(ids), at: now, bold: call !== 'scelto' && call !== 'no' }
+  // parla uno del gruppo più numeroso, fra quelli che si vedono
+  const many = new Map<string, number>()
+  for (const u of men) many.set(u.kind, (many.get(u.kind) ?? 0) + 1)
+  const seen = men.filter(u => { const [sx, sy] = feet(u); return sx > 40 && sx < innerWidth - 40 && sy > 90 && sy < innerHeight }), from = seen.length ? seen : men
+  const most = Math.max(...from.map(u => many.get(u.kind)!)), able = from.filter(u => many.get(u.kind) === most), one = able[Math.floor(Math.random() * able.length)]
+  const text = reply(one.kind, call)
+  orders.words = { id: one.id, text, at: now }
+  void shout(text, crewOf(one.kind), one.id)
+  if (call !== 'scelto') navigator.vibrate?.(call === 'no' ? [18, 40, 18] : call === 'attacco' ? 22 : 10)
+}
+function halt() { answer('fermo'); act({ k: 'stop', ids: [...selected] }) }
+
+/** Il nemico sotto il puntatore. */
+function foeAt(e: PointerEvent) {
+  const slack = e.pointerType === 'mouse' ? 4 : 16
+  let best: Unit | undefined, near = Infinity
+  for (const u of game.s.units) {
+    if (!game.hostile(me(), u.owner) || unknown(u.x, u.y) || game.hidden(u, me())) continue
+    const [sx, sy] = feet(u), dx = Math.abs(e.clientX - sx), up = sy - e.clientY
+    if (dx >= 16 * cam.zoom + slack || up >= 30 * cam.zoom + slack || up <= -8 * cam.zoom - slack) continue
+    const d = Math.hypot(dx, up - 12 * cam.zoom)
+    if (d < near) { near = d; best = u }
+  }
+  return best
 }
 
 /** Muove o attacca con i selezionati. */
 function command(e: PointerEvent) {
   if (!selected.size) return
+  // indicare un nemico vuol dire andargli addosso
+  const foe = army.mining ? undefined : foeAt(e)
+  if (foe) {
+    army.stance = 'attacca'
+    orders.prey = { id: foe.id, at: wallClock() }
+    march(Math.floor(foe.tile % MAP), Math.floor(foe.tile / MAP))
+    focus = null
+    return
+  }
   const b = buildingAt(e)
   // sull'edificio conta il suo volume; altrimenti la casella a terra
   const [x, y] = b && b.kind !== 'campo' ? [Math.floor(b.x), Math.floor(b.y)] : tileAt(e)
   if (army.mining) {
     army.mining = false
+    answer('scavo', x, y)
     act({ k: 'mine', ids: [...selected], x, y })
   } else march(x, y)
   focus = null
@@ -1857,6 +1903,7 @@ function tap(e: PointerEvent) {
       }
     selected.add(hit.id)
     focus = null
+    answer('scelto')
     return
   }
   const b = buildingAt(e)
@@ -1878,6 +1925,7 @@ function boxSelect(x0: number, y0: number, x1: number, y1: number, add: boolean)
     if (sx >= Math.min(x0, x1) && sx <= Math.max(x0, x1) && sy >= Math.min(y0, y1) && sy <= Math.max(y0, y1)) selected.add(u.id)
   }
   focus = null
+  if (selected.size) answer('scelto')
 }
 
 // --- puntatore: mouse e tocco ---
@@ -1898,7 +1946,7 @@ function choicesAt(e: PointerEvent): [string, Choice[]] {
     return [UNITS[u.kind].name, [
       { name: `Tutti (${same.length})`, picture: u.kind, run: () => { selected.clear(); same.forEach(o => selected.add(o.id)) } },
       { name: 'Vicini', sign: '◎', run: () => men.forEach(o => { if (o.kind !== 'signore' && Math.hypot(o.x - u.x, o.y - u.y) < 6) selected.add(o.id) }) },
-      { name: 'Fermi', sign: '■', run: () => act({ k: 'stop', ids: [...selected] }) },
+      { name: 'Fermi', sign: '■', run: halt },
       { name: 'Attacca…', sign: '⚔', run: () => { army.stance = 'attacca'; toast('Toccate dove avanzare attaccando') } },
       { name: 'Pattuglia…', sign: '⇄', run: () => { army.stance = 'pattuglia'; toast('Toccate dove pattugliare') } },
       { name: 'Alla rocca', picture: 'rocca', run: () => { const [x, y] = keepsOf(game.s)[me()]; march(x + 1, y + 4) } },
@@ -1928,7 +1976,7 @@ function choicesAt(e: PointerEvent): [string, Choice[]] {
   if (some) return [b ? BUILDINGS[b.kind].name : `${selected.size} scelti`, [
     { name: b ? 'Colpite' : 'Marciate', sign: '➜', run: () => { army.stance = null; command(e) } },
     ...b ? [] : [stance('attacca', 'Attaccate', '⚔'), stance('pattuglia', 'Pattuglia', '⇄')],
-    { name: 'Fermi', sign: '■', run: () => act({ k: 'stop', ids: [...selected] }) },
+    { name: 'Fermi', sign: '■', run: halt },
     { name: 'Lasciate', sign: '✕', run: () => { selected.clear(); army.stance = null } },
   ]]
   if (b) return [BUILDINGS[b.kind].name, []]
@@ -1977,7 +2025,15 @@ canvas.onpointermove = e => {
   const p = pointers.get(e.pointerId)
   if (e.pointerType !== 'mouse') hover = null
   else if (tool) hover = mapAt(e)
-  else { const o = unitAt(e) || buildingAt(e); canvas.style.cursor = o ? 'pointer' : 'default'; if (scene) scene.lens.over = o ? o.id : 0 }
+  else {
+    const own = unitAt(e), foe = own ? undefined : foeAt(e), o = own || foe || buildingAt(e)
+    // con soldati scelti il puntatore dice che cosa farà il tasto destro
+    if (selected.size && !own) {
+      const b = foe ? null : buildingAt(e), [x, y] = b && b.kind !== 'campo' ? [Math.floor(b.x), Math.floor(b.y)] : tileAt(e), call = foe ? 'attacco' : meaning(game, me(), x, y, army.stance)
+      canvas.style.cursor = call === 'attacco' ? 'crosshair' : call === 'no' && !(b && b.owner === me()) ? 'not-allowed' : o ? 'pointer' : 'default'
+    } else canvas.style.cursor = o ? 'pointer' : 'default'
+    if (scene) scene.lens.over = o ? o.id : 0
+  }
   if (!p) return
   if (ringOpen()) return ringSlide(e.clientX, e.clientY)
   const before = [...pointers.values()].map(q => ({ x: q.x, y: q.y }))
@@ -2077,7 +2133,7 @@ onkeydown = e => {
   }
   if (e.key === 't' && selected.size) army.stance = army.stance === 'attacca' ? null : 'attacca'
   if (e.key === 'g' && selected.size) army.stance = army.stance === 'pattuglia' ? null : 'pattuglia'
-  if (e.key === 'x' && selected.size) act({ k: 'stop', ids: [...selected] })
+  if (e.key === 'x' && selected.size) halt()
   if (e.key === 'p') $('pause').click()
   if (e.key === '+' && !net) setSpeed(2)
   if (e.key === '-' && !net) setSpeed(1)
@@ -2089,7 +2145,7 @@ onblur = () => keys.clear()
 /** Due punti per punto schermo bastano anche dove ce ne sono tre. */
 function pixelRatio() {
   if (settings.quality === 'bassa') return 1
-  return Math.min(devicePixelRatio, 2)
+  return density(innerWidth, innerHeight, devicePixelRatio)
 }
 function resize() {
   const dpr = pixelRatio()
@@ -2159,7 +2215,7 @@ $('army').onclick = e => {
     if (keep) act({ k: 'surround', ids: [...selected], to: keep.owner })
     else toast('Nessuna rocca nemica: siete in tregua')
   }
-  else if (todo === 'stop') act({ k: 'stop', ids: [...selected] })
+  else if (todo === 'stop') halt()
   else if (todo === 'save') {
     const free = army.groups.findIndex(g => !g.size)
     saveGroup(army, free < 0 ? 0 : free)
@@ -2273,7 +2329,7 @@ function hud() {
     heard = s.say.n
     $('lord').textContent = s.say.text
     if (s.say.lord) speak(s.say.text.replace(/^[^«]*«|»$/g, ''), s.say.lord)
-    if (s.say.lord && s.say.text.includes(LORDS[s.say.lord].says.attack)) play('horn')
+    if (s.say.horn) play('horn')
     $('lord').hidden = false
     clearTimeout(lordTimer)
     lordTimer = window.setTimeout(() => $('lord').hidden = true, 6000)
@@ -2336,6 +2392,7 @@ let warned = false
 const FIXED = location.search === '?fisso'
 function adapt(now: number, dt: number) {
   if (FIXED) return
+  if (pacing < rate(settings.fps)) return quality.rest()
   const { lens } = scene!
   lens.detail = quality.step(now, dt * 1000, scene!.gpu(), rate(settings.fps))
   lens.spare = lens.detail < .7
@@ -2364,8 +2421,16 @@ function unveil(now: number) {
   $('veil').hidden = !waiting3d()
 }
 let last = performance.now(), clock = 0, seen = { x: 0, y: 0 }
+/** L'ultimo gesto, o l'ultima volta che la vista si è mossa; e quanti fotogrammi al secondo si stanno disegnando. */
+let acted = performance.now(), pacing = 60, glance = ''
+for (const k of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'touchmove', 'resize']) addEventListener(k, () => { acted = performance.now() }, { passive: true, capture: true })
 function frame(now: number) {
-  if (!FIXED && !pulse(now, rate(settings.fps))) return void requestAnimationFrame(frame)
+  const view = `${cam.x | 0} ${cam.y | 0} ${cam.zoom.toFixed(3)} ${eye.yaw.toFixed(3)} ${eye.pitch.toFixed(3)}`
+  if (view !== glance || keys.size) { glance = view; acted = performance.now() }
+  // in pausa e sotto i menù il campo è fermo: ridisegnarlo di continuo scalda e basta
+  const halted = (paused || telling || !!screen || !!game.s.over) && !home() && !editor && !net && !waiting3d()
+  pacing = home() ? Math.min(30, rate(settings.fps) || 60) : tempo(settings.fps, halted, now - acted)
+  if (!FIXED && !pulse(now, pacing)) return void requestAnimationFrame(frame)
   const dt = Math.min(0.25, (now - last) / 1000)
   last = now
   const on = (...k: string[]) => k.some(k => keys.has(k)) ? 500 * dt : 0
@@ -2411,6 +2476,14 @@ function frame(now: number) {
   }
   }
   if (showMap && !home()) drawMinimap(miniCtx, game, cam, innerWidth, innerHeight, attacked(), me())
+  // i pannelli cambiano piano: riscriverli a ogni fotogramma non serve
+  if (now - panelled > 75) { panelled = now; panels(now) }
+  paintFan(now)
+  if (!screen && !editor) paintCounsel(now)
+  requestAnimationFrame(frame)
+}
+let panelled = 0
+function panels(now: number) {
   council($('council'), game, me(), !!screen || !!editor || !!game.s.over)
   hud()
   watch(game, me(), toast)
@@ -2429,11 +2502,8 @@ function frame(now: number) {
     if ($('undo').textContent !== text) $('undo').textContent = text
   }
   $('army').classList.toggle('away', !!screen || !!editor)
-  paintFan(now)
-  if (!screen && !editor) paintCounsel(now)
   for (const { b, ok } of priced) b.classList.toggle('poor', !ok())
   updatePopup($('popup'), popupHost, !!screen || !!game.s.over)
-  requestAnimationFrame(frame)
 }
 // ogni tanto si liberano i fogli delle truppe che non ci sono più
 setInterval(() => release(forgetSheets()), 15000)

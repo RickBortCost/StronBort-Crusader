@@ -62,7 +62,7 @@ export function armyPanel(el: HTMLElement, a: Army, g: Game, me: number, touch =
   const column = picked.some(u => u.march !== undefined)
   // prima di partire si sa se basta: contro la rocca nemica più debole
   const fight = picked.filter(u => u.kind !== 'signore'), o = fight.length >= 6 ? odds(g, me, fight) : null
-  const facts = [o && `forze ${times(o.ratio)} su ${realmName(g, o.to)}${o.ratio < ENOUGH ? `, ne serve ${times(ENOUGH)}` : ''}`, column && 'in colonna, al passo delle macchine', high && `▲ ${high} in altura`, hid && `♣ ${hid} nascosti`, mud && `● ${mud} nel fango`, weak && `${weak} senza viveri`, tired && `${tired} stanchi`].filter(Boolean)
+  const facts = [o && `forze ${times(o.ratio)} su ${realmName(g, o.to)}${o.ratio < ENOUGH ? `, ne serve ${times(ENOUGH)}` : ''}`, column && 'insieme, al passo del più lento', high && `▲ ${high} in altura`, hid && `♣ ${hid} nascosti`, mud && `● ${mud} nel fango`, weak && `${weak} senza viveri`, tired && `${tired} stanchi`].filter(Boolean)
   const state = facts.length ? `<p class="state">${facts.join(' · ')}</p>` : ''
   let html: string
   if (touch && picked.length) {

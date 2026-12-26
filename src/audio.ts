@@ -288,6 +288,23 @@ export function silence() {
   line = null; hush = 1
   if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel()
 }
+const heard = new Map<string, Promise<AudioBuffer>>()
+let shoutAt = 0
+/** La risposta di un soldato: corta, mai sopra un signore che parla, e ciascuno con un timbro un poco suo. */
+export async function shout(text: string, crew: string, who: number) {
+  const file = lineOf(text, crew)
+  if (!settings.voices || !ac || line || !file || ac.currentTime < shoutAt) return
+  shoutAt = ac.currentTime + 1.1
+  try {
+    if (!heard.has(file)) heard.set(file, fetch(file).then(a => { if (!a.ok) throw new Error(file); return a.arrayBuffer() }).then(a => ac!.decodeAudioData(a)))
+    const sound = await heard.get(file)!
+    if (line) return
+    const src = ac.createBufferSource(), g = ac.createGain()
+    src.buffer = sound; src.playbackRate.value = .93 + who * 7 % 13 / 100; g.gain.value = 1.15
+    src.connect(g).connect(sfxOut); src.start()
+    shoutAt = ac.currentTime + sound.duration * .8
+  } catch { heard.delete(file) }
+}
 /** La battuta di un signore. `done` quando la voce incisa ha finito. */
 export async function speak(text: string, lord: Teller, done = () => {}) {
   if (!settings.voices) return
@@ -309,5 +326,6 @@ export async function speak(text: string, lord: Teller, done = () => {}) {
     src.start()
     return
   } catch { /* senza rete: voce di sistema */ }
-  if (mine === asked) systemVoice(text, lord)
+  // senza incisione si legge soltanto: la voce di sistema serve quando manca la rete
+  if (file && mine === asked) systemVoice(text, lord)
 }

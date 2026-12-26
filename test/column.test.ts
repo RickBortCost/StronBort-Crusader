@@ -12,13 +12,22 @@ function field() {
 const run = (g: Game, s: number) => { for (let i = 0; i < s * 20; i++) g.tick(.05) }
 const spread = (men: { x: number }[]) => Math.max(...men.map(u => u.x)) - Math.min(...men.map(u => u.x))
 
-it('con le macchine si attacca in colonna; senza stanza d’attacco ognuno va col suo passo', () => {
-  const a = field(), b = field(), ids = (m: { id: number }[]) => m.map(u => u.id)
+it('un gruppo misto va al passo del più lento, all’attacco o in marcia; da soli ognuno va col suo', () => {
+  const a = field(), b = field(), c = field(), ids = (m: { id: number }[]) => m.map(u => u.id)
   a.g.command(0, { k: 'order', ids: ids(a.men), x: a.k.x + 40, y: a.k.y, stance: 'attacca' })
   b.g.command(0, { k: 'order', ids: ids(b.men), x: b.k.x + 40, y: b.k.y })
-  run(a.g, 12); run(b.g, 12)
+  for (const u of c.men) c.g.command(0, { k: 'order', ids: [u.id], x: c.k.x + 40, y: c.k.y })
+  run(a.g, 12); run(b.g, 12); run(c.g, 12)
   expect(spread(a.men)).toBeLessThan(5)
-  expect(spread(b.men)).toBeGreaterThan(12)
+  expect(spread(b.men)).toBeLessThan(5)
+  expect(spread(c.men)).toBeGreaterThan(12)
+  // senza macchine conta il più lento dei soldati
+  const d = field(), foot = d.men.slice(1)
+  d.g.command(0, { k: 'order', ids: ids(foot), x: d.k.x + 40, y: d.k.y })
+  expect(foot.map(u => u.march)).toEqual([undefined, 1.4, 1.4])
+  // in marcia un nemico in vista non divide il gruppo
+  const foe = d.g.spawn('lanciere', d.k.x + 20, d.k.y + 8, 1); foe.hp = 1e6
+  run(d.g, 5); expect(foot[2].march).toBe(1.4)
 })
 it('visto il nemico, o con un nuovo ordine, la colonna si scioglie', () => {
   const { g, k, men } = field(), foe = g.spawn('lanciere', k.x + 26, k.y, 1)

@@ -24,7 +24,14 @@ LORDS = {
     'cenere': ('af_kore', .84, .5, .4, 'Ho visto molti banchetti finire in silenzio. La fame arriva piano, figlio mio, senza bussare. Pregate, se volete. Io aspetterò qui fuori, con le mie campane.'),
     'volpe': ('am_puck', 1.0, .7, .35, 'Ah, finalmente ci conosciamo! No, non alzatevi. So già tutto di voi: i conti, gli amici, perfino il vino che bevete. Allora, parliamo di affari?'),
     'siniscalco': ('bm_lewis', .9, .55, .4, 'Ho servito vostro padre per trent’anni, mio signore. Conosco ogni pietra di questo castello. Venite, vi mostro i granai, e poi parliamo di quello che ci aspetta domani.'),
+    # i soldati: battute corte, dette in fretta
+    'fante': ('am_michael', 1.0, .85, .35, 'Eccomi, capo! Ho lo scudo, ho la spada, e ho anche fame. Ditemi solo da che parte andare, che al resto ci pensiamo noi, come sempre!'),
+    'tiratore': ('am_eric', 1.02, .65, .35, 'Li vedo laggiù, dietro la palizzata. Il vento viene da destra, non tanto forte. Datemi un momento, e il primo cade prima ancora di sentire la corda.'),
+    'cavaliere': ('bm_daniel', .98, .75, .35, 'In sella, signori! Il sole è alto e la strada è libera. Oggi si cavalca per il nostro castello, e nessuno di noi resterà indietro!'),
+    'macchinista': ('am_adam', .98, .8, .35, 'Piano, piano con quella fune! Se si spezza, voliamo via tutti quanti. Ecco, così. Adesso spingete, forza, che queste ruote non girano da sole!'),
+    'ombra': ('af_nicole', .95, .55, .4, 'Parlate piano, vi prego. Le pareti ascoltano. Io entro dalla finestra, voi restate qui, e quando si spegne la luce, contate fino a dieci.'),
 }
+ALL = ('fango', 'ferro', 'corvo', 'visir', 'cenere', 'volpe')
 # quel che si legge è diverso da quel che si recita
 SPOKEN = {'Eccovi # monete. Ora lasciatemi in pace.': 'Eccovi le vostre monete. Ora, lasciatemi in pace!',
           'Con chi tradisce non si parla.': 'Con chi tradisce, non si parla.'}
@@ -34,19 +41,19 @@ def lines():
     """Le battute, prese dai sorgenti: {testo: signori che la dicono}. Le cifre diventano #."""
     out = {}
     data = (ROOT / 'src/data.ts').read_text()
-    for lord in LORDS:
-        if lord == 'siniscalco':
-            continue
-        block = data[data.index(f"  {lord}: {{ name: '"):]
-        says = block[block.index('says: {'):]
-        for t in re.findall(r"\w+: '([^']*)'", says[:says.index('} }')]):
-            out[t] = [lord]
+    for f in ('boasts', 'banter'):                 # signori e soldati: un blocco a testa
+        src = (ROOT / f'src/{f}.ts').read_text()
+        src = src[src.index('BOASTS:' if f == 'boasts' else 'REPLIES:'):]
+        for lord, block in re.findall(r"\n  (\w+): \{\n(.*?)\n  \},", src, re.S):
+            for t in re.findall(r"'([^']+)'", block):
+                assert t not in out, t
+                out[t] = [lord]
     for f in ('bot', 'world'):
         src = (ROOT / f'src/{f}.ts').read_text()
         for line in src.splitlines():
             for call in re.findall(r"(?:g\.speak\(bot, |\banswer\()(.*)", line):
                 for t in re.findall(r"'([^']{4,})'|`([^`]*)`", call.split('return')[0]):
-                    out[re.sub(r'\$\{.*?\}', '#', t[0] or t[1])] = [l for l in LORDS if l != 'siniscalco']
+                    out[re.sub(r'\$\{.*?\}', '#', t[0] or t[1])] = ALL
     for lord, t in re.findall(r"\['(\w+)', '([^']+)'\]", (ROOT / 'src/story.ts').read_text()):
         assert t not in out, t
         out[t] = [lord]

@@ -1,5 +1,6 @@
 /** L'enciclopedia: ogni guerriero, macchina, edificio e signore, con costi, forza e consigli. I numeri vengono dalle regole. */
 import { HOUSES } from './houses'
+import { BOASTS } from './boasts'
 import { figure } from './mark'
 import { BKind, BUILDINGS, HIRE, LORDS, LordId, UKind, UNITS, sight } from './data'
 import { icon, price } from './icons'
@@ -73,7 +74,7 @@ function page(k: string): string {
   const head = (name: string, sub: string) => `<div class="plate"><img src="${figure(pictureOf(k))}" alt=""></div><div class="facts"><h2>${name}</h2><p class="sub">${sub}</p>`
   if (k.startsWith('signore-')) {
     const id = k.slice(8) as LordId, l = LORDS[id], n = NATURE[id]
-    return head(l.name, n.is) + `<p>«${l.says.start}»</p>${line('Come attacca:', n.war)}${line('Punto debole:', n.weak)}</div>`
+    return head(l.name, n.is) + `<p>«${BOASTS[id].start[0]}»</p>${line('Come attacca:', n.war)}${line('Punto debole:', n.weak)}</div>`
   }
   if (k in UNITS) {
     const u = UNITS[k as UKind], [good, weak] = TROOPS[k as UKind] ?? ['', ''], paid = HIRE.cost[k as UKind]

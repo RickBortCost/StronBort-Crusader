@@ -1,6 +1,7 @@
 import { THAW, WORKS, PRESSED, STONY, WEARY, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
 import { DIRS, idx, inside } from './path'
 import { decode } from './maps'
+import { BOASTS, Mood } from './boasts'
 import { chooseSites } from './world'
 import { decodePlan } from './plan'
 import { SKILL, SkillId, skilled } from './skills'
@@ -181,10 +182,15 @@ export class Realm {
   training() { return !!this.s.training }
 
   /** Battuta del signore avversario. */
-  say(bot: Bot, key: keyof (typeof LORDS)[LordId]['says']) {
-    const lord = LORDS[bot.lord]
-    bot.said = key
-    this.s.say = { n: (this.s.say?.n ?? 0) + 1, text: `${lord.name}: «${lord.says[key]}»`, lord: bot.lord }
+  say(bot: Bot, key: Mood) {
+    if (key === 'start' || key === 'attack' || key === 'threatened' || key === 'winning' || key === 'losing') bot.said = key
+    const all = BOASTS[bot.lord][key], n = (this.s.say?.n ?? 0) + bot.p * 5 + Math.floor(this.s.time / 7)
+    // la stessa battuta non torna due volte di fila
+    let i = n % all.length
+    if (all.length > 1 && bot.told?.[key] === i) i = (i + 1) % all.length
+    bot.told = { ...bot.told, [key]: i }
+    this.speak(bot, all[i])
+    if (key === 'attack') this.s.say!.horn = true
   }
 
   /** Una frase del signore fuori copione. */

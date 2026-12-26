@@ -1,7 +1,7 @@
 /** Il ritmo dei fotogrammi: quanti al secondo, e quanti pixel disegnare perché la scheda grafica ce la faccia. */
 export type Cap = 'auto' | '30' | '60' | 'libero'
 export const CAPS: Cap[] = ['auto', '60', '30', 'libero']
-export const CAP_NAMES: Record<Cap, string> = { auto: 'automatici: 60, 30 con la batteria scarica', 60: '60 al secondo', 30: '30 al secondo: scalda e consuma meno', libero: 'senza limite' }
+export const CAP_NAMES: Record<Cap, string> = { auto: 'automatici: 60 mentre agite, 30 mentre guardate', 60: '60 al secondo', 30: '30 al secondo: scalda e consuma meno', libero: 'senza limite' }
 
 const battery = { low: false }
 interface Cell extends EventTarget { level: number; charging: boolean }
@@ -14,14 +14,28 @@ export function watchBattery() {
 }
 export const rate = (cap: Cap, low = battery.low) => cap === 'libero' ? 0 : cap === '30' || (cap === 'auto' && low) ? 30 : 60
 
+/**
+ * Quanti fotogrammi servono adesso, per non consumare la batteria: tutti mentre si tocca o si sposta la vista,
+ * la metà mentre si guarda soltanto, quasi nessuno quando tutto è fermo. `since`: millisecondi dall'ultimo gesto.
+ */
+export function tempo(cap: Cap, halted: boolean, since: number, low = battery.low) {
+  const full = rate(cap, low)
+  if (cap === 'libero') return full
+  if (halted && since > 700) return 5
+  return cap === 'auto' && since > 2500 ? Math.min(30, full) : full
+}
+/** Punti per punto schermo: al più due, e meno sugli schermi enormi, dove la differenza non si vede ma si paga. */
+export const density = (w: number, h: number, screen: number) => Math.max(1, Math.min(screen, 2, Math.sqrt(3.4e6 / Math.max(1, w * h))))
+
 /** Dice se è ora di disegnare; su schermi a 90 o 144 Hz la media resta quella voluta. */
 export function gate() {
-  let due = 0
+  let due = 0, was = -1e9
   return (now: number, fps: number) => {
     if (!fps) return true
     const step = 1000 / fps
-    if (now < due - 2.5) return false
-    due = Math.max(due + step, now - step / 2)
+    // se il ritmo cresce non si aspetta la scadenza di prima: al primo tocco si riparte
+    if (now < Math.min(due, was + step) - 2.5) return false
+    was = now; due = Math.max(due + step, now - step / 2)
     return true
   }
 }
@@ -59,7 +73,7 @@ export function governor(least = .5) {
     } else calm = 0
     return detail
   }
-  return { step, stuck: () => detail <= least && span.length === 16 && span.reduce((a, b) => a + b) / 16 > 36, get detail() { return detail } }
+  return { step, /** Il ritmo è cambiato apposta: le durate di prima non dicono niente. */ rest: () => { span.length = 0; calm = 0 }, stuck: () => detail <= least && span.length === 16 && span.reduce((a, b) => a + b) / 16 > 36, get detail() { return detail } }
 }
 
 /** Fotogrammi al secondo, contati sull'ultimo secondo. */

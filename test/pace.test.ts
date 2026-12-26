@@ -27,3 +27,11 @@ for (const timed of [true, false]) test(`il dettaglio si adatta ${timed ? 'al te
   for (let i = 1; i < edge.length; i++) if (edge[i] !== edge[i - 1]) turns++
   expect(turns).toBeLessThan(5)
 })
+test('telefono fermo a 30 fotogrammi: si prova a calare, non serve, si torna nitidi', () => {
+  const g = governor(.65), seen: number[] = []
+  for (let t = 0; t < 120000; t += 33.3) seen.push(g.step(t, 33.3, 0, 60))
+  expect(seen.filter(d => d === 1).length / seen.length).toBeGreaterThan(.9)
+  // se poi rallenta davvero, si cala lo stesso
+  for (let t = 120000; t < 124000; t += 60 * g.detail) g.step(t, 60 * g.detail, 0, 60)
+  expect(g.detail).toBeLessThan(.8)
+})

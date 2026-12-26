@@ -72,6 +72,7 @@ function recorded(name: Sound): boolean {
   g.gain.value = (GAIN[name] ?? 1) * 1.6
   src.connect(g).connect(sfxOut)
   src.start()
+  if (name === 'win' || name === 'lose') fanfare = ac!.currentTime + src.buffer.duration
   return true
 }
 
@@ -84,6 +85,7 @@ export function play(name: Sound) {
   // in battaglia gli stessi suoni non si accavallano all'infinito
   if (t - (last[name] ?? -1) < (name === 'sword' || name === 'arrow' || name === 'clang' ? .12 : .06)) return
   last[name] = t
+  if (name === 'win' || name === 'lose') fanfare = t + 2
   if (name === 'clang') { strike(sfxOut, 1.25 + Math.random() * .3, .3); return }
   if (recorded(name)) return
   const v = () => .9 + Math.random() * .2
@@ -182,34 +184,44 @@ let battle = false
 /** In battaglia entrano i tamburi e il bordone si incupisce. */
 export function setBattle(on: boolean) { battle = on }
 
-/** I brani registrati, in continuo: dal tema di pace a quello di guerra si passa sfumando. */
+/** I brani registrati. Un lettore solo: due musiche insieme non possono suonare. Si sfuma, si cambia brano, si riprende. */
 const TRACKS = { pace: ['pace1', 'pace2'], guerra: ['guerra'] }
-const players: Partial<Record<keyof typeof TRACKS, HTMLAudioElement>> = {}
-let broken = false, calm = 0
+type Mood = keyof typeof TRACKS
+const LOUD: Record<Mood, number> = { pace: .24, guerra: .3 }
+let player: HTMLAudioElement | null = null, fader: GainNode, on: Mood | null = null, turnOf = Math.floor(Math.random() * 2)
+let broken = false, calm = 0, level = 0
+/** Fino a quando suona una fanfara: la musica tace. */
+let fanfare = 0
+function cue(k: Mood) {
+  on = k
+  player!.src = `./suoni/${TRACKS[k][turnOf++ % TRACKS[k].length]}.mp3`
+}
 function band() {
   if (broken) return
   // qualche secondo di quiete prima di tornare alla musica di pace
   calm = battle ? 0 : calm + .1
-  const wanted = !settings.music || ac!.state !== 'running' || document.hidden ? null : battle || (calm < 6 && players.guerra && !players.guerra.paused) ? 'guerra' : 'pace'
-  for (const k of ['pace', 'guerra'] as const) {
-    let p = players[k]
-    if (k === wanted && !p) {
-      let n = Math.floor(Math.random() * TRACKS[k].length)
-      p = players[k] = new Audio(`./suoni/${TRACKS[k][n]}.mp3`)
-      p.volume = 0
-      p.onended = () => { n = (n + 1) % TRACKS[k].length; p!.src = `./suoni/${TRACKS[k][n]}.mp3`; void p!.play().catch(() => {}) }
-      // senza rete torna il liuto sintetizzato
-      p.onerror = () => { broken = true; for (const o of Object.values(players)) o.pause() }
-    }
-    if (!p) continue
-    if (k === wanted && p.paused && !p.ended) void p.play().catch(() => {})
-    p.volume = Math.max(0, Math.min(k === 'guerra' ? .3 : .24, p.volume + (k !== wanted ? -.012 : p.volume > (k === 'guerra' ? .3 : .24) * hush ? -.02 : .012)))
-    if (k !== wanted && p.volume <= 0 && !p.paused) p.pause()
+  const wanted: Mood | null = !settings.music || ac!.state !== 'running' || document.hidden || ac!.currentTime < fanfare ? null : battle || (calm < 6 && on === 'guerra') ? 'guerra' : 'pace'
+  if (!player) {
+    if (!wanted) return
+    player = new Audio()
+    // sull'iPhone il volume del lettore non si può cambiare: passa da qui
+    fader = ac!.createGain(); fader.gain.value = 0
+    ac!.createMediaElementSource(player).connect(fader).connect(musicOut.context.destination)
+    player.onended = () => { cue(on!); void player!.play().catch(() => {}) }
+    // senza rete torna il liuto sintetizzato
+    player.onerror = () => { broken = true; player!.pause() }
   }
+  // finché il brano sbagliato non tace, quello giusto aspetta
+  if (wanted && wanted !== on && level <= 0) { player.pause(); cue(wanted) }
+  const goal = wanted && wanted === on ? LOUD[wanted] * hush : 0
+  level = level > goal ? Math.max(goal, level - .02) : Math.min(goal, level + .012)
+  fader.gain.setTargetAtTime(level, ac!.currentTime, .05)
+  if (goal > 0 && player.paused && !player.ended) void player.play().catch(() => {})
+  if (!wanted && level <= 0 && !player.paused) player.pause()
 }
 
 function schedule() {
-  if (!ac || !broken || !settings.music || ac.state !== 'running') return
+  if (!ac || !broken || !settings.music || ac.state !== 'running' || ac.currentTime < fanfare) return
   next = Math.max(next, ac.currentTime + .1)
   while (next < ac.currentTime + 1) {
     const root = CHORDS[bar % CHORDS.length]

@@ -23,7 +23,9 @@ LORDS = {
     'visir': ('bm_george', .88, .6, .35, 'Il vento cancella ogni passo, amico mio. Chi ha pazienza vede cadere anche le montagne. Sedetevi, bevete il mio tè, e ditemi: quanto vale, per voi, la pace?'),
 }
 # quel che si legge è diverso da quel che si recita
-SPOKEN = {'Eccovi # monete. Ora lasciatemi in pace.': 'Eccovi le vostre monete. Ora, lasciatemi in pace!'}
+SPOKEN = {'Eccovi # monete. Ora lasciatemi in pace.': 'Eccovi le vostre monete. Ora, lasciatemi in pace!',
+          'Con chi tradisce non si parla.': 'Con chi tradisce, non si parla.',
+          'La tregua? Era solo inchiostro.': 'La tregua? Era soltanto inchiostro.'}
 
 
 def lines():
@@ -59,7 +61,8 @@ def main():
     who = sys.argv[1:] or list(LORDS)
     model = ChatterboxMultilingualTTS.from_pretrained(device=torch.device('cpu'))
     ear = WhisperModel('small', device='cpu', compute_type='int8', cpu_threads=4)
-    plain = lambda t: re.sub(r'[^a-zàèéìòù ]', ' ', t.lower().replace('’', ' ')).split()
+    # si confrontano le lettere: apostrofi, h mute, cifre e parole attaccate non sono errori
+    plain = lambda t: re.sub(r'[^a-zàèéìòù]', '', t.lower().replace('80', 'ottanta')).replace('h', '')
     for lord in who:
         voice, pace, drama, hold, sample = LORDS[lord]
         ref = TMP / f'ref-{lord}.wav'
@@ -71,8 +74,8 @@ def main():
             if lord not in lords or dst.exists():
                 continue
             words, best = SPOKEN.get(text, text), None
-            for take in range(4):
-                torch.manual_seed(take * 100 + 7)
+            for take in range(int(os.environ.get('RIPRESE', 4))):
+                torch.manual_seed(take * 100 + int(os.environ.get('SEME', 7)))
                 w = model.generate(words.replace('’', "'"), language_id='it', audio_prompt_path=str(ref), exaggeration=drama, cfg_weight=hold).squeeze(0).numpy()
                 w, _ = librosa.effects.trim(w, top_db=38)
                 wav = TMP / f'{lord}-{ids[text]}-{take}.wav'
@@ -86,7 +89,7 @@ def main():
                 score = match - long * .4 + min(tone, 4) * .04 - (tone > 6) * .3
                 if best is None or score > best[0]:
                     best = (score, wav, match, tone, heard)
-                if match > .9 and 2 < tone < 6 and not long:
+                if match > .97 and 2 < tone < 6 and not long:
                     break
             print(f'{dst.stem}\t{best[2]:.2f}\t{best[3]:.1f}\t{words}\t|{best[4]}', flush=True)
             subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', best[1], '-af', 'loudnorm=I=-17:TP=-1.5,afade=t=in:d=0.02', '-ar', '32000', '-ac', '1', '-b:a', '56k', dst], check=True)

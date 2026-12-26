@@ -173,6 +173,7 @@ export type Command =
   | { k: 'build'; kind: BKind; x: number; y: number; /** Numero del gesto: si annullano insieme. */ g?: number }
   | { k: 'undo' }
   | { k: 'steward'; on: boolean }
+  | { k: 'posts' }
   | { k: 'surround'; ids: number[]; to: number }
   | { k: 'arm'; x: number; y: number }
   | { k: 'oil'; x: number; y: number }

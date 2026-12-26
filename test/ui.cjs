@@ -26,11 +26,15 @@ const prepare = () => {
 
 async function main() {
   const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' })
+  // con la porta occupata si proverebbe un'altra versione senza accorgersene
+  let gone = false
+  server.on('exit', () => { gone = true })
   const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] })
   let failed = 0
   try {
     for (let i = 0; ; i++) {
-      try { if ((await fetch(URL)).ok) break } catch { /* non ancora pronto */ }
+      if (gone) throw new Error(`La porta ${PORT} è occupata da un altro programma`)
+      try { if (i > 2 && (await fetch(URL)).ok) break } catch { /* non ancora pronto */ }
       if (i > 50) throw new Error('Il server non risponde')
       await new Promise(r => setTimeout(r, 200))
     }
@@ -305,6 +309,27 @@ async function main() {
         await page.keyboard.press(' ')
         await page.locator('#alarm button').filter({ hasText: /Caserma/ }).click()
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-fuoco.png` })
+        return page
+      },
+      'ai posti: col nemico vicino un tocco manda i tiratori sulle mura': async () => {
+        const s = JSON.parse(state), k = s.buildings[0], M = s.size ?? 128
+        let id = s.nextId
+        for (let i = -4; i <= 5; i++) s.buildings.push({ id: id++, kind: 'muro', x: k.x + 7, y: k.y + i, hp: 300, active: true, owner: 0 })
+        s.buildings.push({ id: id++, kind: 'scala', x: k.x + 6, y: k.y, hp: 60, active: true, owner: 0 })
+        const x = k.x + 18, y = k.y
+        s.units.push({ id: id++, kind: 'predone', x, y, hp: 4000, cd: 0, goal: null, owner: -1, tile: y * M + x, post: y * M + x, wait: 0 })
+        s.nextId = id
+        const page = await open({ ...devices['iPhone 13'] }, JSON.stringify(s))
+        await press(page, /^Continua/)
+        const call = page.locator('#alarm [data-posts]')
+        await call.waitFor()
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/posti.png` })
+        await call.tap()
+        const up = async () => { const s = await read(page), walls = new Set(s.buildings.filter(b => b.owner === 0 && (b.kind === 'muro' || b.kind === 'torre')).map(b => b.y * M + b.x))
+          return s.units.filter(u => u.owner === 0 && u.kind === 'arciere' && walls.has(u.goal ?? u.tile)).length }
+        for (let i = 0; i < 40 && await up() < 3; i++) await page.waitForTimeout(250)
+        assert.equal(await up(), 3)
+        await call.waitFor({ state: 'hidden' })
         return page
       },
       'l’addestramento evidenzia il pulsante da premere': async () => {

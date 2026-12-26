@@ -6,6 +6,7 @@ import type { Spot, Unit } from './state'
 import { decodePlan } from './plan'
 import { callRelief, follow, LOBS, mine, rocksError, stack, sendSpy } from './tactics'
 import { besieger, encircled, hire, might, scheme, sortie } from './world'
+import { manPosts } from './posts'
 import { castle } from './castle'
 import { idx, inside } from './path'
 export { castle }
@@ -298,7 +299,11 @@ export function think(g: Game, bot: Bot, dt: number) {
   if (near) {
     if (bot.said !== 'threatened' && bot.said !== 'losing') g.say(bot, 'threatened')
     if (wallet.oro > 220) hire(g, 'bruto', p)
-    const home = free.filter(u => u.goal === null && (!bot.camp || far(u, keep) < 32))
+    // con le mura in piedi i tiratori salgono, e tirano da lassù; gli altri vanno incontro a chi arriva
+    const high = (u: Unit) => u.goal !== null ? !!g.wallAt(u.goal, p) : !!g.wallAt(u.tile, p)
+    const shots = easy ? [] : free.filter(u => UNITS[u.kind].range > 2 && !UNITS[u.kind].machine && !UNITS[u.kind].mounted && !high(u))
+    if (shots.length && own.some(b => b.kind === 'scala')) manPosts(g, p, shots)
+    const home = free.filter(u => u.goal === null && !(!easy && high(u)) && (!bot.camp || far(u, keep) < 32))
     g.order(home.map(u => u.id), near.tile % MAP, (near.tile / MAP) | 0, p, 'attacca', 'linea')
     if (!bot.camp) return
   }

@@ -27,7 +27,7 @@ import { colorOf, distinct } from './render'
 import { fetchSheets, forgetSheets, loaded, sharpen, waiting } from './sprites'
 import { Backdrop, portrait } from './backdrop'
 import { renderJourney } from './journey'
-import { advise, growth, type Advice } from './advice'
+import { advise, growth, threat, type Advice } from './advice'
 import { createFan, GLYPH } from './fan'
 import { HOUSES } from './houses'
 import { Choice, closeRing, openRing, ringDrop, ringOpen, ringSlide } from './ring'
@@ -550,6 +550,8 @@ for (const [k, d] of Object.entries(UNITS)) {
 const adviceMark = document.createElement('u')
 tabButtons[0].append(adviceMark)
 let counsel: Advice[] = [], counselShown = '', counselAt = 0
+/** C'è un nemico vicino e qualcuno da mandare ai posti; quando ci è andato l'ultima volta. */
+let menaced = false, postsAt = -1e9
 /** Due volte al secondo: conteggi sui pulsanti, e consigli. */
 function paintCounsel(now: number) {
   if (now - counselAt < 500) return
@@ -564,6 +566,7 @@ function paintCounsel(now: number) {
   // con la caserma in piedi si viene qui per reclutare: le truppe passano davanti
   $(ranks.esercito).parentElement!.classList.toggle('first', have.has('caserma'))
   $(ranks.macchine).parentElement!.classList.toggle('first', have.has('officina'))
+  menaced = !game.s.over && threat(game, me()).length > 0 && game.soldiers(me()).some(u => u.kind !== 'signore' && !UNITS[u.kind].machine)
   const list = advise(game, me()), hot = list.filter(a => a.urgent).length, mark = hot ? String(hot) : ''
   if (adviceMark.textContent !== mark) adviceMark.textContent = mark
   if ($('cat-consigli').hidden) return
@@ -594,11 +597,7 @@ $('cat-consigli').onclick = e => {
   const a = counsel[Number((e.target as HTMLElement).closest<HTMLElement>('[data-i]')?.dataset.i ?? -1)]
   if (!a) return
   if (a.instead === 'esercito') return selectArmy()
-  if (a.instead === 'mura') {
-    setTool(null); selected.clear()
-    for (const u of game.soldiers(me())) if (UNITS[u.kind].range > 2 && !UNITS[u.kind].machine && !UNITS[u.kind].mounted && !['muro', 'torre', 'porta'].includes(game.occ.get(u.tile)?.kind ?? '')) selected.add(u.id)
-    return toast('Ora toccate le mura: saliranno dalla scala')
-  }
+  if (a.instead === 'mura') return toPosts()
   if (a.instead === 'ripara') {
     const [x, y] = a.at!
     ;[cam.x, cam.y] = toWorld(x, y)
@@ -2070,6 +2069,7 @@ onkeydown = e => {
     if (e.key === 'h') lowerWalls()
   }
   if (e.key === 'v') goToAlarm()
+  if (e.key === 'b') toPosts()
   if (e.key === 'c') {
     const lord = game.s.units.find(u => u.owner === me() && u.kind === 'signore')
     if (lord) { selected.clear(); selected.add(lord.id); [cam.x, cam.y] = toWorld(lord.x, lord.y) }
@@ -2186,7 +2186,10 @@ function goToAlarm() {
   const at = recent()[0] ?? attacked()
   if (at) [cam.x, cam.y] = toWorld(at.x, at.y)
 }
+/** La guarnigione ai suoi posti, con un solo comando. */
+function toPosts() { play('horn'); act({ k: 'posts' }); postsAt = performance.now() }
 $('alarm').onclick = e => {
+  if ((e.target as HTMLElement).dataset.posts !== undefined) return toPosts()
   const id = (e.target as HTMLElement).dataset.alert, at = recent().find(a => a.id === id)
   if (at) [cam.x, cam.y] = toWorld(at.x, at.y)
 }
@@ -2410,7 +2413,7 @@ function frame(now: number) {
   council($('council'), game, me(), !!screen || !!editor || !!game.s.over)
   hud()
   watch(game, me(), toast)
-  paintAlerts($('alarm'), !!screen || !!editor)
+  paintAlerts($('alarm'), !!screen || !!editor, menaced && performance.now() - postsAt > 15000)
   paintQueue(!!screen || !!editor || !!tool)
   $('speed').hidden = !!net
   loadBar()

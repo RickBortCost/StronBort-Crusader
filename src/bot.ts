@@ -17,6 +17,9 @@ const PLAN: [BKind, number][] = [
   ['casa', 3], ['cappella', 1], ['casa', 4], ['orto', 3], ['officina', 1], ['miniera', 1], ['fabbro', 1], ['taverna', 1], ['granaio', 1], ['orto', 4], ['mercato', 1], ['casa', 6], ['cava', 2], ['orto', 6], ['casa', 8], ['orto', 8], ['casa', 10], ['orto', 10], ['casa', 12],
 ]
 
+/** Scorte oltre cui si chiude chi le produce, e sotto cui si riapre. */
+const GLUT = { high: 600, low: 300 }
+
 /** Le arti nuove: dottrina, fuoco, trappole, spie, sabotatori. */
 function craft(g: Game, bot: Bot, own: Building[], keep: Building, gates: { x: number; y: number }[]) {
   const s = g.s, p = bot.p, me = s.players[p], count = (k: BKind) => own.filter(b => b.kind === k).length
@@ -210,7 +213,14 @@ export function think(g: Game, bot: Bot, dt: number) {
   const walls = planned ?? castle(bot.lord, keep)
   const reserved = new Set(walls.flatMap(w => w.kind === 'torre'
     ? [idx(w.x, w.y), idx(w.x + 1, w.y), idx(w.x, w.y + 1), idx(w.x + 1, w.y + 1)] : [idx(w.x, w.y)]))
-  const next = PLAN.find(([k, n]) => count(k) < n)
+  // a borgo finito, con le scorte che traboccano, boscaioli e cavatori prendono le armi; se le scorte calano si riapre
+  const lazy = easy || level.level === 'facile'
+  const glut = (k: BKind) => !lazy && (k === 'boscaiolo' ? wallet.legno > GLUT.low : k === 'cava' && wallet.pietra > GLUT.low)
+  const next = PLAN.find(([k, n]) => count(k) < n && !glut(k))
+  if (!next && !lazy) for (const [k, r] of [['boscaiolo', 'legno'], ['cava', 'pietra']] as const) {
+    const idle = wallet[r] > GLUT.high && own.find(b => b.kind === k)
+    if (idle) { g.demolish(Math.floor(idle.x), Math.floor(idle.y), p); own.splice(own.indexOf(idle), 1); break }
+  }
   if (next) place(g, p, keep, next[0], reserved)
   sell(g, p, own)
   // le mura salgono quando c'è già la caserma, poche pietre alla volta
@@ -249,7 +259,9 @@ export function think(g: Game, bot: Bot, dt: number) {
   // si ripiega su chi manca di più: un esercito di soli arcieri cade in mischia
   const share = (k: UKind) => army.filter(u => u.kind === k).length
   const others = easy || level.level === 'facile' ? level.units : [...level.units].sort((a, b) => share(a) - share(b))
-  if (army.length < size * (small ? 1.5 : 2) && (spare >= 1 || army.length < 6)) [wanted, ...others].some(k => (!helpers.includes(k) || share(k) < 3) && (k !== 'geniere' || share(k) < 4) && g.recruit(k, p) === null)
+  // i mercenari non tolgono il posto alle reclute
+  const sworn = lazy ? army.length : army.filter(u => !u.hired).length
+  if (sworn < size * (small ? 1.5 : 2) && (spare >= 1 || army.length < 6)) [wanted, ...others].some(k => (!helpers.includes(k) || share(k) < 3) && (k !== 'geniere' || share(k) < 4) && g.recruit(k, p) === null)
 
   // oro fermo in cassa: mercenari, e macchine loro contro le mura
   if (!easy && level.level !== 'facile' && wallet.oro > (level.guile ? 220 : 450)) {

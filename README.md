@@ -53,7 +53,7 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Conquista a mappa:** il proprio signore guadagna esperienza e sceglie una dote per livello.
 
-**Comodità:** porte e torri si mettono sopra i muri; ogni costruzione si annulla per dodici secondi (Ctrl+Z); *Accerchia* dispone gli uomini in cerchio; a fine partita mappa animata e grafici; *Opzioni → Altro dispositivo* porta i progressi altrove con un codice o un file.
+**Comodità:** porte e torri si mettono sopra i muri; ogni costruzione si annulla per dodici secondi (Ctrl+Z); *Accerchia* dispone gli uomini in cerchio; a fine partita mappa animata e grafici; *Opzioni → Altro dispositivo* manda i progressi con un collegamento (si uniscono a quelli già presenti) o tutto quanto in un file.
 
 **Piante:** il proprio castello si salva come codice, si ricostruisce in un'altra partita o si condivide perché altri lo espugnino.
 
@@ -61,13 +61,13 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Popolo:** taverne e cappelle alzano l'animo; giardini (+animo, −lavoro) e gogne (il contrario) sono il fattore paura. La **fossa di pece** è invisibile al nemico e si incendia se hai un arciere a tiro. Nel **deserto** gli orti crescono solo nelle oasi.
 
-**Pannello di costruzione:** le schede seguono lo scopo (Popolo, Cibo, Risorse, Castello, Esercito, Macchine), divise in gruppi. **Consigli** dice cosa costruire adesso, guardando edifici, scorte e grado del castello (da Accampamento a Cittadella): un tocco porta la vista dove si può posare. Sul telefono vista, pausa, velocità, rapporto e menu stanno in un solo pulsante, il braciere.
+**Pannello di costruzione:** le schede seguono lo scopo (Popolo, Cibo, Risorse, Castello, Esercito, Macchine), divise in gruppi. **Consigli** dice cosa costruire adesso, guardando edifici, scorte e grado del castello (da Accampamento a Cittadella): un tocco porta la vista dove si può posare. Durante un assalto dice quale truppa ferma chi arriva, quali tiratori mandare sulle mura e quale muro riparare per primo. Sul telefono vista, pausa, velocità, rapporto e menu stanno in un solo pulsante, il braciere.
 
 **Economia:** il pane viene dagli orti o dalla catena fattoria → mulino → forno. Le truppe chiedono armi: arcaio (archi), lanciaio (lance), miniera e fabbro (spade). Il **mercato** compra e vende a lotti e attira **carovane** cariche d'oro, da difendere lungo la strada. Le **stagioni** cambiano i raccolti; in autunno può arrivare una carestia.
 
 **Campagna:** 21 missioni in sequenza, di raccolta, difesa e conquista, ognuna con un obiettivo secondario che dà il 4% di scorte in più nelle missioni. I progressi restano nel browser, con medaglia e tempo migliore.
 
-**Per cominciare:** *Addestramento* è una guida completa contro un avversario che non attacca; il grado *Contadino* e l'opzione *molto facile* rallentano gli avversari.
+**Per cominciare:** *Prima partita* dura cinque minuti e spiega tutto giocando; *Addestramento* è una guida completa contro un avversario che non attacca; il grado *Contadino* e l'opzione *molto facile* rallentano gli avversari.
 
 **Mappe:** cinque predefinite e un editor (esporta/importa). **Salvataggi:** tre caselle e file. 
 
@@ -118,10 +118,10 @@ Collegamento diretto, anche senza server LAN (basta che tutti aprano il gioco): 
 
 La scheda dell'host deve restare aperta: in secondo piano il browser la rallenta.
 
-I suoni in `public/suoni` sono registrazioni CC0: autori in `public/suoni/CREDITI.txt`.
+I suoni in `public/suoni` sono registrazioni CC0: autori in `public/suoni/CREDITI.txt`. Quelli d'ambiente (vento, folla, incudini, seghe, acqua) nascono nel browser secondo ciò che è inquadrato (`src/ambience.ts`).
 
 Ombre di contatto, bagliore e resa del colore (`src/tre/post.ts`) valgono solo a qualità alta su PC.
 
-Modelli 3D (`public/3d`): gli stessi di `render_sprites.py`. `export3d.py` per edifici e rocce (le forme degli edifici stanno in `edifici.py`: superfici irregolari con scansioni a colori), `export3d_trees.py` per le piante (fette fotografate), `export3d_men.py` per figure e macchine (una maglia, tutte le pose, e tre immagini cotte dal modello fitto: colore, rilievo con ruvidezza, materiale), poi `pack3d.py`. Il motore sta in `src/tre`. Per ultimo `node tools/riduci3d.mjs` aggiunge in coda a ogni modello la maglia ridotta (meshoptimizer), usata da lontano e per le ombre. Le immagini si comprimono in BC7 o ASTC sulla scheda grafica, mentre arrivano (`src/tre/squeeze.ts`).
+Modelli 3D (`public/3d`): gli stessi di `render_sprites.py`. `export3d.py` per edifici e rocce (le forme degli edifici stanno in `edifici.py`: superfici irregolari con scansioni a colori), `export3d_trees.py` per cespugli e canne, `alberi.py` per gli alberi (tronco vero e 64 fronde fotografate; da lontano poche fette), `export3d_men.py` per figure e macchine (una maglia, tutte le pose, e tre immagini cotte dal modello fitto: colore, rilievo con ruvidezza, materiale), poi `pack3d.py`. Il motore sta in `src/tre`. Per ultimo `node tools/riduci3d.mjs` aggiunge in coda a ogni modello la maglia ridotta (meshoptimizer), usata da lontano e per le ombre. Le immagini si comprimono in BC7 o ASTC sulla scheda grafica, mentre arrivano (`src/tre/squeeze.ts`).
 
 Resa della vista 3D: ombre di ciò che sta fermo tenute pronte, un solo invio di dati per fotogramma, prima la profondità e poi la luce, ingrandimento bicubico quando il dettaglio scende da solo. Luce sotto le chiome e foglie in controluce seguono le tecniche descritte nella documentazione pubblica di [komorebi](https://github.com/Leonxlnx/komorebi); il codice è nostro. `?fisso` nell'indirizzo tiene il dettaglio pieno, per misurare.

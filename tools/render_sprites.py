@@ -1622,7 +1622,7 @@ def horse(coat, barding, pose, phase):
 def mounted(kind, pose, phase):
     import cavallo
     horse(COATS[kind], (34, 44, 88) if kind == 'cavaliere' else None, pose, phase)
-    scaled(lambda: person(kind, pose if pose == 'attack' else 'idle', phase if pose == 'attack' else 0, mounted=True),
+    scaled(lambda: person(kind, pose if pose in ('attack', 'parry', 'stagger') else 'idle', phase if pose == 'attack' else 0, mounted=True),
            .92, (-.03, 0, .222 + cavallo.lift(pose, phase)))
 
 def wheels(phase, xs, y, r):
@@ -1937,7 +1937,8 @@ def jobs():
         out.append((n, round((w + 2 * margin) * k), round((h + 2 * margin) * k),
                     round((ox + margin) * k), round((oy + margin) * k), f, res))
     add('rocca', 700, 500, 220, 260, m_rocca, margin=140)
-    add('casa', 480, 320, 116, 180, m_casa)
+    for n in ('casa', 'casa1', 'casa2'):
+        add(n, 480, 320, 116, 180, m_casa)
     add('boscaiolo', 480, 300, 116, 160, m_boscaiolo)
     add('cava', 480, 300, 116, 160, m_cava)
     add('orto', 440, 240, 116, 100, m_orto)
@@ -1985,7 +1986,8 @@ def jobs():
         add(f'palma{i}', 320, 340, 130, 295, lambda i=i: m_palma(i))
     for k in range(16):
         for g, q in enumerate(GRADES):
-            add(f'muro{k}{q}', 330, 270, 100, 200, lambda k=k, g=g: m_muro(k, g))
+            for v in ('', 'v1', 'v2') if k in (5, 10) else ('',):          # tratti diritti diversi, per non ripetersi
+                add(f'muro{k}{q}{v}', 330, 270, 100, 200, lambda k=k, g=g: m_muro(k, g))
     for a in (0, 1):
         for g, q in enumerate(GRADES):
             add(f'porta{a}{q}', 390, 310, 110, 230, lambda a=a, g=g: m_porta(a, g))
@@ -2046,8 +2048,6 @@ def jobs():
                     lambda who=who, pose=pose, ph=ph, d=d, carry=carry: turned(d, lambda: person(who, pose, ph, carry=carry)), margin=25, res=MAN)
     for who in ('uomo', 'donna'):
         add(f'popolo_{who}_dead', 200, 140, 100, 80, lambda who=who: lying(who), margin=25, res=MAN)
-    for i in range(3):
-        add(f'operaio_{i}', 200, 140, 70, 104, lambda i=i: turned(1, lambda: person('operaio', 'work', i)))
     return out
 
 def turned(d, f):
@@ -2176,7 +2176,7 @@ def ruin(size, tall):
     return gone
 
 # nome -> (caselle, altezza): si rendono anche in rovina
-RUINED = {'rocca': (3, .95), 'casa': (2, .62), 'boscaiolo': (2, .5), 'caserma': (2, .62), 'officina': (2, .58), 'taverna': (2, .58), 'cappella': (2, .7), 'arcaio': (2, .55),
+RUINED = {'rocca': (3, .95), 'casa': (2, .62), 'casa1': (2, .62), 'casa2': (2, .62), 'boscaiolo': (2, .5), 'caserma': (2, .62), 'officina': (2, .58), 'taverna': (2, .58), 'cappella': (2, .7), 'arcaio': (2, .55),
           'lanciaio': (2, .55), 'fabbro': (2, .55), 'miniera': (2, .4), 'fattoria': (2, .4), 'forno': (2, .45), 'mercato': (2, .45), 'prigione': (2, .5), 'granaio': (2, .55), 'mulino': (2, .85)}
 RUINED |= {f'torre{q}': (2, 1.25) for q in GRADES} | {f'muro{k}{q}': (1, 1.05) for k in range(16) for q in GRADES} | {f'porta{a}{q}': (1, 1.35) for a in (0, 1) for q in GRADES} | {f'palizzata{k}': (1, .5) for k in range(16)}
 
@@ -2205,6 +2205,8 @@ def main():
     tmp = os.environ.get('SPRITE_DIR') or tempfile.mkdtemp()
     os.makedirs(tmp, exist_ok=True)
     todo = jobs()
+    if '--elenco' in sys.argv:              # per tools/studio.cjs, che ritrae i modelli della vista 3D
+        return json.dump([[*j[:5], j[6]] for j in todo], open(option('--elenco'), 'w'))
     if '--pack' in sys.argv:
         return pack(tmp, todo)
     setup()
@@ -2243,6 +2245,12 @@ def pack(tmp, todo):
     items = []
     for name, w, h, ox, oy, _, res in todo:
         im = Image.open(os.path.join(tmp, name + '.png')).convert('RGBA')
+        spot = os.path.join(tmp, name + '.json')            # ritratti di tools/studio.cjs: già ritagliati, con la loro origine
+        if os.path.exists(spot):
+            (ox, oy), (w, h) = json.load(open(spot)), (im.width + 6, im.height + 6)
+            wide = Image.new('RGBA', (w, h))
+            wide.paste(im, (3, 3))
+            im, ox, oy = wide, ox + 3, oy + 3
         # via il rumore quasi invisibile dell'ombra, poi ritaglio
         a = im.getchannel('A').point(lambda v: max(0, v - 14) * 255 // 241)
         for edge in ((0, 0, w, 2), (0, h - 2, w, h), (0, 0, 2, h), (w - 2, 0, w, h)):   # pixel spuri sul bordo

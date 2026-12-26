@@ -12,7 +12,7 @@ import { darkness, precipitation, storm, torchOn } from '../weather'
 import { unknown, unseen, veilBits } from '../fog'
 import { ahead, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
 import { form, shape } from '../land'
-import { advance, buildingName, canal, Camera, colorOf, effects, frostOf, Ghost, HEIGHT, look, OWNER_COLOR, seedOf, stairName, stage } from '../render'
+import { advance, buildingName, canal, Camera, colorOf, effects, frostOf, Ghost, HEIGHT, look, OWNER_COLOR, seedOf, stairName, stage, variant } from '../render'
 import { aim, at, axes, eye, LIFT, lookFrom, M4, multiply, project, vp } from './eye'
 import { catalogue, Figure, GL, instanced, loadFigure, loadModel, Model, picture, Program, programs } from './gl'
 import { createSqueezer } from './squeeze'
@@ -21,13 +21,10 @@ import * as S from './shaders'
 
 const SHOTS_HIGH = ['catapulta', 'mangano', 'trabucco']
 const CHUNK = 16, CELLS = 32
+const TREE = /^(pino|quercia|palma)\d/
 /** Le altre misure della figura rispetto al modello. */
 /** Una casella è circa tre metri: un uomo ne occupa sei decimi in altezza. */
 const MAN = .95, FOLK = 1.15
-/** Quanto sono alti i modelli 3D, dove differiscono dai disegni della vista 2D. */
-const TALL: Partial<Record<BKind, number>> = { rocca: 135, casa: 76, mulino: 98, caserma: 74, officina: 62, taverna: 62, cappella: 96, forno: 52, prigione: 44 }
-const tallOf = (k: BKind) => TALL[k] ?? HEIGHT[k]
-
 interface Batch { n: number; data: Float32Array; /** Da che byte comincia nell'invio del fotogramma. */ at: number }
 const batch = (): Batch => ({ n: 0, data: new Float32Array(256), at: 0 })
 function append(b: Batch, block: Float32Array) {
@@ -281,7 +278,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   let blocksOf: unknown = null
 
   // --- lotti del fotogramma ---
-  const solid = new Map<string, Batch>(), troops = new Map<string, Batch>(), plants = new Map<string, Batch>(), cast = new Map<string, Batch>(), ghostly = batch()
+  const solid = new Map<string, Batch>(), troops = new Map<string, Batch>(), plants = new Map<string, Batch>(), /** Alberi oltre il conto di quelli interi: bastano le fette. */ copse = new Map<string, Batch>(), cast = new Map<string, Batch>(), ghostly = batch()
   /** La mappa delle ombre: dove è centrata, quanto copre, e cosa conteneva quando è stata fatta. */
   const shade = { x: -1e9, z: 0, y: 0, R: 0, key: '', fresh: false, }
   let far = false, turn = 0
@@ -328,6 +325,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
 
   /** Su che posa sta ognuno, e da quale arriva: i cambi si sfumano. */
   const poses = new Map<number, { a: number; b: number; f: number; mode: string; was: number; mix: number }>()
+  const SECOND = [0, .45, .7, 1]
   const STRIKE = [0, .22, .35, .45, .7, .75, .85, 1]
   function posture(g: Game, u: Unit, dt: number): [number, number, number] {
     const p = stage().tracks.get(u.id), d = UNITS[u.kind], walking = !!p && p.walk > 0, swing = d.cooldown - u.cd
@@ -343,9 +341,19 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     if (u.cd > 0 && swing < .44) { const [i, j, k] = between(Math.max(0, 1 - Math.max(0, swing - .06) / .38)); a = 17 + i; b = 17 + j; f = k; mode = 'colpo' }
     else if (walking) { const v = p!.walk * 2.4 % 16; a = 1 + Math.floor(v); b = 1 + (Math.floor(v) + 1) % 16; f = v % 1; mode = 'passo' }
     else if (u.cd > 0 && u.cd < .42 && engaged(g, u)) { const [i, j, k] = between(1 - u.cd / .42); a = 17 + i; b = 17 + j; f = k; mode = 'carica' }
+    // le pose in più stanno in coda: parata, barcollamento, poi i quattro momenti del colpo di traverso
+    const all = men.get(look(u.kind))?.poses ?? 0, extra = d.mounted ? 28 : 34
+    if (all > extra + 1) {
+      if (p?.second && all > extra + 5 && (mode === 'colpo' || mode === 'carica')) {
+        const v = STRIKE[a - 17] + (STRIKE[b - 17] - STRIKE[a - 17]) * f, i = v < .45 ? 0 : v < .7 ? 1 : 2
+        a = extra + 2 + i; b = a + 1; f = Math.min(1, (v - SECOND[i]) / (SECOND[i + 1] - SECOND[i]))
+      }
+      // chi sta colpendo non s'interrompe: lo si vede solo spinto via
+      if (p?.hurt && p.react && mode !== 'colpo') { mode = p.react; a = b = extra + (mode === 'parata' ? 0 : 1); f = 0 }
+    }
     const s = poses.get(u.id) ?? { a, b, f, mode, was: a, mix: 1 }
     if (s.mode !== mode && !(s.mode === 'carica' && mode === 'colpo')) { s.was = s.mix < 1 ? s.was : s.f > .5 ? s.b : s.a; s.mix = 0 }
-    s.mode = mode; s.a = a; s.b = b; s.f = f; s.mix = Math.min(1, s.mix + dt / .14)
+    s.mode = mode; s.a = a; s.b = b; s.f = f; s.mix = Math.min(1, s.mix + dt / (mode === 'parata' || mode === 'urto' ? .07 : .14))
     poses.set(u.id, s)
     return s.mix < 1 ? [s.was, f > .5 ? b : a, s.mix] : [a, b, f]
   }
@@ -413,7 +421,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const dt = Math.max(0, Math.min(.1, t - lastT)); lastT = t
     landscape(g); footpaths(g)
     aim(cam, w, h)
-    for (const k of [solid, plants, cast]) for (const m of k.values()) m.n = 0
+    for (const k of [solid, plants, copse, cast]) for (const m of k.values()) m.n = 0
     ghostly.n = 0
     for (const m of troops.values()) m.n = 0
     marks.n = puffs.n = waters.n = chunks.n = 0
@@ -452,7 +460,16 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     }
     // prima i riquadri vicini: coprono gli altri, che così costano meno
     near.sort((a, b) => a[0] - b[0])
-    for (const [, i] of near) for (const [name, data, loose] of planted(g, i)) if (!(loose && cam.zoom < .55) && model(name)) append(into(plants, name), data)
+    // alberi interi solo i più vicini, quanti ne regge la scheda
+    let whole = far ? 0 : lens.spare ? 50 : fine ? 260 : 90
+    for (const [, i] of near) {
+      const list = planted(g, i), thin = whole <= 0
+      for (const [name, data, loose] of list) if (!(loose && cam.zoom < .55) && model(name)) {
+        const tree = TREE.test(name)
+        append(into(tree && thin ? copse : plants, name), data)
+        if (tree) whole -= data.length / 8
+      }
+    }
 
     // --- edifici ---
     const wallish = (x: number, y: number) => { const k = g.occ.get(idx(x, y))?.kind; return inside(x, y) && (k === 'muro' || k === 'porta' || k === 'torre' || k === 'palizzata') }
@@ -484,9 +501,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       }
       const links = [wallish(b.x - 1, b.y), wallish(b.x, b.y - 1), wallish(b.x + 1, b.y), wallish(b.x, b.y + 1)], top = fullHp(b)
       let name = buildingName(b, links, b.kind === 'scala' ? g.stairs.get(idx(b.x, b.y)) : undefined)
-      const v = Math.floor(hash(b.x, b.y, 61) * 3), hurt = b.hp < top * .55
-      if (v && b.kind === 'casa') name += v
-      else if (v && !hurt && known.has(name + 'v' + v)) name += 'v' + v   // tratti di muro diversi, a caso
+      const hurt = b.hp < top * .55
+      name = variant(b, name, hurt, n => known.has(n))
       if (hurt && known.has(name + 'Rotto')) name += 'Rotto'
       else if (b.kind === 'porta' && ((b.ajar ?? 0) > g.s.time || g.s.units.some(u => Math.abs(u.x - b.x) < 1.7 && Math.abs(u.y - b.y) < 1.7 && !g.foes(u.owner, b.owner) && !g.wallAt(u.tile, u.owner)))) name += 'A'
       name = usable(name)
@@ -514,8 +530,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       if (b.rocks) for (let i = 0; i < Math.min(4, b.rocks.left); i++) ball(mx + (i - 1.5) * .17, Y + (b.kind === 'torre' ? TOWER_TOP : b.kind === 'porta' ? GATE_TOP : WALL_TOP) / LIFT + .08, mz + .1, .1, [.38, .36, .32], 1, 1)
       if (b.ballista) stand('balista', b.x + .5, b.y + .5, TOWER_TOP, b.ballista.aim * Math.PI / 4, b.ballista.cd > UNITS.balista.cooldown - .4 ? 13 : 0, 0, 0, MAN)
       if (b.ramp) add('rampa', b.x, b.y)
-      if (b.fire) for (let i = 0; i < n + 1; i++) fire(b.x + hash(b.id, i, 1) * (n - 1), Y + tallOf(b.kind) / LIFT * (.25 + hash(b.id, i, 3) * .4), b.y + hash(b.id, i, 2) * (n - 1), t, hash(b.id, i, 4))
-      else if (b.hp < top * .4) fire(mx, Y + tallOf(b.kind) / LIFT * .5, mz, t, seed, .8)
+      if (b.fire) for (let i = 0; i < n + 1; i++) fire(b.x + hash(b.id, i, 1) * (n - 1), Y + HEIGHT[b.kind] / LIFT * (.25 + hash(b.id, i, 3) * .4), b.y + hash(b.id, i, 2) * (n - 1), t, hash(b.id, i, 4))
+      else if (b.hp < top * .4) fire(mx, Y + HEIGHT[b.kind] / LIFT * .5, mz, t, seed, .8)
     }
     castKey = sum
     if (redo) shade.key = keyNow()   // spostandosi cambia l'elenco: è già quello nuovo
@@ -540,7 +556,9 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       if (!shown(p.x, p.y) || (g.foes(viewer, u.owner) && (unseen(u.x, u.y) || g.hidden(u, viewer)))) continue
       const tr = state.tracks.get(u.id), d = UNITS[u.kind], pick = selected.has(u.id), r = d.machine ? .38 : d.mounted ? .27 : .17
       const [a, b, f] = posture(g, u, dt)
-      stand(look(u.kind), p.x, p.y, p.lift, tr?.face ?? 0, a, b, f, MAN, tr?.hurt ? -Math.sin(tr.hurt / .24 * Math.PI) * .22 : 0, 1, tr?.hurt ? .08 : 0, u.owner, u.id)
+      // l'urto lo sposta un poco; chi colpisce ci mette il peso
+      const swing = d.cooldown - u.cd, reach = !d.machine && u.cd > 0 && swing < .3 && d.range < 2 ? Math.sin(swing / .3 * Math.PI) * .07 : 0, face = tr?.face ?? 0
+      stand(look(u.kind), p.x + (tr?.push[0] ?? 0) + Math.cos(face) * reach, p.y + (tr?.push[1] ?? 0) + Math.sin(face) * reach, p.lift, face, a, b, f, MAN, tr?.hurt && tr.react === 'urto' ? -Math.sin(Math.min(1, tr.hurt / .38) * Math.PI) * .14 : 0, 1, tr?.hurt && tr.react === 'urto' ? .06 : 0, u.owner, u.id)
       if (pick || lens.over === u.id) mark(1, p.x, p.y, pick ? r + .07 + Math.sin(t * 6) * .02 : r, pick ? r + .07 + Math.sin(t * 6) * .02 : r, pick ? '#ffe66d' : colorOf(u.owner), pick ? 1 : .75, pick ? .045 : .03, p.lift)
       if (pick && u.goal !== null) mark(1, u.goal % MAP, (u.goal / MAP) | 0, .15 + t * .3 % .2, .15 + t * .3 % .2, '#ffe66d', .9, .04)
       if (u.kind === 'signore') flag(p.x - .14, y0(p.x, p.y, p.lift) + 1.15, p.y - .14, colorOf(u.owner), 1.05)
@@ -621,7 +639,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     put(waters, at.fx, at.fz, -.12, reach * 3.4, -1, 0, 0, 0)
     let total = 0
     const all: Batch[] = [chunks, waters, marks, puffs, ghostly]
-    for (const map of [solid, plants, cast, troops]) for (const b of map.values()) if (b.n) all.push(b)
+    for (const map of [solid, plants, copse, cast, troops]) for (const b of map.values()) if (b.n) all.push(b)
     for (const b of all) { b.at = total * 4; total += b.n }
     if (total > packed.length) packed = new Float32Array(Math.ceil(total * 1.4))
     for (const b of all) packed.set(b.data.subarray(0, b.n), b.at / 4)
@@ -637,14 +655,16 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     unit(0, c.TEXTURE_2D_ARRAY, sheets); unit(2, c.TEXTURE_2D, veil); unit(3, c.TEXTURE_2D, lamps); unit(4, c.TEXTURE_2D, heights); unit(5, c.TEXTURE_2D, kinds); unit(12, c.TEXTURE_2D, cover); unit(14, c.TEXTURE_2D, worn); unit(13, c.TEXTURE_2D, grain)
     const cut = lens.lowered ? .55 : 99, walls = (name: string) => /^(muro|porta|torre|palizzata)/.test(name)
     const solids = (p: Program, shade: boolean, of = solid) => {
+      const less = far || of === copse
       for (const [name, b] of of) {
         const m = models.get(name)
         if (!m || !b.n) continue
         c.uniform1f(p.u.scale, m.scale); c.uniform1f(p.u.cut, walls(name) ? cut : 99)
         if (!shade) c.uniform1f(p.u.wear, /^(pino|quercia|palma|cesp|canna|sass|rocc?ia|masso|cava|erba)/.test(name) ? 0 : name.startsWith('casa') ? 1 : .5)
         from(m.vao, 2, b.at)
-        c.drawElementsInstanced(c.TRIANGLES, far ? m.low : m.count, m.type, far ? m.lowAt : 0, b.n / 8)
-        drawn.calls++; if (!shade) { drawn.tris += (far ? m.low / 3 : m.tris) * b.n / 8; drawn.models += b.n / 8 }
+        const few = less || (shade && TREE.test(name))      // l'ombra di un albero viene bene anche dalle fette
+        c.drawElementsInstanced(c.TRIANGLES, few ? m.low : m.count, m.type, few ? m.lowAt : 0, b.n / 8)
+        drawn.calls++; if (!shade) { drawn.tris += (few ? m.low / 3 : m.tris) * b.n / 8; drawn.models += b.n / 8 }
       }
     }
     const crowd = (p: Program, shade: boolean) => {
@@ -709,9 +729,9 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     // chiome e muri si coprono a vicenda molte volte: prima solo la profondità, poi la luce su quel che resta in vista
     p = dress(P.leafDepth)
     if (blend) c.enable(c.SAMPLE_ALPHA_TO_COVERAGE)
-    c.colorMask(false, false, false, false); solids(p, false); solids(p, false, plants); c.colorMask(true, true, true, true); c.disable(c.SAMPLE_ALPHA_TO_COVERAGE)
+    c.colorMask(false, false, false, false); solids(p, false); solids(p, false, plants); solids(p, false, copse); c.colorMask(true, true, true, true); c.disable(c.SAMPLE_ALPHA_TO_COVERAGE)
     c.depthFunc(c.EQUAL); c.depthMask(false)
-    p = dress(P.leaf); solids(p, false); solids(p, false, plants)
+    p = dress(P.leaf); solids(p, false); solids(p, false, plants); solids(p, false, copse)
     c.depthFunc(c.LESS); c.depthMask(true)
     p = use(P.ground); c.uniform1iv(p.u['soil[0]'], soil); c.uniform1f(p.u.desert, g.s.desert ? 1 : 0); c.uniform1f(p.u.snow, snow); c.uniform1f(p.u.wet, cold ? 0 : rain)
     from(land.vao, 1, chunks.at); c.drawElementsInstanced(c.TRIANGLES, land.count, c.UNSIGNED_SHORT, 0, chunks.n / 4)
@@ -758,7 +778,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const top = fullHp(b)
       const near = b.id === lens.over || b === focus
       if ((b.hp >= top && b.active) || (!near && b.hp > top * .6) || isFlat(b.kind) || b.kind === 'fossato' || (g.foes(viewer, b.owner) && unknown(b.x, b.y)) || !shown(b.x, b.y, 2)) continue
-      const n = (BUILDINGS[b.kind].size - 1) / 2, [x, y] = project(b.x + n, b.y + n, tallOf(b.kind) + 12)
+      const n = (BUILDINGS[b.kind].size - 1) / 2, [x, y] = project(b.x + n, b.y + n, HEIGHT[b.kind] + 12)
       if (!b.active && near) { c.fillStyle = '#fff'; c.font = 'bold 14px sans-serif'; c.fillText('z', x, y - 8 - t * 8 % 8); c.fillText('z', x + 8, y - 16 - t * 8 % 8) }
       if (b.hp < top) bar(x, y, b.hp / top)
     }

@@ -1,0 +1,58 @@
+/**
+ * Ritrae i modelli del gioco:
+ *   SPRITE_DIR=cartella node tools/studio.cjs disegni jobs.json [0/4]     i fogli della vista 2D (jobs.json: render_sprites.py --elenco)
+ *   RENDER_DIR=cartella node tools/studio.cjs ritratti                    icone e figure grandi
+ * SOLO=a,b per rifare solo quelli.
+ */
+const fs = require('fs'), path = require('path'), { chromium } = require('playwright')
+const [what, list, slice = '0/1'] = process.argv.slice(2), [part, parts] = slice.split('/').map(Number)
+const dir = what === 'disegni' ? process.env.SPRITE_DIR : process.env.RENDER_DIR, only = process.env.SOLO?.split(',')
+const index = JSON.parse(fs.readFileSync(path.join(__dirname, '../public/3d/indice.json')))
+const models = new Set(index.models), men = new Set(index.men)
+const ATTACK = [0, 3, 7, 4, 1, 5, 6, 2], MOUNTED = ['cavaliere', 'incursore', 'arcierecavallo'], MACHINE = ['ariete', 'balista', 'catapulta', 'mangano', 'trabucco', 'torreassedio', 'carovana', 'pavese']
+
+/** Dal nome del disegno alla posa del modello, come in scene.ts. */
+function shot(name, res) {
+  // le piante rese da Blender con tutte le loro foglie restano migliori
+  if (/^(pino|quercia|palma|roccia|cesp|canna)/.test(name)) return null
+  if (!name.includes('_')) return models.has(name) && { name, model: name, res: res * 2, seed: name.startsWith('casa') ? 3 + (+name[4] || 0) * 4 : 0,
+    wide: /^(muro|porta|palizzata|scala|rampa|pino|quercia|palma|roccia|cesp|canna|braciere|stendardo|trappola|pali|ponte|macerie|gogna|giardino)/.test(name) ? 120 : name.startsWith('rocca') || name === 'campo' ? 260 : 190,
+    high: /^(rocca|torre|mulino|cappella)/.test(name) ? 210 : 165, deep: name.startsWith('rocca') || name === 'campo' ? 190 : 130 }
+  const bits = name.split('_'), folk = bits[0] === 'popolo', figure = folk ? bits.slice(0, 2).join('_') : bits[0], rest = bits.slice(folk ? 2 : 1), code = rest.at(-1), engine = MACHINE.includes(figure)
+  if (!men.has(figure)) return null
+  const n = +code.replace(/\D/g, '') || 0, big = engine ? 125 : MOUNTED.includes(figure) ? 75 : 55
+  const o = { name, figure, turn: rest.length > 1 ? rest[0] * Math.PI / 4 : 0, res: res * 2, wide: /picchiere|lanciere/.test(figure) ? 75 : big, high: engine ? 145 : MOUNTED.includes(figure) ? 95 : /icchiere|lanciere/.test(figure) ? 95 : 62, deep: engine ? 75 : 42, scale: folk ? .95 * 1.15 / 1.2 : .95, a: 0, b: 0, f: 0 }
+  if (engine) { const v = 8 * n / 3; if (code[0] === 'a') o.a = o.b = n ? 13 : 11; else { o.a = 1 + Math.floor(v) % 8; o.b = 1 + (Math.floor(v) + 1) % 8; o.f = v % 1 } }
+  else if (code === 'i') o.a = o.b = 0
+  else if (code[0] === 'w') o.a = o.b = n < 8 ? 1 + 2 * n : 2 + 2 * (n - 8)
+  else if (/^p\d/.test(code)) o.a = o.b = n          // una posa qualsiasi, per guardarla
+  else if (code[0] === 'a') o.a = o.b = 17 + ATTACK[n]
+  else if (folk) o.a = o.b = 17
+  else { const dead = code.startsWith('dead'), way = dead ? n : n >> 1; o.a = o.b = 25 + (MOUNTED.includes(figure) ? 0 : way * 3) + (dead ? 2 : n & 1); o.wide += 15; o.deep += 15 }
+  return o
+}
+function portraits() {
+  const out = [], PIC = 'rocca casa boscaiolo cava orto caserma officina campo taverna cappella giardino gogna prigione granaio fattoria mulino forno miniera arcaio lanciaio fabbro mercato torre pali trappola braciere stendardo tenda ponte10 scala3 palizzata5 macerie0 porta0'.split(' ')
+  for (const m of PIC) out.push({ ...shot(m, 1.5), bare: true, res: /^(trappola|braciere|stendardo|pali|gogna|giardino|scala|palizzata|macerie|ponte|porta)/.test(m) ? 6 : 3.4 })
+  for (const [k, g] of [['muro', ''], ['merli', 'm'], ['beccatelli', 'b']]) out.push({ name: k, model: `muro5${g}`, beside: [[`muro4${g}`, -1, 0], [`muro1${g}`, 1, 0]], res: 5, wide: 130, high: 150, deep: 110, bare: true })
+  const way = { yaw: Math.PI / 4, pitch: .16, turn: .35, bare: true }
+  for (const m of men) if (!m.startsWith('popolo')) { const e = MACHINE.includes(m), h = MOUNTED.includes(m); out.push({ ...way, turn: h || e ? .1 : .35, pitch: e ? .4 : .16, name: m, figure: m, a: e ? 1 : 0, b: e ? 1 : 0, res: e ? 5 : h ? 9 : 13, wide: e ? 125 : h ? 60 : 40, high: e ? 145 : h ? 72 : 60, deep: e ? 75 : 24 }) }
+  return out
+}
+;(async () => {
+  fs.mkdirSync(dir, { recursive: true })
+  const all = what === 'disegni' ? JSON.parse(fs.readFileSync(list)).map(j => shot(j[0], j[5])).filter(Boolean) : portraits()
+  const todo = all.filter((s, i) => only ? only.includes(s.name) : i % parts === part && !fs.existsSync(path.join(dir, s.name + '.png')))
+  const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }), page = await b.newPage()
+  page.on('console', m => { if (/TAGLIATO|rror/.test(m.text())) console.log(m.text()) }); page.on('pageerror', e => console.log('ERRORE', e.message))
+  const vite = await (await import('vite')).createServer({ root: path.join(__dirname, '..'), logLevel: 'error', cacheDir: 'node_modules/.studio' + part, server: { port: 5199 + part, hmr: false, watch: null } }); await vite.listen()
+  await page.goto(`http://localhost:${5199 + part}/tools/studio.html`); await page.waitForFunction(() => window.ritrai)
+  let t = Date.now(), n = 0
+  for (const s of todo) {
+    const r = await page.evaluate(o => window.ritrai(o), s)
+    if (!r) { console.log('VUOTO', s.name); continue }
+    fs.writeFileSync(path.join(dir, s.name + '.json'), JSON.stringify([r.ox, r.oy])); fs.writeFileSync(path.join(dir, s.name + '.png'), Buffer.from(r.png, 'base64'))
+    if (++n % 50 === 0 || n === todo.length) console.log(n + '/' + todo.length, ((Date.now() - t) / n | 0) + ' ms')
+  }
+  await b.close(); await vite.close()
+})().catch(e => { console.error(e); process.exit(1) })

@@ -1,6 +1,7 @@
 /** Musica, effetti e voci. Le registrazioni (public/suoni) si scaricano al primo tocco; finché mancano suona la versione sintetizzata. */
 import type { LordId } from './data'
 import { settings } from './settings'
+import type { Ambience } from './ambience'
 import lines from './voci.json'
 
 let ac: AudioContext | null = null
@@ -73,15 +74,16 @@ function recorded(name: Sound): boolean {
   return true
 }
 
-export type Sound = 'click' | 'build' | 'arrow' | 'sword' | 'stone' | 'crumble' | 'horn' | 'coin' | 'recruit' | 'win' | 'lose'
+export type Sound = 'click' | 'build' | 'arrow' | 'sword' | 'stone' | 'crumble' | 'horn' | 'coin' | 'recruit' | 'win' | 'lose' | 'clang'
 const last: Partial<Record<Sound, number>> = {}
 
 export function play(name: Sound) {
   if (!ac || !settings.sfx) return
   const t = ac.currentTime
   // in battaglia gli stessi suoni non si accavallano all'infinito
-  if (t - (last[name] ?? -1) < (name === 'sword' || name === 'arrow' ? .12 : .06)) return
+  if (t - (last[name] ?? -1) < (name === 'sword' || name === 'arrow' || name === 'clang' ? .12 : .06)) return
   last[name] = t
+  if (name === 'clang') { strike(sfxOut, 1.25 + Math.random() * .3, .3); return }
   if (recorded(name)) return
   const v = () => .9 + Math.random() * .2
   switch (name) {
@@ -97,6 +99,77 @@ export function play(name: Sound) {
     case 'win': [523, 659, 784, 1047].forEach((f, i) => tone(sfxOut, f, t + i * .18, .6, .25)); break
     case 'lose': [392, 349, 311, 233].forEach((f, i) => tone(sfxOut, f, t + i * .28, .8, .25, 'sawtooth')); break
   }
+}
+
+// --- ambiente: tappeti di rumore modellato e piccoli suoni sparsi, secondo ciò che si guarda ---
+/** Un colpo di ferro: una registrazione di spada, più acuta o più grave; se manca, due note. */
+function strike(out: GainNode, rate: number, volume: number, at = ac!.currentTime) {
+  const ready = TAKES.sword!.filter(k => samples.has(k))
+  if (!ready.length) { tone(out, 1500 * rate, at, .25, volume * .3, 'triangle', .9); tone(out, 2330 * rate, at, .16, volume * .2); return }
+  const src = ac!.createBufferSource(), g = ac!.createGain()
+  src.buffer = samples.get(ready[Math.floor(Math.random() * ready.length)])!; src.playbackRate.value = rate; g.gain.value = volume
+  src.connect(g).connect(out); src.start(at)
+}
+interface Bed { gain: GainNode; level: number }
+let airOut: GainNode | null = null, beds: Record<'wind' | 'leaves' | 'water' | 'rain' | 'fire' | 'murmur', Bed>, mood: Ambience | null = null, due: Partial<Record<string, number>> = {}
+function air() {
+  airOut = ac!.createGain(); airOut.gain.value = .8; airOut.connect(sfxOut)
+  // sei secondi di rumore, più morbido del bianco: ripetuto non si riconosce
+  const long = ac!.createBuffer(1, ac!.sampleRate * 6, ac!.sampleRate), d = long.getChannelData(0)
+  for (let i = 0, v = 0; i < d.length; i++) { v = v * .94 + (Math.random() * 2 - 1) * .2; d[i] = v }
+  for (let i = 0; i < 4000; i++) d[i] = d[i] * i / 4000 + d[d.length - 4000 + i] * (1 - i / 4000)
+  const bed = (type: BiquadFilterType, freq: number, q: number, sway: number, speed: number, rate = 1): Bed => {
+    const src = ac!.createBufferSource(), f = ac!.createBiquadFilter(), swell = ac!.createGain(), gain = ac!.createGain(), lfo = ac!.createOscillator(), depth = ac!.createGain(), bend = ac!.createGain()
+    src.buffer = long; src.loop = true; src.loopEnd = 6 - 4000 / ac!.sampleRate; src.playbackRate.value = rate
+    f.type = type; f.frequency.value = freq; f.Q.value = q
+    gain.gain.value = 0; lfo.frequency.value = speed; depth.gain.value = sway; bend.gain.value = freq * sway * .4
+    lfo.connect(depth).connect(swell.gain); lfo.connect(bend).connect(f.frequency)
+    src.connect(f).connect(swell).connect(gain).connect(airOut!); src.start(0, Math.random() * 5); lfo.start()
+    return { gain, level: 0 }
+  }
+  beds = { wind: bed('bandpass', 320, .8, .45, .11), leaves: bed('highpass', 2600, .3, .4, .23, 1.3), water: bed('bandpass', 760, .7, .3, .7), rain: bed('highpass', 1800, .2, .08, .4, 1.6), fire: bed('lowpass', 420, .6, .35, 2.7), murmur: bed('bandpass', 480, 2.2, .4, 1.9, .8) }
+}
+/** Una voce della folla: qualche sillaba senza parole. */
+function chatter(volume: number) {
+  const t = ac!.currentTime, low = Math.random() < .6, base = (low ? 105 : 190) * (.9 + Math.random() * .3)
+  for (let i = 0, at = t, n = 2 + Math.floor(Math.random() * 4); i < n; i++) {
+    const o = ac!.createOscillator(), f = ac!.createBiquadFilter(), g = ac!.createGain(), long = .09 + Math.random() * .13
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(base * (1 + Math.random() * .18), at); o.frequency.linearRampToValueAtTime(base * (.9 + Math.random() * .15), at + long)
+    f.type = 'bandpass'; f.Q.value = 3; f.frequency.value = [420, 560, 720, 900][Math.floor(Math.random() * 4)] * (low ? 1 : 1.25)
+    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(volume, at + .03); g.gain.exponentialRampToValueAtTime(.001, at + long + .05)
+    o.connect(f).connect(g).connect(airOut!); o.start(at); o.stop(at + long + .1)
+    at += long + .03 + Math.random() * .05
+  }
+}
+function bird(volume: number) {
+  const t = ac!.currentTime, f = 2300 + Math.random() * 1700
+  for (let i = 0, n = 2 + Math.floor(Math.random() * 5); i < n; i++) tone(airOut!, f * (1 + Math.random() * .12), t + i * .11, .08, volume, 'sine', i % 2 ? .82 : 1.2)
+}
+/** Chiamata più volte al secondo con quel che c'è nell'inquadratura; `null` la spegne. */
+export function setAmbience(a: Ambience | null) {
+  if (!ac || ac.state !== 'running') return
+  mood = settings.sfx ? a : null
+  if (!airOut) { if (!mood) return; air() }
+  const m = mood, t = ac.currentTime
+  const want = { wind: m ? m.wind * .5 : 0, leaves: m ? m.wood * .34 : 0, water: m ? m.water * .55 : 0, rain: m ? m.rain * .5 : 0, fire: m ? m.fire * .5 : 0, murmur: m ? m.crowd * .4 : 0 }
+  for (const k of Object.keys(want) as (keyof typeof want)[]) if (Math.abs(beds[k].level - want[k]) > .005) { beds[k].level = want[k]; beds[k].gain.gain.setTargetAtTime(want[k], t, .8) }
+  if (!m) return
+  // i suoni sparsi: più ce n'è, più sono fitti
+  const now = (name: string, much: number, every: number, f: (v: number) => void) => {
+    if (much < .08) return
+    if (t < (due[name] ?? 0)) return
+    if (due[name] !== undefined) f(much)
+    due[name] = t + every / (.4 + much) * (.6 + Math.random() * .8)
+  }
+  now('voce', m.crowd, .55, v => chatter(.05 + .1 * v))
+  now('incudine', m.forge, 1.9, v => { const r = .62 + Math.random() * .06, n = 2 + Math.floor(Math.random() * 3); for (let i = 0; i < n; i++) strike(airOut!, r * (i % 2 ? 1.06 : 1), .16 * v, ac!.currentTime + i * .42) })
+  now('sega', m.saw, 2.6, v => { for (let i = 0; i < 5; i++) noise(ac!.currentTime + i * .34, .24, .09 * v, i % 2 ? 1500 : 1150, 1.6, i % 2 ? .8 : 1.25) })
+  now('piccone', m.stone, 1.5, v => { strike(airOut!, 1.7 + Math.random() * .3, .08 * v); noise(ac!.currentTime, .09, .16 * v, 900, 1.5, .5) })
+  now('mulino', m.mill, 2.2, v => { tone(airOut!, 92, ac!.currentTime, .7, .1 * v, 'sawtooth', 1.35, .2); noise(ac!.currentTime + .5, .5, .07 * v, 500, 1, .7) })
+  now('scoppiettio', m.fire, .22, v => noise(ac!.currentTime, .025, .22 * v * Math.random(), 1800 + Math.random() * 2600, 3))
+  now('gallina', m.animals * (1 - m.night), 2.4, v => { for (let i = 0; i < 3 + Math.random() * 3; i++) tone(airOut!, 520 + Math.random() * 120, ac!.currentTime + i * .16, .07, .05 * v, 'sawtooth', .75) })
+  now('uccello', m.wood * (1 - m.night) * (1 - m.rain), 2.2, v => bird(.02 + .03 * v))
+  now('grillo', m.night * (1 - m.rain) * (.3 + m.wood), 1.1, v => { for (let i = 0; i < 4; i++) tone(airOut!, 4300, ac!.currentTime + i * .055, .035, .014 * v, 'sine') })
 }
 
 // --- musica: un liuto su bordone, in modo dorico, composto mentre suona ---

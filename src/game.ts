@@ -584,6 +584,17 @@ export class Game extends Realm {
       if (u.cd === 0) { this.strike(u, foe); u.cd = d.cooldown }
       foe = null
     }
+    // all'attacco tiene le distanze da chi combatte in mischia
+    if (foe && u.kind === 'arcierecavallo' && u.goal !== null && UNITS[foe.kind].range < 2) {
+      const dx = u.x - foe.x, dy = u.y - foe.y, near = Math.hypot(dx, dy) || 1
+      if (near < 3.4) {
+        if (u.cd === 0) { this.strike(u, foe); u.cd = d.cooldown }
+        for (const turn of [0, .8, -.8, 1.5, -1.5]) {
+          const a = Math.atan2(dy, dx) + turn, x = Math.round(u.x + Math.cos(a) * 4), y = Math.round(u.y + Math.sin(a) * 4)
+          if (inside(x, y) && !this.blockedTerrain(idx(x, y)) && !this.occ.has(idx(x, y))) return this.travel(u, idx(x, y), dt, true)
+        }
+      }
+    }
     if (foe) {
       // prima finisce il passo: non resta a cavallo di due caselle
       this.settle(u, dt)

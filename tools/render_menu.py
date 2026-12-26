@@ -529,7 +529,7 @@ def signori():
     bpy.ops.render.render(write_still=True)
 
 def figure():
-    """Un'immagine grande per ogni voce dell'enciclopedia e per ogni signore, in public/figure. RENDER_DIR: ritratti fatti con GRANDE=4."""
+    """Un'immagine grande per ogni voce dell'enciclopedia e per ogni signore, in public/figure. RENDER_DIR: ritratti fatti con `studio.cjs ritratti`."""
     from PIL import Image, ImageEnhance
     src, big, out = os.environ['SPRITE_DIR'], os.environ['RENDER_DIR'], os.path.join(ROOT, 'public', 'figure')
     os.makedirs(out, exist_ok=True)
@@ -542,14 +542,16 @@ def figure():
         im = im.resize((max(1, round(im.width * z)), max(1, round(im.height * z))), Image.LANCZOS)
         ImageEnhance.Brightness(im).enhance(1.1).save(os.path.join(out, k + '.webp'), quality=84, method=6)
     for k in LORDS:
+        if not os.path.exists(os.path.join(big, f'signore-{k}.png')):
+            continue
         Image.open(os.path.join(big, f'signore-{k}.png')).save(os.path.join(out, f'signore-{k}.webp'), quality=86, method=6)
 
 def portrait_of(src, big, k):
     """L'immagine resa di un edificio o di un soldato; delle mura un tratto di tre caselle."""
     from PIL import Image
     load = lambda n: Image.open(n + '.png').convert('RGBA')
-    if k not in PICK:
-        return load(os.path.join(big, k))
+    if k not in PICK or os.path.exists(os.path.join(big, PICK[k] if k != 'muro' else k) + '.png') or k in ('merli', 'beccatelli'):
+        return load(os.path.join(big, k if k in ('merli', 'beccatelli') else PICK.get(k, k)))      # ritratti di tools/studio.cjs
     if k not in ('muro', 'merli', 'beccatelli'):
         return load(os.path.join(src, PICK[k]))
     row = [load(os.path.join(src, f'muro{m}{PICK[k][4:]}')) for m in (4, 5, 1)]
@@ -579,6 +581,8 @@ def miniature():
     sheet = Image.new('RGBA', (wide * cell, math.ceil(len(names) / wide) * cell))
     for i, k in enumerate(names):
         im = trimmed(portrait_of(src, big, k))
+        if k in ('picchiere', 'lanciere'):       # dell'asta basta l'inizio: l'uomo deve vedersi
+            im = im.crop((0, round(im.height * (.4 if k == 'picchiere' else .19)), im.width, im.height))
         if k == 'pece':
             im = Image.merge('RGBA', (*ImageEnhance.Brightness(im.convert('L').convert('RGB')).enhance(.45).split(), im.getchannel('A')))
         k_ = (cell - 6) / max(im.size)

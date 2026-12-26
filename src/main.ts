@@ -3,7 +3,8 @@ import { Building, Command, Game, Unit, MAX_REALMS, Mode, State, Terrain, keepsO
 import { createGL } from './glcanvas'
 import { settings, saveSettings } from './settings'
 import { CAP_NAMES, CAPS, gate, governor, meter, rate, watchBattery } from './pace'
-import { play, speak, unlock } from './audio'
+import { play, setAmbience, speak, unlock } from './audio'
+import { ambienceAt } from './ambience'
 import { PRESETS, presetTerrain, encode, sideOf, customMaps, storeMaps, clearKeeps, isMap, decode as decodeMap } from './maps'
 import { THIRD_ARMY, startTutorial, stopTutorial, tutorial, tutorialMoved } from './tutorial'
 import { SLOTS, readSlot, writeSlot, restore, download, upload, keepPortrait, lastPortrait, safe } from './saves'
@@ -37,7 +38,7 @@ import { rootFrame } from './frame'
 import { QUICK, QUICK_IDS, QuickId, quickAim, quickSetup } from './quick'
 import { SKILLS, SkillId, levelOf, nextStep } from './skills'
 import { daysLeft, decodeResult, encodeResult, keepResult, results, weekNow, weekly } from './weekly'
-import { apply as applyBundle, fromCode, gather, toCode, valid } from './transfer'
+import { apply as applyBundle, blend, fromCode, fromLink, gather, toCode, toLink, valid } from './transfer'
 import { closeTip, tip } from './tips'
 import { chronicle, hasChronicle, renderReplay, stopReplay } from './chronicle'
 import { Draft, hook, isLine, nearest, preview } from './placing'
@@ -560,9 +561,9 @@ function paintCounsel(now: number) {
   if (adviceMark.textContent !== mark) adviceMark.textContent = mark
   if ($('cat-consigli').hidden) return
   const at = growth(game, me())
-  const html = `<div class="stage"><b>${at.name}</b><i style="--done:${at.done / at.of * 100}%"></i><small>${at.next ? `${at.done} passi su ${at.of} per diventare ${at.next}` : 'Il castello è compiuto'}</small></div>` +
+  const html = `<div class="stage"><b>${at.name}</b><i style="--done:${at.done / at.of * 100}%"></i><small>${at.next ? `${at.done} pass${at.done === 1 ? 'o' : 'i'} su ${at.of} per diventare ${at.next}` : 'Il castello è compiuto'}</small></div>` +
     (list.map((a, i) => {
-      const unit = a.kind in UNITS, name = a.instead === 'esercito' ? 'In marcia' : unit ? UNITS[a.kind as UKind].name : BUILDINGS[a.kind as BKind].name
+      const unit = a.kind in UNITS, name = a.instead === 'esercito' ? 'In marcia' : a.instead === 'mura' ? 'Tiratori' : a.instead === 'ripara' ? `Riparate: ${BUILDINGS[a.kind as BKind].name.toLowerCase()}` : unit ? UNITS[a.kind as UKind].name : BUILDINGS[a.kind as BKind].name
       const cost = a.instead ? '' : price(unit ? UNITS[a.kind as UKind].cost : BUILDINGS[a.kind as BKind].cost)
       return `<button data-i="${i}" class="pictured${a.urgent ? ' urgent' : ''}">${art(a.kind)}<span class="label">${name}<em>${a.why}</em><small>${a.lacks.length ? `<span class="lack">mancano ${price(Object.fromEntries(a.lacks))}</span>` : cost}</small></span></button>`
     }).join('') || '<p>Non manca niente: al castello basta il tempo.</p>')
@@ -581,6 +582,18 @@ $('cat-consigli').onclick = e => {
   const a = counsel[Number((e.target as HTMLElement).closest<HTMLElement>('[data-i]')?.dataset.i ?? -1)]
   if (!a) return
   if (a.instead === 'esercito') return selectArmy()
+  if (a.instead === 'mura') {
+    setTool(null); selected.clear()
+    for (const u of game.soldiers(me())) if (UNITS[u.kind].range > 2 && !UNITS[u.kind].machine && !UNITS[u.kind].mounted && !['muro', 'torre', 'porta'].includes(game.occ.get(u.tile)?.kind ?? '')) selected.add(u.id)
+    return toast('Ora toccate le mura: saliranno dalla scala')
+  }
+  if (a.instead === 'ripara') {
+    const [x, y] = a.at!
+    ;[cam.x, cam.y] = toWorld(x, y)
+    const err = game.repairError(x, y, me())
+    if (err) return toast(err)
+    return act({ k: 'repair', x, y })
+  }
   if (a.instead === 'riquadro') {
     const b = game.owned(me()).filter(b => b.kind === a.kind).sort((x, y) => (x.up ?? 0) - (y.up ?? 0))[0]
     if (b) { setTool(null); selected.clear(); focus = b.id }
@@ -680,6 +693,7 @@ function launch(next: Game) {
   veil()
   setPaused(false)
   forget()
+  try { localStorage.setItem(BEGUN, '1') } catch { /* archivio non disponibile */ }
   openTab(0)
   centre()
   save()
@@ -751,6 +765,15 @@ function challenge(code: string) {
   launch(new Game(undefined, 'normale', 'conquista', { lord: 'ferro', fort: code, rules: rules() }))
 }
 
+/** La prima partita: una guida di cinque minuti che finisce con un piccolo assalto. */
+const BEGUN = 'regni-di-brace-iniziato'
+const begun = () => { try { return !!localStorage.getItem(BEGUN) } catch { return true } }
+function startFirst() {
+  const g = new Game(undefined, 'facilissimo', 'solo', { training: true, waves: 1 })
+  g.s.timer = 250
+  launch(g)
+  startTutorial(game)
+}
 /** Addestramento: contro un Barone Fango che non attacca. */
 function startTraining() {
   launch(new Game(undefined, 'facilissimo', 'conquista', { lord: 'fango', training: true }))
@@ -774,7 +797,7 @@ function menuButton(text: string, onClick: () => void, sub = '', picture = MENU_
 /** "Continua", con il castello com'era. */
 function resumeCard() {
   const s = game.s, image = lastPortrait(), b = document.createElement('button')
-  const where = s.province ? provinceOf(s.province)?.name : s.mission !== undefined ? MISSIONS[s.mission].name : s.quick ? QUICK[s.quick.id].name : s.training ? 'Addestramento' : ''
+  const where = s.province ? provinceOf(s.province)?.name : s.mission !== undefined ? MISSIONS[s.mission].name : s.quick ? QUICK[s.quick.id].name : s.training ? s.mode === 'solo' ? 'Prima partita' : 'Addestramento' : ''
   const against = s.bots?.length ? 'contro ' + s.bots.map(o => LORDS[o.lord].name).join(', ') : 'assedio a ondate'
   b.className = 'resume'
   b.innerHTML = `${image ? `<img src="${image}" alt="">` : art('rocca')}<span class="label">Continua<small>${[where, against].filter(Boolean).join(' · ')}</small><small>${Math.floor(s.time / 60)} min · ${game.season()[0].toLowerCase()} · ${game.owned(0).length} edifici · soldati ${game.soldiers(0).filter(u => u.kind !== 'signore').length}</small></span>`
@@ -992,13 +1015,46 @@ function takeOver(b: Record<string, string> | null) {
   if (!applyBundle(b)) return toast('Archivio pieno o non disponibile')
   location.reload()
 }
+/** Progressi arrivati con un codice o un collegamento: si uniscono a quelli di qui. */
+function join(b: Record<string, string> | null) {
+  if (!b) return toast('Codice o collegamento non valido')
+  if (!confirm('Unire i progressi ricevuti a quelli di questo dispositivo?')) return
+  if (!applyBundle(blend(b))) return toast('Archivio pieno o non disponibile')
+  location.reload()
+}
+/** Il foglio di condivisione del telefono, se c'è; altrimenti si copia o si scarica. */
+async function share(data: ShareData) {
+  try { if (!navigator.canShare?.(data)) return false; await navigator.share(data); return true } catch (e) { return (e as Error).name === 'AbortError' }
+}
+async function sendLink() {
+  let url
+  try { url = toLink(await toCode(gather(false)), location.href) } catch { return toast('Questo browser non riesce a creare il collegamento: usate il file') }
+  if (coarse && await share({ title: 'Regni di Brace: progressi', url })) return
+  try { await navigator.clipboard.writeText(url); toast('Collegamento copiato: apritelo sull’altro dispositivo') } catch { bundle = url; renderMenu() }
+}
+async function sendAll() {
+  save()
+  const all = gather(true), name = 'regni-di-brace-tutto.json'
+  if (coarse && await share({ files: [new File([JSON.stringify(all)], name, { type: 'application/json' })] })) return
+  download(name, all)
+}
+/** Aperto da un collegamento con dei progressi: si propone di unirli, e l'indirizzo torna pulito. */
+function received() {
+  const code = fromLink(location.hash)
+  if (code === null) return
+  history.replaceState(null, '', location.pathname + location.search)
+  void fromCode(code).then(join)
+}
+addEventListener('hashchange', received)
 function renderDevices() {
-  paragraph('Il codice porta campagna, primati, province, piante e sfide. Il file porta anche partite salvate, mappe e opzioni.')
+  paragraph('Il collegamento porta campagna, primati, province, piante e sfide, e li unisce a quelli dell’altro dispositivo: di ogni cosa resta il meglio.')
+  menuButton('Mandate i progressi', () => void sendLink(), 'un collegamento da aprire sull’altro dispositivo')
+  menuButton('Mandate tutto', () => void sendAll(), 'anche partite salvate, mappe e opzioni, in un file')
+  paragraph('Se il collegamento non si apre, lo stesso contenuto passa con un codice.')
   menuButton('Preparate il codice', () => void toCode(gather(false)).then(c => { bundle = c; renderMenu() }).catch(() => toast('Questo browser non riesce a creare il codice: usate il file')))
   if (bundle) field('Copiatelo sull’altro dispositivo:', bundle, true)
-  menuButton('Scaricate il file', () => { save(); download('regni-di-brace-tutto.json', gather(true)) })
   field('Codice ricevuto:', incoming, false, v => incoming = v)
-  menuButton('Usate il codice', () => void fromCode(incoming).then(takeOver))
+  menuButton('Usate il codice', () => void fromCode(incoming).then(join))
   menuButton('Caricate un file', () => void upload(8_000_000).then(d => { if (d) takeOver(valid(d)); else toast('Codice o file non valido') }))
   menuButton('Indietro', () => { bundle = incoming = ''; show('opzioni') })
 }
@@ -1111,6 +1167,7 @@ function renderMenu() {
 
   if (screen === 'gioca') {
     heading('Imparare')
+    menuButton('Prima partita', startFirst, 'cinque minuti, un passo alla volta', MENU_ART['Addestramento'])
     menuButton('Addestramento', startTraining, 'guida completa, senza attacchi nemici')
     menuButton('Seconda lezione', startLesson, 'il signore, i luoghi contesi, le trattative e l’assedio')
     menuButton('Terza lezione', startThird, 'dottrine, boschi e colline, viveri, spie e mine')
@@ -1140,6 +1197,7 @@ function renderMenu() {
     menuButton('Chiudi', () => show(null))
   } else if (screen === 'titolo') {
     if (hasGame) resumeCard()
+    else if (!begun()) menuButton('Prima partita', startFirst, 'cinque minuti: vi si spiega tutto giocando', MENU_ART['Addestramento'])
     const l = lastSetup()
     menuButton('Subito in battaglia', playNow, l.mode === 'solo' ? `assedio a ondate, ${DIFFICULTY[l.difficulty].name.toLowerCase()}` : `contro ${l.lords.map(k => LORDS[k].name).join(', ')}${l.desert ? ', nel deserto' : ''}`)
     menuButton('Gioca', () => show('gioca'), 'addestramento, campagna, province, battaglie')
@@ -1419,7 +1477,7 @@ $('again').onclick = () => {
     forget(); centre()
     for (const seat of net.seats.keys()) welcome(seat)
   } else if (!net && game.s.mission !== undefined) { startMission(game.s.mission)
-  } else if (!net && game.s.training) { if (game.s.rules?.tactics) startThird(); else if (game.s.rules?.war) startLesson(); else startTraining()
+  } else if (!net && game.s.training) { if (game.s.rules?.tactics) startThird(); else if (game.s.rules?.war) startLesson(); else if (game.s.mode === 'solo') startFirst(); else startTraining()
   } else if (!net && game.s.quick) { startQuick(game.s.quick.id)
   } else if (!net && game.s.week !== undefined) { hasGame = false; game = new Game(); show('sfida')
   } else if (!net && game.s.province) { hasGame = false; game = new Game(); show('province')
@@ -2063,7 +2121,9 @@ function hud() {
   ended = !!s.over
   const word = mine.note
   if (word && word.n !== noted) { if (noted >= 0) toast(word.text, 3500); noted = word.n } else if (!word) noted = 0
-  const guide = screen || editor || net ? null : tutorial(game, selected.size, s.units.some(u => u.kind === 'signore' && u.owner === me() && selected.has(u.id)))
+  const guide = screen || editor || net ? null : tutorial(game, selected.size, s.units.some(u => u.kind === 'signore' && u.owner === me() && selected.has(u.id)),
+    { fan: !fan || fan.isOpen(), counsel: !$('cat-consigli').hidden })
+  $('fan').classList.toggle('hint', !!guide?.step.fan)
   // si evidenzia il pulsante che serve adesso: prima la scheda, poi l'edificio
   const tab = guide?.step.tab, open = !!tab && !$('cat-' + tab).hidden
   tabButtons.forEach((b, i) => b.classList.toggle('hint', !!tab && CATEGORIES[i].id === tab && !open))
@@ -2242,6 +2302,8 @@ function frame(now: number) {
 }
 // ogni tanto si liberano i fogli delle truppe che non ci sono più
 setInterval(() => release(forgetSheets()), 15000)
+// mercato, fucina, vento: ciò che sta nell'inquadratura si sente
+setInterval(() => setAmbience(home() || screen || editor || document.hidden || !hasGame ? null : ambienceAt(game, cam.x / 64 + cam.y / 32, cam.y / 32 - cam.x / 64, innerWidth / (45 * cam.zoom), game.sky.dark)), 220)
 // i disegni della vista fissa servono solo a chi la usa: gli altri risparmiano 25 MB
 setTimeout(() => { if (settings.view === '2d') void fetchSheets() }, 1200)
 setTimeout(() => void codex().catch(() => {}), 4000)
@@ -2249,6 +2311,7 @@ watchBattery()
 centre()
 renderMenu()
 addEventListener('pagehide', save)
+received()
 document.addEventListener('visibilitychange', () => { if (document.hidden && !screen) picture() })
 requestAnimationFrame(frame)
 

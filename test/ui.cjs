@@ -43,6 +43,8 @@ async function main() {
       page.errors = []
       page.setDefaultTimeout(process.env.CI ? 45000 : 30000)
       page.on('pageerror', e => page.errors.push(e.message))
+      page.loads = []
+      page.on('load', () => page.loads.push(Math.round(performance.now()))); page.on('crash', () => page.errors.push('finestra caduta'))
       await page.addInitScript(([s, o]) => {
         if (s) localStorage.setItem('regni-di-brace', s)
         if (o) localStorage.setItem('regni-di-brace-opzioni', o)
@@ -183,7 +185,7 @@ async function main() {
         return page
       },
       'la missione parte con la guida': async () => {
-        assert.ok(await first.locator('#tutorial').isVisible())
+        await first.locator('#tutorial').waitFor()
         assert.match(await first.locator('#stats').innerText(), /Primavera/)
         return first
       },
@@ -786,7 +788,11 @@ async function main() {
         const page = await opened.run(contexts, run)
         assert.deepEqual(page.errors, [])
         console.log('ok  ', name)
-      } catch (e) { failed++; console.log('NO  ', name, '\n', e.message) }
+      } catch (e) {
+        failed++; console.log('NO  ', name, '\n', e.message)
+        // che cosa c'era sullo schermo: serve quando succede solo sul server
+        for (const page of contexts.flatMap(c => c.pages())) console.log('  finestra:', page.errors, page.loads, await page.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').slice(0, 300)).catch(e => e.message))
+      }
       await Promise.all(contexts.map(c => c.close().catch(() => {})))
     } }))
   } finally {

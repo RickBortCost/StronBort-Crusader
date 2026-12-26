@@ -184,15 +184,29 @@ const STATIC_IN = `
 layout(location=0) in vec3 pos; layout(location=1) in uint sheet; layout(location=2) in vec4 side4; layout(location=3) in vec2 uv; layout(location=4) in vec4 tint;
 layout(location=5) in vec4 where; layout(location=6) in vec4 more;    // x y z verso | ampiezza, quanto è crollato, quanto si piega al vento (se negativo: quanto è malconcio), trasparenza
 uniform float scale; uniform vec2 lite; uniform vec3 watch;
+// organi mobili (tools/edifici.py, moving): perno e tipo, asse e quantità, ritmo fase pausa. In questi modelli where.w è il tempo di lavoro, o l'apertura.
+uniform int moves, only; uniform vec4 pivot[8], hinge[8], pace[8];
+void stir(int k, float at, inout vec3 p, inout vec3 n) {
+  vec4 v = pivot[k], w = hinge[k]; vec3 r = pace[k].xyz; float turn = 0., f = fract(at * r.x / 6.28318 + r.y), go = clamp(f / max(.001, 1. - r.z), 0., 1.);
+  if (v.w < .5) turn = at * r.x + r.y * 6.28318;
+  else if (v.w < 1.5) turn = w.w * sin(go * 6.28318) * (r.z > 0. ? sin(go * 3.14159) : 1.);
+  else if (v.w < 2.5) { p += w.xyz * w.w * (.5 - .5 * cos(go * 6.28318)); return; }
+  else if (v.w < 3.5) turn = w.w * (go < .7 ? smoothstep(0., 1., go / .7) : 1. - pow((go - .7) / .3, 2.5));
+  else if (v.w < 4.5) { p += w.xyz * w.w * at; return; }
+  else turn = w.w * at;
+  float s = sin(turn), c = cos(turn); vec3 a = w.xyz, d = p - v.xyz;
+  p = v.xyz + d * c + cross(a, d) * s + a * dot(a, d) * (1. - c); n = n * c + cross(a, n) * s + a * dot(a, n) * (1. - c);
+}
 vec3 stand(out vec3 n) {
-  float s = sin(where.w), c = cos(where.w); vec3 normal = side4.xyz / 127.;
-  vec3 p = pos * scale * more.x;
+  float way = moves > 0 ? 0. : where.w, s = sin(way), c = cos(way); vec3 normal = side4.xyz / 127.;
+  vec3 p = pos * scale * more.x; int part = side4.w > 3.5 ? int(side4.w) - 4 : -1;
+  if (part >= 0 && moves > 0) stir(part, where.w, p, normal);
   // il crollo non è un ascensore: ogni pezzo cede quando tocca a lui
   if (more.y > 0.) { vec2 q = floor(p.xy * 2.4 + where.xz * 3.1); float late = fract(sin(dot(q, vec2(12.99, 78.23))) * 43758.5), go = clamp(more.y * 1.7 - late * .7, 0., 1.); p.z *= 1. - go; p.xy += normal.xy * go * .3 + (late - .5) * go * .3; }
   p.xy += max(0., more.z) * p.z * p.z * vec2(sin(time * 1.3 + where.x * .7 + where.z * .4), cos(time * 1.1 + where.x)) * .02;
   n = vec3(normal.x * c + normal.y * s, normal.z, normal.x * s - normal.y * c);
   // le fette di una pianta viste di taglio non servono: si buttano prima di disegnarle
-  if (side4.w > .5) { vec3 d = side4.w < 1.5 ? vec3(c, 0, s) : side4.w < 2.5 ? vec3(s, 0, -c) : vec3(0, 1, 0); 
+  if (side4.w > .5 && part < 0) { vec3 d = side4.w < 1.5 ? vec3(c, 0, s) : side4.w < 2.5 ? vec3(s, 0, -c) : vec3(0, 1, 0); 
     // da lontano ne bastano metà: quelle più di fronte
     float away = smoothstep(16., 34., distance(where.xyz, eye) / lite.y);
     if (abs(dot(d, watch)) < (side4.w > 2.5 ? mix(lite.x, 2., away * (1. - step(.8, watch.y))) : mix(.36, .7, away))) p = vec3(0); }
@@ -290,7 +304,7 @@ void main() {
 }`
 export const STATIC_SHADOW_V = `uniform mat4 sun; uniform float time; uniform vec3 eye;${STATIC_IN}
 out vec2 vUv; flat out int vSheet; flat out float vCut; out float vHigh;
-void main() { vec3 n; vec3 p = stand(n); vUv = uv / 4096.; vSheet = int(sheet & 63u); vCut = sheet >= 32768u ? 1. : 0.; vHigh = pos.z * scale; if (more.w < .7) p.y -= 100.; gl_Position = sun * vec4(p, 1); }`
+void main() { vec3 n; vec3 p = stand(n); vUv = uv / 4096.; vSheet = int(sheet & 63u); vCut = sheet >= 32768u ? 1. : 0.; vHigh = pos.z * scale; if (more.w < .7 || (only == 1 && side4.w > 3.5) || (only == 2 && side4.w < 3.5)) p.y -= 100.; gl_Position = sun * vec4(p, 1); }`
 export const STATIC_SHADOW_F = `in vec2 vUv; flat in int vSheet; flat in float vCut; in float vHigh; uniform sampler2DArray sheets; uniform float cut;
 void main() { if (vHigh > cut) discard; if (vCut > .5 && texture(sheets, vec3(vUv.x, 1. - vUv.y, vSheet)).a < .42) discard; }`
 

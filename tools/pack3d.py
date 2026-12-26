@@ -2,6 +2,7 @@
 
     PHOTO_DIR=… python tools/pack3d.py CARTELLA_MODELLI CARTELLA_FIGURE
     PHOTO_DIR=… python tools/pack3d.py - CARTELLA_FIGURE         solo le figure di quella cartella, il resto non cambia (poi riduci3d.mjs)
+    PHOTO_DIR=… python tools/pack3d.py CARTELLA_MODELLI -        solo edifici e oggetti, le figure restano
 """
 import gzip, hashlib, json, os, struct, sys
 import numpy as np
@@ -35,7 +36,7 @@ def main():
     models, men = sys.argv[1:3]
     os.makedirs(OUT, exist_ok=True)
     only = models == '-'
-    sheets, index = [], json.load(open(os.path.join(OUT, 'indice.json'))) if only else {'sheets': [], 'models': [], 'men': []}
+    sheets, index = [], json.load(open(os.path.join(OUT, 'indice.json'))) if only else {'sheets': [], 'models': [], 'men': json.load(open(os.path.join(OUT, 'indice.json')))['men'] if men == '-' else [], 'moves': {}}
     def number(name):
         if name not in sheets: sheets.append(name)
         return sheets.index(name)
@@ -43,7 +44,8 @@ def main():
     for f in () if only else sorted(os.listdir(models)):
         if not f.endswith('.bin'): continue
         name = f[:-4]; raw = bytearray(open(os.path.join(models, f), 'rb').read()); points = struct.unpack_from('<I', raw, 4)[0]
-        own = json.load(open(os.path.join(models, name + '.json')))['lastre']
+        note = json.load(open(os.path.join(models, name + '.json'))); own = note['lastre']
+        if note.get('moti'): index['moves'][name] = note['moti']
         v = np.frombuffer(raw, '<u2', points * 10, 20).reshape(-1, 10).copy()
         used = np.unique(v[:, 3] & 63); to = np.zeros(64, 'u2')
         for i in used: to[i] = number(own[i])
@@ -52,7 +54,7 @@ def main():
         open(os.path.join(OUT, name + '.rdb'), 'wb').write(gzip.compress(bytes(raw), 9, mtime=0))
         index['models'].append(name)
     assert len(sheets) <= 64, sheets
-    for f in sorted(os.listdir(men)):
+    for f in sorted(os.listdir(men)) if men != '-' else ():
         if not f.endswith('.pose') or not os.path.exists(os.path.join(men, f[:-5] + '.png')): continue
         name = f[:-5]
         open(os.path.join(OUT, name + '.rdb'), 'wb').write(gzip.compress(open(os.path.join(men, f), 'rb').read(), 9, mtime=0))

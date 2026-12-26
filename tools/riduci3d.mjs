@@ -15,7 +15,8 @@ for (const name of list.models) {
   const at = new Float32Array(points * 3), extra = new Float32Array(points * 9), index = new Uint32Array(count), sheet = []
   for (let i = 0, o = 20; i < points; i++, o += 20) {
     for (let k = 0; k < 3; k++) { at[i * 3 + k] = raw.readInt16LE(o + k * 2) / 32767 * scale; extra[i * 9 + k] = raw.readInt8(o + 8 + k) / 127; extra[i * 9 + 5 + k] = raw[o + 16 + k] / 255 }
-    sheet[i] = raw.readUInt16LE(o + 6); extra[i * 9 + 3] = raw.readUInt16LE(o + 12) / 4096; extra[i * 9 + 4] = raw.readUInt16LE(o + 14) / 4096; extra[i * 9 + 8] = raw[o + 19] / 255
+    sheet[i] = raw.readUInt16LE(o + 6) + raw.readInt8(o + 11) * 65536;      // e un organo mobile resta separato dal resto
+    extra[i * 9 + 3] = raw.readUInt16LE(o + 12) / 4096; extra[i * 9 + 4] = raw.readUInt16LE(o + 14) / 4096; extra[i * 9 + 8] = raw[o + 19] / 255
   }
   for (let i = 0; i < count; i++) index[i] = wide === 4 ? raw.readUInt32LE(end - count * 4 + i * 4) : raw.readUInt16LE(end - count * 2 + i * 2)
   // le facce di materiali diversi si riducono a parte: un punto non passa mai da una lastra all'altra

@@ -451,7 +451,7 @@ def fregio():
     bpy.context.scene.render.filepath = os.path.join(OUT, 'fregio.png')
     bpy.ops.render.render(write_still=True)
 
-MEN = 'arciere balestriere lanciere picchiere spadaccino cavaliere balista catapulta trabucco geniere scalatore predone fromboliere incursore bruto ariete torreassedio mangano signore pavese medico arcierecavallo sabotatore carovana'.split()
+MEN = 'arciere balestriere lanciere picchiere spadaccino cavaliere balista catapulta trabucco geniere scalatore predone fromboliere incursore bruto ariete torreassedio mangano signore pavese medico arcierecavallo sabotatore carovana giannizzero azap deli sipahi huscarlo berserker keshik nomade'.split()
 
 def ritratti():
     """Le truppe in grande, dagli stessi modelli del gioco: a schermo sono troppo piccole per ingrandirle. SHARD=0/2 divide il lavoro."""
@@ -482,6 +482,7 @@ LORDS = {  # tunica, corporatura, pelle, capelli, barba, elmo, mantello, pellicc
     'visir': ((176, 150, 96), 'uomo', 'middleage_asian_male', None, 'gr', None, (110, 34, 40), None),
     'cenere': ((150, 146, 138), 'donna', 'middleage_caucasian_female', None, None, 'velo', (92, 90, 88), None),
     'volpe': ((112, 62, 28), 'uomo', 'young_caucasian_male2', ('long01', 'rd'), 'rd', 'berretto', (52, 66, 44), None),
+    **{k: (None,) * 8 for k in ('pascia', 'jarl', 'khan')},          # vestiti come in campo, da persone.py
     'siniscalco': ((44, 58, 82), 'uomo', 'middleage_caucasian_male', None, 'gr', None, (70, 48, 34), None),
 }
 
@@ -531,22 +532,26 @@ def signori():
     P.rs, bpy, Vector = rs, rs.bpy, rs.Vector
     who = os.environ['LORD']
     dye, body, tone, hair, beard, helm, mantle, pelt = LORDS[who]
-    P.OUTFIT['signore'] = (dye, body, tone, hair, beard)
-    cloth, helmet, collar = P.cloth, P.helmet, P.fur_collar
-    P.cloth = lambda name, c: cloth(name, mantle if name == 'mantosignore' else (206, 194, 164) if name == 'turbante' else c)
-    P.helmet = lambda w, p, kind, m=None: P.turban(w, p) if who == 'visir' else velo(w, p) if helm == 'velo' else berretto(w, p) if helm == 'berretto' else helmet(w, p, helm, P.leather('elmo', (78, 52, 34), .5) if helm == 'cuoio' else None) if helm else None
-    P.fur = lambda: rs.mat('pelliccia', pelt or (200, 196, 190), rough=.8, noise=.6, scale=30, bump=.1)
-    P.fur_collar = lambda *a, **k: collar(*a, **k) if pelt else None
-    # senza armi davanti al viso; il Corvo porta la barba corta
-    beard_ = P.beard
-    P.beard = lambda w, p, c, n=.035, count=2600: beard_(w, p, c, {'corvo': .012, 'volpe': .01, 'siniscalco': .02}.get(who, n), count)
-    # gente di chiesa, d'affari e di penna: panno al posto del ferro
-    sleeve = {'cenere': (70, 68, 70), 'volpe': (58, 70, 46), 'siniscalco': (92, 40, 36)}.get(who)
-    if sleeve:
-        P.mailed = lambda: cloth('manica', sleeve)
-        lathe = P.lathe
-        P.lathe = lambda profile, *a, **k: None if tuple(profile[0]) == (.004, .05) else lathe(profile, *a, **k)
-    P.sword = P.heater = lambda *a: None
+    far = who in P.LIKE
+    if not far:
+        P.OUTFIT['signore'] = (dye, body, tone, hair, beard)
+        cloth, helmet, collar = P.cloth, P.helmet, P.fur_collar
+        P.cloth = lambda name, c: cloth(name, mantle if name == 'mantosignore' else (206, 194, 164) if name == 'turbante' else c)
+        P.helmet = lambda w, p, kind, m=None: P.turban(w, p) if who == 'visir' else velo(w, p) if helm == 'velo' else berretto(w, p) if helm == 'berretto' else helmet(w, p, helm, P.leather('elmo', (78, 52, 34), .5) if helm == 'cuoio' else None) if helm else None
+        P.fur = lambda: rs.mat('pelliccia', pelt or (200, 196, 190), rough=.8, noise=.6, scale=30, bump=.1)
+        P.fur_collar = lambda *a, **k: collar(*a, **k) if pelt else None
+        # senza armi davanti al viso; il Corvo porta la barba corta
+        beard_ = P.beard
+        P.beard = lambda w, p, c, n=.035, count=2600: beard_(w, p, c, {'corvo': .012, 'volpe': .01, 'siniscalco': .02}.get(who, n), count)
+        # gente di chiesa, d'affari e di penna: panno al posto del ferro
+        sleeve = {'cenere': (70, 68, 70), 'volpe': (58, 70, 46), 'siniscalco': (92, 40, 36)}.get(who)
+        if sleeve:
+            P.mailed = lambda: cloth('manica', sleeve)
+            lathe = P.lathe
+            P.lathe = lambda profile, *a, **k: None if tuple(profile[0]) == (.004, .05) else lathe(profile, *a, **k)
+        P.sword = P.heater = lambda *a: None
+    P.sword = P.heater = P.mace = P.axe = P.roundel = lambda *a, **k: None
+    P.ARMS = {k: P.sword for k in P.ARMS}
     # da vicino la cornea deve essere trasparente, altrimenti copre l'iride di nero
     skin = P.pictured
     P.pictured = lambda name, path, rough=.5, *a, **k: skin(name, path, rough, True) if name == 'occhi' else skin(name, path, rough, *a, **k)
@@ -554,7 +559,7 @@ def signori():
     rs.LIVE, rs.STATIC = True, False
     bpy.data.objects['ground'].hide_render = True
     random.seed(4)
-    P.person('signore', 'idle')
+    P.person(who if far else 'signore', 'idle')
     bpy.context.view_layer.update()
     top = max((o.matrix_world @ Vector(c)).z for o in rs.OBJS if o.data.name.startswith('pelle') for c in o.bound_box)
     sc = bpy.context.scene
@@ -580,7 +585,7 @@ def figure():
     from PIL import Image, ImageEnhance
     src, big, out = os.environ['SPRITE_DIR'], os.environ['RENDER_DIR'], os.path.join(ROOT, 'public', 'figure')
     os.makedirs(out, exist_ok=True)
-    for k in [*PICK, *MEN]:
+    for k in [*PICK, *(m for m in MEN if os.path.exists(os.path.join(big, m + '.png')))]:
         if k in ('demolisci', 'merli', 'beccatelli'):
             continue
         im = portrait_of(src, big, k)
@@ -624,7 +629,7 @@ def miniature():
     """Un foglio con edifici e truppe, senza l'ombra, per i pulsanti."""
     from PIL import Image, ImageEnhance
     src, big, cell, wide = os.environ['SPRITE_DIR'], os.environ['RENDER_DIR'], 160, 8
-    names = [*PICK, *MEN]
+    names = [*PICK, *(m for m in MEN if os.path.exists(os.path.join(big, m + '.png')))]
     sheet = Image.new('RGBA', (wide * cell, math.ceil(len(names) / wide) * cell))
     for i, k in enumerate(names):
         im = trimmed(portrait_of(src, big, k))

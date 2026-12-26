@@ -324,7 +324,7 @@ def hair(skin, covered, phase, walk, m):
         tail.append((pts, .015, .006, (math.cos(a) - .3, math.sin(a), 0)))
     lay(tail, 'tail')
 
-def coat_hair(name): return {'grigio': (118, 112, 104), 'sauro': (92, 52, 28), 'baio': (24, 18, 14), 'tiro': (30, 24, 18)}[name]
+def coat_hair(name): return {'grigio': (118, 112, 104), 'sauro': (92, 52, 28), 'baio': (24, 18, 14), 'tiro': (30, 24, 18), 'morello': (14, 12, 11), 'falbo': (30, 24, 18)}[name]
 
 def lift(pose, phase): return -.006 - .01 * math.cos(phase * 2 * math.tau) if pose == 'walk' else 0
 

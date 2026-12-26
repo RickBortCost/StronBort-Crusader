@@ -65,6 +65,8 @@ export const BUILDINGS: Record<BKind, BDef> = {
 
 export interface UDef {
   name: string; hp: number; dmg: number; range: number; speed: number; cooldown: number
+  /** Quando ha fretta corre. */
+  runs?: boolean
   cost: Cost; siege: number; enemy: boolean
   /** Edificio che la produce. */
   from?: BKind

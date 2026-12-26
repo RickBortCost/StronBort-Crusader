@@ -11,6 +11,7 @@ import { createSqueezer } from '../src/tre/squeeze'
 export interface Shot {
   name: string; /** Modello fermo, o figura in posa: da una posa all'altra, quanto tra le due. */ model?: string; figure?: string; a?: number; b?: number; f?: number; turn?: number; scale?: number
   /** Punti d'immagine per pixel della vista 2D. */ res: number; /** Metà lato e altezza dell'inquadratura, in pixel della vista 2D. */ wide: number; high: number; deep?: number
+  /** Il momento degli organi mobili: secondi di lavoro, o quanto è aperto. */ time?: number
   bare?: boolean; /** Dove lo si mette: cambia l'intonaco. */ seed?: number; /** Verso e altezza dello sguardo, se non quelli del gioco. */ yaw?: number; pitch?: number; owner?: number; /** Statura, per provare barbe e corporature. */ tall?: number
   /** Altri modelli accanto: nome, x, z. */ beside?: [string, number, number][]
 }
@@ -67,10 +68,11 @@ function fit(w: number, h: number) {
   const f = tela; trash.push(() => gl.deleteFramebuffer(f))
 }
 
-let sheets: WebGLTexture
+let sheets: WebGLTexture, moves: Record<string, number[][]> = {}
 const models = new Map<string, Promise<Model>>(), men = new Map<string, Promise<Figure>>()
 async function start() {
-  const list = await catalogue(), heap = squeeze.pile(1024, list.sheets.length)
+  const list = await catalogue(); moves = list.moves ?? {}
+  const heap = squeeze.pile(1024, list.sheets.length)
   await Promise.all(list.sheets.map(async (s, i) => { const im = await picture(s.file, 1024); heap.lay(i, im); im.close() }))
   heap.finish(); sheets = heap.texture
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, sheets); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
@@ -88,12 +90,13 @@ function lamps(rich: boolean) {
   return out
 }
 
+const at = (p: { p: WebGLProgram }, name: string) => gl.getUniformLocation(p.p, name)
 async function shoot(o: Shot): Promise<{ w: number; h: number; ox: number; oy: number; bits: Uint8ClampedArray<ArrayBuffer> } | null> {
   const k = o.res, w = Math.ceil(o.wide * 2 * k / 2) * 2, h = Math.ceil((o.high + (o.deep ?? o.wide / 2)) * k / 2) * 2, ox = w / 2, oy = Math.round(o.high * k)
   fit(w, h)
   const things: { m: Model; name: string; fig?: Figure; data: Float32Array; at: number }[] = []
   const X = (o.seed ?? 0) * 8, Z = (o.seed ?? 0) * 5
-  const stand = async (name: string, x: number, z: number) => things.push({ m: await once(models, name, () => loadModel(gl, name, stream)), name, data: new Float32Array([X + x, 0, Z + z, o.turn ?? 0, o.scale ?? 1, 0, 0, 1]), at: 0 })
+  const stand = async (name: string, x: number, z: number) => things.push({ m: await once(models, name, () => loadModel(gl, name, stream)), name, data: new Float32Array([X + x, 0, Z + z, o.time ?? o.turn ?? 0, o.scale ?? 1, 0, 0, 1]), at: 0 })
   if (o.model) await stand(o.model, 0, 0)
   for (const [n, x, z] of o.beside ?? []) await stand(n, x, z)
   if (o.figure) { const m = await once(men, o.figure, () => loadFigure(gl, o.figure!, stream, 1024, squeeze)); things.push({ m, name: o.figure, fig: m, data: new Float32Array([X, 0, Z, o.turn ?? 0, Math.min(o.a ?? 0, m.poses - 1), Math.min(o.b ?? o.a ?? 0, m.poses - 1), o.f ?? 0, o.scale ?? .95, 0, 1, 0, o.owner ?? -1]), at: 0 }) }
@@ -116,6 +119,9 @@ async function shoot(o: Shot): Promise<{ w: number; h: number; ox: number; oy: n
     for (const t of things) {
       const p = t.fig ? moving : still; gl.useProgram(p.p); set(p)
       gl.uniform1f(p.u.scale, t.m.scale); gl.uniform1f(p.u.cut, 99); gl.uniform1i(p.u.sheets, 0)
+      const rows = moves[t.name]
+      if (!t.fig) gl.uniform1i(p.u.moves, rows?.length ?? 0)
+      rows?.forEach(([kind, x, y, z, a, b, c, amount, rate, phase, pause], i) => { gl.uniform4f(at(p, `pivot[${i}]`), x, y, z, kind); gl.uniform4f(at(p, `hinge[${i}]`), a, b, c, amount); gl.uniform4f(at(p, `pace[${i}]`), rate, phase, pause, 0) })
       if (t.fig) { unit(4, gl.TEXTURE_2D, t.fig.data); unit(5, gl.TEXTURE_2D, t.fig.skin); unit(6, gl.TEXTURE_2D, t.fig.ridge); gl.uniform1i(p.u.poses, 4); gl.uniform1i(p.u.skin, 5); gl.uniform1i(p.u.ridge, 6); gl.uniform1i(p.u.points, t.fig.points); gl.uniform1f(p.u.tall, o.tall ?? 0); gl.uniform1f(p.u.robe, +/donna/.test(o.figure!)) }
       gl.uniform1f(p.u.wear, /^(pino|quercia|palma|cesp|canna|sass|rocc?ia|masso|cava|erba)/.test(t.name) ? 0 : t.name.startsWith('casa') ? 1 : .5)
       gl.bindVertexArray(t.m.vao); gl.bindBuffer(gl.ARRAY_BUFFER, stream)

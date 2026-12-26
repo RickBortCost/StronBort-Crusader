@@ -23,6 +23,9 @@ LORDS = {
     'visir': ('bm_george', .88, .6, .35, 'Il vento cancella ogni passo, amico mio. Chi ha pazienza vede cadere anche le montagne. Sedetevi, bevete il mio tè, e ditemi: quanto vale, per voi, la pace?'),
     'cenere': ('af_kore', .84, .5, .4, 'Ho visto molti banchetti finire in silenzio. La fame arriva piano, figlio mio, senza bussare. Pregate, se volete. Io aspetterò qui fuori, con le mie campane.'),
     'volpe': ('am_puck', 1.0, .7, .35, 'Ah, finalmente ci conosciamo! No, non alzatevi. So già tutto di voi: i conti, gli amici, perfino il vino che bevete. Allora, parliamo di affari?'),
+    'pascia': ('bm_fable', .9, .6, .35, 'Benvenuti nella mia tenda, amici. Sedetevi sui cuscini, la cena arriva. Parleremo con calma della vostra rocca, e di quanto presto me la consegnerete.'),
+    'jarl': ('am_echo', .98, .85, .35, 'Ah, ah! Finalmente qualcuno che non scappa! Versate da bere, ragazzi, e fate spazio sulla panca. Stasera si mangia, domani si rompono un paio di porte!'),
+    'khan': ('am_liam', .93, .7, .35, 'Ho dormito sotto più stelle di quante ne possiate contare. Il mio cavallo conosce la strada di casa vostra. Io, per ora, mi limito a seguirlo.'),
     'siniscalco': ('bm_lewis', .9, .55, .4, 'Ho servito vostro padre per trent’anni, mio signore. Conosco ogni pietra di questo castello. Venite, vi mostro i granai, e poi parliamo di quello che ci aspetta domani.'),
     # i soldati: battute corte, dette in fretta
     'fante': ('am_michael', 1.0, .85, .35, 'Eccomi, capo! Ho lo scudo, ho la spada, e ho anche fame. Ditemi solo da che parte andare, che al resto ci pensiamo noi, come sempre!'),
@@ -31,7 +34,7 @@ LORDS = {
     'macchinista': ('am_adam', .98, .8, .35, 'Piano, piano con quella fune! Se si spezza, voliamo via tutti quanti. Ecco, così. Adesso spingete, forza, che queste ruote non girano da sole!'),
     'ombra': ('af_nicole', .95, .55, .4, 'Parlate piano, vi prego. Le pareti ascoltano. Io entro dalla finestra, voi restate qui, e quando si spegne la luce, contate fino a dieci.'),
 }
-ALL = ('fango', 'ferro', 'corvo', 'visir', 'cenere', 'volpe')
+ALL = ('fango', 'ferro', 'corvo', 'visir', 'cenere', 'volpe', 'pascia', 'jarl', 'khan')
 # quel che si legge è diverso da quel che si recita
 SPOKEN = {'Eccovi # monete. Ora lasciatemi in pace.': 'Eccovi le vostre monete. Ora, lasciatemi in pace!',
           'Con chi tradisce non si parla.': 'Con chi tradisce, non si parla.'}

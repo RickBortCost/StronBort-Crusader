@@ -13,20 +13,22 @@ import render_sprites as rs
 
 SKIN = ('pelle', 'skin', 'hide')
 ATTACK = (0, .22, .35, .45, .7, .75, .85, 1)
-FOOT = ('arciere', 'balestriere', 'lanciere', 'picchiere', 'spadaccino', 'predone', 'fromboliere', 'bruto', 'geniere', 'scalatore', 'signore', 'medico', 'sabotatore')
-HORSE = ('cavaliere', 'incursore', 'arcierecavallo')
+FOOT = ('arciere', 'balestriere', 'lanciere', 'picchiere', 'spadaccino', 'predone', 'fromboliere', 'bruto', 'geniere', 'scalatore', 'signore', 'medico', 'sabotatore',
+        'giannizzero', 'azap', 'deli', 'pascia', 'huscarlo', 'berserker', 'jarl', 'khan')
+HORSE = ('cavaliere', 'incursore', 'arcierecavallo', 'sipahi', 'keshik', 'nomade')
 ENGINES = {'ariete': rs.m_ariete, 'balista': rs.m_balista, 'balistatorre': rs.m_balistatorre, 'catapulta': rs.m_catapulta, 'mangano': rs.m_mangano, 'trabucco': rs.m_trabucco,
            'torreassedio': lambda p, a: rs.m_torreassedio(p), 'carovana': rs.m_carovana, 'pavese': rs.m_pavese}
 
 def poses(name):
     """(posa, funzione che la costruisce) nell'ordine del file: fermo, sedici passi, otto momenti del colpo, le cadute, parata e barcollamento, un secondo colpo."""
     if name in FOOT:
-        k = 1.18 if name == 'bruto' else 1.1 if name == 'signore' else 1.0
+        k = 1.18 if name in ('bruto', 'berserker') else 1.1 if name in ('signore', 'pascia', 'jarl', 'khan') else 1.0
         make = lambda pose, ph: (lambda: rs.scaled(lambda: rs.person(name, pose, ph), k))
         out = [make('idle', 0)] + [make('walk', i / 16) for i in range(16)] + [make('attack' if name != 'medico' else 'idle', v if name != 'medico' else 0) for v in ATTACK]
-        fight = name not in ('medico', 'scalatore', 'arciere', 'balestriere', 'fromboliere')
+        fight = name not in ('medico', 'scalatore', 'arciere', 'balestriere', 'fromboliere', 'giannizzero')
         # in coda, così i numeri di prima non cambiano: parata, barcollamento, e i quattro momenti del secondo colpo
         more = [make('parry', 0), make('stagger', 0)] + ([make('attack2', v) for v in (0, .45, .7, 1)] if fight else [])
+        more += [make('run', i / 8) for i in range(8)] + [make('idle2', 0), make('idle3', 0)]        # sempre le ultime dieci: corsa, e due pose d'attesa
         return out + [(lambda v=v, w=w: rs.lying(name, v, w)) for w in range(3) for v in (.3, .68, 1)] + more
     if name in HORSE:
         make = lambda pose, ph: (lambda: rs.mounted(name, pose, ph))

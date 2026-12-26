@@ -49,7 +49,7 @@ const unpack = (name: string) => get(name, async r => gunzip(await r.arrayBuffer
 export const picture = (name: string, side: number): Promise<ImageBitmap> =>
   get(side > 512 ? name : name.replace('.webp', '-lo.webp'), async r => createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }))
 export async function catalogue() {
-  const list = await (await fetch(marked('3d/indice.json'))).json() as { sheets: { file: string; cut?: boolean }[]; models: string[]; men: string[] }
+  const list = await (await fetch(marked('3d/indice.json'))).json() as { sheets: { file: string; cut?: boolean }[]; models: string[]; men: string[]; /** Gli organi mobili di ogni modello. */ moves?: Record<string, number[][]> }
   return list
 }
 

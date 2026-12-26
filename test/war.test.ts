@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Game } from '../src/game'
-import { MAP, MISSIONS, UKind, WEARY } from '../src/data'
+import { MAP, MISSIONS, UKind, UNITS, WEARY } from '../src/data'
 import { HILL } from '../src/climate'
 import { think } from '../src/bot'
 import { THIRD_ARMY, startTutorial, tutorial } from '../src/tutorial'
@@ -64,6 +64,24 @@ describe('assedio del computer', () => {
     expect(g.soldiers(1).filter(u => u.goal === target).length).toBeGreaterThan(8)
     expect(home.hp).toBeGreaterThan(0)
   }, 40000)
+  it('i difficili si radunano anche contro chi non ha mura', () => {
+    const g = new Game(undefined, 'normale', 'conquista', { lords: ['visir'], rules: RULES, training: true }), bot = g.s.bots![0], k = rocca(g, 0), home = rocca(g, 1)
+    for (let i = 0; i < 24; i++) g.spawn('spadaccino', home.x - 6 + i % 6, home.y + 6 + Math.floor(i / 6), 1, true)
+    bot.attack = -1; bot.think = 0
+    think(g, bot, .05)
+    expect(bot.camp?.step).toBe(0)
+    // fuori dal tiro delle torri, non sotto la rocca
+    expect(Math.hypot(bot.camp!.x - k.x, bot.camp!.y - k.y)).toBeGreaterThan(20)
+  })
+  it('non si ripara sotto il tiro delle macchine', () => {
+    const g = new Game(undefined, 'normale', 'conquista', { lords: ['ferro'], rules: RULES }), k = rocca(g, 0)
+    k.hp -= 200; g.s.players[0].res.pietra = 900; g.s.players[0].res.legno = 900
+    expect(g.repairError(k.x, k.y)).toBeNull()
+    const gun = g.spawn('catapulta', k.x + UNITS.catapulta.range, k.y, 1)
+    expect(g.repairError(k.x, k.y)).toBe('Sotto il tiro delle macchine nemiche')
+    gun.x += 6
+    expect(g.repairError(k.x, k.y)).toBeNull()
+  })
   it('accerchiato e con l’oro in cassa chiama i soccorsi', () => {
     const g = new Game(undefined, 'normale', 'conquista', { lords: ['ferro'], rules: RULES }), bot = g.s.bots![0], k = rocca(g, 1)
     for (const kind of ['caserma', 'officina'] as const) g.s.buildings.push({ id: g.s.nextId++, kind, x: k.x + (kind === 'caserma' ? 4 : -4), y: k.y + 6, hp: 300, active: true, owner: 1 } as any)

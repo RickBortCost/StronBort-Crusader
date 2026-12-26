@@ -479,12 +479,15 @@ async function main() {
         }
         const before = await needle(page)
         await page.locator('#needle').click(); await turned(page, before)
-        // si scende verso i soldati finché il riquadro non li prende
+        // la minimappa porta sui soldati: scorrere coi tasti dipenderebbe dalla velocità della macchina
+        const now = await read(page), side = 2 * (now.size ?? 128), men = now.units.filter(u => u.owner === 0 && u.kind !== 'signore' && u.kind !== 'carovana')
+        const mid = f => men.reduce((n, u) => n + f(u), 0) / men.length, size = await page.locator('#minimap').boundingBox()
+        await page.mouse.click(size.x + (.5 + mid(u => u.x - u.y) / side) * size.width, size.y + mid(u => u.x + u.y) / side * size.height)
+        await page.waitForTimeout(600)
         let taken = 0
-        for (let i = 0; i < 12 && taken < 5; i++) {
-          await page.keyboard.down('s'); await page.waitForTimeout(600); await page.keyboard.up('s'); await page.waitForTimeout(300)
+        for (let i = 0; i < 6 && taken < 5; i++) {
           await page.mouse.move(5, 90); await page.mouse.down(); await page.mouse.move(670, 420, { steps: 5 }); await page.mouse.up()
-          taken = await page.waitForFunction(() => { const n = Number(document.querySelector('#army header b')?.textContent); return n >= 5 && n }, null, { timeout: 2500 }).then(h => h.jsonValue(), () => 0)
+          taken = await page.waitForFunction(() => { const n = Number(document.querySelector('#army header b')?.textContent); return n >= 5 && n }, null, { timeout: 4000 }).then(h => h.jsonValue(), () => 0)
         }
         assert.ok(taken >= 5, 'il riquadro prende i soldati')
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/tre.png` })

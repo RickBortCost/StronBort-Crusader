@@ -55,6 +55,8 @@ const far = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.h
 const breaker = (u: Unit) => (UNITS[u.kind].machine && UNITS[u.kind].range > 2) || u.kind === 'geniere'
 /** Il campo: oltre il tiro degli archi sulle mura, ma con le catapulte a portata. */
 const CAMP = { back: 12, near: 9, muster: 160, breach: 170, full: .75, holes: 3 }
+/** Caselle fra la rocca nemica e il raduno di chi non deve aprire mura. */
+const RALLY = 27
 
 /** Sceglie il punto da aprire e raduna tutti lì davanti. */
 function pitch(g: Game, bot: Bot, keep: Building, prey: Building, free: Unit[]) {
@@ -78,13 +80,28 @@ function pitch(g: Game, bot: Bot, keep: Building, prey: Building, free: Unit[]) 
   return true
 }
 
+/** Contro chi ha poche mura: raduno a distanza dalla rocca, poi tutti insieme. In fila si muore uno alla volta. */
+function rally(g: Game, bot: Bot, keep: Building, prey: Building, free: Unit[]) {
+  const len = far(keep, prey) || 1
+  if (len < RALLY * 2) return false
+  const at = [0, 3, -3, 6, 9].map((r): Spot => [Math.round(prey.x + (keep.x - prey.x) / len * (RALLY + r)), Math.round(prey.y + (keep.y - prey.y) / len * (RALLY + r))])
+    .find(([x, y]) => inside(x, y) && g.walkCost(idx(x, y)) === 1)
+  if (!at || !g.order(free.map(u => u.id), at[0], at[1], bot.p, 'attacca')) return false
+  // le baliste sulle torri fanno metà dei morti: con le macchine si comincia da lì
+  const tower = free.some(u => UNITS[u.kind].machine && UNITS[u.kind].range > 2)
+    ? g.s.buildings.filter(b => b.owner === prey.owner && b.ballista).sort((a, b) => far(a, keep) - far(b, keep))[0] : undefined
+  bot.camp = { x: at[0], y: at[1], wall: tower?.id, at: tower ? [tower.x, tower.y] : at, step: 0, until: g.s.time + CAMP.muster, men: free.length }
+  return true
+}
+
 /** Un passo dell'assedio: raduno, breccia, assalto. Torna false quando è finito. */
-function besiege(g: Game, bot: Bot, prey: Building, free: Unit[], open: boolean): boolean {
+function besiege(g: Game, bot: Bot, prey: Building, free: Unit[], open: boolean, size: number): boolean {
   const s = g.s, p = bot.p, camp = bot.camp!, here = { x: camp.x, y: camp.y }
   const send = (men: Unit[], x: number, y: number) => men.length && g.order(men.map(u => u.id), x, y, p, 'attacca')
   if (free.length < 5) return false
   // assalto respinto: si torna al campo, si aspettano i rinforzi e si riprova, senza dar respiro
-  if (camp.step === 2 && (s.time >= camp.until || free.length < camp.men * .4)) {
+  // ma se in piedi si è ancora i più forti si insiste: il difensore ha già perso
+  if (camp.step === 2 && (s.time >= camp.until || (free.length < camp.men * .4 && might(g, prey.owner) > might(g, p) * .8))) {
     if (camp.tries === 3) return false
     camp.tries = (camp.tries ?? 0) + 1
     camp.step = 0; camp.until = s.time + CAMP.muster * .7; camp.men = free.length
@@ -96,9 +113,11 @@ function besiege(g: Game, bot: Bot, prey: Building, free: Unit[], open: boolean)
   const ready = free.filter(u => far(u, here) <= CAMP.near)
   if (camp.step === 0) {
     send(away, camp.x, camp.y)
-    if (ready.length < free.length * CAMP.full && s.time < camp.until) return true
+    if ((ready.length < free.length * CAMP.full || (camp.tries && free.length < size * .8)) && s.time < camp.until) return true
+    // coi soli superstiti non si torna sotto: si va a casa e si rifà l'esercito
+    if (camp.tries && free.length < size * .6) return false
     camp.step = 1; camp.until = s.time + CAMP.breach
-    g.speak(bot, 'Il campo è pronto. Aprite quelle mura.')
+    if (camp.wall !== undefined) g.speak(bot, 'Il campo è pronto. Aprite quelle mura.')
   }
   let wall = s.buildings.find(b => b.id === camp.wall)
   if (!wall) {
@@ -117,14 +136,22 @@ function besiege(g: Game, bot: Bot, prey: Building, free: Unit[], open: boolean)
       const sick = s.rules?.tactics && g.temper(bot).way === 'assedio' && s.players[p].res.pane > 200 ? guns.filter(u => LOBS.includes(u.kind))[3] : undefined
       for (const u of guns) if (u === sick) u.ammo = 'carogne'; else delete u.ammo
       const idle = guns.filter(u => u.goal !== idx(Math.floor(wall.x), Math.floor(wall.y)))
-      send(idle, Math.floor(wall.x), Math.floor(wall.y))
+      // una macchina sola cade sotto le baliste: si aspettano le compagne, e i pavesi vanno avanti a prendersi i colpi
+      const w = wall, close = far(w, here), up = guns.filter(u => far(u, here) <= CAMP.near || far(u, w) < close)
+      if (up.length >= Math.min(3, guns.length) || s.time > camp.until - CAMP.breach / 2) send(idle.filter(u => up.includes(u)), Math.floor(w.x), Math.floor(w.y))
+      send(idle.filter(u => !up.includes(u) && u.goal === null), camp.x, camp.y)
+      const shields = free.filter(u => u.kind === 'pavese'), k = Math.min(1, 7 / (close || 1))
+      if (up.some(u => u.goal === idx(Math.floor(w.x), Math.floor(w.y)))) {
+        const sx = Math.round(w.x + (camp.x - w.x) * k), sy = Math.round(w.y + (camp.y - w.y) * k)
+        send(shields.filter(u => u.goal === null && far(u, { x: sx, y: sy }) > 4), sx, sy)
+      }
       const free1 = picks.filter(u => !u.dig)
       if (free1.length) {
         // uno scava la mina, gli altri aspettano al campo; senza mine picconano
         if (!s.rules?.tactics) send(free1, Math.floor(wall.x), Math.floor(wall.y))
         else if (mine(g, free1.map(u => u.id), Math.floor(wall.x), Math.floor(wall.y), p) !== null) send(free1.filter(u => far(u, here) > CAMP.near && u.goal === null), camp.x, camp.y)
       }
-      send(away.filter(u => !breaker(u)), camp.x, camp.y)
+      send(away.filter(u => !breaker(u) && u.kind !== 'pavese'), camp.x, camp.y)
       return true
     }
     camp.step = 2; camp.until = s.time + CAMP.breach; camp.men = free.length
@@ -205,7 +232,7 @@ export function think(g: Game, bot: Bot, dt: number) {
 
   const army = g.soldiers(p).filter(u => u.kind !== 'signore')
   // con il tempo gli eserciti crescono: nessuna partita resta in stallo
-  const size = Math.round(level.army * (easy ? 1 : Math.min(2, 1 + Math.max(0, s.time - 600) / 1200)))
+  const size = Math.round(level.army * (easy ? 1 : Math.min(2.2, 1 + Math.max(0, s.time - 600) / 1200 + (bot.beaten ?? 0) * .2)))
   const walled = level.level !== 'facile' && s.buildings.filter(b => g.hostile(p, b.owner) && STONES.includes(b.kind)).length >= 12
   const crews = army.filter(breaker).length
   // contro le mura servono macchine e genieri, prima della prossima spada
@@ -216,7 +243,10 @@ export function think(g: Game, bot: Bot, dt: number) {
   // prima chi lavora: senza braccia nei campi l'esercito muore di fame
   const demand = own.reduce((n, b) => n + (BUILDINGS[b.kind].workers ?? 0), 0)
   const spare = s.players[p].pop - g.crewUsed(p) - demand
-  if (army.length < size * 2 && (spare >= 1 || army.length < 6)) [wanted, ...level.units].some(k => (!helpers.includes(k) || army.filter(u => u.kind === k).length < 3) && g.recruit(k, p) === null)
+  // si ripiega su chi manca di più: un esercito di soli arcieri cade in mischia
+  const share = (k: UKind) => army.filter(u => u.kind === k).length
+  const others = easy || level.level === 'facile' ? level.units : [...level.units].sort((a, b) => share(a) - share(b))
+  if (army.length < size * 2 && (spare >= 1 || army.length < 6)) [wanted, ...others].some(k => (!helpers.includes(k) || share(k) < 3) && (k !== 'geniere' || share(k) < 4) && g.recruit(k, p) === null)
 
   // oro fermo in cassa: mercenari, e macchine loro contro le mura
   if (!easy && level.level !== 'facile' && wallet.oro > (level.guile ? 220 : 450)) {
@@ -297,7 +327,8 @@ export function think(g: Game, bot: Bot, dt: number) {
   const foot = free.filter(u => !UNITS[u.kind].machine)
   if (bot.camp) {
     const gone = !s.buildings.some(b => b.id === prey.id && b.owner === bot.prey)
-    if (!gone && besiege(g, bot, prey, free, !!s.rubble?.some(r => near2({ x: r.i % MAP, y: Math.floor(r.i / MAP) }, 16)))) return
+    if (!gone && besiege(g, bot, prey, free, !!s.rubble?.some(r => near2({ x: r.i % MAP, y: Math.floor(r.i / MAP) }, 16)), size)) return
+    if (!gone) bot.beaten = (bot.beaten ?? 0) + 1
     delete bot.camp
     bot.attack = Math.max(bot.attack, level.gap)
     if (!gone) {
@@ -338,13 +369,14 @@ export function think(g: Game, bot: Bot, dt: number) {
     return
   }
   // chi non può più crescere non aspetta oltre
-  if (bot.attack <= 0 && (free.length >= size || (spare < 1 && free.length >= level.army) || (allIn && free.length >= level.army * .8))) {
+  if (bot.attack <= 0 && (free.length >= size || (spare < 1 && free.length >= (bot.beaten && bot.attack > -240 ? size : level.army)) || (allIn && free.length >= level.army * .8))) {
     // castello murato e chiuso: prima il campo, poi la breccia, poi tutti insieme
     if (walled && walls2 >= 12 && !open && free.some(breaker) && pitch(g, bot, keep, prey, free)) {
       bot.attack = level.gap
       g.speak(bot, 'In marcia. Ci si ritrova sotto le loro mura.')
       return
     }
+    if (level.level === 'difficile' && !easy && !open && rally(g, bot, keep, prey, free)) { bot.attack = level.gap; return }
     bot.sent = free.length
     g.order(free.map(u => u.id), prey.x + 1, prey.y + 1, p, 'attacca')
     bot.attack = level.gap

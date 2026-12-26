@@ -1,13 +1,9 @@
 /** Il consiglio: eventi con una scelta, offerte dei vicini e stato dell'assedio. */
-import { CHOICES, LORDS, RELIEF, SIEGE } from './data'
+import { CHOICES, RELIEF, SIEGE } from './data'
 import { reliefError } from './tactics'
+import { realmName } from './world'
 import type { Command, Game } from './game'
 import { price } from './icons'
-
-export const realmName = (g: Game, p: number) => {
-  const bot = g.s.bots?.find(b => b.p === p)
-  return bot ? LORDS[bot.lord].name : `Giocatore ${p + 1}`
-}
 
 let shown = ''
 /** Ogni pulsante porta con sé il comando da eseguire. */

@@ -1,6 +1,6 @@
 /** Oltre le mura: accerchiamenti, signori in campo, coraggio, luoghi contesi, eventi, trattative, piante. */
-import { BUILDINGS, HEIRS, CHOICES, ChoiceId, FLAMMABLE, GEAR, HIRE, LORD, MAP, SMALL, NERVE, PACT, SIEGE, SITES, UNITS, Res, SiteKind, UKind } from './data'
-import type { Game, Bot, Spot, Offer, Terrain } from './game'
+import { BUILDINGS, HEIRS, CHOICES, ChoiceId, FLAMMABLE, GEAR, HIRE, LORD, LORDS, MAP, SMALL, NERVE, PACT, SIEGE, SITES, UNITS, Res, SiteKind, UKind } from './data'
+import type { Game, Bot, Spot, Offer, Terrain, Unit } from './game'
 import { RAIDERS } from './state'
 import { decodePlan } from './plan'
 import { SKILL, SKILLS, SkillId, skilled } from './skills'
@@ -11,7 +11,22 @@ const STEP = .5
 const keepOf = (g: Game, p: number) => g.s.buildings.find(b => b.kind === 'rocca' && b.owner === p)
 const fighters = (g: Game, p: number) => g.soldiers(p).filter(u => u.kind !== 'signore' && u.hp > 0)
 /** Quanto pesa un esercito. */
-export const might = (g: Game, p: number) => fighters(g, p).reduce((n, u) => n + u.hp * UNITS[u.kind].dmg / UNITS[u.kind].cooldown / 100, 0)
+export const realmName = (g: Game, p: number) => {
+  const bot = g.s.bots?.find(b => b.p === p)
+  return bot ? LORDS[bot.lord].name : `Giocatore ${p + 1}`
+}
+export const weigh = (men: Unit[]) => men.reduce((n, u) => n + u.hp * UNITS[u.kind].dmg / UNITS[u.kind].cooldown / 100, 0)
+export const might = (g: Game, p: number) => weigh(fighters(g, p))
+/** Quante volte le forze di chi si difende: sotto, un assalto quasi sempre fallisce. Tarato su ventidue assalti simulati contro tutti i signori. */
+export const ENOUGH = 2.5
+/** Come si legge: «×1,8». */
+export const times = (n: number) => `×${n < 10 ? n.toFixed(1).replace('.', ',') : Math.round(n)}`
+/** Queste forze a confronto con quelle della rocca nemica più debole. Niente, se la nebbia le nasconde. */
+export function odds(g: Game, p: number, men: Unit[]): { to: number; ratio: number } | null {
+  if (g.s.rules?.fog || g.s.mode === 'solo' || g.s.training) return null
+  const foes = g.s.players.map((_, o) => o).filter(o => !g.s.players[o].out && g.hostile(p, o)).map(to => ({ to, ratio: weigh(men) / Math.max(1, might(g, to)) }))
+  return foes.sort((a, b) => b.ratio - a.ratio)[0] ?? null
+}
 
 export function note(g: Game, p: number, text: string) {
   const me = g.s.players[p]

@@ -3,7 +3,7 @@ import { BUILDINGS, MAP, SITES } from './data'
 import type { Game } from './game'
 import { colorOf } from './render'
 import { terrainLayer } from './minimap'
-import { realmName } from './council'
+import { realmName } from './world'
 import { clockText } from './records'
 import { lessons, moment, tally, type Moment } from './lessons'
 

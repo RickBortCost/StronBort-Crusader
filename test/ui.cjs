@@ -595,8 +595,8 @@ async function main() {
         const [w, h] = await page.evaluate(() => [innerWidth, innerHeight]), touch = await page.context().newCDPSession(page)
         const finger = (type, x, y) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] })
         for (let i = 0; i < 4 && !(await page.locator('#fan.hint').count()); i++) {
-          await finger('touchStart', w * .8, h * .4)
-          for (let k = 1; k <= 8; k++) await finger('touchMove', w * (.8 - k * .08), h * .4)
+          await finger('touchStart', w * .7, h * .4)
+          for (let k = 1; k <= 8; k++) await finger('touchMove', w * (.7 - k * .08), h * .4)
           await finger('touchEnd'); await page.waitForTimeout(300)
         }
         await page.locator('#fan.hint #fanup').waitFor()

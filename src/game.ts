@@ -1,6 +1,6 @@
 import { tickFolk } from './folk'
 import { BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, JAIL, QUEUE, RUBBLE, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY } from './data'
-import { distanceField, findPath, nextStep, idx, inside, DIRS } from './path'
+import { distanceField, findPath, nextStep, walked, idx, inside, DIRS } from './path'
 import { think } from './bot'
 import { Realm, Options } from './realm'
 import { quickStart, tickQuick } from './quick'
@@ -13,14 +13,16 @@ import { edges, fullHp, SHOT_TIME, State, Mode, Building, Unit, Shot, Stance, Fo
 export * from './state'
 /** Quanto costa, in caselle, calarsi dalle mura con la corda. */
 const ROPE = 200
+/** Caselle esplorabili in un passo: cento percorsi brevi ci stanno, due attraverso mezza mappa no. */
+const WALK = 12000
 export type { Options }
 
 /** La partita: il regno più le truppe, gli ordini e la battaglia. */
 export class Game extends Realm {
   private paths = new Map<number, { goal: number; path: number[]; age: number }>()
   private taken = new Map<number, Unit>()
-  /** Percorsi ancora calcolabili in questo passo: senza limite la partita scatta. */
   private machines: Unit[] = []
+  /** Caselle ancora esplorabili in questo passo: senza limite la partita scatta. */
   private budget = 0
   shots: Shot[] = []
   /** L'ultimo ordine mandava qualcuno su mura senza scale. */
@@ -337,7 +339,9 @@ export class Game extends Realm {
     return b?.kind === 'porta' && !this.foes(u.owner, b.owner) && !!this.wallAt(from, u.owner) && !!this.wallAt(to, u.owner)
   }
   private seek(u: Unit, goal: number, cost: (from: number, to: number) => number) {
-    return findPath(u.tile, goal, cost, this.canClimb(u.kind) ? this.over(u) : undefined)
+    const path = findPath(u.tile, goal, cost, this.canClimb(u.kind) ? this.over(u) : undefined)
+    this.budget -= walked
+    return path
   }
 
   /**
@@ -528,7 +532,7 @@ export class Game extends Realm {
     this.burnPits(dt)
     this.taken = new Map(s.units.map(u => [u.tile, u]))
     this.machines = s.units.filter(u => UNITS[u.kind].machine)
-    this.budget = 3
+    this.budget = WALK
     for (const b of s.buildings) {
       if (b.ballista) this.defend(b, dt)
       if (b.oil) this.pour(b, dt)
@@ -597,11 +601,13 @@ export class Game extends Realm {
     }
     if (foe) {
       // prima finisce il passo: non resta a cavallo di due caselle
-      this.settle(u, dt)
+      const going = this.settle(u, dt)
       if (u.cd === 0) {
         this.strike(u, foe)
         u.cd = d.cooldown
       }
+      // chi tira in marcia non si pianta nella porta: dietro c'è la fila
+      if (!going && ranged && !d.machine && u.goal !== null && this.doorway(u.tile)) this.travel(u, u.goal, dt)
       return
     }
     if (this.settle(u, dt)) { if (!(dt = this.spare)) return }
@@ -680,11 +686,11 @@ export class Game extends Realm {
   }
 
   /** Due che si sbarrano la strada si scambiano il posto. */
-  private swap(u: Unit, i: number) {
+  private swap(u: Unit, i: number): boolean {
     const o = this.taken.get(i)
-    if (!o || this.hostile(u.owner, o.owner) || o.x !== i % MAP || o.y !== ((i / MAP) | 0)) return
+    if (!o || this.hostile(u.owner, o.owner) || o.x !== i % MAP || o.y !== ((i / MAP) | 0)) return false
     // chi va dalla stessa parte ed è in moto passerà da sé: scambiarsi con lui farebbe girare la fila in tondo
-    if (o.goal !== null && this.paths.get(o.id)?.path[0] !== u.tile && o.wait < 2.5) return
+    if (o.goal !== null && this.paths.get(o.id)?.path[0] !== u.tile && o.wait < 2.5) return false
     o.wait = 0
     const mine = u.tile
     this.taken.set(mine, o); this.taken.set(i, u)
@@ -693,6 +699,7 @@ export class Game extends Realm {
     // chi era fermo e finisce spinto in un passaggio ne esce
     if (o.goal === null && this.doorway(mine)) { const free = this.aside(o); if (free !== null) o.goal = o.post = free }
     this.paths.delete(o.id)
+    return true
   }
 
   /** Un'altra macchina in marcia è già davanti, a ridosso della casella. */
@@ -721,7 +728,6 @@ export class Game extends Realm {
     }
     if (!route || (route.goal !== goal && route.age > 0.5) || !route.path.length) {
       if (this.budget <= 0) return
-      this.budget--
       this.paths.set(u.id, route = { goal, path: this.seek(u, goal, cost), age: 0 })
       // meta irraggiungibile: ci si ferma il più vicino possibile
       if (!route.path.length) return stop()
@@ -742,9 +748,9 @@ export class Game extends Realm {
       u.goal = u.post = next
       u.wait = 0
       this.paths.delete(u.id); this.paths.delete(other.id)
-    } else if (u.wait > 1.2) { this.swap(u, next); this.paths.delete(u.id) }
-    else if (u.wait > 0.3 && route.age > 0.5 && this.budget > 0) {
-      this.budget--
+    } else if (u.wait > 1.2 && this.swap(u, next)) this.paths.delete(u.id)
+    // in fila si aspetta: rifare la strada a ogni passo costa e non fa avanzare
+    else if (u.wait > 0.3 && route.age > Math.max(0.5, Math.min(3, u.wait)) && this.budget > 0) {
       // gira attorno a chi ingombra
       const around = (from: number, to: number) => cost(from, to) + (to !== goal && this.taken.has(to) ? 6 : 0)
       this.paths.set(u.id, { goal, path: this.seek(u, goal, around), age: 0 })

@@ -111,6 +111,9 @@ function drop() {
 const G = new Float64Array(BIG * BIG), PREV = new Int32Array(BIG * BIG), RUN = new Uint32Array(BIG * BIG)
 let run = 0
 
+/** Caselle esplorate dall'ultima ricerca: è il suo costo. */
+export let walked = 0
+
 /**
  * A* da `start` a `goal`; `cost(da, a)` è il costo di ingresso.
  * `over` dice se da una casella si scavalca quella accanto (le porte, da un muro all'altro).
@@ -123,7 +126,7 @@ export function findPath(start: number, goal: number, cost: (from: number, to: n
     const dx = Math.abs(i % MAP - gx), dy = Math.abs(((i / MAP) | 0) - gy)
     return (Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy)) * 1.001
   }
-  run++
+  run++; walked = 0
   RUN[start] = run; G[start] = 0
   hs = 0
   put(h(start), start)
@@ -134,6 +137,7 @@ export function findPath(start: number, goal: number, cost: (from: number, to: n
     drop()
     const left = h(i), here = G[i]
     if (f > here + left + 1e-9) continue
+    walked++
     if (left < gap) { closest = i; gap = left }
     if (i === goal) break
     const x = i % MAP, y = (i / MAP) | 0

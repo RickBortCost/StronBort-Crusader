@@ -37,6 +37,25 @@ describe('passaggio dalle porte', () => {
   it('otto trabucchi in fila', () => { for (const u of march(many('trabucco', 8), 60, GATE, 400)) expect(u.x).toBeGreaterThan(X) })
   it('se si indica la porta nessuno ci si ferma sotto', () => { march(many('ariete', 8), X, GATE, 120); march(many('spadaccino', 16), X, GATE, 120) })
   it('se si indica il ponte il passaggio resta libero', () => { march(many('spadaccino', 16), X + 1, GATE, 120); march(many('mangano', 4), X + 1, GATE, 120) })
+  it('chi tira in marcia non tappa la porta, e in coda non si rifà la strada a ogni passo', () => {
+    const g = field(), men = many('arciere', 12).map((k, i) => g.spawn(k, 46 - (i >> 2), GATE - 1 + i % 4, 0))
+    // un nemico che non muore, a tiro della porta e non della meta
+    const foe = g.spawn('mangano', X + 4, GATE - 3, 1)
+    let searches = 0
+    const inner = g as unknown as { seek: (...a: unknown[]) => number[] }, seek = inner.seek.bind(g)
+    inner.seek = (...a) => { searches++; return seek(...a) }
+    g.order(men.map(u => u.id), 60, GATE, 0, 'attacca')
+    let stuck = 0, longest = 0
+    for (let t = 0; t < 60 * 20; t++) {
+      foe.hp = 1e6; foe.cd = 9; g.tick(.05)
+      stuck = g.s.units.some(u => u.owner === 0 && u.goal !== null && u.tile === idx(X, GATE) && u.wait === 0) ? stuck + 1 : 0
+      longest = Math.max(longest, stuck)
+    }
+    // i primi si fermano a tirare appena fuori, gli altri li seguono finché c'è posto
+    expect(men.filter(u => u.x > X).length).toBeGreaterThan(5)
+    expect(longest / 20, 'secondi fermo sotto la porta').toBeLessThan(4)
+    expect(searches).toBeLessThan(400)
+  })
   it('fanti e macchine insieme', () => { march([...many('spadaccino', 10), ...many('mangano', 4)], 56, GATE, 120) })
 })
 

@@ -376,7 +376,18 @@ void main() {
   vec4 c = vp * vec4(p.x, y + .025, p.y, 1); c.z -= .0006 * c.w; gl_Position = c;
 }`
 export const MARK_F = `in vec2 vP; flat in vec4 vTint, vLast; flat in vec2 vSize; out vec4 colour;
+float speck(vec2 p) { p = fract(p * vec2(.1031, .1137)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 17.); }
+float cloud(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(speck(i), speck(i + vec2(1, 0)), f.x), mix(speck(i + vec2(0, 1)), speck(i + 1.), f.x), f.y); }
 void main() {
+  // sangue: orlo frastagliato, denso al centro, assorbito ai bordi, umido finché è fresco
+  if (int(vLast.x) == 4) {
+    vec2 q = vP * 2.2 + vLast.y * vec2(61., 37.); float e = cloud(q) * .6 + cloud(q * 2.6) * .28 + cloud(q * 7.) * .12;
+    float d = length(vP) + (e - .5) * .95, w = max(fwidth(d), .05), a = 1. - smoothstep(.56 - w, .56 + w, d), thick = 1. - smoothstep(.1, .56, d);
+    a *= mix(.5, 1., thick) * (.85 + .3 * cloud(q * 11.)) * (1. - smoothstep(.85, 1., length(vP)));
+    if (a < .01) discard;
+    float wet = vLast.w * thick * smoothstep(.6, .78, cloud(q * 3.1 + 9.));
+    colour = vec4(vTint.rgb * mix(1.35, .8, thick) + vec3(.13, .12, .12) * wet, min(1., vTint.a * a)); return;
+  }
   float a = 1.; int form = int(vLast.x);
   if (form > 0) { float r = length(vP), w = fwidth(r) * 1.3; a = smoothstep(1., 1. - w, r); if (form == 1) a *= smoothstep(1. - vLast.y / vSize.x - w, 1. - vLast.y / vSize.x, r); if (form == 2) a *= 1. - r * r * .7; }
   if (form == 3) { vec2 g = abs(fract(vP * vSize * 2. + .5) - .5) / fwidth(vP * vSize * 2.); a = (1. - min(1., min(g.x, g.y))) * (1. - smoothstep(.5, 1., length(vP))); }

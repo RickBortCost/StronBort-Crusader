@@ -177,7 +177,7 @@
   #army.bar .orders button { min-height: 48px; font-size: 14px; }
   body.commanding #build { display: none; }
   body.commanding #hud { bottom: calc(184px + var(--sb)); }
-  #undo { position: fixed; right: calc(10px + var(--sr)); bottom: calc(var(--hud, 160px) + 10px); min-height: 44px; border-color: #ffe0a0; }
+  #undo { position: fixed; right: calc(10px + var(--sr)); bottom: calc(var(--hud, 160px) + 10px); min-height: 44px; min-width: 11.5em; font-variant-numeric: tabular-nums; border-color: #ffe0a0; }
   body.placing #undo { bottom: 118px; }
   #alarm { position: fixed; left: 50%; top: calc(var(--stats, 64px) + 6px); transform: translateX(-50%); display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; max-width: calc(100% - 20px); }
   #alarm button { min-height: 38px; padding: 4px 12px; border-color: #ff6a50; background: linear-gradient(#9a2a1c, #5a150d); }
@@ -299,14 +299,14 @@
   /* i comandi raccolti in un braciere */
   #fan { position: fixed; right: calc(44px + var(--sr)); top: 50%; width: 0; height: 0; }
   #fan[hidden] { display: none; }
-  #fanup { position: absolute; left: -32px; top: -32px; width: 64px; height: 64px; min-width: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; border: 2px solid #6a4a28; background: radial-gradient(circle at 50% 62%, #ffb04a, #d9541a 36%, #5a1c0c 66%, #1c100a 78%); box-shadow: 0 3px 10px #000b, inset 0 0 0 2px #1a0f08; transition: transform .3s cubic-bezier(.2, 1.6, .4, 1); }
-  #fanup::before { content: ''; position: absolute; inset: -12px; border-radius: 50%; background: radial-gradient(circle, #ff8a2a80 40%, #ff8a2a00 70%); pointer-events: none; animation: breathe 2.6s ease-in-out infinite alternate; }
-  #fanup::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid #ffc060; opacity: 0; pointer-events: none; }
-  #fanup svg { position: relative; width: 30px; height: 30px; fill: #fff1c4; filter: drop-shadow(0 0 5px #ff9a2a); transition: transform .35s; }
-  #fanup b { position: absolute; right: -5px; top: -5px; min-width: 24px; padding: 0 5px; border-radius: 12px; background: #17110b; border: 1px solid #ffb65c; font: 700 12px/21px system-ui; color: #ffd98a; }
+  #fanup { position: absolute; left: -28px; top: -28px; width: 56px; height: 56px; min-width: 0; padding: 0; border-radius: 50%; display: grid; place-items: center; border: 0; background: none; box-shadow: none; opacity: .72; transform: translateX(16px); transition: transform .3s cubic-bezier(.2, 1.6, .4, 1), opacity .2s; }
+  /* il dito trova più spazio di quanto se ne vede */
+  #fanup::before { content: ''; position: absolute; inset: 6px; border-radius: 50%; border: 1px solid #8a6a3c90; background: #17110bb0; box-shadow: 0 1px 5px #0007; }
+  #fanup::after { content: ''; position: absolute; inset: 6px; border-radius: 50%; border: 2px solid #ffc060; opacity: 0; pointer-events: none; }
+  #fanup svg { position: relative; width: 20px; height: 20px; fill: #e0a860; transition: transform .35s; }
+  #fanup b { position: absolute; left: -3px; top: -1px; min-width: 22px; padding: 0 5px; border-radius: 12px; background: #17110b; border: 1px solid #ffb65c; font: 700 12px/21px system-ui; color: #ffd98a; }
   #fanup b[hidden] { display: none; }
-  @keyframes breathe { from { opacity: .35; transform: scale(.92); } to { opacity: 1; transform: scale(1.06); } }
-  #fan.open #fanup { transform: scale(1.1); } #fan.open #fanup svg { transform: rotate(180deg) scale(.85); }
+  #fan.open #fanup, #fan.hint #fanup { opacity: 1; } #fan.open #fanup { transform: none; } #fan.open #fanup::before { background: #2a1a0ef0; } #fan.open #fanup svg { transform: rotate(180deg) scale(.85); }
   #fan.open #fanup::after { animation: wave .55s ease-out; }
   @keyframes wave { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(6); } }
   #fan::before { content: ''; position: absolute; left: -330px; top: -330px; width: 660px; height: 660px; border-radius: 50%; background: radial-gradient(circle, #0b0704d0 15%, #0b070490 42%, #0b070400 66%); opacity: 0; transform: scale(.4); pointer-events: none; transition: opacity .25s, transform .35s; }
@@ -325,7 +325,7 @@
   .petal > small { position: absolute; left: -40px; width: 80px; top: 30px; text-align: center; font-size: 11px; font-weight: 600; line-height: 13px; text-shadow: 0 1px 2px #000, 0 0 4px #000; pointer-events: none; }
   .spark { position: absolute; left: -2px; top: -2px; width: 5px; height: 5px; border-radius: 50%; background: #ffd070; box-shadow: 0 0 6px 2px #ff7a1e; pointer-events: none; animation: spark .8s ease-out both; }
   @keyframes spark { from { transform: none; opacity: 1; } to { transform: translate(var(--dx), var(--dy)) scale(.2); opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { #fanup::before, #fan.open #fanup::after, .spark { animation: none; } .spark { display: none; } #fan .petal, #fan .limbs path, #fan::before { transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) { #fan.open #fanup::after, .spark { animation: none; } .spark { display: none; } #fan .petal, #fan .limbs path, #fan::before { transition: none !important; } }
   @media (max-width: 700px) {
     .panel, #stats { --w: 18px; }
     #popup, #tutorial, #council, #placing, #lord { --w: 24px; }

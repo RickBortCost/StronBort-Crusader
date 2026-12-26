@@ -2085,10 +2085,10 @@ onkeydown = e => {
 onkeyup = e => keys.delete(e.key)
 onblur = () => keys.clear()
 
-/** Sui telefoni si disegnano meno pixel: la differenza si vede poco, la fluidità molto. */
+/** Due punti per punto schermo bastano anche dove ce ne sono tre. */
 function pixelRatio() {
   if (settings.quality === 'bassa') return 1
-  return Math.min(devicePixelRatio, coarse ? 1.5 : 2)
+  return Math.min(devicePixelRatio, 2)
 }
 function resize() {
   const dpr = pixelRatio()
@@ -2329,7 +2329,7 @@ function loadBar() {
 }
 /** Quanti pixel disegna la vista 3D: se la scheda grafica fatica si cala, se avanza si risale. */
 const release = (list: HTMLImageElement[]) => { for (const img of list) (ctx as { release?: (i: HTMLImageElement) => void }).release?.(img) }
-const quality = governor(), pulse = gate(), beats = meter()
+const quality = governor(coarse ? .65 : .5), pulse = gate(), beats = meter()
 let warned = false
 /** ?fisso nell'indirizzo: dettaglio pieno sempre, per misurare. */
 const FIXED = location.search === '?fisso'

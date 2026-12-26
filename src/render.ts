@@ -101,7 +101,9 @@ function decorate(c: C, b: Building, t: number, duo: boolean) {
 // --- effetti visivi, dedotti dai cambiamenti di stato ---
 interface Track { kind: UKind; owner: number; x: number; y: number; walk: number; dir: number; /** Verso dove è girato e dove vorrebbe esserlo, in radianti. */ face: number; want: number; idle: number; hp: number; /** Da quanto accusa un colpo. */ hurt: number
   /** Che cosa fa mentre lo accusa, e per quanto lo sposta. */ react?: 'parata' | 'urto'; push: [number, number]; /** Il prossimo colpo è quello di traverso. */ second?: boolean; picked?: boolean; /** Da dove gli è arrivato l'ultimo, e quanto pesante. */ from?: number; heavy?: boolean }
-interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; color: string }
+interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; color: string; /** Sangue: cade filato e macchia. */ wet?: boolean }
+/** Sangue per terra: `r` a macchia finita, `grow` i secondi che ci mette. */
+export interface Stain { x: number; y: number; r: number; age: number; life: number; grow: number; seed: number }
 interface Corpse { kind: string; x: number; y: number; age: number; /** Come cade: in avanti, sulla schiena, sul fianco. */ way: number; /** Dov'era voltato. */ face: number; owner?: number; /** Di quanto l'urto lo trascina. */ slide?: [number, number] }
 /** Per quanto i caduti restano a terra. */
 const REST = 12
@@ -129,6 +131,19 @@ const tracks = new Map<number, Track>()
 const known = new Map<number, Building>()
 let particles: Particle[] = []
 let corpses: Corpse[] = []
+let stains: Stain[] = []
+export const stainSize = (s: Stain) => s.r * (s.grow ? .25 + .75 * (1 - (1 - Math.min(1, s.age / s.grow)) ** 2) : 1)
+function stain(x: number, y: number, r: number, life: number, grow = 0) {
+  const b = owner?.occ.get(idx(Math.round(x), Math.round(y)))
+  if (!b || isFlat(b.kind)) stains.push({ x, y, r, age: 0, life, grow, seed: Math.random() })
+}
+/** Schizzo dalla parte opposta a chi ha colpito. */
+function spill(x: number, y: number, n: number, from?: number) {
+  for (let i = 0; i < n; i++) {
+    const a = from === undefined ? Math.random() * Math.PI * 2 : from + Math.PI + (Math.random() - .5) * 1.5, v = .25 + Math.random() ** 2 * 1.5
+    particles.push({ x, y, z: 14 + Math.random() * 12, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: Math.random() * 34, age: 0, life: 2, size: .005 + Math.random() * .007, color: ['#4d0b08', '#3a0806', '#5c100b'][i % 3], wet: true })
+  }
+}
 const fallen = new Set<string>()
 /** Macerie che restano dove un edificio è andato giù, finché non si ricostruisce. */
 interface Ruin { x: number; y: number; n: number; age: number; name: string }
@@ -165,7 +180,7 @@ function update(g: Game, dt: number) {
       p.react = parry ? 'parata' : 'urto'; p.hurt = parry ? .3 : .38
       const k = d.mounted ? .02 : parry ? .03 : p.heavy ? .17 : .07
       if (p.from !== undefined) p.push = [-Math.cos(p.from) * k, -Math.sin(p.from) * k]
-      if (!unseen(u.x, u.y)) { if (parry) { burst(u.x, u.y, 3, .5, 26, '#ffd98a'); play('clang') } else burst(u.x, u.y, 3, .5, 26, '#7c1a14') }
+      if (!unseen(u.x, u.y)) { if (parry) { burst(u.x, u.y, 3, .5, 26, '#ffd98a'); play('clang') } else spill(u.x, u.y, p.heavy ? 9 : 5, p.from) }
     }
     // tra un colpo e l'altro si sceglie il prossimo
     const swing = d.cooldown - u.cd
@@ -191,7 +206,8 @@ function update(g: Game, dt: number) {
     if (unseen(p.x, p.y)) continue
     play(UNITS[p.kind].machine ? 'crumble' : 'sword')
     if (!UNITS[p.kind].machine) corpses.push({ ...corpseOf(p.kind, p.x, p.y, p.face, fallWay(p.face, p.from)), owner: p.owner, slide: p.from === undefined ? undefined : [-Math.cos(p.from) * (p.heavy ? .55 : .16), -Math.sin(p.from) * (p.heavy ? .55 : .16)] })
-    burst(p.x, p.y, UNITS[p.kind].machine ? 30 : 8, .9, 30, UNITS[p.kind].machine ? '#8b6238' : '#8c1f18')
+    if (UNITS[p.kind].machine) burst(p.x, p.y, 30, .9, 30, '#8b6238')
+    else spill(p.x, p.y, 12, p.from)
   }
   for (const p of g.s.folk ?? []) {
     const dead = p.back !== undefined, was = fallen.has(p.key)
@@ -226,7 +242,10 @@ function update(g: Game, dt: number) {
   ruins = ruins.filter(r => r.age < 1.2 || !g.occ.has(idx(Math.floor(r.x), Math.floor(r.y)))).slice(-60)
   for (const p of particles) {
     p.age += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.vz -= 160 * dt
-    if (p.z < 0) { p.z = 0; p.vx = p.vy = p.vz = 0 }
+    if (p.z < 0) {
+      if (p.wet) { p.age = p.life; if (Math.random() < .6) stain(p.x, p.y, .025 + Math.random() * .045, 20) }
+      p.z = 0; p.vx = p.vy = p.vz = 0
+    }
   }
   particles = particles.filter(p => p.age < p.life).slice(-400)
   for (const s of g.shots) {
@@ -237,20 +256,24 @@ function update(g: Game, dt: number) {
   for (const k of corpses) {
     // l'urto lo trascina mentre cade
     if (k.slide && k.age < .5) { const f = dt * 4 * (1 - k.age / .5); k.x += k.slide[0] * f; k.y += k.slide[1] * f }
+    // a terra da poco, sotto il corpo si allarga la pozza
+    if (k.age < .5 && k.age + dt >= .5) stain(k.x + (Math.random() - .5) * .12, k.y + (Math.random() - .5) * .12, .24 + Math.random() * .12, 45, 7)
     k.age += dt
   }
+  for (const s of stains) s.age += dt
+  stains = stains.filter(s => s.age < s.life).slice(-220)
   corpses = corpses.filter(k => k.age < REST).slice(-90)
 }
 
 /** Porta avanti passi, polvere e caduti fino a questo fotogramma. */
 export function advance(g: Game, t: number) {
-  if (owner !== g) { tracks.clear(); known.clear(); particles = []; corpses = []; ruins = []; fallen.clear(); heardShots = new WeakSet(); lastT = 0 }
+  if (owner !== g) { tracks.clear(); known.clear(); particles = []; corpses = []; stains = []; ruins = []; fallen.clear(); heardShots = new WeakSet(); lastT = 0 }
   glide(g, performance.now() / 1000)
   update(g, Math.max(0, Math.min(.1, t - lastT)))
   owner = g; lastT = t
 }
 /** Quel che c'è in scena oltre alla partita: lo leggono entrambe le viste. */
-export const stage = () => ({ tracks, particles, corpses, ruins, rest: REST })
+export const stage = () => ({ tracks, particles, corpses, stains, ruins, rest: REST })
 
 export const seedOf = (b: Building) => hash(b.x, b.y)
 /** Quanto è sollevato chi sta in quella casella. */
@@ -645,12 +668,19 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
       sprite(c, `${look(k.kind)}_${FALL[k.way][folk || k.age > .34 ? 2 : k.age < .16 ? 0 : 1]}`, x, y, UNIT_SCALE)
       c.globalAlpha = 1
     }])
+  // sangue per terra: chiazze irregolari, sotto a tutto il resto
+  for (const s of stains) if (!unseen(s.x, s.y)) {
+    const [x, y] = toWorld(s.x, s.y), r = stainSize(s) * TW * .5, dry = Math.min(1, s.age / 25), n = s.grow ? 7 : 1
+    c.globalAlpha = Math.min(1, (s.life - s.age) / 8) * (.62 - .2 * dry)
+    for (let i = 0; i < n; i++) { const a = i * 2.4 + s.seed * 9, k = i ? .3 + hash(i, s.seed * 99 | 0) * .45 : 0, q = r * (i ? .3 + hash(i, s.seed * 77 | 0) * .35 : .62); ellipse(c, x + Math.cos(a) * r * k, y + Math.sin(a) * r * k * .5, q, q * .5, dry > .5 ? '#2e0d08' : '#420a07') }
+  }
+  c.globalAlpha = 1
   items.sort((a, b) => a[0] - b[0]).forEach(([, f]) => f())
 
   for (const p of particles) {
     const [px, py] = at(p.x, p.y, p.z)
     c.globalAlpha = 1 - p.age / p.life
-    ellipse(c, px, py, p.size, p.size * .8, p.color)
+    if (p.wet) { c.globalAlpha = .9; ellipse(c, px, py, .9, 1.3, p.color) } else ellipse(c, px, py, p.size, p.size * .8, p.color)
   }
   c.globalAlpha = 1
 

@@ -12,7 +12,7 @@ import { darkness, precipitation, storm, torchOn } from '../weather'
 import { unknown, unseen, veilBits } from '../fog'
 import { ahead, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
 import { form, shape } from '../land'
-import { advance, buildingName, canal, Camera, colorOf, effects, frostOf, Ghost, HEIGHT, look, OWNER_COLOR, seedOf, stairName, stage, variant } from '../render'
+import { advance, buildingName, canal, Camera, colorOf, effects, frostOf, Ghost, HEIGHT, look, OWNER_COLOR, seedOf, stairName, stage, stainSize, variant } from '../render'
 import { aim, at, axes, eye, LIFT, lookFrom, M4, multiply, project, vp } from './eye'
 import { catalogue, Figure, GL, instanced, loadFigure, loadModel, Model, picture, Program, programs } from './gl'
 import { createSqueezer } from './squeeze'
@@ -40,7 +40,7 @@ function put(b: Batch, ...v: number[]) {
 export const drawn = { tris: 0, calls: 0, figures: 0, models: 0 }
 
 export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasElement, fine: boolean, smooth: boolean) {
-  const got = canvas.getContext('webgl2', { alpha: false, antialias: smooth && !fine, powerPreference: 'high-performance' })
+  const got = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'high-performance' })
   if (!got) return null
   const gl: GL = got
   const list = await catalogue(), side = fine ? 1024 : 512, SHADOW = fine ? 2048 : 1024
@@ -52,7 +52,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     leafDepth: [S.STATIC_V, S.LEAF_DEPTH_F], leaf: [S.STATIC_V, '#define READY\n' + (fine ? '#define FINE\n' : '') + S.STATIC_F],
   })
 
-  const post = fine ? createPost(gl) : null, bare = gl.createVertexArray()!
+  const post = smooth ? createPost(gl, fine) : null, bare = gl.createVertexArray()!
 
   // --- immagini comuni ---
   const heap = squeeze.pile(side, list.sheets.length), sheets = heap.texture
@@ -61,7 +61,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   gl.bindTexture(gl.TEXTURE_2D_ARRAY, sheets)
   gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
   const sharp = gl.getExtension('EXT_texture_filter_anisotropic')
-  if (sharp) gl.texParameterf(gl.TEXTURE_2D_ARRAY, sharp.TEXTURE_MAX_ANISOTROPY_EXT, fine ? 4 : 2)
+  if (sharp) gl.texParameterf(gl.TEXTURE_2D_ARRAY, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 4)
   const soil = ['erba', 'secca', 'bosco', 'roccia', 'sabbia', 'fango'].map(k => list.sheets.findIndex(s => s.file === `suolo-${k}.webp`))
 
   const plain = (filter: number) => {
@@ -423,10 +423,12 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   const pen = over.getContext('2d')!
   const lens = { lowered: false, /** Chi sta sotto il puntatore: solo lui, chi è scelto e chi è ferito mostrano i segni. */ over: 0, /** Quanti dei punti dello schermo si disegnano davvero, da mezzo a uno. */ detail: 1, /** Fotografia: niente barre né scritte. */ clean: false, /** Scheda grafica in affanno: le piante non fanno ombra, niente ritocchi. */ spare: false }
 
+  let own = false
   function draw(g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghosts: Ghost[], t: number, focus: Building | null = null, viewer = 0) {
     setMap(g.s.size); viewerOf = viewer
     // con i ritocchi finali la tela resta intera e si disegna in piccolo; senza, si rimpicciolisce la tela
-    const W = Math.round(w * dpr * (post ? 1 : lens.detail)), H = Math.round(h * dpr * (post ? 1 : lens.detail)), oW = Math.round(w * dpr), oH = Math.round(h * dpr)
+    own = !!post && !post.broken()
+    const W = Math.round(w * dpr * (own ? 1 : lens.detail)), H = Math.round(h * dpr * (own ? 1 : lens.detail)), oW = Math.round(w * dpr), oH = Math.round(h * dpr)
     if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H }
     if (over.width !== oW || over.height !== oH) { over.width = oW; over.height = oH }
     samples = dpr > 1.4 ? 2 : 4   // su schermi fitti i bordi si vedono meno
@@ -608,7 +610,15 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     }
 
     // --- effetti ---
-    for (const p of state.particles) ball(p.x, y0(p.x, p.y, p.z), p.y, p.size / 45, rgb(p.color), 1 - p.age / p.life, 1)
+    // sangue: per terra una macchia irregolare che si scurisce asciugando, in aria gocce filate lungo il volo
+    for (const s of state.stains) if (!unseen(s.x, s.y) && shown(s.x, s.y)) {
+      const r = stainSize(s), dry = Math.min(1, s.age / 25), light = 1 - .6 * shadeNow
+      put(marks, s.x, s.y, r, r, (.17 - .09 * dry) * light, (.016 + .02 * dry) * light, (.012 + .012 * dry) * light, Math.min(1, (s.life - s.age) / 8) * (.94 - .2 * dry), 4, s.seed, 0, 1 - dry)
+    }
+    for (const p of state.particles) if (p.wet) {
+      const k = .035, y = (z: number) => y0(p.x, p.y, Math.max(1, z))
+      ribbon([p.x - p.vx * k, y(p.z - p.vz * k), p.y - p.vy * k], [p.x, y(p.z), p.y], p.size, p.color, .9)
+    } else ball(p.x, y0(p.x, p.y, p.z), p.y, p.size / 45, rgb(p.color), 1 - p.age / p.life, 1)
     for (const u of g.s.units) {
       const o = u.dig && u.goal === null && g.s.buildings.find(b => b.id === u.dig!.to)
       if (!o || (g.foes(viewer, u.owner) && (unseen(u.x, u.y) || !g.s.units.some(k => !g.foes(viewer, k.owner) && Math.hypot(k.x - u.x, k.y - u.y) < 5)))) continue
@@ -661,7 +671,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]]
     const base = [shade.x, shade.y, shade.z].map((v, i) => v - f[i] * 60)
     const light = multiply(new Float32Array([1 / R, 0, 0, 0, 0, 1 / R, 0, 0, 0, 0, -2 / 120, 0, 0, 0, -1, 1]) as M4, lookFrom(base, r, u, f))
-    const iW = post ? Math.max(1, Math.round(W * lens.detail)) : W, iH = post ? Math.max(1, Math.round(H * lens.detail)) : H
+    const iW = own ? Math.max(1, Math.round(W * lens.detail)) : W, iH = own ? Math.max(1, Math.round(H * lens.detail)) : H
 
     // tutto ciò che cambia parte in un solo invio
     const ghostAt: [Model, number][] = []
@@ -731,7 +741,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     }
     c.disable(c.POLYGON_OFFSET_FILL)
 
-    const rich = !!post && post.begin(iW, iH, samples), blend = smooth && (rich || !fine)
+    const rich = !!post && post.begin(iW, iH, samples), blend = rich
     if (!rich) c.bindFramebuffer(c.FRAMEBUFFER, null)
     c.viewport(0, 0, rich ? iW : W, rich ? iH : H)
     c.clearColor(haze[0], haze[1], haze[2], 1); c.clear(c.COLOR_BUFFER_BIT | c.DEPTH_BUFFER_BIT)
@@ -797,7 +807,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       c.depthMask(true)
     }
     c.bindVertexArray(null)
-    if (rich) post!.end(dusk, [at.dist + reach * .75, at.dist + reach * 1.5], !lens.spare, W, H)
+    if (rich) post!.end(dusk, [at.dist + reach * .75, at.dist + reach * 1.5], fine && !lens.spare, W, H)
   }
 
   // --- scritte e barre, sopra a tutto ---

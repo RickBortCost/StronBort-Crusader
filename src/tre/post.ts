@@ -3,7 +3,8 @@ import { at } from './eye'
 import { GL, program } from './gl'
 import * as S from './shaders'
 
-export function createPost(gl: GL) {
+/** `deep`: serve anche la profondità, per le ombre di contatto. */
+export function createPost(gl: GL, deep: boolean) {
   const ao = program(gl, S.FULL_V, S.AO_F), soft = program(gl, S.FULL_V, S.SOFT_F), glow = program(gl, S.FULL_V, S.GLOW_F), last = program(gl, S.FULL_V, S.LAST_F)
   const none = gl.createVertexArray()!
   const most = gl.getParameter(gl.MAX_SAMPLES) as number
@@ -40,7 +41,7 @@ export function createPost(gl: GL) {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture(gl.RGBA8, w, h, gl.LINEAR), 0)
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texture(gl.DEPTH_COMPONENT24, w, h, gl.NEAREST), 0)
     broken ||= !whole()
-    for (const k of [2, 4, 4, 2]) {
+    for (const k of deep ? [2, 4, 4, 2] : []) {
       const a = Math.max(1, Math.ceil(w / k)), b = Math.max(1, Math.ceil(h / k)), f = gl.createFramebuffer()!, t = texture(gl.RGBA8, a, b, gl.LINEAR)
       gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0)
       small.push({ f, t, w: a, h: b })
@@ -60,7 +61,7 @@ export function createPost(gl: GL) {
     /** `rich`: ombre di contatto e bagliore. La tela può essere più grande del disegno: si ricostruisce qui. */
     end(dusk: number, far: [number, number], rich: boolean, wide: number, high: number) {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, msaa); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, flat)
-      gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST)
+      gl.blitFramebuffer(0, 0, W, H, 0, 0, W, H, deep ? gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT : gl.COLOR_BUFFER_BIT, gl.NEAREST)
       gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false)
       gl.bindVertexArray(none)
       const full = () => gl.drawArrays(gl.TRIANGLES, 0, 3)
@@ -77,11 +78,13 @@ export function createPost(gl: GL) {
       onto(1); put(8, small[2].t); gl.uniform2f(glow.u.way, 0, 1 / small[1].h); full()
       }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, wide, high)
-      put(8, textures[0]); put(10, small[3].t); put(11, small[1].t)
+      put(8, textures[0]); if (deep) { put(10, small[3].t); put(11, small[1].t) }
       gl.useProgram(last.p); const u = last.u
-      gl.uniform1i(u.image, 8); gl.uniform1i(u.deep, 9); gl.uniform1i(u.shade, 10); gl.uniform1i(u.glow, 11); gl.uniform1f(u.dusk, dusk); gl.uniform1f(u.rich, rich ? 1 : 0); gl.uniform1f(u.crisp, .22); gl.uniform1f(u.enlarged, W < wide ? 1 : 0); gl.uniform2f(u.far, far[0], far[1]); lens(u); full()
+      gl.uniform1i(u.image, 8); gl.uniform1i(u.deep, 9); gl.uniform1i(u.shade, 10); gl.uniform1i(u.glow, 11); gl.uniform1f(u.dusk, dusk); gl.uniform1f(u.rich, rich ? 1 : 0); gl.uniform1f(u.crisp, deep ? .22 : .3); gl.uniform1f(u.enlarged, W < wide ? 1 : 0); gl.uniform2f(u.far, far[0], far[1]); lens(u); full()
       gl.bindVertexArray(null); gl.depthMask(true); gl.enable(gl.DEPTH_TEST)
     },
     free,
+    /** La scheda non regge la tela intermedia. */
+    broken: () => broken,
   }
 }

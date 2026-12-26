@@ -29,6 +29,8 @@ export function gate() {
 /** Regola i pixel da disegnare. Con il tempo della scheda grafica decide subito; senza, guarda la durata dei fotogrammi. */
 export function governor(least = .5) {
   let detail = 1, last = -1e9, calm = 0, wait = 1500, raised = -1e9
+  /** Quanto duravano i fotogrammi prima di calare; fino a quando calare non serve, e con che durata lo si è scoperto. */
+  let before = 0, useless = -1e9, useful = 60000, known = 0
   const span: number[] = []
   /** `gpu`: millisecondi della scheda, 0 se non si sanno. Ritorna il dettaglio, da `least` a uno. */
   function step(now: number, dt: number, gpu: number, fps: number) {
@@ -40,10 +42,16 @@ export function governor(least = .5) {
     const load = gpu ? gpu / budget : mid / budget, heavy = gpu ? load > .92 : load > 1.3, light = gpu ? load < .6 : load < 1.12
     if (heavy) {
       calm = 0
+      // col risparmio energetico i telefoni si fermano a 30, e a volte il freno è il processore: disegnare meno pixel sgrana e basta
+      if (!gpu && now < useless && mid < known * 1.4) return detail
       if (detail > least) {
+        if (detail === 1) before = mid
         if (now - raised < 4000) wait = Math.min(60000, wait * 3)   // si era risaliti troppo presto
         detail = Math.max(least, Math.round(detail * Math.max(.65, Math.min(.92, Math.sqrt(.75 / load))) * 20) / 20)
         last = now; span.length = 0
+      } else if (!gpu && before && span.length === 16 && mid > before * .88) {
+        detail = 1; known = mid; useless = now + useful; useful = Math.min(600000, useful * 2)
+        last = raised = now; span.length = 0
       }
     } else if (light && detail < 1) {
       calm ||= now

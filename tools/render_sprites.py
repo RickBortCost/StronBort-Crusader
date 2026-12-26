@@ -1612,7 +1612,7 @@ def scaled(f, k, offset=(0, 0, 0)):
     for o in OBJS[start:]:
         o.matrix_world = t @ o.matrix_world
 
-COATS = {'cavaliere': ('grigio', (132, 126, 118), (70, 66, 62)), 'incursore': ('baio', (78, 46, 28), (26, 19, 15)), 'arcierecavallo': ('sauro', (128, 78, 42), (112, 66, 36))}
+COATS = {'cavaliere': ('grigio', (132, 126, 118), (70, 66, 62)), 'incursore': ('baio', (92, 52, 32), (26, 19, 15)), 'arcierecavallo': ('sauro', (130, 76, 42), (104, 60, 34))}
 
 def horse(coat, barding, pose, phase):
     import cavallo

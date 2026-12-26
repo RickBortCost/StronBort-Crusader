@@ -116,8 +116,10 @@ def pose_of(pose, phase):
             swing = dx * (.8 if fore else 1.1) + up * (.8 if fore else 2.2)       # spalla e coscia accompagnano il passo
             out[top] = turned(J[top][0], None, go(body, J[top][0]), rock + swing)
             elbow = go(out[top], J[up1][0]) if not fore else go(out[top], J[up1][0])
-            tilt = -1.25 * fold if fore else -.95 * fold
-            sole = J[hoof][0] * [1, 1, 0]; fet = turned(sole, None, sole + [dx, 0, up], tilt); f = go(fet, J[hoof][0])
+            late = max(0, (t % 1) - .36) / .14 if walk and t % 1 < .5 else 0       # il tallone si stacca prima della punta
+            tilt = (-1.25 if fore else -.95) * fold - .38 * late * late
+            if walk and t % 1 >= .5: tilt -= .38 * max(0, 1 - ((t % 1) - .5) * 6)
+            sole = J[hoof][0] * [1, 1, 0] + [.055, 0, 0]; fet = turned(sole, None, sole + [dx, 0, up], tilt); f = go(fet, J[hoof][0])
             l1, l2 = np.linalg.norm(J[up1][1] - J[up1][0]), np.linalg.norm(J[can][1] - J[can][0])
             knee, f2 = bend(elbow, f, l1, l2, 1 if fore else -1)
             out[up1] = turned(J[up1][0], None, elbow, angle(knee - elbow) - angle(J[up1][1] - J[up1][0]))
@@ -142,19 +144,41 @@ def smooth_mesh(name, co, faces, m):
 
 def hide(name, colour, legsc):
     """Mantello con estremità e muso scuri e zoccoli di corno: li dicono due attributi dei punti."""
-    m = rs.mat('hide ' + name, colour, rough=.5, noise=.18, scale=5, bump=.04)
-    nt = m.node_tree; b = nt.nodes['Principled BSDF']
+    m = rs.mat('hide ' + name, colour, rough=.7, noise=.22, scale=7, bump=.03)
+    nt = m.node_tree; b = nt.nodes['Principled BSDF']; new, join = nt.nodes.new, nt.links.new
     if 'zone' in nt.nodes: return m
-    a, sep = nt.nodes.new('ShaderNodeAttribute'), nt.nodes.new('ShaderNodeSeparateXYZ'); a.name, a.attribute_name = 'zone', 'zone'
-    nt.links.new(a.outputs['Vector'], sep.inputs[0]); last = b.inputs['Base Color'].links[0].from_socket
-    for k, c in enumerate((legsc, (40, 34, 28), (12, 9, 7))):
-        mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'; sock = {s.identifier: s for s in mix.inputs}
-        nt.links.new(sep.outputs[k], sock['Factor_Float']); nt.links.new(last, sock['A_Color']); sock['B_Color'].default_value = (*[rs.srgb(v) for v in c], 1)
+    a, sep = new('ShaderNodeAttribute'), new('ShaderNodeSeparateXYZ'); a.name, a.attribute_name = 'zone', 'zone'
+    join(a.outputs['Vector'], sep.inputs[0]); last = b.inputs['Base Color'].links[0].from_socket
+    def blend(fac, colour, mode='MIX', amount=None):
+        nonlocal last
+        mix = new('ShaderNodeMix'); mix.data_type, mix.blend_type = 'RGBA', mode; sock = {s.identifier: s for s in mix.inputs}
+        if amount is not None:
+            k = new('ShaderNodeMath'); k.operation = 'MULTIPLY'; join(fac, k.inputs[0]); k.inputs[1].default_value = amount; fac = k.outputs[0]
+        join(fac, sock['Factor_Float']); join(last, sock['A_Color']); sock['B_Color'].default_value = (*[rs.srgb(v) for v in colour], 1)
         last = next(s for s in mix.outputs if s.identifier == 'Result_Color')
+    # pelo corto: fili sottili lungo il corpo, pomellature, dorso scuro e ventre chiaro
+    where = new('ShaderNodeTexCoord')
+    def noise(scale, stretch, detail, lo, hi):
+        g, t, q = new('ShaderNodeMapping'), new('ShaderNodeTexNoise'), new('ShaderNodeMapRange'); g.inputs['Scale'].default_value = stretch
+        join(where.outputs['Object'], g.inputs['Vector']); join(g.outputs['Vector'], t.inputs['Vector']); t.inputs['Scale'].default_value, t.inputs['Detail'].default_value = scale, detail
+        join(t.outputs['Fac'], q.inputs['Value']); q.inputs['From Min'].default_value, q.inputs['From Max'].default_value = lo, hi; return q.outputs['Result']
+    strands, spots = noise(150, (.16, 1, .45), 3, .35, .68), noise(26, (1, 1, 1), 2, .5, .68)
+    back, tone = new('ShaderNodeSeparateXYZ'), new('ShaderNodeAttribute'); tone.attribute_name = 'tono'; join(tone.outputs['Vector'], back.inputs[0])
+    blend(strands, [v * .55 for v in colour], amount=.6); blend(spots, [min(255, v * 1.25 + 8) for v in colour], amount=.3)
+    blend(back.outputs[0], [v * .5 for v in colour], amount=.75); blend(back.outputs[1], [min(255, v * 1.2 + 26) for v in colour], amount=.5)
+    for k, z in enumerate((legsc, (40, 34, 28), (12, 9, 7))): blend(sep.outputs[k], z)
+    bump = new('ShaderNodeBump'); bump.inputs['Strength'].default_value, bump.inputs['Distance'].default_value = .35, .0015; join(strands, bump.inputs['Height'])
+    if b.inputs['Normal'].links: join(b.inputs['Normal'].links[0].from_socket, bump.inputs['Normal'])
+    join(bump.outputs['Normal'], b.inputs['Normal'])
     nt.links.new(last, b.inputs['Base Color'])
     return m
 
 EYE = A([.4735, .0385, .672])
+def tones(P):
+    """Quanto è scuro (dorso, incavi) e quanto chiaro (ventre, interno delle zampe) il pelo."""
+    ramp = lambda v, a, b: np.clip((v - a) / (b - a), 0, 1); N = rest()['N']
+    return np.stack([ramp(N[:, 2], .35, .95) * (P[:, 2] > .4), ramp(-N[:, 2], .1, .8) * (P[:, 2] > .28) + .5 * ramp(-N[:, 1] * np.sign(P[:, 1]), .3, .9) * (P[:, 2] < .4), np.zeros(len(P))], 1).clip(0, 1)
+
 def zones(P):
     ramp = lambda v, a, b: np.clip((v - a) / (b - a), 0, 1)
     J = rest()['J']; h = J['head']; d = h[1] - h[0]; L = np.linalg.norm(d); t = (P - h[0]) @ d / L; head = (P[:, 0] > .4) & (P[:, 2] > .52)
@@ -204,19 +228,18 @@ def tack(skin, strap, metal, cloth, bob, P):
     chest = ring((.1, 0, .47), (.4, 0, .92), (.92, 0, -.4), 60, part=('chest', 'neck1', 'scapL', 'scapR', 'loin'))
     ribbon(skin, np.concatenate([chest[-15:], chest[:16]]), strap, .014, closed=False)        # pettorale: dalla sella al petto
     def saddle(x0, x1, w, drop, lift, m, thick=.008, curve=0.0):
-        k, n = 24, 11; co, f = [], []; X = [t[0] for t in TRUNK]; at = lambda x, i: np.interp(x, X, [t[i] for t in TRUNK])
+        k, n = 30, 11; co, f = [], []
         for i in range(n):
-            g = i / (n - 1); x = x0 + (x1 - x0) * g; mid, half, rise = at(x, 1), at(x, 2), at(x, 3)
+            g = i / (n - 1); x = x0 + (x1 - x0) * g; q = ring((x, 0, .44), (1, 0, 0), (0, 0, 1), 60, ('pelvis', 'loin', 'chest', 'scapL', 'scapR', 'thighL', 'thighR')) - [0, 0, .44]
             for j in range(k):
-                a = (j / (k - 1) * 2 - 1) * w
-                y = math.sin(max(-math.pi / 2, min(math.pi / 2, a))) * (half + lift); z = mid + rise * max(0, math.cos(a)) + lift + curve * (2 * g - 1) ** 2 * max(0, math.cos(a)) ** 4 - max(0, abs(a) - math.pi / 2) * drop
-                co.append((x, y, z))
+                a = (j / (k - 1) * 2 - 1) * w; u = (a / math.tau * 60) % 60; u0 = int(u); p = q[u0] * (1 - u + u0) + q[(u0 + 1) % 60] * (u - u0); L = np.linalg.norm(p)
+                co.append(p * (1 + lift / L) + [0, 0, .44 + curve * (2 * g - 1) ** 2 * max(0, math.cos(a)) ** 4])
         for i in range(n - 1):
             for j in range(k - 1): f.append((i * k + j, i * k + j + 1, (i + 1) * k + j + 1, (i + 1) * k + j))
         o, _ = smooth_mesh('sella', skin(co, 'loin'), f, m); s = o.modifiers.new('t', 'SOLIDIFY'); s.thickness, s.offset = thick, 1
         z = o.modifiers.new('s', 'SUBSURF'); z.levels = z.render_levels = 1
-    if cloth: saddle(-.135, .1, 1.95, .1, .011, cloth, .007)
-    saddle(-.085, .07, 1.25, .0, .015, strap, .014, .04)
+    if cloth: saddle(-.135, .1, 1.75, 0, .007, cloth, .006)
+    saddle(-.085, .07, 1.12, .0, .016, strap, .014, .04)
 
 def cover(skin, pick, out, m):
     """Un pezzo della pelle scostato di poco: collo coperto, testiera."""
@@ -260,7 +283,7 @@ def lock(P, path, wide, thick, m, turn):
     path = A(path, float); n = len(path); t = np.linspace(0, 1, n); T = np.gradient(path, axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True); co, f = [], []; k = 6
     out = A(turn, float)
     for i in range(n):
-        o = out - T[i] * (out @ T[i]); o /= np.linalg.norm(o); b = np.cross(T[i], o); w = max(.06, (min(1, t[i] * 5 + .55) * (1 - t[i] ** 3)))
+        o = out - T[i] * (out @ T[i]); o /= np.linalg.norm(o); b = np.cross(T[i], o); w = max(.08, min(1, t[i] * 5 + .55) * (1 - t[i] ** 4))
         for j in range(k): a = j / k * math.tau; co.append(path[i] + b * math.cos(a) * wide * w + o * math.sin(a) * thick * w)
     for i in range(n - 1):
         for j in range(k): q = (j + 1) % k; f.append((i * k + j, i * k + q, (i + 1) * k + q, (i + 1) * k + j))
@@ -278,36 +301,38 @@ def hair(skin, covered, phase, walk, m):
         co = A(co); smooth_mesh('crine', skin(co, bone) if bone != 'tail' else co, f, m)
     sway = math.sin(phase * math.tau) if walk else .15; locks = []
     if not covered:
-        for i, x in enumerate(np.linspace(.125, .405, 26)):                       # cade tutta sul lato sinistro
-            z, s = top(x), 1; long = rnd.uniform(.085, .125); back = A([-.55, 0, -.83]) if x < .36 else A([-.35, 0, -.93]); half = lambda q: float(P[(np.linalg.norm(P[:, [0, 2]] - q, axis=1) < .012)][:, 1].max(initial=.02))
+        half = lambda q: float(P[(np.linalg.norm(P[:, [0, 2]] - q, axis=1) < .012)][:, 1].max(initial=.02))
+        for i, x in enumerate(np.concatenate([np.linspace(.115, .41, 25), np.linspace(.12, .4, 21)])):       # più folta a sinistra, ma cade da tutti e due i lati
+            s = 1 if i < 25 else -1; x += rnd.normal(0, .003); z = top(min(x, .42)); long = rnd.uniform(.1, .155) if s > 0 else rnd.uniform(.075, .125); back = A([-.5 + rnd.normal(0, .09), 0, -.85]) if x < .36 else A([-.3, 0, -.95])
             pts = []
-            for t in np.linspace(0, 1, 7):
+            for t in np.linspace(0, 1, 6):
                 c = A([x, 0, z - .004]) + back * long * t + A([rnd.normal(0, .0025), 0, rnd.normal(0, .002)]); y = half(c[[0, 2]]) if t > .12 else .004
                 pts.append([c[0], s * (y + .005 + .004 * rnd.uniform()), c[2] + (.012 if t < .1 else .004 * (1 - t))])
-            locks.append((pts, .0125, .0045, (0, s, .35)))
+            locks.append((pts, .0155, .005, (0, s, .35)))
         lay(locks)
     front = []
     for i in range(5):                                                            # ciuffo sulla fronte
         y = (i - 2) * .007; front.append(([(.418, y * .5, .748), (.44, y, .752), (.462, y * 1.2, .738), (.478, y * 1.3, .712), (.487, y * 1.2, .685 + .008 * (i % 2))], .0075, .0035, (.8, 0, .6)))
     if not covered: lay(front, 'head')
     dock = skin([[-.338, 0, .487]], 'pelvis')[0]; tail = []
-    for i in range(15):                                                           # coda: attaccata alta, si apre e si stringe in punta
-        a = i * 2.4; r = .021 * math.sqrt((i + .5) / 15); long = rnd.uniform(.85, 1.05); pts = []
+    for i in range(20):                                                           # coda: portata dal dorso, piena a metà, sfrangiata in fondo
+        a = i * 2.4; r = .03 * math.sqrt((i + .5) / 20); long = rnd.uniform(.72, 1.08); wave = rnd.uniform(0, 6); pts = []
         for t in np.linspace(0, 1, 9):
-            g = t * long; wide = r * (.35 + 1.6 * math.sin(min(1, g * 1.05) * math.pi) ** .8) * (1 if g < .6 else 1.1 - .2 * g); trail = (.07 if walk else 0)
-            x = -.052 * math.sin(min(1, g * 2.2) * math.pi / 2) - trail * g + .012 * g * g; z = .012 * math.sin(min(1, g * 4) * math.pi) - .345 * max(0, g - .04) ** 1.12
-            pts.append(dock + [x + math.cos(a) * wide + rnd.normal(0, .0015), math.sin(a) * wide * .85 + sway * .03 * g * g, z])
-        tail.append((pts, .0115, .0055, (math.cos(a) - .3, math.sin(a), 0)))
+            g = t * long; wide = r * (.3 + 1.15 * min(1, g * 2.2) ** .8 - .25 * max(0, g - .6)); trail = .06 if walk else .008
+            x = -.05 * math.sin(min(1, g * 2.6) * math.pi / 2) - trail * g ** 1.3; z = .014 * math.sin(min(1, g * 5) * math.pi) - .37 * max(0, g - .04) ** 1.15
+            pts.append(dock + [x + math.cos(a) * wide * .8 + .004 * math.sin(wave + g * 7), math.sin(a) * wide * 1.1 + sway * .03 * g * g + .004 * math.cos(wave + g * 6), z])
+        tail.append((pts, .015, .006, (math.cos(a) - .3, math.sin(a), 0)))
     lay(tail, 'tail')
 
 def coat_hair(name): return {'grigio': (118, 112, 104), 'sauro': (92, 52, 28), 'baio': (24, 18, 14), 'tiro': (30, 24, 18)}[name]
 
-def lift(pose, phase): return .012 * (1 - math.cos(phase * 2 * math.tau)) if pose == 'walk' else 0
+def lift(pose, phase): return -.006 - .01 * math.cos(phase * 2 * math.tau) if pose == 'walk' else 0
 
 def horse(coat, barding, pose, phase):
     name, colour, legsc = coat; r = rest(); skin = Skin(pose, phase); bob = lift(pose, phase); walk = pose == 'walk'; P = rs.people()
     o, me = smooth_mesh('cavallo', skin.P, r['F'], hide(name, colour, legsc))
     me.attributes.new('zone', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', zones(r['P']).astype('f').ravel())
+    me.attributes.new('tono', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', tones(r['P']).astype('f').ravel())
     strap = P.leather('finimenti', (58, 34, 20), .42)
     tack(skin, strap, P.brass(), None if barding else P.cloth('sottosella' + name, (112, 40, 34)), bob, P)
     if barding:

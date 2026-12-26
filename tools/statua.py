@@ -9,7 +9,7 @@ A = np.array
 # osso: a, b, raggio, rotazione nel piano (gradi), padre, rollio
 B={'pelvis':((-4.6,.2,9.4),(-2.6,.15,9.9),2.0,-31,None),'loin':((-2.6,.15,9.9),(-.4,0,11.2),2.1,-33,'pelvis'),'chest':((-.4,0,11.2),(1.9,-.15,13.0),2.1,-34,'loin'),
 'neck1':((1.9,-.15,13),(1.4,-.2,16),1.7,-44,'chest'),'neck2':((1.4,-.2,16),(1.6,.3,18),1.3,-32,'neck1'),'neck3':((1.6,.3,18),(3,1.14,19.2),1.15,-16,'neck2'),'head':((3,1.14,19.2),(5.6,1.1,17.3),.9,-16,'neck3'),
-'thigh':((-3.9,-1.1,8.8),(-1.8,-1.5,7.6),1.3,-22,'pelvis'),'gaskin':((-1.8,-1.5,7.6),(-2.5,-.8,4.8),.6,-31,'thigh'),'hcan':((-2.5,-.8,4.8),(.1,-1.3,3.5),.42,-65,'gaskin'),'hhoof':((.1,-1.3,3.5),(.9,-1.4,2.4),.5,17,'hcan'),
+'thigh':((-3.9,-1.1,8.8),(-1.8,-1.5,7.6),1.3,-26,'pelvis'),'gaskin':((-1.8,-1.5,7.6),(-2.5,-.8,4.8),.6,-25,'thigh'),'hcan':((-2.5,-.8,4.8),(.1,-1.3,3.5),.42,-65,'gaskin'),'hhoof':((.1,-1.3,3.5),(.9,-1.4,2.4),.5,17,'hcan'),
 'scap':((.6,-1.1,14.2),(3.0,-1.4,13.4),.9,-38,'chest'),'hum':((3.0,-1.4,13.4),(3.1,-1.5,12.7),.8,-75,'scap'),'fore':((3.1,-1.5,12.7),(5.6,-1.2,14.7),.5,-117,'hum'),'fcan':((5.6,-1.2,14.7),(7.7,-1,13.7),.35,-68,'fore'),'fhoof':((7.7,-1,13.7),(8.0,-.9,12.6),.45,17,'fcan')}
 SIDE={'head':(-.387,.743,-.546),'neck3':(-.22,.92,-.32),'neck2':(-.06,.99,-.08)}
 STRETCH=1.14
@@ -63,6 +63,16 @@ def stand(P, T):
 SCALE, HOLD, FLOOR = .052, 6.5, -8.9            # misure del gioco: garrese a .58, x del garrese a .1
 def game(p): return (np.asarray(p, float) - [HOLD, 0, FLOOR]) * SCALE + [.1, 0, 0]
 
+Y_FORE = -.95
+FOOT = ((0, 1.62, .33, .28), (0, 1.45, .4, .34), (.1, 1.2, .36, .31), (.27, .92, .29, .27), (.4, .7, .36, .35), (.47, .6, .43, .41), (.5, .5, .46, .43), (.62, .02, .61, .5), (.62, 0, .58, .47))   # nodello, pastorale, zoccolo
+FORE = ((7.95, -1.1, .9, .5), (8.05, -1.9, .84, .54), (8.2, -2.6, .7, .5), (8.31, -3.3, .54, .42), (8.4, -4.0, .42, .35), (8.45, -4.5, .42, .37), (8.49, -4.9, .47, .41), (8.44, -5.25, .42, .36), (8.41, -5.7, .33, .27), (8.39, -6.4, .3, .24), (8.38, -7.0, .31, .25))
+def limb(bm, y, rings, n=28):
+    """Zampa come pila di sezioni orizzontali (x, z, mezza lunghezza, mezza larghezza)."""
+    rows = [[bm.verts.new((x + math.cos(i / n * math.tau) * a, y + math.sin(i / n * math.tau) * b, z)) for i in range(n)] for x, z, a, b in rings]
+    for p, q in zip(rows, rows[1:]):
+        for i in range(n): bm.faces.new((p[i], q[i], q[(i + 1) % n], p[(i + 1) % n]))
+    bm.faces.new(rows[0]); bm.faces.new(rows[-1][::-1])
+
 def half():
     """Il lato destro della statua, in piedi: punti, triangoli e articolazioni."""
     before = set(bpy.data.objects)
@@ -76,14 +86,23 @@ def half():
     P = P * 100; P[:, :2] *= -1                    # centimetri, muso verso +x
     Q, T, J, W = stand(P, T)
     n = list(B); w = lambda *k: W[:, [n.index(x) for x in k]].sum(1)
-    Q[:, 0] += .4 * w('fcan', 'fhoof')             # ginocchio in asse
-    for k in ('fcan', 'fhoof'): J[k] = tuple(p + [.4, 0, 0] for p in J[k])
-    J['fore'] = (J['fore'][0], J['fcan'][0])
-    a, b = J['fcan']; f = np.clip((Q[:, 2] - a[2]) / (b[2] - a[2]), 0, 1); mid = a[0] + (b[0] - a[0]) * f - .12
-    Q[:, 0] = mid + (Q[:, 0] - mid) * (1 + .4 * w('fcan'))      # stinco e tendini, scavati nella porcellana
     trunk = w('pelvis', 'loin', 'chest')
     Q[:, 2] += .4 * np.exp(-((Q[:, 0] - 4.4) / 1.5) ** 2) * np.clip(Q[:, 2], 0, 1) * trunk     # schiena meno insellata
-    feet = (w('hhoof', 'fhoof') > .5) & (Q[:, 2] < FLOOR + .25); Q[feet, 2] = FLOOR
+    # collo più asciutto, testa più grande che nella porcellana
+    for k, f in (('neck1', .95), ('neck2', .88), ('neck3', .84)):
+        a, b = J[k]; u = (b - a) / np.linalg.norm(b - a); r = Q - a; r -= (r @ u)[:, None] * u; Q -= r * ((1 - f) * w(k))[:, None]
+    Q += (Q - J['head'][0]) * .15 * w('head')[:, None]; J['head'] = (J['head'][0], J['head'][0] + (J['head'][1] - J['head'][0]) * 1.15)
+    # groppa: meno tonda, la natica scende in diagonale verso la gamba
+    back = np.clip((.6 - Q[:, 0]) / 2.4, 0, 1) * (w('pelvis', 'thigh', 'loin')); low = np.clip(-Q[:, 2] / 2.4, 0, 1.2)
+    Q[:, 0] += back * low * .85; Q[:, 1] *= 1 - .07 * back
+    # articolazioni delle zampe rifatte
+    J['fore'] = (A([7.95, Y_FORE, -1.4]), A([8.46, Y_FORE, -4.95])); J['fcan'] = (J['fore'][1], A([8.38, Y_FORE, -7.45])); J['fhoof'] = (J['fcan'][1], A([8.85, Y_FORE, -8.35]))
+    x, z = J['hcan'][1][[0, 2]]; J['hcan'] = (J['hcan'][0], A([x, J['hcan'][0][1], -7.45])); J['hhoof'] = (J['hcan'][1], A([x + .47, J['hcan'][0][1], -8.35]))
+    Q[:, 0] -= .45 * w('fore') * np.clip(-Q[:, 2] - .6, 0, 1)
+    (hx, hy, hz), (fx, _, fz) = J['hcan']; f = np.clip((hz + .1 - Q[:, 2]) / 1.5, 0, 1) * w('hcan', 'hhoof'); mid = hx + (fx - hx) * (Q[:, 2] - hz) / (fz - hz)
+    Q[:, 0] -= (Q[:, 0] - mid) * .4 * f; Q[:, 1] -= (Q[:, 1] - hy) * .25 * f       # il garretto si assottiglia nello stinco
+    gone = (w('fore', 'fcan', 'fhoof') > .5) & (Q[:, 2] < -1.9) | (w('hcan', 'hhoof') > .5) & (Q[:, 2] < -6.6)
+    T = T[~gone[T].any(1)]
     return Q, T, J
 
 def whole():
@@ -117,13 +136,21 @@ def whole():
         for c, r in (((.2, 0, -.6), (2, 1.6, 1.7)), ((4.5, 0, -.7), (4, 1.7, 1.7)), ((7.6, 0, .4), (1.6, 1.3, 1.9)), ((8.4, 0, 1.7), (1.4, .75, 1.6)), ((9.6, 0, 2.9), (1.4, .6, 1.4)), ((10.7, 0, 3.9), (1.3, .55, 1.05)), ((12.1, 0, 4.3), (1.2, .55, .85))):
             s = bmesh.ops.create_icosphere(bm, subdivisions=4, radius=1)['verts']
             for v in s: v.co = [c[k] + v.co[k] * r[k] for k in range(3)]
+        for s in (-1, 1):
+            foot = lambda x: [(x + a, FLOOR + b, c, d) for a, b, c, d in FOOT]
+            limb(bm, s * Y_FORE, list(FORE) + foot(J['fcan'][1][0]))
+            (hx, y, hz), (fx, _, fz) = J['hcan']; at = lambda z: fx + (hx + .02 - fx) * (z - fz) / (hz - fz)
+            limb(bm, s * y, [(at(z), z, a, b) for z, a, b in ((hz - .3, .4, .36), (-5.8, .41, .32), (-6.4, .35, .27), (-7.0, .34, .27))] + foot(fx))
+            kx, ky, kz = J['gaskin'][0]
+            for c, r in (((kx - 1.3, s * ky, kz + .35), (.8, .5, 1.0)), ((kx - 1.45, s * ky, kz - .75), (.55, .4, 1.1)), ((7.9, s * .98, -1.5), (.95, .5, 1.1))):       # dietro la coscia, avambraccio
+                for v in bmesh.ops.create_icosphere(bm, subdivisions=4, radius=1)['verts']: v.co = [c[k] + v.co[k] * r[k] for k in range(3)]
         for s in (-1, 1):                          # orecchie
-            for k, (x, y, z, r) in enumerate(((12.85, .42, 5.0, .3), (12.9, .47, 5.25, .29), (12.95, .53, 5.5, .27), (13.0, .58, 5.75, .22), (13.05, .6, 6.0, .16), (13.1, .6, 6.22, .1), (13.13, .59, 6.38, .06))):
-                for v in bmesh.ops.create_icosphere(bm, subdivisions=3, radius=r * 1.2)['verts']: v.co = [x + v.co.x * .6, s * (y + v.co.y * .8), z + v.co.z]
+            for x, y, z, a, b in ((12.95, .5, 4.95, .2, .26), (12.97, .55, 5.2, .22, .32), (13.0, .6, 5.45, .2, .33), (13.05, .63, 5.7, .17, .29), (13.1, .65, 5.92, .14, .21), (13.15, .65, 6.1, .11, .13)):
+                for v in bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1)['verts']: v.co = [x + v.co.x * a, s * (y + v.co.y * b), z + v.co.z * .2]
         me = bpy.data.meshes.new('cavallo'); bm.to_mesh(me); bm.free()
         o = bpy.data.objects.new('cavallo', me); bpy.context.scene.collection.objects.link(o)
-        r = o.modifiers.new('r', 'REMESH'); r.mode, r.voxel_size = 'VOXEL', .11
-        k = o.modifiers.new('s', 'SMOOTH'); k.factor, k.iterations = .5, 4
+        r = o.modifiers.new('r', 'REMESH'); r.mode, r.voxel_size = 'VOXEL', .095
+        k = o.modifiers.new('s', 'SMOOTH'); k.factor, k.iterations = .5, 8
         bpy.context.view_layer.update(); e = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); m = e.to_mesh(); m.calc_loop_triangles()
         P = np.array([v.co for v in m.vertices]); F = np.array([t.vertices[:] for t in m.loop_triangles]); e.to_mesh_clear()
         bpy.data.objects.remove(o); bpy.data.meshes.remove(me)

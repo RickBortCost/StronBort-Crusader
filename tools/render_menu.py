@@ -533,6 +533,15 @@ def signori():
     who = os.environ['LORD']
     dye, body, tone, hair, beard, helm, mantle, pelt = LORDS[who]
     far = who in P.LIKE
+    P.FINE, whisk, mail = True, P.beard, P.mailed
+    P.beard = lambda w, p, c, n=.035, count=2600: whisk(w, p, c, n, 26000)
+    def mailed():                                 # anelli alla misura giusta per un ritratto
+        m = mail()
+        for n in m.node_tree.nodes:
+            if n.bl_idname == 'ShaderNodeTexVoronoi': n.inputs['Scale'].default_value = 150
+            if n.bl_idname == 'ShaderNodeBump': n.inputs['Distance'].default_value = .0022 * P.UNIT
+        return m
+    P.mailed = mailed
     if not far:
         P.OUTFIT['signore'] = (dye, body, tone, hair, beard)
         cloth, helmet, collar = P.cloth, P.helmet, P.fur_collar
@@ -568,7 +577,8 @@ def signori():
     look = Vector((1, -.42, .1)).normalized()
     cam = sc.camera
     cam.data.type, cam.data.lens = 'PERSP', 85
-    cam.location = Vector((0, -.01, top - side * .5)) + look * 1.75 * P.UNIT
+    tall = who in ('pascia', 'visir', 'khan')                                  # il turbante chiede spazio in alto
+    cam.location = Vector((0, -.01, top - side * (.4 if tall else .5))) + look * (2.0 if tall else 1.75) * P.UNIT
     cam.rotation_euler = look.to_track_quat('Z', 'Y').to_euler()
     cam.data.clip_start = .01
     # luce calda di lato, come da un focolare, e un controluce freddo

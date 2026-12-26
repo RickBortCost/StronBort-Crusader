@@ -412,6 +412,7 @@ HAIRS = {'br': (74, 48, 28), 'bk': (30, 24, 20), 'bl': (148, 108, 58), 'gr': (12
 def strands(c): return rs.mat('pelo' + c, HAIRS[c], rough=.45, noise=.5, scale=60, bump=.1)
 def fur(): return rs.mat('pelliccia', (92, 70, 48), rough=.8, noise=.6, scale=30, bump=.1)
 
+FINE = False
 def beard(who, pose, colour, length=.035, count=2600):
     b = body(who)
     v, h = b.v, b.head['jaw']
@@ -427,16 +428,20 @@ def beard(who, pose, colour, length=.035, count=2600):
     q = np.array([x if len(x) == 4 else [*x, x[-1]] for x in f])[rnd.integers(0, len(f), count)]
     w = rnd.dirichlet((1, 1, 1, 1), count)[..., None]
     pts, out = (co[q] * w).sum(1), (n[q] * w).sum(1)
+    if FINE:                                      # da vicino: peli sottili, pettinati in giù
+        out = out * .55 - [0, 0, .8]
+        return tufts(pts, out, length, strands(colour), .00038, .35, .13)
     out[:, 2] -= .5
     tufts(pts, out, length, strands(colour), .0011, .6, .22)
 
 def fur_collar(pose, r=(.13, .2), z=.0, count=2600, length=.06, at=None):
+    if FINE: count *= 7
     c = pose.at('spine01', 'tail') + np.array([-.02, 0, -.045 + z]) if at is None else np.asarray(at)
     rnd = np.random.default_rng(3)
     a, t = rnd.uniform(0, math.tau, count), rnd.uniform(0, math.tau, count)
     ring = np.stack([np.cos(a) * r[0], np.sin(a) * r[1], -.05 * np.abs(np.sin(a)) ** 1.5], 1)
     out = np.stack([np.cos(a) * np.cos(t), np.sin(a) * np.cos(t), np.sin(t)], 1)
-    tufts(c + ring + out * .022, out + [0, 0, -.2], length, fur(), .0028, .5, .4)
+    tufts(c + ring + out * .022, out + [0, 0, -.2], length, fur(), .0008 if FINE else .0028, .5, .3 if FINE else .4)
 
 def cape(who, pose, m, length=.95, width=.46, sway=.0, collider=None):
     """Mantello simulato, appeso alle spalle."""
@@ -1261,24 +1266,24 @@ def exotic(who, p, own):
             lathe([(.001, .13), (R * .55, .125), (R * .85, .09), (R * 1.03, .01)], cloth('berretto rosso', (140, 34, 30)), at, sq, thick=.006, bumps=lambda a, z: .02 * math.sin(a * 5))
             for j in range(2): tube([(x + math.cos(a) * (R + .014) * sq[0], math.sin(a) * (R + .014), top - .092 + j * .026 + .008 * math.sin(a * 2 + j)) for a in np.linspace(0, math.tau, 33)], .018, cloth('fascia', (184, 172, 146)), 8)
         elif own == 'deli':                               # colbacco di pelo e un ciuffo di penne
-            m = fur()
+            m = stuff('pelo bruno', (58, 42, 30), 'rough_linen', 1.4, .95, .004, .9)
             lathe([(.001, .15), (R * .7, .145), (R * 1.05, .1), (R * 1.12, .02), (R * 1.06, -.02)], m, at, sq, thick=.01, bumps=lambda a, z: .035 * math.sin(a * 11 + z * 60))
             feather = cloth('penna', (150, 140, 120))
-            for k in range(3): tube([(x - .02, .09 + k * .012, top), (x - .05 - k * .03, .13 + k * .02, top + .16), (x - .12 - k * .05, .15 + k * .02, top + .3 - k * .03)], [.007, .022, .002], feather, 6, .3)
+            for k in range(3): tube([(x + .01, R * .95 + k * .006, top - .1), (x - .01 - k * .015, R * .98 + k * .012, top + .02), (x - .04 - k * .03, R + .02 + k * .016, top + .15), (x - .11 - k * .05, R + .035 + k * .018, top + .26 - k * .03)], [.014, .02, .026, .004], feather, 6, .4)
         elif own in ('sipahi', 'keshik', 'khan'):         # elmo a punta, nasale, guance e frangia di maglia
             m = polished() if own != 'khan' else brass()
             lathe([(.002, .3), (.006, .22), (R * .3, .165), (R * .68, .12), (R * .96, .05), (R * 1.03, -.01), (R * 1.03, -.03)], m, at, sq, n=32, thick=.004, bumps=lambda a, z: .012 * math.sin(a * 12) * (z < .13))
             tube([(x + math.cos(a) * R * 1.05 * sq[0], math.sin(a) * R * 1.05, top - .108) for a in np.linspace(0, math.tau, 33)], .011, brass(), 8)
-            tube([(x + R * sq[0] + .01, 0, top - .05), (x + R * sq[0] + .022, 0, top - .17)], [.007, .012], brass(), 6, .5)
+            tube([(x + R * sq[0] + .002, 0, top - .098), (x + R * sq[0] + .014, 0, top - .165)], [.007, .011], brass(), 6, .5)
             for k in (-1, 1): plateau([(x + .055, k * (R + .004), top - .11), (x + .05, k * (R + .002), top - .2), (x + .02, k * (R - .012), top - .25), (x - .02, k * (R + .002), top - .2), (x - .03, k * (R + .006), top - .11)], m)
             if own == 'sipahi': tube([(x, 0, top + .2), (x - .02, 0, top + .3), (x - .09, 0, top + .34), (x - .15, 0, top + .24)], [.006, .02, .026, .004], cloth('pennacchio', (150, 34, 32)), 8, .5)
             else: tufts([np.array([x - .004, 0, top + .2 - i % 5 * .004]) for i in range(260)], [np.array([-.5 + .4 * math.cos(i * 2.4), .5 * math.sin(i * 2.4), .5]) for i in range(260)], .2, strands('bk' if own == 'keshik' else 'rd'), .002, .9)
-        elif own in ('huscarlo', 'jarl'):                 # elmo a calotta con costole, occhiali di ferro e paraguance
+        elif own in ('huscarlo', 'jarl'):                 # elmo a calotta con costole, sopracciglia di ottone e paraguance
             m = iron() if own == 'huscarlo' else polished()
             lathe([(.002, .13), (R * .45, .118), (R * .8, .075), (R * 1.01, .0), (R * 1.02, -.025)], m, at, sq, n=32, thick=.005)
             for t in (0, math.pi / 2): tube([(x + math.cos(t) * math.cos(a) * R * 1.02 * sq[0], math.sin(t) * math.cos(a) * R * 1.02, top - .1 + math.sin(a) * .148) for a in np.linspace(0, math.pi, 17)], .01, brass(), 6, .6)
             tube([(x + math.cos(a) * R * 1.05 * sq[0], math.sin(a) * R * 1.05, top - .105) for a in np.linspace(0, math.tau, 33)], .012, brass(), 8)
-            for k in (-1, 1): tube([(x + R * sq[0] + .006 - .03 * (1 - math.cos(a)) * .5, k * (.034 + .03 * math.cos(a)), top - .135 + .026 * math.sin(a)) for a in np.linspace(0, math.tau, 17)], .006, m, 6)
+            for k in (-1, 1): tube([(x + R * sq[0] + .004 - .5 * t * t * .03, k * .068 * t, top - .118 - .014 * (2 * t - 1) ** 2) for t in np.linspace(0, 1, 9)], .008, brass(), 6, .7)      # sopracciglia di ottone
             tube([(x + R * sq[0] + .012, 0, top - .1), (x + R * sq[0] + .03, 0, top - .185)], [.008, .011], brass(), 6, .6)
             for k in (-1, 1): plateau([(x + .06, k * (R + .004), top - .11), (x + .055, k * (R + .002), top - .19), (x + .03, k * (R - .014), top - .24), (x - .01, k * (R + .002), top - .19), (x - .02, k * (R + .006), top - .11)], m)
         elif own == 'berserker':                          # la testa dell'orso sopra la sua
@@ -1374,18 +1379,22 @@ def quiver(p, C):
             arrow((q[0] * 1.3, q[1] * 1.3, .42 + .02 * (i % 3)), q)
 
 def turban(who, p, big=1.0, colour=None):
+    """Una lunga fascia avvolta: i giri salgono verso la fronte e lì s'incrociano; in cima spunta il berretto."""
     (x, _, top), rx, ry = skull(who)
     m = cloth('turbante' + ('' if colour is None else ' chiaro'), colour or (150, 136, 112))
     with On(p, 'head'):
         R = ry + .012
-        lathe([(.001, .115), (R * .6, .1), (R, .03)], m, (x, 0, top - .09), ((rx + .012) / R, 1))
-        for j in range(5):
-            pts = []
-            for i in range(33):
-                a = i / 32 * math.tau
-                r = R + .022 - .006 * abs(j - 2)
-                pts.append((x + math.cos(a) * r * 1.04, math.sin(a) * r, top - .1 + .021 * j + .02 * math.sin(a + j * 1.3)))
-            tube(pts, .02, m, 8)
+        sq = ((rx + .012) / R, 1)
+        def rolls(a, z):
+            a = (a + math.pi) % math.tau - math.pi                   # 0 davanti
+            t = (z - .016 * abs(a)) / .021 + (.5 if a > 0 else 0)
+            return .085 * abs(math.sin(math.pi * t)) ** .55 + .012 * math.sin(a * 13 + z * 90)
+        rows = [i / 44 for i in range(45)]
+        h, fat = .125 + .02 * big, .2 + .1 * big
+        lathe([(R * (1.0 + fat * math.sin(math.pi * min(1, t * .8 + .1)) ** .8 - .62 * max(0, t - .62) ** 1.2 / .32), h * t) for t in rows], m, (x - .004, 0, top - .088), sq, n=120, thick=.006, bumps=rolls)
+        # l'orlo gira sotto, così non si vede il vuoto
+        tube([(x - .004 + math.cos(a) * R * 1.04 * sq[0], math.sin(a) * R * 1.04, top - .086) for a in np.linspace(0, math.tau, 49)], .013, m, 8)
+        lathe([(.001, .05), (R * .4, .046), (R * .7, .03), (R * .86, .0)], cloth('berretto del turbante', (112, 28, 30)), (x - .004, 0, top - .088 + h * .9), sq)
         tube([(x - ry, .03, top - .08), (x - ry - .05, .04, top - .2), (x - ry - .04, .05, top - .34)], [.02, .024, .012], m, 8, .5)
 
 def apron(top, cut, m):

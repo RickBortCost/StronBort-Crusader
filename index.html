@@ -72,6 +72,7 @@
   #next[hidden], #review[hidden], #undo[hidden] { display: none; }
   #endstats { font-size: 14px; padding: 0 12px; text-align: center; }
   #lessons { width: min(560px, calc(100% - 28px)); margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 14px; line-height: 1.4; }
+  #truth { width: min(560px, calc(100% - 28px)); margin: 0; font-size: 14px; line-height: 1.45; } #truth b { color: #f0cd7a; }
   #lessons:empty { display: none; } #lessons li { padding: 8px 12px; background: #2a1e12d0; border-left: 3px solid #ff9a3c; border-radius: 0 6px 6px 0; }
   #realm { padding: 6px 10px; flex: none; display: grid; grid-template-columns: auto auto; gap: 2px 10px; }
   #realm b { text-align: right; }
@@ -113,7 +114,7 @@
   #again[hidden] { display: none; }
   #end[hidden], #overlay[hidden] { display: none; }
   body.large :is(#card, #popup, #tutorial, #council, #placing, #realm) > * { zoom: 1.16; }
-  body.large :is(#lord, #toast, #stats, #tale p, #endstats, #lessons) { font-size: 118%; } body.large #lord { font-size: 19px; }
+  body.large :is(#lord, #toast, #stats, #tale p, #endstats, #lessons, #truth) { font-size: 118%; } body.large #lord { font-size: 19px; }
   #photo { display: none; position: fixed; left: 50%; bottom: calc(16px + var(--sb)); transform: translateX(-50%); gap: 8px; z-index: 20; }
   #photo button { min-height: 50px; padding: 0 18px; } #photoshoot { border-color: #ffb65c; background: linear-gradient(#8a4a18, #6a3010); }
   body.photo #photo { display: flex; }
@@ -218,8 +219,8 @@
   #card .shot { width: 100%; border-radius: 6px; border: 1px solid #8b7243; }
   /* campagna sulla pergamena */
   .journey { display: grid; grid-template-columns: 1fr 230px; gap: 12px; flex: none; }
-  .journey .scroll { position: relative; height: min(62vh, 620px); overflow-y: auto; border-radius: 6px; box-shadow: inset 0 0 20px #000; }
-  .journey .sheet { position: relative; width: 100%; aspect-ratio: 2 / 3; background-size: 100% 100%; }
+  .journey .scroll { position: relative; max-height: min(62vh, 620px); overflow: auto; border-radius: 6px; box-shadow: inset 0 0 20px #000; }
+  .journey .sheet { position: relative; width: 100%; min-width: 680px; aspect-ratio: 9 / 8; background-size: 100% 100%; }
   #card .journey [data-stop] { position: absolute; width: 44px; height: 44px; min-width: 0; min-height: 0; margin: -22px 0 0 -22px; padding: 0; background: none; border: 0; box-shadow: none; }
   .journey [data-stop] b { position: absolute; inset: 5px; display: grid; place-items: center; font: bold 15px Georgia, serif; color: #fff3d6; border-radius: 47% 53% 50% 50% / 52% 48% 53% 47%; background: radial-gradient(circle at 35% 30%, #c8402c, #7c1a12 70%); box-shadow: 0 2px 4px #2a1206c0, inset 0 0 0 2px #5a100a80, inset 0 1px 3px #ffb09a80; text-shadow: 0 1px 2px #000a; }
   .journey .oro b { background: radial-gradient(circle at 35% 30%, #ffe08a, #b07a1c 70%); color: #3a2208; text-shadow: none; }
@@ -231,6 +232,7 @@
   .journey [data-stop] i { position: absolute; right: 0; top: -3px; font-style: normal; font-size: 15px; color: #7c1a12; text-shadow: 0 0 2px #fff3d6, 0 0 2px #fff3d6; }
   @keyframes ember { to { box-shadow: 0 0 0 5px #ff7a1e70, 0 0 16px #ff7a1e; } }
   .journey .stop { display: flex; flex-direction: column; gap: 8px; }
+  .journey .when { margin: 0; color: #d8b56a; font-variant: small-caps; letter-spacing: .04em; } .journey .truth { font-size: 14px; line-height: 1.45; border-left: 2px solid #b8863a; padding-left: 10px; }
   #card .journey h2 { font-size: 19px; color: #f0cd7a; margin: 0; }
   .go { background: linear-gradient(#8a4a18b0, #c4561480), url(/src/menu/corteccia.webp) 0 0 / 120px; font-size: 16px; }
   /* avversari a carte */
@@ -353,7 +355,7 @@
     #alarm { left: auto; top: calc(var(--stats, 64px) + var(--say, 0px) + var(--guide, 0px) + 6px); right: calc(6px + var(--sr)); transform: none; flex-direction: column; align-items: flex-end; }
     body.home #overlay { align-items: center; justify-content: flex-end; padding: 12px 14px calc(14px + var(--sb)); background: linear-gradient(#0000 15%, #0b070480 60%, #0b0704c0); }
     body.home #card[data-screen=titolo] { max-height: 74%; }
-    .journey { grid-template-columns: 1fr; } .journey .scroll { height: 44vh; }
+    .journey { grid-template-columns: 1fr; } .journey .scroll { max-height: 44vh; }
     .rivals { grid-template-columns: 1fr; } #card.two > .half .label { font-size: 13px; }
     .codex section { grid-template-columns: 1fr; } .plate { height: 210px; } .plate img { max-height: 190px; }
     .shelf { max-height: none; }
@@ -407,7 +409,7 @@
   <div id="realm" class="panel"><span data-ico="animo">Animo</span><b id="morale"></b><span data-ico="abitanti">Abitanti</span><b id="pop"></b><span data-ico="oro">Oro</span><b id="gold"></b></div>
 </div>
 <div id="fan" hidden></div>
-<div id="end" hidden><p id="endtext"></p><p id="endstats"></p><ul id="lessons" aria-label="Che cosa insegna questa partita"></ul><button id="review" hidden>Rivedi la partita</button><button id="next" hidden>Prossima missione</button><button id="again">Gioca ancora</button></div>
+<div id="end" hidden><p id="endtext"></p><p id="endstats"></p><p id="truth" hidden></p><ul id="lessons" aria-label="Che cosa insegna questa partita"></ul><button id="review" hidden>Rivedi la partita</button><button id="next" hidden>Prossima missione</button><button id="again">Gioca ancora</button></div>
 <div id="photo"><button id="photopaper">Carta: naturale</button><button id="photoshoot">Scatta</button><button id="photoend">Chiudi</button></div>
 <div id="tale" role="dialog" aria-label="Racconto" hidden><div class="panel"><img alt=""><div><b></b><p aria-live="polite"></p><nav><button id="onward">Avanti</button><button id="hasten">Salta</button></nav></div></div></div>
 <div id="overlay" hidden><div id="card" class="panel"></div></div>

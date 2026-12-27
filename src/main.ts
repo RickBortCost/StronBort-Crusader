@@ -19,6 +19,7 @@ import { drawMinimap, minimapToWorld } from './minimap'
 import { icon, price, Icon } from './icons'
 import { Host, TAXES, updatePopup } from './popup'
 import { attacked, paintAlerts, recent, watch } from './alarm'
+import { HISTORY } from './history'
 import { bonusCount, clockText, keepBonus, keepRecord, records } from './records'
 import { PHASES, aimProgress, siegePhase, spyError } from './tactics'
 import { Call, crewOf, reply } from './banter'
@@ -2298,6 +2299,9 @@ function hud() {
   }
   $('next').hidden = !won || s.mission! + 1 >= MISSIONS.length
   if (s.over) $('endstats').textContent = summary()
+  const fact = s.over && s.mission !== undefined ? HISTORY[s.mission] : undefined
+  $('truth').hidden = !fact
+  if (fact) $('truth').innerHTML = `<b>${fact.place}, ${fact.year}.</b> ${fact.truth}`
   if (s.wave > waveSeen && waveSeen >= 0) play('horn')
   waveSeen = s.wave
   if (s.over && !ended) play(s.over === 'vittoria' && (s.winner === undefined || s.winner === game.team(me())) ? 'win' : 'lose')

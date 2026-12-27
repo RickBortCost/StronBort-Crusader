@@ -1,4 +1,4 @@
-import { THAW, WORKS, PRESSED, STONY, WEARY, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
+import { THAW, WORKS, PRESSED, STONY, WEARY, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
 import { DIRS, idx, inside } from './path'
 import { decode } from './maps'
 import { BOASTS, Mood } from './boasts'
@@ -74,7 +74,7 @@ export class Realm {
       v: 5, mode, players: keeps.map(player), humans, size: opts.size, keeps: usual && !opts.size ? undefined : keeps, training: opts.training,
       bots: lords.length ? lords.map((lord, i) => ({ p: humans + i, lord, think: 0,
         attack: opts.training ? 1e9 : LORDS[lord].firstAttack * (easy ? EASE.wait : 1) + i * 90 })) : undefined,
-      time: 0, lord: lords[0], desert: opts.desert, mission: opts.mission, map: opts.map, sky: opts.sky,
+      time: 0, lord: lords[0], desert: opts.desert, mission: opts.mission, tale: opts.mission === undefined ? undefined : TALE, map: opts.map, sky: opts.sky,
       stats: keeps.map(() => ({ recruited: 0, lost: 0, razed: 0 })),
       buildings: [], units: [], wave: 0, timer: d.firstWave, nextId: 1, over: null, difficulty,
       rules: opts.rules, aim: opts.aim, province: opts.province, waves: opts.waves, quick: opts.quick && structuredClone(opts.quick), week: opts.week, seed: opts.seed,
@@ -86,6 +86,8 @@ export class Realm {
       me.skills = [...opts.skills]
       if (me.skills.includes('capomastro')) { me.res.legno += SKILL.stock; me.res.pietra += SKILL.stock }
     }
+    // partite di una campagna precedente: continuano come partite libere, gli obiettivi non sono più quelli
+    if (this.s.mission !== undefined && this.s.tale !== TALE) this.s.mission = undefined
     const old = this.s.v as number
     if (old === 2) enlarge(this.s)
     // salvataggi senza le risorse nuove
@@ -717,7 +719,8 @@ export class Realm {
   }
   workers(p = 0) { return this.owned(p).reduce((n, b) => n + (b.active ? BUILDINGS[b.kind].workers ?? 0 : 0), 0) }
 
-  blockedTerrain(i: number) { return this.terrain[i] === 'acqua' || this.terrain[i] === 'roccia' || this.landmarks.has(i) }
+  /** `foot`: d'inverno perenne i laghi reggono chi cammina, ma non ci si costruisce. */
+  blockedTerrain(i: number, foot = false) { return (this.terrain[i] === 'acqua' && !(foot && this.s.sky === 'inverno')) || this.terrain[i] === 'roccia' || this.landmarks.has(i) }
   /** Granai che contano: al massimo due. */
   granaries(p: number) { return Math.min(2, this.owned(p).filter(b => b.kind === 'granaio').length) }
 

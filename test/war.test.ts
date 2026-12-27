@@ -97,7 +97,7 @@ describe('missioni delle nuove regole', () => {
   it('notte e gelo restano, le mura sono già in piedi e l’esercito arriva', () => {
     const make = (name: string) => { const i = MISSIONS.findIndex(m => m.name === name), m = MISSIONS[i]
       return new Game(undefined, 'normale', 'conquista', { lords: m.lords, mission: i, sky: m.sky, walled: m.walled, army: men(m.army!), rules: RULES }) }
-    const night = make('Notte senza luna'), ice = make('Il fossato di ghiaccio'), dig = make('Sotto le fondamenta')
+    const night = make('La torre delle Due Sorelle'), ice = make('Il lago ghiacciato'), dig = make('Il castello orgoglioso')
     for (const g of [night, ice, dig]) {
       run(g, 3)
       expect(g.s.buildings.filter(b => b.owner === 1 && b.kind === 'muro').length).toBeGreaterThan(30)

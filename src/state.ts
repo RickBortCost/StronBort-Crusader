@@ -145,6 +145,8 @@ export interface State {
   map?: string
   /** Indice della missione della campagna. */
   mission?: number
+  /** Edizione della campagna (TALE). */
+  tale?: number
   /** Cielo fisso, voluto dalla missione. */
   sky?: 'notte' | 'inverno'
   desert?: boolean

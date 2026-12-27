@@ -1,5 +1,5 @@
 import { tickFolk } from './folk'
-import { RIDERS, BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, JAIL, QUEUE, RUBBLE, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY } from './data'
+import { RIDERS, BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, MISSIONS, RAID, JAIL, QUEUE, RUBBLE, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY } from './data'
 import { distanceField, findPath, nextStep, walked, idx, inside, DIRS } from './path'
 import { think } from './bot'
 import { Realm, Options } from './realm'
@@ -271,14 +271,14 @@ export class Game extends Realm {
 
   /** Casella a terra libera per chiunque: niente edifici tranne porte e campo. */
   walkCost = (i: number) => {
-    if (this.blockedTerrain(i)) return Infinity
+    if (this.blockedTerrain(i, true)) return Infinity
     const b = this.occ.get(i)
     return !b || b.kind === 'porta' || this.open(b) ? 1 : Infinity
   }
 
   /** Costo per i razziatori: possono sfondare, a caro prezzo. */
   private raidCost = (i: number) => {
-    if (this.blockedTerrain(i)) return Infinity
+    if (this.blockedTerrain(i, true)) return Infinity
     const b = this.occ.get(i)
     return !b || b.ramp || this.open(b) || (b.ajar ?? 0) > this.s.time ? (this.debris.has(i) ? 1.6 : 1) : 4 + b.hp / 25
   }
@@ -321,7 +321,7 @@ export class Game extends Realm {
     // una scala si imbocca dai piedi o dalla cima, mai di lato
     const own = (i: number) => { const w = this.stairs.get(i); return w && !this.foes(u.owner, this.occ.get(i)!.owner) ? w : undefined }
     return (from: number, to: number) => {
-      if (this.blockedTerrain(to)) return Infinity
+      if (this.blockedTerrain(to, true)) return Infinity
       const leaving = own(from), taking = own(to)
       if (leaving && to !== leaving.foot && to !== leaving.head) return Infinity
       if (taking) return climb && (from === taking.foot || from === taking.head) ? 1.5 : Infinity
@@ -407,7 +407,7 @@ export class Game extends Realm {
     if (!inside(x, y)) return false
     const target = idx(x, y)
     const b = this.occ.get(target)
-    if (this.blockedTerrain(target)) return false
+    if (this.blockedTerrain(target, true)) return false
     const chosen = new Set(ids)
     const units = this.s.units.filter(u => u.owner === p && chosen.has(u.id))
     if (!units.length) return true
@@ -504,11 +504,12 @@ export class Game extends Realm {
     const side = n % 4
     const army = WAVE_PLAN.filter(([kind]) => d.foes.includes(kind)).flatMap(([kind, count]) =>
       Array<UKind>(Math.floor(count(kind === 'predone' ? n : n + d.early) * d.enemies * Math.min(1, .4 + n * .15))).fill(kind))
+    const from = this.s.mission === undefined ? undefined : MISSIONS[this.s.mission].raiders, raid = from && RAID[from]
     army.forEach((kind, i) => {
       const a = -13 + (i % 28), edge = 28 + ((i / 28) | 0)
       const [x, y] = [[a, -edge], [edge, a], [a, edge], [-edge, a]][side]
       const free = this.freeNear(kx + 1 + x, ky + 1 + y, new Set(this.s.units.map(u => u.tile)))
-      this.spawn(kind, free % MAP, (free / MAP) | 0)
+      this.spawn(raid?.[kind] ?? kind, free % MAP, (free / MAP) | 0)
     })
   }
 
@@ -614,7 +615,7 @@ export class Game extends Realm {
         if (u.cd === 0) { this.strike(u, foe); u.cd = d.cooldown }
         for (const turn of [0, .8, -.8, 1.5, -1.5]) {
           const a = Math.atan2(dy, dx) + turn, x = Math.round(u.x + Math.cos(a) * 4), y = Math.round(u.y + Math.sin(a) * 4)
-          if (inside(x, y) && !this.blockedTerrain(idx(x, y)) && !this.occ.has(idx(x, y))) return this.travel(u, idx(x, y), dt, true)
+          if (inside(x, y) && !this.blockedTerrain(idx(x, y), true) && !this.occ.has(idx(x, y))) return this.travel(u, idx(x, y), dt, true)
         }
       }
     }

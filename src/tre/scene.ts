@@ -17,7 +17,7 @@ import { torchOn } from '../weather'
 import { unknown, unseen, veilBits } from '../fog'
 import { ahead, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
 import { form, shape } from '../land'
-import { advance, buildingName, canal, Camera, colorOf, common, DUST, effects, FLUE, folkOf, frostOf, Ghost, HEIGHT, look, MAST, OWNER_COLOR, seedOf, stairName, stage, stainSize, variant } from '../render'
+import { advance, buildingName, canal, mounted, Camera, colorOf, common, DUST, effects, FLUE, folkOf, frostOf, Ghost, HEIGHT, look, MAST, OWNER_COLOR, seedOf, stairName, stage, stainSize, variant } from '../render'
 import { aim, at, axes, eye, LIFT, lookFrom, M4, multiply, project, vp } from './eye'
 import { catalogue, Figure, GL, instanced, loadFigure, loadModel, Model, picture, Program, programs } from './gl'
 import { createSqueezer } from './squeeze'
@@ -649,7 +649,21 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         case 'fossato': case 'ponte': {
           const ice = (b.thaw ?? 0) > g.s.time ? 0 : frost
           put(waters, b.x, b.y, y0(b.x, b.y) - .2, 1, ice, 0, 0, 0)
-          if (b.kind === 'ponte') { const m = canal(g, b); const deck = `ponte${m & 5 ? 5 : 10}`; if (gears.has(deck)) add(deck, b.x, b.y, { turn: working(b, !!b.raised, dt, true) }); else add(deck + (b.raised ? 'su' : ''), b.x, b.y) }
+          if (b.kind === 'ponte') {
+            const m = canal(g, b), way = mounted(g, b), deck = way >= 0 && gears.has('pontile' + way) ? 'pontile' + way : `ponte${m & 5 ? 5 : 10}`
+            if (!gears.has(deck)) { add(deck + (b.raised ? 'su' : ''), b.x, b.y); continue }
+            const turn = working(b, !!b.raised, dt, true)
+            add(deck, b.x, b.y, { turn })
+            // le catene vanno dai verricelli sopra l'arco alla punta del tavolato, e si accorciano mentre sale
+            if (deck[4] === 'i') {
+              const [ux, uz] = [[-1, 0], [0, -1], [1, 0], [0, 1]][way], w = turn * 1.5, L = 1.1, a = .645 - L * Math.cos(w) + .09 * Math.sin(w), up = .05 + L * Math.sin(w) + .09 * Math.cos(w), Y = y0(b.x, b.y)
+              for (const p of [-1, 1]) {
+                const from = [b.x + ux * .655 - uz * p * .23, Y + 1.3, b.y + uz * .655 + ux * p * .23], to = [b.x + ux * a - uz * p * .27, Y + up, b.y + uz * a + ux * p * .27], n = Math.max(2, Math.round((1 - turn) * 20))
+                let was = from
+                for (let k = 1; k <= n; k++) { const q = k / n, now = [from[0] + (to[0] - from[0]) * q, from[1] + (to[1] - from[1]) * q - Math.sin(q * Math.PI) * .09 * (1 - turn), from[2] + (to[2] - from[2]) * q]; ribbon(was, now, k % 2 ? .011 : .021, k % 2 ? '#4a4844' : '#35332f'); was = now }
+              }
+            }
+          }
           else if (b.hp < BUILDINGS.fossato.hp / 2) mark(2, b.x, b.y, .45, .45, '#4a3d2c', .8)
           continue
         }

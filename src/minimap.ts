@@ -55,7 +55,7 @@ export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: nu
     const war = o.state === 'guerra', dx = q.x - p.x, dy = q.y - p.y, mx = (p.x + q.x) / 2 + 1.5, my = (p.y + q.y) / 2 + 1.5, n = Math.max(6, Math.round(Math.hypot(dx, dy) / (5 * k)))
     c.fillStyle = war ? '#ff4a35' : '#ffd45c'
     // un punto alla volta: due se è una lega, uno sì e uno no se è una guerra, col segno in mezzo
-    for (let i = 0; i <= n; i++) if (!war || (i + Math.floor(performance.now() / 350)) % 2) c.fillRect(p.x + 1.5 + dx * i / n - .7 * k, p.y + 1.5 + dy * i / n - .7 * k, 1.4 * k, 1.4 * k)
+    for (let i = 0; i <= n; i++) if (!war || (i + Math.floor(performance.now() / 350)) % 2) c.fillRect(p.x + 1.5 + dx * i / n - 1.1 * k, p.y + 1.5 + dy * i / n - 1.1 * k, 2.2 * k, 2.2 * k)
     c.fillStyle = '#17130f'; c.fillRect(mx - 3.4 * k, my - 3.4 * k, 6.8 * k, 6.8 * k)
     c.fillStyle = war ? '#ff4a35' : '#ffd45c'
     c.beginPath()

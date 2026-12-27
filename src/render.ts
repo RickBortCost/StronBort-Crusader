@@ -333,6 +333,16 @@ function bubble(c: C, x: number, y: number, text: string) {
 export const canal = (g: Game, b: Building) => [[-1, 0], [0, -1], [1, 0], [0, 1]].reduce((m, [dx, dy], i) =>
   m | (['fossato', 'ponte'].includes(g.occ.get(idx(b.x + dx, b.y + dy))?.kind ?? '') ? 1 << i : 0), 0)
 
+const WAYS = [[-1, 0], [0, -1], [1, 0], [0, 1]]
+/** Da che lato il ponte è montato su una porta (0 ovest, 1 nord, 2 est, 3 sud), o −1 se sta da solo: la porta deve passare di lì. */
+export const mounted = (g: Game, b: Building) => WAYS.findIndex(([dx, dy], i) => {
+  const gate = g.occ.get(idx(b.x + dx, b.y + dy))
+  if (gate?.kind !== 'porta') return false
+  const wall = (x: number, y: number) => ['muro', 'porta', 'torre', 'palizzata'].includes(g.occ.get(idx(gate.x + x, gate.y + y))?.kind ?? '')
+  const along = wall(-1, 0) || wall(1, 0) || !(wall(0, -1) || wall(0, 1))
+  return along === (i % 2 === 1)
+})
+
 /** Quanto è spesso il ghiaccio, da 0 a 1: i fossati gelano e sgelano in qualche secondo. */
 const freezing = new WeakMap<Game, { v: number; t: number; born: number }>()
 export function frostOf(g: Game, t: number) {
@@ -371,10 +381,10 @@ function moat(c: C, g: Game, b: Building, frost: number) {
 }
 
 /** Ponte levatoio: di traverso al canale; alzato sta tra le cose alte. */
-function drawbridge(c: C, g: Game, b: Building, frost: number) {
-  const m = canal(g, b), name = `ponte${m === 15 ? 15 : m & 5 ? 5 : m & 10 ? 10 : 0}${b.raised ? 'su' : ''}`
-  if (frost < 1) sprite(c, name, ...toWorld(b.x, b.y))
-  if (frost > 0) { c.globalAlpha = frost; sprite(c, name + 'gelo', ...toWorld(b.x, b.y)); c.globalAlpha = 1 }
+/** Il tavolato: l'acqua o il ghiaccio sotto li disegna il fossato. Montato sulla porta ha le catene e il cardine da quel lato. */
+function drawbridge(c: C, g: Game, b: Building) {
+  const way = mounted(g, b)
+  sprite(c, `${way < 0 ? canal(g, b) & 5 ? 'ponte5' : 'ponte10' : 'montato' + way}${b.raised ? 'su' : ''}`, ...toWorld(b.x, b.y))
 }
 
 function pit(c: C, b: Building, burning: boolean, t: number) {
@@ -565,7 +575,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     // le fosse nemiche si scoprono solo quando bruciano
     else if (b.kind === 'pece' && (b.burn !== undefined || !g.hostile(viewer, b.owner))) pit(c, b, b.burn !== undefined, t)
     else if (b.kind === 'fossato') moat(c, g, b, frost)
-    else if (b.kind === 'ponte') drawbridge(c, g, b, frost)
+    else if (b.kind === 'ponte') { moat(c, g, b, frost); if (mounted(g, b) < 0) drawbridge(c, g, b) }
   if (focus) {
     const n = BUILDINGS[focus.kind].size, x0 = focus.x - .5, y0 = focus.y - .5
     poly(c, [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)], '#ffe66d55')
@@ -635,7 +645,9 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     return inside(x, y) && (k === 'muro' || k === 'porta' || k === 'torre' || k === 'palizzata')
   }
   for (const b of g.s.buildings) {
-    const d = BUILDINGS[b.kind], n = d.size
+    const d = BUILDINGS[b.kind], n = d.size, way = b.kind === 'ponte' ? mounted(g, b) : -1
+    // montato sulla porta si disegna con lei: davanti o dietro, secondo il lato
+    if (way >= 0 && visible(b.x, b.y) && !hiddenBuilding(b)) items.push([b.x + b.y - (way < 2 ? .55 : .1), () => drawbridge(c, g, b)])
     if (isFlat(b.kind) || b.kind === 'fossato' || b.kind === 'ponte' || !visible(b.x, b.y) || hiddenBuilding(b)) continue
     // chi passa sotto l'arco sta dietro la facciata
     items.push([b.x + b.y + (n - 1) + (b.kind === 'porta' ? .4 : 0), () => {

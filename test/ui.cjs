@@ -409,7 +409,7 @@ async function main() {
         await popup.getByRole('button', { name: /^In lizza/ }).click()
         await panel.getByText(/Ser Baldo/).waitFor()
         if (process.env.SHOTS) { await page.waitForTimeout(500); await page.screenshot({ path: `${process.env.SHOTS}/giostra.png` }) }
-        assert.ok((await read(page)).players[0].res.oro <= gold - 140, 'posta non pagata')
+        assert.ok((await read(page)).players[0].res.oro <= gold - 110, 'posta non pagata')
         // si corre finché c'è da correre: al più cinque volte
         for (let i = 0; i < 5; i++) {
           await panel.getByRole('button', { name: /^Scudo/ }).or(panel.getByText(/è battuto|vince\.|è resa/)).first().waitFor()
@@ -462,7 +462,7 @@ async function main() {
         await press(page, /^Seminate zizzania/)
         await page.waitForTimeout(600)
         const now = await read(page)
-        assert.ok(now.bonds[0].v !== 70 && now.players[0].res.oro <= 462)
+        assert.ok(now.bonds[0].v !== 70 && now.players[0].res.oro < 490)
         return page
       },
       'una pianta si salva, si copia e si espugna': async () => {

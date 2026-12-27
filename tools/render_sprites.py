@@ -1297,27 +1297,8 @@ def m_fossato(mask, frozen=False):
                 x, y = (dx * off, along_) if dx else (along_, dy * off)
                 prim('ico_sphere', snow(), (x, y, .01 if off < .42 else .03), (r * 1.7, r * 1.2, r * .32), (0, 0, random.random() * 6), subdivisions=2, radius=1)
 
-def m_ponte(mask, frozen=False):
-    """Tavolato sul canale; con il bit 16 è alzato. L'asse segue il canale."""
-    m_fossato(mask & 15, frozen)
-    across = bool(mask & 5)                    # il canale corre lungo x: si attraversa lungo y
-    def lay(o, p, z, l, w, h, m):              # o: lungo il passaggio, p: di traverso
-        return box(*((p, o) if across else (o, p)), z, *((w, l) if across else (l, w)), h, m, bevel=.006)
-    if mask & 16:
-        edge = .42 if across else -.42
-        for i in range(6):
-            lay(edge, -.35 + i * .14, .02, .05, .13, .72, wood(i % 3))
-        for z in (.12, .4, .66):
-            lay(edge - (.03 if across else -.03), 0, z, .02, .86, .04, iron())
-        for p in (-.46, .46):
-            lay(edge, p, 0, .1, .08, .9, wood(1))
-    else:
-        for p in (-.3, .3):
-            lay(0, p, .02, 1.02, .08, .05, wood(1))
-        for i in range(9):
-            lay(-.45 + i * .1125, 0, .07, .105, .86, .03, wood(i % 3))
-        for p in (-.38, .38):
-            lay(0, p, .1, 1.0, .02, .012, iron())
+def m_ponte(*_): pass                            # ponti levatoi: li fa botteghe.py
+def m_pontile(*_): pass
 
 def m_campo():
     """Terra battuta e steccato intorno alle cinque caselle."""
@@ -2056,11 +2037,13 @@ def jobs():
     for k in range(16):
         add(f'fossato{k}', 150, 100, 75, 60, lambda k=k: m_fossato(k), margin=20)
         add(f'gelo{k}', 150, 100, 75, 60, lambda k=k: m_fossato(k, True), margin=20)
-    for k in (5, 10, 15, 0):
+    for k in (5, 10):                           # solo il tavolato: l'acqua sotto è quella del fossato
         add(f'ponte{k}', 150, 100, 75, 60, lambda k=k: m_ponte(k), margin=20)
         add(f'ponte{k}su', 170, 200, 85, 160, lambda k=k: m_ponte(k | 16), margin=90)
-        add(f'ponte{k}gelo', 150, 100, 75, 60, lambda k=k: m_ponte(k, True), margin=20)
-        add(f'ponte{k}sugelo', 170, 200, 85, 160, lambda k=k: m_ponte(k | 16, True), margin=90)
+    for k in range(4):                          # montato sulla porta; `pontile` è la forma mobile della vista 3D
+        add(f'pontile{k}', 190, 130, 95, 80, lambda k=k: m_pontile(k), margin=40)
+        add(f'montato{k}', 190, 220, 95, 170, lambda k=k: m_pontile(k, False, True), margin=90)     # per i fogli della vista piatta, con le catene
+        add(f'montato{k}su', 190, 220, 95, 170, lambda k=k: m_pontile(k, True, True), margin=90)
     for i in range(3):
         add(f'cespuglio{i}', 110, 90, 45, 62, lambda i=i: m_cespuglio(i), margin=25)
         add(f'canna{i}', 110, 120, 45, 92, lambda i=i: m_canna(i), margin=25)
@@ -2317,6 +2300,7 @@ def main():
     tmp = os.environ.get('SPRITE_DIR') or tempfile.mkdtemp()
     os.makedirs(tmp, exist_ok=True)
     todo = jobs()
+    todo = [j for j in todo if not j[0].startswith('pontile')]        # solo per la vista 3D
     if '--elenco' in sys.argv:              # per tools/studio.cjs, che ritrae i modelli della vista 3D
         return json.dump([[*j[:5], j[6]] for j in todo], open(option('--elenco'), 'w'))
     if '--pack' in sys.argv:

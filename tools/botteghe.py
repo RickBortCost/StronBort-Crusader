@@ -638,24 +638,52 @@ def leaves(ax, A, spring, d):
             s = -A + .04 + i * (2 * A - .08) / 6; top = spring + math.sqrt(max(0, A * A - s * s)) - .03; rod(P(s, o, .05), P(s, o, top), .013, rs.iron()); rod(P(s, o, .05), P(s, o, .0), .013, rs.iron(), .002)
         for z in (.16, .32, .48, .64, .78): rod(P(-A + .02, o, z), P(A - .02, o, z), .012, rs.iron())
 
-def m_ponte(mask, frozen=False):
+def m_ponte(mask):
     """Tavolato sul canale, che si alza sul cardine con le sue catene."""
-    rs.m_fossato(mask & 15, frozen); across = bool(mask & 5); up = bool(mask & 16)
+    across = bool(mask & 5); up = bool(mask & 16)
     P = lambda o, p, z: V(p, o, z) if across else V(o, p, z)
     edge = .47 if across else -.47; way = -1 if across else 1; axis = (1, 0, 0) if across else (0, 1, 0)
     for p in (-.47, .47): beam(P(edge, p, 0), P(edge, p, .78), .075, rs.wood(1)); beam(P(edge, p, .5), P(edge - way * .02, p, .77), .04, rs.wood(0))
     beam(P(edge, -.5, .78), P(edge, .5, .78), .065, rs.wood(0))
     def deck():
-        for p in (-.3, .3): beam(P(edge, p, .05), P(-edge + way * .02, p, .05), .06, rs.wood(1))
+        for p in (-.25, .25): beam(P(edge, p, .05), P(-edge + way * .02, p, .05), .06, rs.wood(1))
         for i in range(9):
-            q = P(edge + way * (.05 + i * .108), 0, .075); box(q[0], q[1], .072, *((.8, .1) if across else (.1, .8)), .03, rs.wood(i % 3), jit=.004)
-        for p in (-.36, .36): beam(P(edge + way * .02, p, .112), P(-edge, p, .112), .018, rs.iron())
-        for p in (-.41, .41): rod(P(edge, p, .1), P(edge + way * .8, p, .1), .012, rs.iron())
+            q = P(edge + way * (.05 + i * .108), 0, .075); box(q[0], q[1], .072, *((.64, .1) if across else (.1, .64)), .03, rs.wood(i % 3), jit=.004)
+        for p in (-.28, .28): beam(P(edge + way * .02, p, .112), P(-edge, p, .112), .018, rs.iron())
+        for p in (-.31, .31): rod(P(edge, p, .1), P(edge + way * .8, p, .1), .012, rs.iron())
     first = len(ed.SOUP)
     with moving('cerniera', P(edge, 0, .06), axis, -1.45): deck()
     if up:                                                 # già alzato, per i fogli della vista piatta
         ed.MOVES.clear(); R = ed.turn((-1.45, 0, 0) if across else (0, -1.45, 0)); o = P(edge, 0, .06)
         for s in ed.SOUP[first:]: s[0] = (s[0] - o) @ R.T + o; s[1] = s[1] @ R.T; s[4][:, 3] = 1
+
+def m_pontile(way, up=False, chains=False):
+    """Il ponte levatoio montato sulla porta: cardine sulla soglia, tavolato largo quanto l'arco, acqua ai due lati. Alzato, chiude il passaggio.
+    `way`: da che parte sta la porta (0 ovest, 1 nord, 2 est, 3 sud). Le catene della vista 3D le disegna il gioco, che le accorcia mentre sale."""
+    u = V(*((-1, 0), (0, 1), (1, 0), (0, -1))[way], 0); v = V(-u[1], u[0], 0); edge, far = .645, -.54; long = edge - far
+    P = lambda a, p, z: u * a + v * p + V(0, 0, z)
+    size = lambda a, p: (a, p) if u[0] else (p, a)
+    for z, w in ((-.02, .72), (.012, .64)): q = P(-.55, 0, 0); box(q[0], q[1], z, *size(.1, w), .035, rs.stone(1), jit=.006)      # la soglia di pietra sull'altra riva
+    first = len(ed.SOUP)
+    with moving('cerniera', P(edge, 0, .05), (u[1], -u[0], 0), -1.5):
+        for p in (-.23, 0, .23): beam(P(edge, p, .03), P(far, p, .03), .05, rs.wood(1))
+        n = 13
+        for i in range(n):
+            q = P(edge - (i + .5) * long / n, 0, 0); box(q[0], q[1], .055, *size(long / n - .008, .58), .032, rs.wood(i % 3), jit=.004)
+        for a in (.12, .5, .88):                            # fasce di ferro coi chiodi, sopra e sotto
+            for z in (.092, .0): beam(P(edge - long * a, -.295, z), P(edge - long * a, .295, z), .022, rs.iron())
+            for k in range(6):
+                q = P(edge - long * a, -.25 + k * .1, 0)
+                for z in (.1, -.018): box(q[0], q[1], z, .024, .024, .014, rs.steel())
+        for p in (-.27, .27): beam(P(edge, p, .1), P(far, p, .1), .03, rs.wood(0)); ring(P(far + .07, p, .13), v, .03, .012, 10, rs.iron())
+    if up:
+        ed.MOVES.clear(); o = P(edge, 0, .05); c, s_ = math.cos(-1.5), math.sin(-1.5); w = V(u[1], -u[0], 0); K = np.array([[0, -w[2], w[1]], [w[2], 0, -w[0]], [-w[1], w[0], 0]]); R = np.eye(3) + s_ * K + (1 - c) * K @ K
+        for s in ed.SOUP[first:]: s[0] = (s[0] - o) @ R.T + o; s[1] = s[1] @ R.T; s[4][:, 3] = 1
+    if chains:
+        for p in (-1, 1):
+            a = P(.66, p * .23, ed.SLOT); b = P(edge - .1, p * .27, long - .02) if up else P(far + .07, p * .27, .13); n = 3 if up else 16
+            pts = [a + (b - a) * (i / n) - V(0, 0, math.sin(math.pi * i / n) * (.02 if up else .07)) for i in range(n + 1)]
+            for i in range(n): rod(pts[i], pts[i + 1], .013 if i % 2 else .02, rs.iron(), verts=5)
 
 @real
 def m_gogna():
@@ -856,8 +884,9 @@ NEW['m_tenda'] = (lambda f: lambda: (setattr(ed, 'TALL', 1.0), f()))(rs.m_tenda)
 
 def apply():
     for n, f in NEW.items(): setattr(rs, n, f)
-    def ponte(mask, frozen=False):
+    def ponte(mask):
         keep, ed.TALL = ed.TALL, 1.0
-        try: m_ponte(mask, frozen)
+        try: m_ponte(mask)
         finally: ed.TALL = keep
     rs.m_ponte = ponte
+    rs.m_pontile = lambda *a: (setattr(ed, 'TALL', 1.0), m_pontile(*a))

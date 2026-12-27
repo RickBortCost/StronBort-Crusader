@@ -71,12 +71,12 @@ def muro_ottomani(mask, grade=0):
 def porta_ottomani(axis, grade=0, opened=False):
     ed.m_porta(axis, grade, opened)
     for e in (-1, 1):
-        for a, b in ((-.5, -.36), (.36, .5)): bands(axis, a, b, e * (D + .014), (.34, .78))
-        bands(axis, -.5, .5, e * (D + .012), (1.2,))
-        place(axis, 0, e * (D + .012), 1.27, .62, .025, .16, ENAMEL(), jit=0)                    # la fascia di maioliche
-        for i in range(7): place(axis, -.27 + i * .09, e * (D + .028), 1.31, .045, .012, .075, BRASS(), jit=0)
-    for s in (-.43, .43):
-        for d in (-1, 1): c = G_(axis, s, d * (D - .02)); lathe(*c, [(.085, rs.GATE), (.08, rs.GATE + .34), (.105, rs.GATE + .36)], 'mura', n=10); dome(*c, rs.GATE + .36, .1, .13, n=10)
+        place(axis, 0, e * (D + .012), 1.45, .62, .025, .13, ENAMEL(), jit=0)                    # la fascia di maioliche
+        for i in range(7): place(axis, -.27 + i * .09, e * (D + .028), 1.48, .045, .012, .075, BRASS(), jit=0)
+    def cap(e):                                       # ricorsi di mattone e cupole di piombo sui torrioni
+        T = ed.FLANK_H
+        for d in (-1, 1): bands(axis, -.2, .2, d * (ed.FLANK_D + .012), (.34, .9, 1.62)); lathe(*G_(axis, 0, d * .33), [(.13, T), (.12, T + .34), (.155, T + .37)], 'mura', n=12); dome(*G_(axis, 0, d * .33), T + .37, .145, .22, n=12)
+    ed.flanks(axis, cap)
 
 @pale
 def torre_ottomani(grade=0):
@@ -171,6 +171,21 @@ def porta_nord(axis, grade=0, opened=False):
         if grade: hang(ax, 0, d * (D + .02), d, 1.36, 0, .13)
         fence(ax, -.4, .4, d * (D - .03), T - .06, T + .13, grade, .1, .045)
         if grade == 2: hoard(ax, -.5, .5, d * D, d, T + .02); [hang(ax, s, d * (D + .13), d, T + .14, i + 1, .095) for i, s in enumerate((-.3, .3))]
+    def tower(e):
+        w, d, Q = ed.FLANK_W - .02, ed.FLANK_D - .02, ed.FLANK_H - .1; box(0, 0, .02, *G_(ax, w * 2 - .06, d * 2 - .06), Q - .04, rs.dark(), jit=0)
+        for q in (-1, 1): fence(ax, -w, w, q * d, 0, Q, 0, .115, .062); fence(1 - ax, -d + .1, d - .1, q * w, 0, Q, 0, .115, .062)
+        for z in (.5, 1.08, 1.66):
+            for q in (-1, 1): beam((*G_(ax, -w - .08, q * (d + .06)), z), (*G_(ax, w + .08, q * (d + .06)), z), .05, TAR())
+        for q in (-1, 1): bank(ax, -w, w, q * d, q, .22, .1); hang(ax, 0, q * (d + .07), q, 1.36, e + q, .13)
+        ed.walkway(ax, w + .065, lambda: rs.wood(1))
+        slab(*G_(ax, -w - .05, -d - .05), *G_(ax, w + .05, d + .05), Q, 'assi')
+        for x in (-1, 1):
+            for y in (-1, 1): beam((*G_(ax, x * w, y * d), Q - .1), (*G_(ax, x * w, y * d), Q + .34), .055, rs.wood(1))
+        for q in (-1, 1): fence(ax, -w, w, q * d, Q - .04, Q + .15, grade, .1, .045)
+        x, y = G_(ax, w + .1, d + .1); ed.hiproof(-x, -y, x, y, Q + .32, .5, 'wood')
+        for q in (-1, 1): dragon((*G_(ax, 0, q * (d - .12)), Q + .72), (*G_(ax, 0, q), 0), .5)
+    ed.flanks(ax, tower)
+    for d in (-1, 1): ed.windlass(ax, d * D)
     slab(*G_(ax, -.5, -D), *G_(ax, .5, D), 1.04, 'assi'); slab(*G_(ax, -.5, -D), *G_(ax, .5, D), T, 'assi'); soffit(ax)
     gate_leaves(ax, opened)
 def soffit(ax):
@@ -267,7 +282,7 @@ def porta_steppa(axis, grade=0, opened=False):
         a, b = sorted((e * (A + .01), e * .5)); place(ax, (a + b) / 2, 0, 0, b - a - .02, D * 2 - .06, 1.04, rs.dark(), jit=0)
         for d in (-1, 1): planks(ax, a, b, d * (D - .02), .02, 1.06, d); bo.wheel((*G_(ax, e * .4, d * (D + .06)), .15), (0, 1, 0) if ax == 0 else (1, 0, 0), .15, .04, 6, 12)
         panel(G_(ax, e * A, -D + .02), G_(ax, e * A, D - .02), 0, 1.06, 'assi', G_(ax, -e, 0), amp=.003, tint=.8); panel(G_(ax, e * .5, -D + .02), G_(ax, e * .5, D - .02), 0, T, 'assi', G_(ax, e, 0), amp=0, tint=.8)
-        for d in (-1, 1): rod((*G_(ax, e * .47, d * D), 0), (*G_(ax, e * .47, d * D), T + .34), .05, rs.wood(1), .035, 8); tug(*G_(ax, e * .47, d * D), .5 + .1 * grade, T + .1, .8)
+        for d in (-1, 1): rod((*G_(ax, e * .47, d * D), 0), (*G_(ax, e * .47, d * D), T + .1), .05, rs.wood(1), .035, 8)
     slab(*G_(ax, -.5, -D), *G_(ax, .5, D), T, 'assi'); soffit(ax)
     for d in (-1, 1):
         planks(ax, -.5, .5, d * (D - .01), 1.05, T - .02, d); place(ax, 0, d * (D + .03), 1.12, .7, .016, .34, RED(), jit=.004)
@@ -275,6 +290,20 @@ def porta_steppa(axis, grade=0, opened=False):
         for i in range(9): place(ax, -.32 + i * .08, d * (D + .032), 1.06, .03, .014, .06, RED(), jit=.003)
         mantlet(ax, -.5, .5, d * (D - .01), T, grade)
         if grade == 2: spikes(ax, -.5, .5, d * D, d, T - .1)
+        ed.windlass(ax, d * D)
+    def tower(e):
+        w, d, Q = ed.FLANK_W - .02, ed.FLANK_D - .02, ed.FLANK_H - .1; box(0, 0, .02, *G_(ax, w * 2 - .05, d * 2 - .05), Q - .04, rs.dark(), jit=0)
+        for q in (-1, 1):
+            planks(ax, -w, w, q * d, .02, .98, q); planks(1 - ax, -d, d, q * w, .02, .98, q); bo.wheel((*G_(ax, 0, q * (d + .07)), .2), (0, 1, 0) if ax == 0 else (1, 0, 0), .2, .05, 8, 16)
+            place(ax, 0, q * d, .98, w * 2, .035, Q - 1.0, FELT(q % 3), jit=.008); place(1 - ax, 0, q * w, .98, d * 2, .035, Q - 1.0, FELT((e + 1) % 3), jit=.008)
+            place(ax, 0, q * (d + .02), 1.2, w * 2 - .02, .012, .06, RED(), jit=.003); place(ax, 0, q * (d + .02), Q - .16, w * 2 - .02, .012, .06, ENAMEL(), jit=.003)
+            beam((*G_(ax, -w - .06, q * (d + .03)), Q - .02), (*G_(ax, w + .06, q * (d + .03)), Q - .02), .06, rs.wood(0)); beam((*G_(ax, -w - .06, q * (d + .03)), .99), (*G_(ax, w + .06, q * (d + .03)), .99), .05, rs.wood(0))
+            mantlet(ax, -w, w, q * d, Q, max(1, grade))
+        for x in (-1, 1):
+            for y in (-1, 1): rod((*G_(ax, x * w, y * d), 0), (*G_(ax, x * w, y * d), Q + .22), .045, rs.wood(1), .035, 8)
+        ed.walkway(ax, w + .03, lambda: rs.wood(0))
+        slab(*G_(ax, -w - .03, -d - .03), *G_(ax, w + .03, d + .03), Q, 'assi'); tug(0, 0, .62 + .08 * grade, Q, 1.1)
+    ed.flanks(ax, tower)
     gate_leaves(ax, opened)
 
 @true

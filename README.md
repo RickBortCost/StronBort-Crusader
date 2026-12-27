@@ -105,7 +105,7 @@ python tools/render_menu.py fregio; python tools/render_menu.py ritratti
 unset OUT_DIR; python tools/render_menu.py miniature; python tools/render_menu.py chiudi
 ```
 
-Figure dell'enciclopedia e ritratti dei signori (`public/figure`): `GRANDE=4 python tools/render_menu.py ritratti` e `LORD=nome python tools/render_menu.py signori`, con la stessa `OUT_DIR`, poi `figure`. La pergamena della campagna è disegnata da `tools/mappa.py`; le tappe sono in `src/menu/tappe.json`.
+Figure dell'enciclopedia e ritratti dei signori (`public/figure`): `GRANDE=4 python tools/render_menu.py ritratti` e `ALTA=1 python tools/signori.py` (volti, peli e panni a mezzo busto), con la stessa `RENDER_DIR`, poi `figure`. La pergamena della campagna è disegnata da `tools/mappa.py`; le tappe sono in `src/menu/tappe.json`.
 
 ## Multigiocatore (2-4 giocatori)
 

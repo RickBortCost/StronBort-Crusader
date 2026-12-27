@@ -52,3 +52,44 @@ export function keepResult(r: Result) {
     localStorage.setItem(STORE, JSON.stringify([...all, { ...r, name: clean(r.name) }]))
   } catch { /* archivio non disponibile */ }
 }
+/** Chi cambia nome si porta dietro il proprio tempo. */
+export function renameResults(from: string, to: string) {
+  const a = clean(from), b = clean(to)
+  if (a === b) return
+  try {
+    const all = JSON.parse(localStorage.getItem(STORE) ?? '[]') as Result[], mine = all.filter(r => r.name === a)
+    if (!mine.length) return
+    localStorage.setItem(STORE, JSON.stringify(all.filter(r => r.name !== a)))
+    for (const r of mine) keepResult({ ...r, name: b })
+  } catch { /* archivio non disponibile */ }
+}
+
+// --- classifica ---
+
+export interface Place extends Result { /** Uno dei signori del gioco, non una persona. */ lord?: LordId }
+/** I tempi dei signori: gli stessi per tutti, da undici a quaranta minuti. Chi è sfidato non corre. */
+export function lordTimes(week: number): Place[] {
+  const foe = weekly(week).lord
+  return LORD_IDS.filter(id => id !== foe).map((lord, i) => ({ lord, r: mix(week * 131 + i * 17 + 5) })).sort((a, b) => a.r - b.r).slice(0, 6)
+    .map(({ lord, r }, i) => ({ week, lord, name: LORDS[lord].name, time: 660 + i * 330 + r % 240 }))
+}
+export const standings = (week: number): Place[] => [...results(week), ...lordTimes(week)].sort((a, b) => a.time - b.time)
+export const POINTS = [12, 10, 8, 7, 6, 5, 4, 3, 2, 1]
+/** La stagione: i punti delle ultime otto settimane in cui qualcuno ha giocato. */
+export function season(week: number): { name: string; lord?: LordId; points: number; played: number }[] {
+  const all = new Map<string, { name: string; lord?: LordId; points: number; played: number }>()
+  for (let w = Math.max(0, week - 7); w <= week; w++) if (results(w).length) standings(w).forEach((r, i) => {
+    const key = (r.lord ?? '') + '|' + r.name, me = all.get(key) ?? { name: r.name, lord: r.lord, points: 0, played: 0 }
+    me.points += POINTS[i] ?? 0; me.played++; all.set(key, me)
+  })
+  return [...all.values()].sort((a, b) => b.points - a.points || a.played - b.played)
+}
+
+const TAG = '#sfida=', LINK = 40
+/** La classifica intera in un collegamento. */
+export const toTable = (list: Result[], href: string) => href.split('#')[0] + TAG + list.slice(0, LINK).map(r => encodeURIComponent(encodeResult(r))).join('~')
+/** I tempi di un collegamento, o niente se non è uno dei nostri. Quelli rovinati si scartano. */
+export function fromTable(hash: string): Result[] | null {
+  if (!hash.startsWith(TAG)) return null
+  return hash.slice(TAG.length).split('~').slice(0, LINK).flatMap(c => { try { const r = decodeResult(decodeURIComponent(c)); return r ? [r] : [] } catch { return [] } })
+}

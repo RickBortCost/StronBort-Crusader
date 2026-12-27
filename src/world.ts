@@ -22,6 +22,8 @@ import { dread, FAME, fameOf, mercy, renown } from './fame'
 import { boon, tickBylaws } from './bylaws'
 import { tickBell } from './campana'
 import { tickYard } from './cantiere'
+import { tickBeacons } from './faro'
+import { tickBoroughs } from './borghi'
 import { tickRemarks } from './remarks'
 
 const STEP = .5
@@ -562,6 +564,8 @@ export function tickWorld(g: Game, dt: number) {
     tickFeasts(g)
     tickBylaws(g, STEP * 4)
     tickYard(g, STEP * 4)
+    tickBeacons(g)
+    tickBoroughs(g)
     tickWards(g)
     tickIntrigue(g, STEP * 4)
     // le frecce si strappano via, una alla volta

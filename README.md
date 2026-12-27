@@ -69,13 +69,19 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Frecce incendiarie:** a comando, per arcieri e balestrieri: bruciano tetti, palizzate, navi e macchine, consumano legno e sotto la pioggia restano spente (`tarred` e `light` in `src/tactics.ts`).
 
+**Squadra antincendio:** miglioria del pozzo; tre uomini accorrono per primi e spengono il doppio (`squad` in `src/folk.ts`).
+
+**Borghi:** tre case attorno a taverna, cappella o mercato danno più gente, animo o oro (`src/borghi.ts`).
+
+**Costa:** il **faro** (`src/faro.ts`) avvista le navi, le brucia, guida i mercanti e allunga il tiro delle torri vicine. Le galee con la catapulta di prora battono le mura in riva; chi sbarca può appoggiare le scale ai muri.
+
 **Campana a martello:** dalla rocca, dal pulsante che compare col nemico vicino o con `K`. I popolani si chiudono nella rocca e tirano sassi; il lavoro si ferma finché il pericolo non passa (`src/campana.ts`). Può suonare da sola.
 
 **Acque, fuoco e gallerie:** una **chiusa** su un tratto pieno allaga il campo davanti alle mura per quaranta secondi, poi lascia fango: chi c'è in mezzo arranca e le gallerie crollano, ma il fossato lì accanto resta basso finché non si riempie. Il nemico può **rompere l'argine** (genieri in metà tempo) o **avvelenare il pozzo** con un sabotatore. Le **fascine** gettate nel fossato bruciano: le accendono gli arcieri vicini a un braciere, la pece versata dalla porta o l'olio, e a fuoco spento torna l'acqua; non sotto la pioggia. Dal riquadro di una porta si alza il **barbacane**, una seconda porta oltre il ponte con due torri: lasciata come **porta esca** si chiude da sola alle spalle di chi entra. Il **catino d'ascolto** sente chi scava entro undici passi, e quattro uomini possono scendere a combattere sotto terra. Codice in `src/acque.ts`, `src/barbacane.ts`, `src/gallerie.ts`, `src/cinta.ts`.
 
 **Al tocco:** scelto un edificio compare un'anteprima da spostare col dito e confermare. Mura, fossati e pece si tracciano trascinando: la linea si aggancia alle difese vicine, i capi si correggono, *Gira l'angolo* cambia il lato della curva. Con due dita si sposta la vista. Anche demolire chiede conferma.
 
-**Partite rapide:** tenere il guado, scortare una carovana, abbattere il signore nemico in dieci minuti, reggere in un castello già in piedi. **Sfida della settimana:** mappa, castello e caso uguali per tutti; i tempi si confrontano con un codice, senza server.
+**Partite rapide:** tenere il guado, scortare una carovana, abbattere il signore nemico in dieci minuti, reggere in un castello già in piedi. **Sfida della settimana:** mappa, castello e caso uguali per tutti; in classifica anche i signori del gioco, e la classifica intera si manda con un collegamento; le ultime otto settimane fanno la stagione, senza server.
 
 **Vista 3D:** Q ed E girano di un ottavo (i quattro lati e i quattro angoli), R ed F inclinano, trascinando con la rotella premuta si gira liberamente, N raddrizza, H abbassa le mura; sul telefono si girano due dita. L'inclinazione più bassa mostra cielo, nuvole e monti. Mai sotto il terreno. *Opzioni → Vista* torna a quella fissa, usata anche dove manca WebGL2.
 

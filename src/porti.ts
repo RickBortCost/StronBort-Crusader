@@ -1,6 +1,7 @@
 /** Porti e barche: la nave mercantile che va e torna, e gli uomini sbarcati sull'altra riva. */
-import { ARROWS, BUILDINGS, YARD, BOARD, FLEET, KEEP_BONUS, MAP, PORT, UNITS } from './data'
+import { FARO, SEASIEGE, ARROWS, BUILDINGS, YARD, BOARD, FLEET, KEEP_BONUS, MAP, PORT, UNITS } from './data'
 import { fitted } from './cantiere'
+import { beacon, guided } from './faro'
 import { light, tarred } from './tactics'
 import type { Boat, Building, Game, Unit } from './game'
 import { SHOT_TIME } from './state'
@@ -61,7 +62,7 @@ export function trade(g: Game, p: number, b: Building) {
   let to = friend?.at ?? from, most = 0
   if (!friend) for (let i = 0; i < of.length; i++) if (of[i] === n && g.terrain[i] === 'acqua') { const d = Math.min(90, Math.hypot(i % MAP - x, ((i / MAP) | 0) - y)); if (d > most) { most = d; to = i } }
   const path = row(g, from, to)
-  launch(g, { owner: p, kind: 'mercante', path, home: b.id, gold: Math.round(Math.min(PORT.most, PORT.base + path.length * PORT.mile)), to: friend?.o.owner }, from)
+  launch(g, { owner: p, kind: 'mercante', path, home: b.id, gold: Math.round(Math.min(PORT.most, PORT.base + path.length * PORT.mile) * (guided(g, p, n) ? FARO.guide : 1)), to: friend?.o.owner }, from)
 }
 
 // --- sbarchi ---
@@ -107,8 +108,19 @@ export function sail(g: Game, ids: number[], x: number, y: number, p: number): s
   return null
 }
 
+/** Le scale portate a bordo: appoggiate al muro nemico più vicino alla riva, che diventa un passaggio. */
+function plant(g: Game, b: Boat) {
+  const left = SEASIEGE.ladders - (b.ladders ?? 0)
+  const walls = left < 1 ? [] : g.s.buildings.filter(w => w.kind === 'muro' && !w.ramp && g.foes(b.owner, w.owner) && far(w, b) <= SEASIEGE.scale + 1).sort((v, w) => far(v, b) - far(w, b)).slice(0, left)
+  if (!walls.length) return
+  for (const w of walls) w.ramp = true
+  b.ladders = (b.ladders ?? 0) + walls.length
+  g.rethink()
+  note(g, b.owner, 'Le scale sono sul muro: si sale dalla riva'); note(g, walls[0].owner, 'Dal mare hanno appoggiato le scale alle mura')
+}
 /** A terra uno alla volta, dalla riva in su: dietro un muro nemico non si arriva. */
 function unload(g: Game, b: Boat) {
+  if (fitted(g, b.owner, 'scale')) plant(g, b)
   const used = new Set(g.s.units.map(u => u.tile)), start = idx(Math.round(b.x), Math.round(b.y)), queue = [start], seen = new Set(queue)
   for (let n = 0; n < queue.length && n < 260 && b.men!.length; n++) {
     const i = queue[n], x = i % MAP, y = (i / MAP) | 0
@@ -128,16 +140,18 @@ function unload(g: Game, b: Boat) {
 /** Le barche a tiro prendono frecce: chi affonda porta giù anche gli uomini. */
 function harass(g: Game, b: Boat) {
   let hurt = 0, shown = 0
-  const hit = (x: number, y: number, range: number, dmg: number, every: number, kind: Unit['kind'], bow?: Unit) => {
+  const hit = (x: number, y: number, range: number, dmg: number, every: number, kind: Unit['kind'], bow?: Unit, lit = false) => {
     if (Math.hypot(x - b.x, y - b.y) > range) return
     hurt += dmg / every * .5 * (b.kind === 'guerra' ? PORT.soak * .6 : PORT.soak)
-    const hot = !!bow && tarred(g, bow) && light(g, bow)
+    const hot = lit || (!!bow && tarred(g, bow) && light(g, bow))
     // la stoppa accesa prende sulle vele, meno sulle pelli bagnate
     if (hot && g.random() < ARROWS.boat * (b.kind === 'guerra' && fitted(g, b.owner, 'pelli') ? YARD.wet : 1)) b.burn = Math.max(b.burn ?? 0, g.s.time + ARROWS.burn)
     if (shown++ < 3) g.shots.push({ x1: x, y1: y, x2: b.x, y2: b.y, t: SHOT_TIME, max: SHOT_TIME, kind, ...hot && { hot } })
   }
   for (const u of g.s.units) { const d = UNITS[u.kind]; if (d.range > 2 && u.hp > 0 && !u.under && u.goal === null && g.hostile(u.owner, b.owner)) hit(u.x, u.y, d.range + (g.wallAt(u.tile, u.owner) ? KEEP_BONUS : 0), d.dmg, d.cooldown, u.kind, u) }
-  for (const t of g.s.buildings) if (t.ballista && g.hostile(t.owner, b.owner)) hit(t.x + .5, t.y + .5, UNITS.balista.range + KEEP_BONUS, UNITS.balista.dmg, UNITS.balista.cooldown, 'balista')
+  for (const t of g.s.buildings) if (t.ballista && g.hostile(t.owner, b.owner)) hit(t.x + .5, t.y + .5, UNITS.balista.range + KEEP_BONUS + (beacon(g, t) ? FARO.reach : 0), UNITS.balista.dmg, UNITS.balista.cooldown, 'balista')
+  // dal faro scendono dardi di pece accesa; sotto la pioggia, solo il ferro
+  for (const t of g.s.buildings) if (t.kind === 'faro' && t.active && !t.fire && g.hostile(t.owner, b.owner)) hit(t.x + .5, t.y + .5, FARO.range, FARO.dmg, FARO.every, 'balista', undefined, g.sky.rain < .4)
   b.hp -= hurt
 }
 
@@ -213,7 +227,7 @@ export function landing(g: Game, p: number, prey: Building, free: Unit[]): numbe
 }
 
 /** Il posto migliore per un porto vicino alla rocca. */
-export function quaySite(g: Game, keep: { x: number; y: number }, p: number, reserved = new Set<number>(), kind: 'porto' | 'cantiere' = 'porto'): [number, number] | null {
+export function quaySite(g: Game, keep: { x: number; y: number }, p: number, reserved = new Set<number>(), kind: 'porto' | 'cantiere' | 'faro' = 'porto'): [number, number] | null {
   const { of, size } = basins(g.terrain), reach = 34, n = BUILDINGS[kind].size, feet = Array.from({ length: n * n }, (_, i) => [i % n, (i / n) | 0])
   let best: [number, number] | null = null, near = reach
   for (let y = Math.max(0, keep.y - reach); y < Math.min(MAP - 1, keep.y + reach); y++) for (let x = Math.max(0, keep.x - reach); x < Math.min(MAP - 1, keep.x + reach); x++) {

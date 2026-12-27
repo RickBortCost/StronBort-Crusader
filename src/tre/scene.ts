@@ -1,4 +1,7 @@
 /** La vista 3D: lo stesso campo di render.ts, con modelli veri, ombre e un occhio che gira. */
+import { boroughOf } from '../borghi'
+import { BOROUGHS } from '../data'
+import { fitted } from '../cantiere'
 import { JOUST, riders } from '../joust'
 import { settings } from '../settings'
 import { bubble } from '../bubble'
@@ -804,6 +807,10 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const Y = y0(mx, mz)
       if (b.kind === 'rocca' || b.kind === 'caserma') { const [x, z, h] = MAST[b.kind][folk ?? 'noi']; flag(b.x + x, Y + h, b.y + z, team ?? (b.kind === 'rocca' ? '#8c3b22' : '#5d3f66'), b.kind === 'rocca' ? .7 : .55) }
       if (b.kind === 'rocca' && g.s.players[b.owner]?.bell !== undefined) for (let i = 0; i < 3; i++) { const k = (t * .55 + i / 3) % 1; mark(1, mx, mz, 1.6 + k * 4.5, 1.6 + k * 4.5, '#f0cd7a', .5 * (1 - k), .05) }
+      const quarter = b.kind === 'casa' ? boroughOf(g, b) : null
+      // l'insegna del borgo, su un'asta davanti alla porta
+      if (quarter) { const X = b.x + .1, Z = b.y + 1.42, H = y0(X, Z); ribbon([X, H, Z], [X, H + 1.02, Z], .03, '#4a3826'); flag(X, H + 1, Z, BOROUGHS[quarter].color, .42) }
+      if (b.kind === 'faro' && b.active && !b.fire) { fire(b.x + .56, Y + 2.42, b.y + .44, t, seed, .42); if (effects.ambience) smoke(b.x + .56, Y + 3.2, b.y + .44, t, seed, .5) }
       if (b.kind === 'cantiere') { flag(b.x + .1, Y + 1.72, b.y + 2, colorOf(b.owner), .5); if (b.active && !b.fire && effects.ambience) { smoke(b.x + 2.12, Y + .32, b.y + 2.1, t, seed, .6); fire(b.x + 2.12, Y + .02, b.y + 2.1, t, seed, .28) } }
       else if (b.kind === 'torre') flag(b.x - .2, Y + 2.95, b.y - .2, team ?? '#8c3b22', .8)
       else if (b.kind === 'porta' && team) flag(b.x, Y + (GATE_TOP + 30) / LIFT, b.y, team, .75)
@@ -912,11 +919,12 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
           const q = boatOf(g, mate), side = Math.sign((q.x - p.x) * -s + (q.y - p.y) * c) || 1, way = p.face + side * Math.PI / 2
           for (const [i, a] of [-1, -.5, 0, .5, 1].slice(0, left).entries()) { const v = (t * 1.5 + i * .37 + b.id * .13) % 1 * 8, n = Math.floor(v); stand(dress(g, i % 2 ? 'lanciere' : 'spadaccino', b.owner), p.x + c * a - s * side * .24, p.y + s * a + c * side * .24, up + .08 * LIFT, way, 17 + n, 17 + (n + 1) % 8, v % 1, MAN, 0, 1, 0, b.owner, b.id + i) }
           if (b.id < mate.id) for (const a of [-.75, .1, .8]) { const Y = y0(p.x, p.y, up) + .34, m = [(p.x + q.x) / 2 + c * a, Y - .12 + Math.sin(t * 2 + a) * .02, (p.y + q.y) / 2 + s * a]; ribbon([p.x + c * a - s * side * .2, Y, p.y + s * a + c * side * .2], m, .012, '#a58d62'); ribbon(m, [q.x + c * a + s * side * .2, Y, q.y + s * a - c * side * .2], .012, '#a58d62') }
-        } else for (const [i, a] of [-1.1, -.55, -.1, .45, 1.18].slice(0, left).entries()) aboard(dress(g, i === 4 ? 'balestriere' : 'lanciere', b.owner), a, i % 2 ? .12 : i === 4 ? -.1 : -.12, i === 4 ? .34 : .06, b.id + i, b.owner)
+        } else for (const [i, a] of [-1.1, -.55, -.1, .45, 1.18].slice(0, left).entries()) if (i !== 3 || !fitted(g, b.owner, 'mangano')) aboard(dress(g, i === 4 ? 'balestriere' : 'lanciere', b.owner), a, i % 2 ? .12 : i === 4 ? -.1 : -.12, i === 4 ? .34 : .06, b.id + i, b.owner)
       }
       else seats(b.men?.length ?? 0).forEach(([a, o], i) => aboard(dress(g, b.men![i].kind, b.owner), a, o, -.03, b.men![i].id, b.owner))
       const aft = war ? 1.72 : ship ? 1.5 : 1.22
       flag(p.x - c * aft, y0(p.x, p.y, up) + (ship || war ? 1.15 : 1), p.y - s * aft, colorOf(b.owner), .8)
+      if (war && fitted(g, b.owner, 'mangano')) stand('catapulta', p.x + c * .55, p.y + s * .55, up + .24 * LIFT, p.face, 0, 0, 0, MAN * .78, 0, 1, 0, b.owner, b.id + 9)
       if (b.burn !== undefined) for (let i = 0; i < 3; i++) fire(p.x + c * (i - 1) * .7, y0(p.x, p.y, up) + .3, p.y + s * (i - 1) * .7, t, i, .9)
       // la scia si apre dietro la poppa
       if (b.path.length) for (let i = 0; i < 6; i++) { const k = (t * .5 + i / 6) % 1, side = i % 2 ? 1 : -1, a = -.9 - k * 1.3, o = side * (.2 + k * .5); mark(2, p.x + c * a - s * o, p.y + s * a + c * o, .1 + k * .2, .06 + k * .1, '#cfe0e2', .3 * (1 - k), .05, -.1 * LIFT) }

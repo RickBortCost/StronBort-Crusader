@@ -1,4 +1,5 @@
 /** Suggerimenti alla prima occasione: ognuno si legge una volta sola. */
+import { gatherings } from './borghi'
 import type { Game } from './game'
 import { heard } from './gallerie'
 import { allies } from './leghe'
@@ -32,6 +33,9 @@ const TIPS: Tip[] = [
   { id: 'porto', when: (g, me) => g.s.buildings.some(b => b.owner === me && b.kind === 'porto' && b.active), text: 'Toccate il porto: da lì parte la nave mercantile, e coi soldati vicini si sbarca sull’altra riva.' },
   { id: 'flotta', when: (g, me) => !!g.s.rules?.tactics && !!g.s.boats?.some(b => g.hostile(me, b.owner) && b.kind !== 'mercante'), text: 'Barche nemiche. Dal porto: la galea le caccia, il brulotto le incendia, la catena chiude l’imbocco.' },
   { id: 'incendio', when: (g, me) => g.s.buildings.some(b => b.owner === me && b.fire), text: 'Al fuoco! Le scintille volano sottovento da un tetto all’altro. Con un pozzo o una riva vicini i popolani corrono coi secchi: lasciate spazio tra le case.' },
+  { id: 'squadra', when: (g, me) => g.s.buildings.some(b => b.owner === me && b.fire) && g.s.buildings.some(b => b.owner === me && b.kind === 'pozzo' && !b.up), text: 'Dal riquadro del pozzo si arma una squadra antincendio: tre uomini che accorrono per primi, anche da lontano.' },
+  { id: 'borghi', when: (g, me) => gatherings(g, me).some(o => o.homes.length === 1 || o.homes.length === 2), text: 'Tre case attorno a una taverna, a una cappella o a un mercato fanno un borgo: più gente, più animo o più oro.' },
+  { id: 'faro', when: (g, me) => !!g.s.boats?.some(b => g.hostile(me, b.owner)) && g.s.buildings.some(b => b.owner === me && b.kind === 'porto') && !g.s.buildings.some(b => b.owner === me && b.kind === 'faro'), text: 'Un faro in riva avvista le navi nemiche e le brucia con la pece. Le torri vicine le colpiscono da più lontano.' },
   { id: 'campana', when: (g, me) => g.s.players[me].bell === undefined && (g.s.folk ?? []).some(f => f.owner === me && f.mode === 'fuga'), text: 'La gente scappa: «Campana», in alto o dalla rocca, chiude tutti al sicuro. Il lavoro si ferma, e dalle finestre piovono sassi.' },
   { id: 'incendiarie', when: (g, me) => !!g.s.rules?.tactics && g.s.units.some(u => u.owner === me && BOWS.includes(u.kind) && u.goal !== null && g.s.buildings.some(b => g.hostile(me, b.owner) && Math.hypot(b.x - u.x, b.y - u.y) < 14)), text: 'Agli arcieri si possono ordinare frecce incendiarie, dal riquadro dei selezionati: tetti, navi e macchine. Con la pioggia non prendono.' },
   { id: 'tegole', when: (g, me) => !!g.s.ruins?.some(r => r.owner === me && r.kind === 'casa'), text: 'Dal riquadro di una casa si rifanno i tetti di tegole, a una o a tutte: le scintille quasi sempre si spengono.' },

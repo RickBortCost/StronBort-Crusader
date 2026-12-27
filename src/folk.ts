@@ -1,5 +1,5 @@
 /** I popolani delle case: lavorano, si fermano a parlare, scappano dai nemici e possono morire. */
-import { BUILDINGS, BKind, FIRE, MAP, UNITS } from './data'
+import { BUILDINGS, BKind, SQUAD, FIRE, MAP, UNITS } from './data'
 import type { Building, Game } from './game'
 import { pits } from './moat'
 import { findPath, idx, inside } from './path'
@@ -18,6 +18,8 @@ export interface Folk {
   full?: boolean; toss?: number; tired?: number
   /** Corre alla rocca, o ci sta dentro: suona la campana. */
   keep?: boolean
+  /** Della squadra antincendio di quel pozzo. */
+  squad?: boolean
 }
 
 export const FOLK_HP = 20
@@ -51,6 +53,16 @@ function go(g: Game, p: Folk, to: number) {
 
 /** Al lavoro, a un ritrovo del borgo, oppure due passi vicino a casa. */
 function errand(g: Game, p: Folk, home: Building) {
+  if (p.squad) {
+    // di guardia: due passi attorno al pozzo, o di ritorno
+    p.mode = 'giro'; delete p.job
+    if (Math.hypot(p.x - home.x, p.y - home.y) < SQUAD.idle && g.random() < .7) return
+    for (let i = 0; i < 6; i++) {
+      const x = Math.round(home.x - SQUAD.idle + .5 + g.random() * (SQUAD.idle * 2 - 1)), y = Math.round(home.y - SQUAD.idle + .5 + g.random() * (SQUAD.idle * 2 - 1))
+      if (inside(x, y) && passable(g, idx(x, y))) return go(g, p, idx(x, y))
+    }
+    return
+  }
   const own = g.s.buildings.filter(b => b.owner === p.owner && b !== home)
   // giorno di festa: si va tutti nello stesso posto, e si gira lì attorno
   const feast = g.s.players[p.owner]?.feast, place = feast && own.find(b => b.id === feast.at)
@@ -132,7 +144,7 @@ function haul(g: Game, p: Folk, water: Map<number, number | null>) {
   const n = BUILDINGS[b.kind].size, close = p.x > b.x - 2.1 && p.y > b.y - 2.1 && p.x < b.x + n + 1.1 && p.y < b.y + n + 1.1
   const wet = Math.hypot(at % MAP - p.x, ((at / MAP) | 0) - p.y) < 1.5
   if (p.full && close) {
-    b.fire = Math.max(.01, b.fire - FIRE.bucket)
+    b.fire = Math.max(.01, b.fire - (p.squad ? SQUAD.bucket : FIRE.bucket))
     p.full = false; p.toss = g.s.time; p.rest = .7
     p.dir = facing(b.x + (n - 1) / 2 - p.x, b.y + (n - 1) / 2 - p.y)
     return
@@ -152,29 +164,33 @@ function spent(g: Game, p: Folk) {
 export function tickFolk(g: Game, dt: number) {
   const s = g.s
   const all = s.folk ??= []
-  const houses = new Map(s.buildings.filter(b => b.kind === 'casa').map(b => [b.id, b]))
+  const houses = new Map(s.buildings.filter(b => b.kind === 'casa' || (b.kind === 'pozzo' && b.up)).map(b => [b.id, b]))
   // case nuove: due abitanti; case perse: se ne vanno
   for (let i = all.length - 1; i >= 0; i--) if (!houses.has(all[i].home)) all.splice(i, 1)
   const keys = new Set(all.map(p => p.key))
   for (const home of houses.values())
-    for (let n = 0; n < 2; n++) {
+    for (let n = 0; n < (home.kind === 'pozzo' ? SQUAD.men : 2); n++) {
       const key = `${home.id}:${n}`
       if (keys.has(key)) continue
       const door = doorstep(g, home)
       if (door === null) continue
-      all.push({ key, home: home.id, owner: home.owner, woman: n === 1, x: door % MAP, y: (door / MAP) | 0, dir: 2, path: [],
+      all.push({ key, home: home.id, owner: home.owner, woman: n === 1 && home.kind === 'casa', ...home.kind === 'pozzo' && { squad: true }, x: door % MAP, y: (door / MAP) | 0, dir: 2, path: [],
         hp: FOLK_HP, mode: 'giro', rest: g.random() * 3, chat: 0, shy: 3, say: '' })
     }
 
   // al fuoco: i più vicini corrono coi secchi
   const water = new Map<number, number | null>()
-  for (const b of s.buildings) if (b.fire && s.players[b.owner]?.bell === undefined) {
-    const at = source(g, b)
+  for (const b of s.buildings) if (b.fire) {
+    // la squadra per prima, da più lontano, e anche mentre suona la campana
+    const crew = all.filter(p => p.squad && p.owner === b.owner && p.back === undefined), busy = crew.filter(p => p.mode === 'secchi' && p.job === b.id).length
+    const ready = busy < SQUAD.men ? crew.filter(p => (p.mode === 'giro' || p.mode === 'lavoro') && (p.tired ?? 0) < s.time && Math.hypot(p.x - b.x, p.y - b.y) < SQUAD.near) : []
+    const at = source(g, b) ?? (ready.length || busy ? doorstep(g, houses.get((ready[0] ?? crew[0]).home)!) : null)
+    if (at !== null) for (const p of ready.slice(0, SQUAD.men - busy)) { relieve(p); p.mode = 'secchi'; p.job = b.id; p.chat = 0; p.rest = 0; p.full = true }
     water.set(b.id, at)
-    if (at === null) continue
-    const here = all.filter(p => p.mode === 'secchi' && p.job === b.id).length
+    if (at === null || s.players[b.owner]?.bell !== undefined) continue
+    const here = all.filter(p => !p.squad && p.mode === 'secchi' && p.job === b.id).length
     if (here >= FIRE.hands) continue
-    const next = all.filter(p => p.owner === b.owner && p.back === undefined && (p.mode === 'giro' || p.mode === 'lavoro') && (p.tired ?? 0) < s.time && Math.hypot(p.x - b.x, p.y - b.y) < FIRE.near).sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y))[0]
+    const next = all.filter(p => !p.squad && p.owner === b.owner && p.back === undefined && (p.mode === 'giro' || p.mode === 'lavoro') && (p.tired ?? 0) < s.time && Math.hypot(p.x - b.x, p.y - b.y) < FIRE.near).sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y))[0]
     if (next) { relieve(next); next.mode = 'secchi'; next.job = b.id; next.chat = 0; next.rest = 0 }
   }
 
@@ -199,7 +215,7 @@ export function tickFolk(g: Game, dt: number) {
       danger = Math.min(danger, dist)
       if (dist < 1.2 && !UNITS[u.kind].machine) hurt += UNITS[u.kind].dmg
     }
-    const keep = keeps.get(p.owner)
+    const keep = p.squad ? undefined : keeps.get(p.owner)
     if (p.mode === 'riparo' && p.keep) {
       if (keep) continue
       delete p.keep; p.mode = 'giro'; p.path = []; p.rest = g.random() * 2; p.hp = FOLK_HP
@@ -257,7 +273,7 @@ export function tickFolk(g: Game, dt: number) {
       const next = p.path[0]
       if (!passable(g, next)) { p.path = []; continue }
       const dx = next % MAP - p.x, dy = ((next / MAP) | 0) - p.y, len = Math.hypot(dx, dy)
-      const step = (p.mode === 'fuga' ? 1.8 : p.mode === 'secchi' ? 1.6 : .9) * dt
+      const step = (p.mode === 'fuga' ? 1.8 : p.mode === 'secchi' ? p.squad ? SQUAD.speed : 1.6 : .9) * dt
       if (len > .01) p.dir = facing(dx, dy)
       if (len > step) { p.x += dx / len * step; p.y += dy / len * step; continue }
       p.x += dx; p.y += dy

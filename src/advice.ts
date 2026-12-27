@@ -1,4 +1,5 @@
 /** Consigli per costruire: quel che serve adesso, visto quel che c'è, le scorte e quanto è cresciuto il castello. */
+import { gatherings } from './borghi'
 import { shoreNear } from './porti'
 import { heard } from './gallerie'
 import { BASE, capped, ration, ruleOf } from './bylaws'
@@ -177,6 +178,9 @@ export function advise(g: Game, p: number, most = 6): Advice[] {
   if (n('muro') >= 8 && !n('fossato')) say('fossato', 30, 'Davanti alle mura rallenta l’assalto')
   if (n('porta') && !n('pece')) say('pece', 28, 'Davanti alla porta: brucia chi ci passa sopra')
   if (at.n >= 1 && !n('porto') && g.s.sky !== 'inverno' && shoreNear(g, p)) say('porto', 26, 'C’è acqua vicina: pesce sicuro, navi mercantili e sbarchi')
+  if (n('porto') && !n('faro') && g.s.boats?.some(b => g.hostile(p, b.owner))) say('faro', 34, 'Navi nemiche in giro: un faro le avvista e le brucia')
+  const young = gatherings(g, p).find(o => o.homes.length === 2)
+  if (young) say('casa', 27, `Un’altra casa vicino: ${BUILDINGS[young.hub.kind].name.toLowerCase()} e tre case fanno un borgo`)
   if (g.s.rules?.tactics && n('porto') && !n('cantiere') && g.s.boats?.some(b => b.owner === p && b.kind === 'guerra')) say('cantiere', 29, 'Rifà le galee in fretta, ne arma due in più e le migliora')
   if (g.s.ruins?.some(o => o.owner === p) && n('casa') >= 3 && r.pietra > 30 && r.oro > 30 && g.owned(p).some(b => b.kind === 'casa' && !b.up)) say('casa', 42, 'I tetti di tegole prendono fuoco di rado: dal riquadro, a tutte le case', 'riquadro')
   if (at.n >= 2 && !n('taverna')) say('taverna', 27, 'Alza l’animo, e da qui partono le spie')

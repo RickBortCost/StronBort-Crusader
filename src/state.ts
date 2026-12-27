@@ -14,7 +14,7 @@ import { idx } from './path'
 
 export const SHOT_TIME = 0.3
 export type Terrain = 'erba' | 'oasi' | 'acqua' | 'bosco' | 'roccia'
-export interface Building { id: number; kind: BKind; x: number; y: number; hp: number; active: boolean; ramp?: boolean; /** Balista montata sulla torre: ricarica e direzione. */ ballista?: { cd: number; aim: number }; /** Calderoni d'olio bollente sulla porta. */ oil?: { left: number; cd: number }; /** Ponte alzato. */ raised?: boolean; /** Migliorie fatte: 1 merli, 2 beccatelli. */ up?: number; /** Fossato col ghiaccio rotto, fino a quando. */ thaw?: number; /** Secondi di incendio rimasti. */ fire?: number; owner: number; /** Secondi di fuoco rimasti (fosse di pece). */ burn?: number; /** Massi pronti a cadere. */ rocks?: { left: number; cd: number }; /** Porta aperta da un sabotatore, fino a quando. */ ajar?: number; /** Squadre che hanno scoperto la trappola. */ seen?: number[] }
+export interface Building { id: number; kind: BKind; x: number; y: number; hp: number; active: boolean; ramp?: boolean; /** Balista montata sulla torre: ricarica e direzione. */ ballista?: { cd: number; aim: number }; /** Calderoni d'olio bollente sulla porta. */ oil?: { left: number; cd: number }; /** Ponte alzato. */ raised?: boolean; /** Migliorie fatte: 1 merli, 2 beccatelli. */ up?: number; /** Fossato col ghiaccio rotto, fino a quando. */ thaw?: number; /** Fossato in scavo, da 0 a 1; senza, è finito. */ dig?: number; /** Secondi di incendio rimasti. */ fire?: number; owner: number; /** Secondi di fuoco rimasti (fosse di pece). */ burn?: number; /** Massi pronti a cadere. */ rocks?: { left: number; cd: number }; /** Porta aperta da un sabotatore, fino a quando. */ ajar?: number; /** Squadre che hanno scoperto la trappola. */ seen?: number[] }
 export interface Unit {
   id: number; kind: UKind; x: number; y: number; hp: number; cd: number; goal: number | null; owner: number
   /** Casella occupata: mai due unità sulla stessa. */
@@ -201,6 +201,8 @@ export interface State {
 }
 
 export type Command =
+  /** Fossato attorno a tutte le mura: `wide` file, coi ponti davanti alle porte. */
+  | { k: 'giro'; wide: number; g?: number }
   | { k: 'build'; kind: BKind; x: number; y: number; /** Numero del gesto: si annullano insieme. */ g?: number }
   | { k: 'undo' }
   | { k: 'steward'; on: boolean }

@@ -246,5 +246,6 @@ export const popupHost: Host = {
   about: k => { app.focus = null; lookUp(k) },
   rally: () => { app.rallying = true },
   plans: () => show('piante'),
+  moat: () => { app.focus = null; if (app.tool !== 'fossato') setTool('fossato'); app.draft = { mode: 'giro', kind: 'fossato' } },
   govern: () => show('governo'),
 }

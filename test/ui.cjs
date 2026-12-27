@@ -311,6 +311,29 @@ async function main() {
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/scale.png` })
         return page
       },
+      'fossato: tutto il giro delle mura con un comando, e si scava a poco a poco': async () => {
+        const s = JSON.parse(state), k = s.buildings[0]
+        s.rules = { ...s.rules, world: true, tactics: true }
+        for (let i = -5; i <= 5; i++) for (let j = -5; j <= 5; j++) if (Math.max(Math.abs(i), Math.abs(j)) === 5)
+          s.buildings.push({ id: s.nextId++, kind: i || j !== 5 ? 'muro' : 'porta', x: k.x + 1 + i, y: k.y + 1 + j, hp: 300, active: true, owner: 0 })
+        s.players[0].res.legno = s.players[0].res.pietra = 900
+        const page = await open({ ...devices['iPhone 13'] }, JSON.stringify(s)), bar = page.locator('#placing')
+        await page.getByRole('button', { name: /^Continua/ }).tap()
+        await page.locator('#tabs button, button').filter({ hasText: /^Castello/ }).first().tap()
+        await page.locator('#rows .group button').filter({ hasText: 'Fossato' }).first().tap()
+        await bar.getByRole('button', { name: 'Fossato attorno a tutte le mura' }).tap()
+        await bar.getByText(/Giro delle mura: \d+ pezzi/).waitFor()
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/giro.png` })
+        await bar.getByRole('button', { name: 'Costruisci' }).tap()
+        await page.waitForTimeout(400)
+        const moat = async () => (await read(page)).buildings.filter(b => b.kind === 'fossato'), all = await moat()
+        assert.ok(all.length > 30, `solo ${all.length} caselle`)
+        assert.ok(all.some(b => b.dig !== undefined), 'già finito')
+        assert.equal((await read(page)).buildings.filter(b => b.kind === 'ponte').length, s.buildings.filter(b => b.kind === 'ponte').length + 1)
+        for (let i = 0; i < 60 && !(await moat()).some(b => b.dig === undefined); i++) await page.waitForTimeout(250)
+        assert.ok((await moat()).some(b => b.dig === undefined), 'nessuna casella finita')
+        return page
+      },
       'un danno fa scattare l’allarme': async () => {
         const s = JSON.parse(state)
         s.buildings.find(b => b.kind === 'caserma').fire = 12

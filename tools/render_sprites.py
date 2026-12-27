@@ -1299,6 +1299,9 @@ def m_fossato(mask, frozen=False):
 
 def m_ponte(*_): pass                            # ponti levatoi: li fa botteghe.py
 def m_pontile(*_): pass
+def m_sponda(*_): pass
+def m_argine(*_): pass
+def m_sterro(): pass
 
 def m_campo():
     """Terra battuta e steccato intorno alle cinque caselle."""
@@ -2040,6 +2043,10 @@ def jobs():
     for k in (5, 10):                           # solo il tavolato: l'acqua sotto è quella del fossato
         add(f'ponte{k}', 150, 100, 75, 60, lambda k=k: m_ponte(k), margin=20)
         add(f'ponte{k}su', 170, 200, 85, 160, lambda k=k: m_ponte(k | 16), margin=90)
+    for k in range(4):                          # rive del fossato, una per lato: di terra (solo vista 3D) o murate
+        add(f'sponda{k}', 150, 100, 75, 60, lambda k=k: m_sponda(k), margin=20)
+        add(f'argine{k}', 150, 100, 75, 60, lambda k=k: m_argine(k), margin=20)
+    add('sterro', 150, 110, 75, 75, m_sterro, margin=20)
     for k in range(4):                          # montato sulla porta; `pontile` è la forma mobile della vista 3D
         add(f'pontile{k}', 190, 130, 95, 80, lambda k=k: m_pontile(k), margin=40)
         add(f'montato{k}', 190, 220, 95, 170, lambda k=k: m_pontile(k, False, True), margin=90)     # per i fogli della vista piatta, con le catene
@@ -2300,7 +2307,7 @@ def main():
     tmp = os.environ.get('SPRITE_DIR') or tempfile.mkdtemp()
     os.makedirs(tmp, exist_ok=True)
     todo = jobs()
-    todo = [j for j in todo if not j[0].startswith('pontile')]        # solo per la vista 3D
+    todo = [j for j in todo if not j[0].startswith(('pontile', 'sponda'))]        # solo per la vista 3D
     if '--elenco' in sys.argv:              # per tools/studio.cjs, che ritrae i modelli della vista 3D
         return json.dump([[*j[:5], j[6]] for j in todo], open(option('--elenco'), 'w'))
     if '--pack' in sys.argv:

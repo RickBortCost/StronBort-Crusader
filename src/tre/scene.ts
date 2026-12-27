@@ -17,7 +17,7 @@ import { torchOn } from '../weather'
 import { unknown, unseen, veilBits } from '../fog'
 import { ahead, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
 import { form, shape } from '../land'
-import { advance, buildingName, canal, mounted, Camera, colorOf, common, DUST, effects, FLUE, folkOf, frostOf, Ghost, HEIGHT, look, MAST, OWNER_COLOR, seedOf, stairName, stage, stainSize, variant } from '../render'
+import { advance, buildingName, canal, mounted, WAYS, Camera, colorOf, common, DUST, effects, FLUE, folkOf, frostOf, Ghost, HEIGHT, look, MAST, OWNER_COLOR, seedOf, stairName, stage, stainSize, variant } from '../render'
 import { aim, at, axes, eye, LIFT, lookFrom, M4, multiply, project, vp } from './eye'
 import { catalogue, Figure, GL, instanced, loadFigure, loadModel, Model, picture, Program, programs } from './gl'
 import { createSqueezer } from './squeeze'
@@ -196,11 +196,35 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
 
   // --- il terreno ---
   let groundKey = '', groundOf: unknown = null, size = 0
+  /** Quanto è scavata ogni casella, da 0 a 1. */
+  let dug = new Float32Array(0)
+  /** Le buche nuove si ritoccano da sole: rifare tutto il terreno a ogni palata farebbe scattare la vista. */
+  function trenches(g: Game, whole: boolean) {
+    if (whole) dug = new Float32Array(MAP * MAP)
+    const now = new Map<number, number>(), side = MAP * 2 + 1
+    for (const b of g.s.buildings) if (b.kind === 'fossato' || b.kind === 'ponte') now.set(idx(b.x, b.y), b.dig === undefined ? 1 : Math.ceil(b.dig * 4) / 4 * .8)
+    const fresh = new Set<number>()
+    for (const [i, v] of now) if (dug[i] !== v) { dug[i] = v; fresh.add(i) }
+    for (const i of trench) if (!now.has(i)) { dug[i] = 0; fresh.add(i) }
+    trench = new Set(now.keys())
+    if (!fresh.size) return
+    const deep = (x: number, y: number) => inside(x, y) ? dug[idx(x, y)] : 0, spot = new Float32Array(9)
+    gl.bindTexture(gl.TEXTURE_2D, heights)
+    for (const i of fresh) {
+      const x = i % MAP, y = (i / MAP) | 0
+      for (let q = 0; q < 3; q++) for (let p = 0; p < 3; p++) {
+        const u = x + (p - 1) / 2, v = y + (q - 1) / 2, a = Math.floor(u), b = Math.floor(v), c = Math.ceil(u), d = Math.ceil(v), k = Math.min(deep(a, b), deep(c, b), deep(a, d), deep(c, d))
+        // scavata al centro delle caselle e dove due si toccano
+        spot[q * 3 + p] = k ? rise(u, v) / LIFT - .55 * k : bed[(y * 2 + q) * side + x * 2 + p]
+      }
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, x * 2, y * 2, 3, 3, gl.RED, gl.FLOAT, spot)
+    }
+  }
+  let trench = new Set<number>(), bed = new Float32Array(0)
   function landscape(g: Game) {
     const version = shape(g, true)
-    let key = version + ':'
-    for (const b of g.s.buildings) if (b.kind === 'fossato' || b.kind === 'ponte') key += b.id + ','
-    if (key === groundKey && groundOf === g.terrain) return
+    const key = version + ':' + MAP
+    if (key === groundKey && groundOf === g.terrain) return trenches(g, false)
     const n = MAP * 2 + 1, h = new Float32Array(n * n)
     const low = (x: number, y: number) => inside(x, y) && g.terrain[idx(x, y)] === 'acqua' ? 1 : 0
     // la riva segue l'acqua sfumata, non le caselle: le punte si assottigliano e spariscono, i prati non si allagano mai
@@ -211,9 +235,6 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       lake = out
     }
     const full = (x: number, y: number) => inside(x, y) ? lake[idx(x, y)] : 0
-    const ditch = new Set<number>()
-    for (const b of g.s.buildings) if (b.kind === 'fossato' || b.kind === 'ponte') ditch.add(idx(b.x, b.y))
-    const dug = (x: number, y: number) => inside(x, y) && ditch.has(idx(x, y))
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const x = i / 2 - .5, y = j / 2 - .5, a = Math.floor(x), b = Math.floor(y), c = Math.ceil(x), d = Math.ceil(y)
       let v = rise(x, y) / LIFT + (hash(i, j, 5) - .5) * .016
@@ -222,8 +243,6 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         const near = (full(a, b) + full(c, b) + full(a, d) + full(c, d)) / 4 + (hash(i, j, 9) - .5) * .12, deep = wet * Math.max(0, Math.min(1, (near - .3) / .42))
         v = Math.min(v, .02) - deep * (.38 + hash(i >> 2, j >> 2) * .2)
       }
-      // il fossato è scavato al centro delle sue caselle e dove due si toccano
-      if (dug(a, b) && dug(c, b) && dug(a, d) && dug(c, d)) v = rise(x, y) / LIFT - .55
       h[j * n + i] = v
     }
     gl.bindTexture(gl.TEXTURE_2D, heights)
@@ -245,7 +264,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) { both[idx(x, y) * 2] = wood[idx(x, y)]; both[idx(x, y) * 2 + 1] = rise(x, y) / LIFT }
     gl.bindTexture(gl.TEXTURE_2D, cover)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, MAP, MAP, 0, gl.RG, gl.FLOAT, both)
-    groundKey = key; groundOf = g.terrain; size = MAP
+    groundKey = key; groundOf = g.terrain; size = MAP; bed = h; trench = new Set()
+    trenches(g, true)
   }
 
   /** Terra calpestata: un alone attorno agli edifici, due punti per casella. */
@@ -500,6 +520,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   const WORKING = 5
   /** Le mura colpite perdono scaglie: resistenza dell'ultimo sguardo e colpi appena visti. */
   const sound = new Map<number, number>()
+  /** Fossati in cui sta entrando l'acqua: da quando (−1: ancora in scavo). */
+  const filling = new Map<number, number>()
   let blows: { x: number; z: number; high: number; big: number; t: number }[] = []
   /** Pali, traverse e assi attorno a un cantiere; `k` da 0 a 1 è l'avanzamento. */
   function scaffold(x: number, z: number, n: number, high: number, k: number) {
@@ -647,10 +669,23 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const n = BUILDINGS[b.kind].size, mx = b.x + (n - 1) / 2, mz = b.y + (n - 1) / 2, team = duo ? OWNER_COLOR[b.owner] : null, seed = seedOf(b)
       switch (b.kind) {
         case 'fossato': case 'ponte': {
-          const ice = (b.thaw ?? 0) > g.s.time ? 0 : frost
-          put(waters, b.x, b.y, y0(b.x, b.y) - .2, 1, ice, 0, 0, 0)
+          const ice = (b.thaw ?? 0) > g.s.time ? 0 : frost, links = canal(g, b)
+          if (b.dig !== undefined) {
+            filling.set(b.id, -1)
+            // la terra tolta si ammucchia dove c'è posto
+            const from = Math.floor(hash(b.x, b.y, 3) * 4), side = [0, 1, 2, 3].map(k => (k + from) % 4).find(k => !g.occ.has(idx(b.x + WAYS[k][0], b.y + WAYS[k][1])))
+            if (side !== undefined && hash(b.x, b.y, 5) > .4) add('sterro', b.x + WAYS[side][0] * .72, b.y + WAYS[side][1] * .72, { scale: .45 + b.dig * .45, turn: hash(b.x, b.y, 7) * 6 })
+            break
+          }
+          // appena finito lo scavo l'acqua entra e sale
+          let low = 0
+          const since = filling.get(b.id)
+          if (since !== undefined) { if (since < 0) filling.set(b.id, t); else if (t - since > 4) filling.delete(b.id); low = .3 * (1 - Math.min(1, Math.max(0, t - Math.max(since < 0 ? t : since, 0)) / 4)) }
+          put(waters, b.x, b.y, y0(b.x, b.y) - .2 - low, 1, ice, 0, 0, 0)
+          const cross = b.kind === 'ponte' ? links & 5 ? 10 : 5 : 0, stone = b.up || (b.kind === 'ponte' && WAYS.some(([dx, dy]) => g.occ.get(idx(b.x + dx, b.y + dy))?.up && g.occ.get(idx(b.x + dx, b.y + dy))!.kind === 'fossato'))
+          for (let k = 0; k < 4; k++) if (!((links | cross) & (1 << k))) add((stone ? 'argine' : 'sponda') + k, b.x, b.y)
           if (b.kind === 'ponte') {
-            const m = canal(g, b), way = mounted(g, b), deck = way >= 0 && gears.has('pontile' + way) ? 'pontile' + way : `ponte${m & 5 ? 5 : 10}`
+            const m = links, way = mounted(g, b), deck = way >= 0 && gears.has('pontile' + way) ? 'pontile' + way : `ponte${m & 5 ? 5 : 10}`
             if (!gears.has(deck)) { add(deck + (b.raised ? 'su' : ''), b.x, b.y); continue }
             const turn = working(b, !!b.raised, dt, true)
             add(deck, b.x, b.y, { turn })
@@ -810,7 +845,13 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       if (parade.has(p.owner ?? -1)) { const cx = p.gx + Math.cos(p.face) * .13, cz = p.gy + Math.sin(p.face) * .13, Y = y0(cx, cz) + .42; ribbon([cx, Y - .12, cz], [cx, Y, cz], .011, '#f0e6cc'); ball(cx, Y + .03, cz, .03 + Math.sin(t * 11 + p.luck * 9) * .004, [1, .7, .28], -.9) }
       // chi è alla festa guarda il palco; se è allegra, saltella
       const face = watch ? Math.atan2(watch[1] + .5 - p.gy, watch[0] + .5 - p.gx) : p.face, hop = watch && show!.v !== 'processione' && (show!.v !== 'piazza' || show!.until - g.s.time < 4.7) ? Math.max(0, Math.sin(t * (5 + p.luck * 3) + p.luck * 20)) * 2.6 : 0
-      stand(name, p.gx, p.gy, hop, face, v < 0 ? 0 : 1 + Math.floor(v), v < 0 ? 0 : 1 + (Math.floor(v) + 1) % 16, v < 0 ? 0 : v % 1, MAN * FOLK / 1.2 * (.94 + .1 * p.luck), 0, 1, 0, -1, p.luck * 97)
+      stand(name, p.gx, p.gy, hop, face, v < 0 ? 0 : 1 + Math.floor(v), v < 0 ? 0 : 1 + (Math.floor(v) + 1) % 16, v < 0 ? 0 : v % 1, MAN * FOLK / 1.2 * (.94 + .1 * p.luck), p.digs ? .3 + Math.sin(t * 3 + p.luck * 20) * .22 : 0, 1, 0, -1, p.luck * 97)
+      if (p.digs) {
+        // affonda la pala, solleva, e la terra vola di lato
+        const w = Math.sin(t * 3 + p.luck * 20), up = Math.max(0, -w), cx = Math.cos(face), cz = Math.sin(face), Y = y0(p.gx, p.gy), tip = [p.gx + cx * .46, Y - .04 + up * .34, p.gy + cz * .46]
+        ribbon([p.gx + cx * .12, Y + .44 + up * .1, p.gy + cz * .12], tip, .024, '#7d6038'); ribbon(tip, [tip[0] + cx * .1, tip[1] - .05, tip[2] + cz * .1], .036, '#6a6d6e')
+        if (up > .5) { const f = (up - .5) * 2; ball(tip[0] - cz * f * .3, tip[1] + .06 + f * .12, tip[2] + cx * f * .3, .035, [.2, .14, .09], 1) }
+      }
     }
     for (const k of state.corpses) if (!unseen(k.x, k.y) && shown(k.x, k.y)) {
       const folk = k.kind.startsWith('popolo'), horse = UNITS[k.kind as keyof typeof UNITS]?.mounted, base = folk ? 17 : 25 + (horse ? 0 : k.way * 3), f = Math.min(1, k.age / .5) ** 1.6 * 3
@@ -859,6 +900,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     for (const o of ghosts) {
       const n = BUILDINGS[o.kind].size
       mark(0, o.x + (n - 1) / 2, o.y + (n - 1) / 2, n / 2, n / 2, o.ok ? '#8fe36a' : '#e8572c', .5)
+      if (o.kind === 'fossato' && o.ok) mark(0, o.x, o.y, .36, .36, '#3b8fc4', .55)
       if (o.end) mark(1, o.x, o.y, .5, .5, '#ffe66d', 1, .06)
       const joined = (dx: number, dy: number, bit: number) => ghosts.some(k => k.x === o.x + dx && k.y === o.y + dy) || wallish(o.x + dx, o.y + dy) ? bit : 0
       if (o.kind !== 'campo') hazy.push([o.kind === 'muro' || o.kind === 'palizzata' ? `${o.kind}${joined(-1, 0, 1) | joined(0, -1, 2) | joined(1, 0, 4) | joined(0, 1, 8)}` : o.kind === 'porta' ? 'porta0' : o.kind === 'scala' ? stairName(g.stairWay(o.x, o.y, viewer)) : o.kind === 'ponte' ? 'ponte5' : o.kind, o.x, o.y, o.ok])

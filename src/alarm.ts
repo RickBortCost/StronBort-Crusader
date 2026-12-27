@@ -85,15 +85,20 @@ export function paintAlerts(el: HTMLElement, covered: boolean, posts = false) {
   const key = list.map(a => a.id + a.text).join('|') + (call ? '!' : '')
   if (key === shown) return
   shown = key
-  el.replaceChildren(...list.map(a => {
-    const b = document.createElement('button')
-    b.textContent = a.text; b.dataset.alert = a.id
+  // il pulsante resta lo stesso quando cambia solo la frase: chi lo sta premendo non perde il tocco
+  const kept = new Map([...el.querySelectorAll<HTMLButtonElement>('[data-alert]')].map(b => [b.dataset.alert!, b])), drums = el.querySelector<HTMLButtonElement>('[data-posts]')
+  const row = list.map(a => {
+    const b = kept.get(a.id) ?? document.createElement('button')
+    if (b.textContent !== a.text) b.textContent = a.text
+    b.dataset.alert = a.id
     b.classList.toggle('calm', !a.bad)
     return b
-  }))
+  })
   if (call) {
-    const b = document.createElement('button')
+    const b = drums ?? document.createElement('button')
     b.textContent = 'Ai posti!'; b.dataset.posts = ''; b.className = 'posts'
-    el.prepend(b)
+    row.unshift(b)
   }
+  for (const b of [...el.children]) if (!row.includes(b as HTMLButtonElement)) b.remove()
+  row.forEach((b, i) => { if (el.children[i] !== b) el.insertBefore(b, el.children[i] ?? null) })
 }

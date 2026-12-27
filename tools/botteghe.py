@@ -685,6 +685,47 @@ def m_pontile(way, up=False, chains=False):
             pts = [a + (b - a) * (i / n) - V(0, 0, math.sin(math.pi * i / n) * (.02 if up else .07)) for i in range(n + 1)]
             for i in range(n): rod(pts[i], pts[i + 1], .013 if i % 2 else .02, rs.iron(), verts=5)
 
+SHORE = ((-1, 0), (0, 1), (1, 0), (0, -1))        # come i bit di `canal`: ovest, nord, est, sud
+def shore(i):
+    """Da (lungo la riva, in fuori dall'acqua) a (x, y)."""
+    (dx, dy), ax = SHORE[i], SHORE[i][0] == 0
+    return (lambda s, d: (s, dy * d) if ax else (dx * d, s)), ax
+def m_sponda(i):
+    """Riva di terra del fossato: ciottoli in bilico, zolle, pali che la tengono e canne coi piedi nell'acqua."""
+    at, ax = shore(i)
+    for _ in range(11):
+        d = rnd(.33, .47); x, y = at(rnd(-.5, .5), d); ed.rock(x, y, rnd(.022, .055), (d - .5) * 1.1 + .01)
+    for k in range(3):
+        x, y = at(-.36 + k * .34 + rnd(-.06, .06), .385); rod((x, y, -.3), (x + rnd(-.015, .015), y + rnd(-.015, .015), rnd(.05, .11)), .022, BARK(k), .017, 7)
+    x, y = at(-.38, .385); q, w = at(.36, .385)
+    for z in (-.06, .015): rod((x, y, z), (q, w, z + rnd(-.02, .02)), .012, BARK(1), .009, 6)
+    g = [rs.mat('canna', (92, 104, 52), rough=.9), rs.mat('canna2', (128, 118, 66), rough=.9)]
+    for _ in range(3):
+        c = rnd(-.45, .45)
+        for _ in range(5): x, y = at(c + rnd(-.04, .04), rnd(.27, .34)); rod((x, y, -.3), (x + rnd(-.05, .05), y + rnd(-.05, .05), rnd(.03, .2)), .007, g[random.randrange(2)], .002, 4)
+def m_argine(i):
+    """Riva murata: tre corsi di conci che scendono nell'acqua e la copertina di lastre."""
+    at, ax = shore(i)
+    for row, z in enumerate((-.52, -.38, -.24, -.1)):
+        s = -.5 - (row % 2) * .09
+        while s < .5:
+            l = min(rnd(.15, .24), .5 - max(s, -.5)) if s > -.5 else rnd(.15, .2); a, b = max(s, -.5), min(s + l, .5); s += l
+            if b - a < .03: continue
+            x, y = at((a + b) / 2, .42 + rnd(-.008, .008)); box(x, y, z, *((b - a - .008, .13) if ax else (.13, b - a - .008)), .134, rs.stone(random.choice((0, 1, 2, 4))), jit=.007)
+    s = -.5
+    while s < .49:
+        l = min(rnd(.2, .3), .5 - s); l = .5 - s if .5 - s - l < .08 else l
+        x, y = at(s + l / 2, .43); box(x, y, .036, *((l - .01, .2) if ax else (.2, l - .01)), .05, rs.stone(random.choice((1, 2, 2))), jit=.008); s += l
+def m_sterro():
+    """Terra di scavo: mucchio, cesta, pala piantata, picchetto col filo."""
+    dirt = [rs.mat('terra smossa', (88, 66, 44), noise=.5, scale=30), rs.mat('terra smossa2', (70, 52, 36), noise=.5, scale=30)]
+    for _ in range(46):
+        a, r = rnd(0, math.tau), .3 * math.sqrt(rnd(0, 1)); h = .2 * (1 - (r / .32) ** 1.4); k = rnd(.05, .11)
+        box(math.cos(a) * r, math.sin(a) * r * .8, h * rnd(.2, .95) - .02, k, k * rnd(.7, 1.2), k * .7, dirt[random.randrange(2)], (rnd(-.5, .5), rnd(-.5, .5), rnd(0, 3)), jit=.014)
+    for _ in range(9): a = rnd(0, math.tau); ed.rock(math.cos(a) * .34, math.sin(a) * .28, rnd(.02, .045))
+    rod((.1, .04, .12), (.17, .1, .6), .014, rs.wood(1), verts=7); rod((.135, .12, .6), (.205, .08, .6), .013, rs.wood(1), verts=6)
+    rod((-.3, -.22, 0), (-.3, -.22, .13), .075, rs.mat('sack', (138, 118, 84), noise=.4, scale=60, bump=.8), .1, 12); ring(V(-.3, -.22, .13), (0, 0, 1), .1, .012, 14, ROPE())
+
 @real
 def m_gogna():
     """Palco di assi con la berlina, la scaletta e il secchio."""
@@ -889,4 +930,5 @@ def apply():
         try: m_ponte(mask)
         finally: ed.TALL = keep
     rs.m_ponte = ponte
+    for f in (m_sponda, m_argine, m_sterro): setattr(rs, f.__name__, (lambda f: lambda *a: (setattr(ed, 'TALL', 1.0), f(*a)))(f))
     rs.m_pontile = lambda *a: (setattr(ed, 'TALL', 1.0), m_pontile(*a))

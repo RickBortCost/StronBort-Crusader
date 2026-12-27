@@ -1,13 +1,29 @@
 /** Costruire col dito: un'anteprima da spostare e confermare, le mura come linee con un angolo. */
-import { BUILDINGS, MAP, BKind, Res } from './data'
+import { BUILDINGS, MAP, BKind, Cost, Res } from './data'
 import { Building, Game, onGrid } from './game'
+import { afford, around, thicken, type Work } from './moat'
 import { idx, inside } from './path'
+import { keepsOf } from './state'
 import type { Ghost } from './render'
 
 type Spot = [number, number]
+/** Quante file si scavano insieme. */
+export const moat = { wide: 1 as 1 | 2 }
+let surveyed: { g: Game; at: number; n: number; wide: number; works: Work[]; gaps: number } | null = null
+/** Il giro da scavare, ricontato un paio di volte al secondo. */
+function survey(g: Game, me: number) {
+  const at = Math.floor(performance.now() / 500), n = g.s.nextId * 1e5 + g.s.buildings.length
+  if (!surveyed || surveyed.g !== g || surveyed.at !== at || surveyed.n !== n || surveyed.wide !== moat.wide) {
+    const gaps: number[] = []
+    surveyed = { g, at, n, wide: moat.wide, works: around(g, me, moat.wide, gaps), gaps: gaps.length }
+  }
+  return surveyed
+}
 export type Draft =
   | { mode: 'uno'; kind: BKind; x: number; y: number }
   | { mode: 'linea'; kind: BKind; from: Spot; to: Spot; bend: boolean }
+  /** Il fossato attorno a tutte le mura. */
+  | { mode: 'giro'; kind: 'fossato' }
   | { mode: 'demolisci'; ids: Set<number> }
 
 /** Questi si tracciano; gli altri si posano uno alla volta. */
@@ -53,11 +69,16 @@ export function nearest(g: Game, me: number, kind: BKind, x: number, y: number, 
   return best
 }
 
-export interface Preview { ghosts: Ghost[]; /** Quel che si può davvero costruire. */ good: Spot[]; error: string | null }
+export interface Preview { /** Il conto, quando i pezzi non sono tutti uguali. */ cost?: Cost; ghosts: Ghost[]; /** Quel che si può davvero costruire. */ good: Spot[]; error: string | null }
 export function preview(g: Game, me: number, d: Draft): Preview {
   if (d.mode === 'demolisci') {
     const marked = g.s.buildings.filter(b => d.ids.has(b.id))
     return { ghosts: marked.map(b => ({ kind: b.kind, x: b.x, y: b.y, ok: false })), good: marked.map(b => [Math.floor(b.x), Math.floor(b.y)]), error: null }
+  }
+  if (d.mode === 'giro') {
+    const { works, gaps } = survey(g, me), { good, cost } = afford(g, me, works), paid = new Set(good)
+    return { ghosts: works.map(w => ({ kind: w.kind, x: w.x, y: w.y, ok: paid.has(w) })), good: good.map(w => [w.x, w.y]), cost,
+      error: !works.length ? g.s.buildings.some(b => b.owner === me && b.kind === 'muro') ? 'Il giro è già scavato' : 'Servono prima delle mura' : good.length < works.length ? `Risorse per ${good.length} pezzi su ${works.length}` : gaps ? `${gaps} ${gaps === 1 ? 'casella resta aperta' : 'caselle restano aperte'}` : null }
   }
   if (d.mode === 'uno') {
     const error = g.buildError(d.kind, d.x, d.y, me)
@@ -67,7 +88,8 @@ export function preview(g: Game, me: number, d: Draft): Preview {
   let left = Math.min(...Object.entries(BUILDINGS[d.kind].cost).map(([r, n]) => Math.floor(wallet[r as Res] / n)))
   const ghosts: Ghost[] = [], good: Spot[] = []
   let error: string | null = null
-  for (const [x, y] of trace(d.from, d.to, d.bend)) {
+  const line = trace(d.from, d.to, d.bend), keep = keepsOf(g.s)[me]
+  for (const [x, y] of d.kind === 'fossato' && moat.wide > 1 && keep ? thicken(line, [keep[0] + 1, keep[1] + 1]) : line) {
     // dove c'è già una difesa la linea passa oltre
     if (x < 0 || y < 0 || x >= MAP || y >= MAP || joins(g.occ.get(idx(x, y)), me)) continue
     const err = g.buildError(d.kind, x, y, me) ?? (left <= 0 ? 'Risorse insufficienti' : null)

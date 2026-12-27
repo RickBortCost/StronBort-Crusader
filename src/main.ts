@@ -131,7 +131,7 @@ function frame(now: number) {
   $('compass').hidden = coarse || !eye.on || !!app.screen
   $('needle').style.transform = `rotate(${eye.yaw - Math.PI / 4}rad)`
   let ghosts = placeBar()
-  if (app.tool && app.tool !== 'demolisci' && app.hover && !app.touching) {
+  if (app.tool && app.tool !== 'demolisci' && app.hover && !app.touching && !app.draft) {
     const [x, y] = anchor(app.tool, app.hover)
     ghosts = [{ kind: app.tool, x, y, ok: !app.game.buildError(app.tool, x, y, me()) }]
   }

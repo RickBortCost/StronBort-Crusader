@@ -36,6 +36,7 @@ describe('cielo e terreno', () => {
   })
   it('d’inverno il fossato gela e ci si passa', () => {
     const g = war(), moat = raise(g, 'fossato', 60, 62)
+    delete moat.dig   // scavo finito
     g.s.time = noon; g.tick(.05)
     expect(g.open(moat)).toBe(false)
     g.s.time = when(winter); g.tick(.05)

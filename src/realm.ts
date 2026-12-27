@@ -1,3 +1,4 @@
+import { BASE, boon, capped, ration, ruleOf, saving, temperOf, toil } from './bylaws'
 import { People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
 import { DIRS, idx, inside } from './path'
 import { decode } from './maps'
@@ -750,6 +751,7 @@ export class Realm {
       if (this.counted(p, k)) list.push([BUILDINGS[k].name, this.counted(p, k) * MOOD[k].each])
     if (siege !== undefined) list.push(['Assedio', SIEGE.mood + this.granaries(p) * SIEGE.granary])
     for (const m of moods ?? []) list.push([m.name, m.v])
+    list.push(...temperOf(this, p))
     return list
   }
 
@@ -757,23 +759,24 @@ export class Realm {
   moraleTarget(p = 0) { return Math.max(0, Math.min(100, this.mood(p).reduce((n, [, v]) => n + v, 0))) }
 
   /** Fattore paura: le gogne fanno lavorare di più, i giardini di meno. */
-  zeal(p = 0) { return 1 + this.counted(p, 'giardino') * FEAR.giardino + this.counted(p, 'gogna') * FEAR.gogna + (this.s.players[p].prisoners ?? 0) * JAIL.zeal }
+  zeal(p = 0) { return 1 + this.counted(p, 'giardino') * FEAR.giardino + this.counted(p, 'gogna') * FEAR.gogna + (this.s.players[p].prisoners ?? 0) * JAIL.zeal * BASE.zeal[ruleOf(this.s.players[p], 'lavori')] + toil(this, p) }
 
   protected economy(p: number, dt: number) {
     const s = this.s.players[p]
     if (s.out) return
     if (s.prisoners) {
       s.prisoners = Math.min(s.prisoners, this.jailRoom(p))
-      s.res.pane = Math.max(0, s.res.pane - s.prisoners * JAIL.eat * dt)
+      s.res.pane = Math.max(0, s.res.pane - s.prisoners * JAIL.eat * (ruleOf(s, 'lavori') ? 1 : .5) * dt)
     }
     let free = s.pop - this.crewUsed(p)
     const zeal = this.zeal(p)
     const harvest = (s.people === 'nord' ? Math.max(1, this.season()[1]) : this.season()[1]) * ((this.s.famine ?? 0) > this.s.time ? .5 : 1)
     const shut = s.siege !== undefined, reach = this.reach[p]
+    const thrift = !!s.rules && this.granaries(p) > 0 && saving(s), loaf = BASE.loaf[ruleOf(s, 'farina')]
     for (const b of this.owned(p)) {
       const d = BUILDINGS[b.kind]
       if (!d.workers) continue
-      b.active = free >= d.workers && (b.kind !== 'taverna' || s.res.pane > 0)
+      b.active = free >= d.workers && (b.kind !== 'taverna' || (s.res.pane > 0 && !thrift)) && !(s.caps && capped(s, b))
       if (!b.active) continue
       free -= d.workers
       if (d.produces) {
@@ -785,10 +788,12 @@ export class Realm {
           out = Math.min(out, s.res[d.needs.res] / d.needs.per)
           s.res[d.needs.res] -= out * d.needs.per
         }
+        if (b.kind === 'forno') out *= loaf
+        if (boon(this, p, d.produces)) out *= 2
         s.res[d.produces] += out
-      } else if (b.kind === 'taverna') s.res.pane -= 0.2 * dt
+      } else if (b.kind === 'taverna') s.res.pane -= 0.2 * BASE.ale[ruleOf(s, 'mescita')] * dt
     }
-    s.res.pane = Math.max(0, s.res.pane - s.pop * 0.08 * (s.people === 'steppa' ? GIFT.bread : 1) * (shut ? 1 - this.granaries(p) * SIEGE.ration : 1) * dt)
+    s.res.pane = Math.max(0, s.res.pane - s.pop * 0.08 * BASE.eat[s.rules ? ration(this, p) : 2] * (s.people === 'steppa' ? GIFT.bread : 1) * (shut ? 1 - this.granaries(p) * SIEGE.ration : 1) * dt)
     s.res.oro = Math.max(0, s.res.oro + (s.pop * s.tax * 0.06 * (skilled(s, 'esattore') ? SKILL.tax : 1) - this.crewUsed(p) * 0.04) * dt)
     const target = this.moraleTarget(p)
     s.morale += Math.sign(target - s.morale) * Math.min(Math.abs(target - s.morale), 2 * dt)

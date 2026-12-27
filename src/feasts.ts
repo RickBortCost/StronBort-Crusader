@@ -2,16 +2,17 @@
 import { BKind, Cost, RANKS, UNITS } from './data'
 import type { Game } from './game'
 import { mood, note } from './world'
+import { BASE, ruleOf } from './bylaws'
 
 export type FeastId = 'banchetto' | 'processione' | 'torneo'
-export interface Feast { v: FeastId | 'fiera'; until: number; /** Edificio attorno a cui ci si raduna. */ at: number }
+export interface Feast { v: FeastId | 'fiera' | 'piazza'; until: number; /** Edificio attorno a cui ci si raduna. */ at: number }
 export const FEASTS: Record<FeastId, { name: string; about: string; at: BKind; cost: Cost; mood: number; /** Quanto dura l'effetto. */ lasts: number }> = {
   banchetto: { name: 'Banchetto', about: 'animo +12', at: 'taverna', cost: { pane: 45, oro: 15 }, mood: 12, lasts: 110 },
   processione: { name: 'Processione', about: 'animo +8, via paura e febbre', at: 'cappella', cost: { oro: 25 }, mood: 8, lasts: 110 },
   torneo: { name: 'Torneo', about: 'animo +6, cinque reclute diventano veterani', at: 'campo', cost: { oro: 45, pane: 15 }, mood: 6, lasts: 90 },
 }
 /** Durata della festa, attesa per la prossima, ogni quanto il mercato e che cosa rende. */
-export const HOLIDAY = { time: 35, again: 150, fair: 240, gold: 25, men: 5 }
+export const HOLIDAY = { time: 35, again: 150, fair: 240, men: 5 }
 
 export function feastError(g: Game, p: number, v: FeastId): string | null {
   const f = FEASTS[v], me = g.s.players[p]
@@ -55,7 +56,8 @@ export function tickFeasts(g: Game) {
     const market = g.owned(p).find(b => b.kind === 'mercato' && b.active)
     if (!market) return
     gather(g, p, 'fiera', market.id)
-    me.res.oro += HOLIDAY.gold
-    note(g, p, `Giorno di mercato: +${HOLIDAY.gold} oro`)
+    const gold = BASE.fair[ruleOf(me, 'dazio')]
+    me.res.oro += gold
+    note(g, p, `Giorno di mercato${gold ? `: +${gold} oro` : ': nessun dazio, e il borgo è contento'}`)
   })
 }

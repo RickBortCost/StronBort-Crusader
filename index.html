@@ -210,7 +210,7 @@
   #ring button i { font: 22px/28px system-ui; font-style: normal; }
   #ring small { font-size: 10px; line-height: 1.05; opacity: 1; text-align: center; max-width: 64px; text-shadow: 0 1px 2px #000; }
   @keyframes bloom { from { opacity: 0; transform: scale(.4); } }
-  .many { display: flex; gap: 6px; margin-bottom: 6px; } .many button { flex: 1; min-height: 40px; }
+  .many button.on, #popup .grid button.on { outline: 2px solid #d8a24a; outline-offset: -2px; } .many { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; } .many button { flex: 1; min-height: 40px; }
   .batch { position: sticky; left: 0; z-index: 1; justify-content: center; } .batch b { font-size: 18px; }
   /* menu iniziali: dietro si vede il castello */
   body.home #top, body.home #hud, body.home #council, body.home #tutorial, body.home #lord { visibility: hidden; }

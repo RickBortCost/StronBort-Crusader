@@ -1,5 +1,6 @@
 /** Coda di reclutamento: caserma e officina fanno uscire una recluta alla volta, quando ci sono i mezzi. */
 import { BUILDINGS, GIFT, QUEUE, UKind, UNITS } from './data'
+import { BASE, ruleOf } from './bylaws'
 import type { Game } from './game'
 
 const from = (k: UKind) => UNITS[k].from!
@@ -28,7 +29,7 @@ export function drill(g: Game, dt: number) {
       const err = g.recruit(o.kind, p)
       if (err) { o.wait = err; o.t = .5; continue }
       delete o.wait
-      o.done++; o.t = QUEUE.each * (s.people === 'ottomani' ? GIFT.drill : 1)
+      o.done++; o.t = QUEUE.each * (from(o.kind) === 'caserma' ? BASE.pace[ruleOf(s, 'scuola')] : 1) * (s.people === 'ottomani' ? GIFT.drill : 1)
     }
     s.queue = s.queue.filter(o => o.done < o.n)
   })

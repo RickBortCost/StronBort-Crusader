@@ -9,6 +9,7 @@ import { idx, inside } from './path'
 import { tickDrills, inDrill } from './manoeuvres'
 import { begin, dare, refused, tickDuel } from './duel'
 import { tickFeasts } from './feasts'
+import { boon, tickBylaws } from './bylaws'
 import { tickRemarks } from './remarks'
 
 const STEP = .5
@@ -224,7 +225,7 @@ function nerve(g: Game) {
     if (step > 0) step -= (g.inspired.has(u.id) ? NERVE.lord : 0) + g.rank(u) * NERVE.vet + (g.wallAt(u.tile, u.owner) ? NERVE.wall : 0) +
       (banners.some(b => !g.foes(b.owner, u.owner) && Math.hypot(b.x - u.x, b.y - u.y) < GEAR.banner) ? GEAR.nerve : 0)
     if (step > 0 && skilled(s.players[u.owner], 'tempra')) step *= SKILL.fear
-    if ((s.players[u.owner]?.sortie ?? 0) > s.time || inDrill(g, u, 'scudi') || inDrill(g, u, 'fuga')) step = -100
+    if ((s.players[u.owner]?.sortie ?? 0) > s.time || boon(g, u.owner, 'veglia') || inDrill(g, u, 'scudi') || inDrill(g, u, 'fuga')) step = -100
     u.fear = Math.max(0, Math.min(100, (u.fear ?? 0) + step))
     if (u.fear < 100) { if (!u.fear) delete u.fear; continue }
     // in rotta: chi ha una rocca corre lì, i razziatori verso il bordo
@@ -519,6 +520,7 @@ export function tickWorld(g: Game, dt: number) {
   tickDuel(g)
   if (!g.beat) {
     tickFeasts(g)
+    tickBylaws(g, STEP * 4)
     // le frecce si strappano via, una alla volta
     for (const u of s.units) if (u.stuck && g.random() < .12 && !--u.stuck) delete u.stuck
     for (const bot of s.bots ?? []) if (!s.players[bot.p].out) { tickRemarks(g, bot); if (rules?.war) dare(g, bot) }

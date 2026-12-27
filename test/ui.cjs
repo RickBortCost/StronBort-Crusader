@@ -622,6 +622,36 @@ async function main() {
         for (let i = 0; i < 20; i++) { if ((await read(play)).units.some(u => u.drill?.v === 'carica')) return play; await play.waitForTimeout(250) }
         assert.fail('nessuno carica')
       },
+      'ordini agli edifici: razioni, limiti e piazza': async () => {
+        const s = JSON.parse(state), keep = s.buildings[0], me = s.players[0]
+        s.buildings = [keep]; s.rules = { ...s.rules, tactics: true, world: true }
+        const add = (kind, dx, dy) => s.buildings.push({ id: s.nextId++, kind, x: keep.x + dx, y: keep.y + dy, hp: 200, active: true, owner: 0 })
+        add('granaio', -4, 0); add('forno', 0, 5); add('prigione', 5, 0)
+        Object.assign(me, { pop: 14, prisoners: 2 }); Object.assign(me.res, { pane: 300, oro: 200, farina: 80 })
+        const page = await open({}, JSON.stringify(s))
+        await press(page, /^Continua/)
+        const popup = page.locator('#popup'), rules = async () => (await read(page)).players[0]
+        const pick = async (dx, dy, name) => {
+          const shut = popup.getByRole('button', { name: 'Chiudi' })
+          if (await shut.isVisible()) await shut.click()
+          await page.mouse.click(...await page.evaluate(([x, y]) => { const z = 1.2; return [innerWidth / 2 + (x - y) * 32 * z, innerHeight / 2 + ((x + y - 2) * 16 - 16) * z] }, [dx, dy]))
+          await popup.getByRole('heading', { name }).waitFor()
+          if (process.env.SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.SHOTS}/ordini-${name}.png` }) }
+        }
+        const until = async test => { for (let i = 0; i < 20; i++) { if (test(await rules())) return true; await page.waitForTimeout(200) } return false }
+        await pick(-3.5, .5, 'Granaio')
+        await popup.getByRole('button', { name: 'Razioni: Mezze' }).click()
+        assert.ok(await until(p => p.rules?.razioni === 1), 'razioni')
+        await pick(.5, 5.5, 'Forno')
+        await popup.getByRole('button', { name: 'Limite di pane: 200' }).click()
+        await popup.getByRole('button', { name: 'Che pane: Bianco' }).click()
+        assert.ok(await until(p => p.caps?.pane === 200 && p.rules.farina === 2), 'forno')
+        await popup.getByText('Fermo: magazzino pieno').waitFor()
+        await pick(5.5, .5, 'Prigione')
+        await popup.getByRole('button', { name: /^Esecuzione in piazza/ }).click()
+        assert.ok(await until(p => p.prisoners === 1 && p.boons?.odio), 'piazza')
+        return page
+      },
       'altro dispositivo: il codice porta i progressi': async () => {
         const page = await open()
         await page.evaluate(() => { localStorage.setItem('regni-di-brace-campagna', '5'); localStorage.setItem('regni-di-brace-primati', '{"m0":77}') })

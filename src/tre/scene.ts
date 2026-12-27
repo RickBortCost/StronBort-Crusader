@@ -698,7 +698,10 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       flag(s.x + 1.35, y0(s.x + 1.35, s.y - .35) + 1.3, s.y - .35, s.owner >= 0 && !unseen(s.x, s.y) ? colorOf(s.owner) : '#b9b2a0', 1.3)
     }
 
-    for (const me of g.s.players) { const at = me.feast && g.s.buildings.find(b => b.id === me.feast!.at); if (at && shown(at.x, at.y, 4) && !unseen(at.x, at.y)) garland(at, t) }
+    for (const me of g.s.players) { const at = me.feast && g.s.buildings.find(b => b.id === me.feast!.at); if (!at || !shown(at.x, at.y, 4) || unseen(at.x, at.y)) continue; if (me.feast!.v !== 'piazza') { garland(at, t); continue }
+      // in piazza niente festoni: otto torce in cerchio
+      const n = BUILDINGS[at.kind].size, mx = at.x + (n - 1) / 2, mz = at.y + (n - 1) / 2
+      for (let i = 0; i < 8; i++) { const w = i / 8 * Math.PI * 2 + .4, x = mx + Math.cos(w) * (n / 2 + 1), z = mz + Math.sin(w) * (n / 2 + 1), Y = y0(x, z); ribbon([x, Y, z], [x, Y + .8, z], .02, '#3a2a1a'); fire(x, Y + .8, z, t, i, .28) } }
     // --- persone ---
     const ring = g.s.duel
     if (ring && !unseen(ring.x, ring.y)) { mark(2, ring.x, ring.y, 2.1, 2.1, '#8a6b3e', .35); mark(1, ring.x, ring.y, 2.4, 2.4, '#f0cd7a', .8, .05) }

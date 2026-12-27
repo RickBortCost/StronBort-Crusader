@@ -1,3 +1,4 @@
+import type { Boon, DeedId, RuleId } from './bylaws'
 import { Folk } from './folk'
 import { People, BUILDINGS, WORKS, RANKS, MAP, SMALL, onMap, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind, Ammo, Doctrine, Aim } from './data'
 import type { PlanItem } from './plan'
@@ -83,6 +84,9 @@ export interface Player { /** Il popolo che si è scelto di guidare. */ people?:
   steward?: number
   /** Quando si potrà ripetere: manovra, sfida, festa; prossimo giorno di mercato; festa in corso. */
   drillBack?: number; duelBack?: number; feastBack?: number; fair?: number; feast?: Feast
+  /** Ordini agli edifici: regole, tetti di magazzino e vendite del di più, attese delle azioni, effetti in corso. */
+  rules?: Partial<Record<RuleId, number>>; caps?: Partial<Record<Res, number>>; sells?: Partial<Record<Res, boolean>>
+  acts?: Record<string, number>; boons?: Partial<Record<Boon, number>>
   /** Quando torna il signore caduto. */
   lordBack?: number
   moods?: { name: string; v: number; until: number }[]
@@ -197,6 +201,9 @@ export type Command =
   | { k: 'drill'; ids: number[] }
   | { k: 'duel'; to: number }
   | { k: 'feast'; v: FeastId }
+  | { k: 'rule'; id: RuleId; v: number }
+  | { k: 'cap'; res: Res; v: number; sell?: boolean }
+  | { k: 'deed'; v: DeedId; x: number; y: number }
   | { k: 'surround'; ids: number[]; to: number }
   | { k: 'arm'; x: number; y: number }
   | { k: 'oil'; x: number; y: number }

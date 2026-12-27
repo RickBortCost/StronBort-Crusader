@@ -145,7 +145,7 @@ export function tickFolk(g: Game, dt: number) {
       const o = all.find(o => o !== p && out(o) && o.mode === 'giro' && o.chat <= 0 && o.shy === 0 && o.owner === p.owner &&
         Math.hypot(o.x - p.x, o.y - p.y) < 1.3)
       if (o) {
-        const say = g.s.players[p.owner]?.feast && g.random() < .6 ? '♪' : p.woman !== o.woman && g.random() < .25 ? '♥' : g.random() < .2 ? '♪' : '…'
+        const say = g.s.players[p.owner]?.feast?.v === 'piazza' ? '!' : g.s.players[p.owner]?.feast && g.random() < .6 ? '♪' : p.woman !== o.woman && g.random() < .25 ? '♥' : g.random() < .2 ? '♪' : '…'
         for (const [a, b] of [[p, o], [o, p]]) {
           a.chat = 4
           a.say = say

@@ -37,7 +37,7 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Popoli:** in «Nuova conquista» e nell'assedio a ondate si sceglie chi guidare. Ottomani (reclute quasi due volte più rapide), uomini del Nord (più legno, orti anche d'inverno) e popolo della steppa (un terzo di pane in meno) hanno unità, case, mura e musica proprie.
 
-**Campagna:** 26 missioni su fatti storici dal 773 al 1450; in quasi tutte accade a metà partita un **episodio** vero (Firuz che apre la torre di Antiochia, i massi di Morgarten). Forza e attesa degli avversari sono in `src/data.ts`, tarate con `tools/prova.ts`, un giocatore automatico. I temi musicali si rifanno con `tools/temi.py`.
+**Campagna:** 26 missioni su fatti storici dal 773 al 1450; vinte, otto si rigiocano dalla parte opposta (`src/otherside.ts`); in quasi tutte accade a metà partita un **episodio** vero (Firuz che apre la torre di Antiochia, i massi di Morgarten). Forza e attesa degli avversari sono in `src/data.ts`, tarate con `tools/prova.ts`, un giocatore automatico. I temi musicali si rifanno con `tools/temi.py`.
 
 **Assedi:** le mura abbattute feriscono chi è sotto e lasciano una **breccia** che si attraversa piano finché restano le macerie; ricostruirci sopra la chiude. Una **macchina nemica** sotto il 40% di resistenza, colpita in mischia, passa a voi se avete abitanti liberi. Con una **prigione** la mischia può fare **prigionieri**: aumentano la produzione, oppure si riscattano o si accolgono tra gli abitanti.
 
@@ -73,7 +73,13 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Economia:** il pane viene dagli orti o dalla catena fattoria → mulino → forno. Le truppe chiedono armi: arcaio (archi), lanciaio (lance), miniera e fabbro (spade). Il **mercato** compra e vende a lotti e attira **carovane** cariche d'oro, da difendere lungo la strada. Le **stagioni** cambiano i raccolti; in autunno può arrivare una carestia.
 
-**Campagna:** 23 missioni in sequenza, raccontate dai signori e dal siniscalco, di raccolta, difesa e conquista, ognuna con un obiettivo secondario che dà il 4% di scorte in più nelle missioni. I progressi restano nel browser, con medaglia e tempo migliore.
+**Manovre, duelli, vita del castello:** ogni popolo ha una manovra (`src/manoeuvres.ts`); i signori si sfidano davanti alle mura (`src/duel.ts`) e commentano come si gioca (`src/remarks.ts`); feste e fiere in `src/feasts.ts`.
+
+**Ordini agli edifici:** razioni, scorte, limiti di produzione, tipi di pane, mescita, dazi, lavoro dei prigionieri, addestramento e una dozzina di azioni a tempo, in `src/bylaws.ts`.
+
+**Cronaca miniata:** a fine partita una pagina con i momenti e i nomi, da salvare (`src/manuscript.ts`).
+
+**Campagna:** 26 missioni in sequenza, raccontate dai signori e dal siniscalco, di raccolta, difesa e conquista, ognuna con un obiettivo secondario che dà il 4% di scorte in più nelle missioni. I progressi restano nel browser, con medaglia e tempo migliore.
 
 **Per cominciare:** *Prima partita* dura cinque minuti e spiega tutto giocando; *Addestramento* è una guida completa contro un avversario che non attacca; il grado *Contadino* e l'opzione *molto facile* rallentano gli avversari.
 

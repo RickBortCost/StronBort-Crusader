@@ -11,6 +11,7 @@ import { quickStart, tickQuick } from './quick'
 import { SKILL, skilled } from './skills'
 import { skyOf, HILL, MUD } from './climate'
 import { drill, enlist } from './queue'
+import { ACTS, cap, decree, perform, RULES, saving, schooled, wrath } from './bylaws'
 import { manPosts } from './posts'
 import { STEWARD, tickSteward } from './steward'
 import { callRelief, edge, follow, hiddenFrom, load, loose, mine, sendSpy, stack, topple, wear } from './tactics'
@@ -88,6 +89,15 @@ export class Game extends Realm {
       case 'feast':
         if (!Object.hasOwn(FEASTS, c.v)) break
         return celebrate(this, p, c.v)
+      case 'rule':
+        if (!Object.hasOwn(RULES, c.id) || !Number.isInteger(c.v)) break
+        return decree(this, p, c.id, c.v)
+      case 'cap':
+        if (!Object.hasOwn(this.s.players[p].res, c.res)) break
+        return cap(this, p, c.res, c.v, c.sell === true)
+      case 'deed':
+        if (!Object.hasOwn(ACTS, c.v) || !Number.isInteger(c.x) || !Number.isInteger(c.y) || !inside(c.x, c.y)) break
+        return perform(this, p, c.v, this.occ.get(idx(c.x, c.y)))
       case 'surround':
         if (!Array.isArray(c.ids) || c.ids.length > 500) break
         return this.surround(c.ids, c.to, p)
@@ -246,8 +256,10 @@ export class Game extends Realm {
     if (!this.canAfford(d.cost, p)) return 'Risorse insufficienti'
     const spot = this.freeAround(barracks)
     if (spot === null) return `${BUILDINGS[from].name}: uscita bloccata`
+    if (d.cost.pane && saving(this.s.players[p])) return 'La scorta di pane non si tocca'
     this.pay(d.cost, p)
     const u = this.spawn(kind, spot % MAP, (spot / MAP) | 0, p)
+    schooled(this, p, u)
     this.s.stats[p].recruited++
     // le reclute vanno a schierarsi al campo di Marte
     const field = this.owned(p).find(b => b.kind === 'campo')
@@ -873,7 +885,7 @@ export class Game extends Realm {
       const cover = wall && !high ? (wall.kind === 'torre' ? 0.35 : 0.5) + WEARY.cover * this.worn() : d.range < 2 && high && !wall ? 0.5 : 1
       const alive = o.hp > 0, hand = d.range <= 2 && !d.machine && !!this.s.players[u.owner]
       stick(this, u, o)
-      const dmg = d.dmg * edge(this, u, o) * impact(this, u, o) * (1 + RANK_BONUS * rankOf(u)) * cover * (this.inspired.has(u.id) ? LORD.edge + (skilled(this.s.players[u.owner], 'stendardo') ? SKILL.edge : 0) : 1) * ((this.s.players[u.owner]?.sortie ?? 0) > this.s.time ? SIEGE.edge : 1) * (d.pierce ? 1 : 1 - (t.armor ?? 0)) * (t.mounted ? d.antiCavalry ?? 1 : 1)
+      const dmg = d.dmg * edge(this, u, o) * impact(this, u, o) * wrath(this, u.owner, d.range <= 2) * (1 + RANK_BONUS * rankOf(u)) * cover * (this.inspired.has(u.id) ? LORD.edge + (skilled(this.s.players[u.owner], 'stendardo') ? SKILL.edge : 0) : 1) * ((this.s.players[u.owner]?.sortie ?? 0) > this.s.time ? SIEGE.edge : 1) * (d.pierce ? 1 : 1 - (t.armor ?? 0)) * (t.mounted ? d.antiCavalry ?? 1 : 1)
       // una macchina malridotta, raggiunta a piedi, cambia padrone
       if (alive && hand && t.machine && o.kind !== 'carovana' && o.hp - dmg <= t.hp * SEIZE && this.hands(u.owner) >= (t.crew ?? 1)) return this.seize(u, o)
       o.hp -= dmg

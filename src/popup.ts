@@ -6,7 +6,8 @@ import { icon, price } from './icons'
 import { art } from './miniature'
 import { doctrineError, rocksError } from './tactics'
 import { SKILLS } from './skills'
-import { FEASTS, FeastId, feastError, HOLIDAY } from './feasts'
+import { ACTS, actError, actWait, capped, DeedId, LIMITS, RuleId, RULES, ruleOf, saving, BASE } from './bylaws'
+import { FEASTS, FeastId, feastError } from './feasts'
 
 export const TAXES = ['nessuna', 'basse', 'medie', 'alte']
 
@@ -81,6 +82,32 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     add(grid, `${f.name}<small>${price(f.cost)} · ${f.about}</small>`, () => act({ k: 'feast', v }), () => !feastError(G(), me(), v))
     text(() => { const now = G().s.players[me()].feast; return now ? 'Festa in corso' : feastError(G(), me(), v)?.match(/Ancora/) ? feastError(G(), me(), v)! : '' })
   }
+  /** Una regola: le scelte in fila, quella in vigore accesa. */
+  const row = (title: string, names: string[], now: () => number, pick: (i: number) => void, about: () => string) => {
+    text(() => `<b>${title}</b> · ${about()}`)
+    const many = document.createElement('div')
+    many.className = 'many'
+    names.forEach((n, i) => { const btn = add(many, n, () => pick(i)); btn.setAttribute('aria-label', `${title}: ${n}`); popupLive.push(() => { btn.classList.toggle('on', now() === i); btn.setAttribute('aria-pressed', String(now() === i)) }) })
+    popup.append(many)
+  }
+  const orders = () => {
+    const mine = () => G().s.players[me()]
+    for (const [id, r] of Object.entries(RULES) as [RuleId, (typeof RULES)[RuleId]][]) if (r.at === b.kind)
+      row(r.name, r.options.map(o => o.name), () => ruleOf(mine(), id), v => act({ k: 'rule', id, v }), () => r.options[ruleOf(mine(), id)].about)
+    const made = d.produces
+    if (made) {
+      const set = (v: number, sell: boolean) => act({ k: 'cap', res: made, v, sell })
+      row(`Limite di ${made}`, LIMITS.map(n => n ? String(n) : 'Nessuno'), () => LIMITS.indexOf(mine().caps?.[made] ?? 0), i => set(LIMITS[i], !!mine().sells?.[made]), () => capped(mine(), cur()) ? 'raggiunto: gli operai fanno altro' : mine().caps?.[made] ? `ci si ferma a ${mine().caps![made]}` : 'si produce sempre')
+      if (made in PRICES) add(grid, 'Vendi il di più', () => set(mine().caps?.[made] || 100, !mine().sells?.[made]))
+        .append(Object.assign(document.createElement('small'), { textContent: 'serve un mercato' }))
+      const sale = made in PRICES ? grid.lastElementChild! : null
+      if (sale) popupLive.push(() => sale.classList.toggle('on', !!mine().sells?.[made]))
+    }
+    for (const [v, a] of Object.entries(ACTS) as [DeedId, (typeof ACTS)[DeedId]][]) if (a.at.includes(b.kind)) {
+      const btn = add(grid, '', () => act({ k: 'deed', v, x: bx, y: by }), () => !actError(G(), me(), v, cur()))
+      popupLive.push(() => { const wait = actWait(G(), me(), v, cur()), now = `${a.name}<small>${wait ? `ancora ${wait} s` : `${price(a.cost)}${Object.keys(a.cost).length ? ' · ' : ''}${a.about}`}</small>`; if (btn.dataset.now !== now) btn.innerHTML = btn.dataset.now = now })
+    }
+  }
   const free = () => Math.max(0, Math.floor(G().s.players[me()].pop - G().workers(me()) - G().crewUsed(me())))
   switch (b.kind) {
     case 'caserma':
@@ -117,7 +144,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       break
     case 'taverna':
       feast('banchetto')
-      text(() => `${cur().active ? 'Aperta' : 'Chiusa: serve un abitante libero e del pane'} · +8 animo, consuma pane`)
+      text(() => `${cur().active ? 'Aperta' : G().s.players[me()].rules && saving(G().s.players[me()]) ? 'Chiusa: la scorta di pane non si tocca' : 'Chiusa: serve un abitante libero e del pane'} · consuma pane`)
       if (G().s.mode !== 'solo') text(() => 'Da qui partono le spie (menu Trattative), e qui si scoprono quelle altrui.')
       break
     case 'cappella':
@@ -159,7 +186,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       add(grid, `Olio bollente<small>${price(OIL.cost)}</small>`, () => act({ k: 'oil', x: bx, y: by }), () => !G().oilError(bx, by, me()))
       break
     case 'prigione':
-      text(() => `Prigionieri ${G().s.players[me()].prisoners ?? 0}/${G().jailRoom(me())}: ognuno dà +${JAIL.zeal * 100}% di produzione e mangia. Si prendono in mischia.`)
+      text(() => `Prigionieri ${G().s.players[me()].prisoners ?? 0}/${G().jailRoom(me())}: si prendono in mischia, e mangiano.`)
       add(grid, `Riscatto<small>+${icon('oro')}${JAIL.ransom} ciascuno</small>`, () => act({ k: 'prisoners', v: 'riscatto' }), () => !!G().s.players[me()].prisoners)
       add(grid, `Accogli<small>diventano abitanti · ${icon('pane')}${JAIL.bread}</small>`, () => act({ k: 'prisoners', v: 'accogli' }), () => !!G().s.players[me()].prisoners)
       break
@@ -170,7 +197,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       text(() => `+6 abitanti · ${(G().s.folk ?? []).filter(p => p.home === cur().id && p.back === undefined).length} popolani`)
       break
     case 'mercato':
-      if (G().s.rules?.world) text(() => { const me0 = G().s.players[me()]; return `Giorno di mercato ${me0.feast?.v === 'fiera' ? 'oggi' : `tra ${Math.max(0, Math.ceil((me0.fair ?? 0) - G().s.time))} s`}: +${HOLIDAY.gold} oro` })
+      if (G().s.rules?.world) text(() => { const me0 = G().s.players[me()]; return `Giorno di mercato ${me0.feast?.v === 'fiera' ? 'oggi' : `tra ${Math.max(0, Math.ceil((me0.fair ?? 0) - G().s.time))} s`}: +${BASE.fair[ruleOf(me0, 'dazio')]} oro` })
       text(() => cur().active ? `Lotti da ${LOT}. In alto compri, in basso vendi.` : 'Chiuso: serve un abitante libero.')
       for (const sell of [false, true])
         for (const [r, [buy, gain]] of Object.entries(PRICES) as [Res, [number, number]][])
@@ -181,7 +208,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     default:
       if (d.produces) text(() => {
         const stuck = d.needs && G().s.players[me()].res[d.needs.res] < 0.05
-        return `${!cur().active ? 'Fermo: mancano abitanti liberi' : stuck ? `Fermo: manca ${d.needs!.res}` : 'Al lavoro'} · ${d.workers} operai · +${d.rate} ${d.produces}/s` +
+        return `${capped(G().s.players[me()], cur()) ? 'Fermo: magazzino pieno' : !cur().active ? 'Fermo: mancano abitanti liberi' : stuck ? `Fermo: manca ${d.needs!.res}` : 'Al lavoro'} · ${d.workers} operai · +${d.rate} ${d.produces}/s` +
           (d.needs ? ` (consuma ${d.needs.res})` : '')
       })
       break
@@ -209,6 +236,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       break
   }
   if (mine) {
+    orders()
     // migliorie della pietra: un pezzo solo, o tutto il giro di mura
     if (WORKS[b.kind]) for (const all of [false, true]) {
       const btn = add(grid, '', () => act({ k: 'improve', x: bx, y: by, all }), () => !G().improveError(bx, by, me(), all))

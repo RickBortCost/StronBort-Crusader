@@ -8,7 +8,7 @@ export type Mood =
   /** Chiacchiere quando non succede niente, e l'arrivo dell'inverno. */
   | 'idle' | 'winter'
   /** Come giocate: un lato senza mura, oro fermo, pane finito, breccia tenuta, tregua tradita. */
-  | 'nudo' | 'forziere' | 'fame' | 'tenuta' | 'tradito'
+  | 'nudo' | 'forziere' | 'fame' | 'tenuta' | 'tradito' | 'piazza'
   /** Duelli: sfida lanciata o accolta, rifiutata da loro o da voi, com'è finita per loro. */
   | 'sfida' | 'rifiuto' | 'codardo' | 'vinto' | 'perso'
 
@@ -63,6 +63,7 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
     codardo: ['Non venite? Che sollievo. Voglio dire, che vergogna!'],
     vinto: ['Ho vinto io? Scrivano, presto, prima che qualcuno mi contraddica!'],
     perso: ['Sono inciampato nel mantello. Mettete agli atti il mantello.'],
+    piazza: ['Quell’uomo aveva sei figli e un mulo. Al mulo penserò io, ai figli pure. A voi penseranno i miei fanti.'],
   },
   ferro: {
     start: [
@@ -114,6 +115,7 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
     codardo: ['Restate pure dentro. I vostri uomini, intanto, prendono nota.'],
     vinto: ['Guardia troppo alta, ginocchio rigido. Curatevi, e tornate ad allenarvi.'],
     perso: ['Avete aspettato il mio terzo colpo. Era quello giusto da aspettare. Ben fatto.'],
+    piazza: ['Un prigioniero ucciso non insegna nulla, e irrita chi resta. Lo vedrete dal prossimo assalto.'],
   },
   corvo: {
     start: [
@@ -165,6 +167,7 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
     codardo: ['Avete paura di un uomo solo? E io che ne portavo cento per cortesia.'],
     vinto: ['Vi lascio la vita e mi tengo il cavallo. So distinguere le cose utili.'],
     perso: ['Bel colpo. Ricordatevi questa faccia: la prossima volta non la vedrete arrivare.'],
+    piazza: ['In piazza, a mezzogiorno. Io almeno ho il buon gusto di farlo senza tamburi.'],
   },
   visir: {
     start: [
@@ -216,6 +219,7 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
     codardo: ['Rifiutate? È prudenza. Speravo soltanto che fosse qualcosa di più interessante.'],
     vinto: ['Avevate la forza, e l’avete spesa tutta all’inizio. È successo a imperi interi.'],
     perso: ['Il mio maestro di scherma aveva ragione. Dovrò anche pagarlo, che è peggio.'],
+    piazza: ['Saladino offrì acqua fresca al re che aveva vinto. Voi avete offerto uno spettacolo. La storia prende appunti.'],
   },
   cenere: {
     start: [
@@ -267,6 +271,7 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
     codardo: ['Non siete venuti. Pregherò per il vostro coraggio: si è smarrito.'],
     vinto: ['I superbi li ha rovesciati, dice il cantico. Io ho dato una mano.'],
     perso: ['Sono caduta. Sette volte cade il giusto, e si rialza. Contate voi: io perdo il conto.'],
+    piazza: ['Ho fatto suonare la campana per lui. La prossima volta che suona, chiedetevi per chi.'],
   },
   volpe: {
     start: [
@@ -318,6 +323,7 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
     codardo: ['Rifiutate il duello? Ottimo. Avevo puntato proprio su questo.'],
     vinto: ['Non era un trucco. La sabbia negli occhi è solo una spezia.'],
     perso: ['Avete vinto lealmente. Non ci avevo pensato, lo confesso.'],
+    piazza: ['Dodici monete valeva, quell’uomo, di riscatto. Siete crudeli e, peggio ancora, sprecate.'],
   },
   pascia: {
     start: [
@@ -369,6 +375,7 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
     codardo: ['Nessuno esce? Prendete nota dell’ora. Servirà quando chiederanno patti migliori.'],
     vinto: ['Alzatevi. Chi si è battuto così torna a casa con la sua spada.'],
     perso: ['La giornata è vostra. Il soldo, domani, lo pago comunque: per questo mi seguono.'],
+    piazza: ['Ho letto il suo nome davanti alle truppe. Non serve altro: adesso hanno fretta loro.'],
   },
   jarl: {
     start: [
@@ -420,6 +427,7 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
     codardo: ['Non venite? Pianterò un palo con una testa di cavallo, rivolta verso casa vostra. È tradizione.'],
     vinto: ['In piedi, in piedi! Avete perso bene. Raccontatelo voi, che io esagero.'],
     perso: ['Che botta! Da oggi zoppico, e nella saga zoppicherò con molta dignità.'],
+    piazza: ['Era mio cugino! O il cugino di un cugino. Da noi, comunque, si paga lo stesso.'],
   },
   khan: {
     start: [
@@ -471,5 +479,6 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
     codardo: ['Avete lasciato il mio messaggero solo nel vento. Lui se ne ricorderà, e io pure.'],
     vinto: ['Siete caduti, e avete guardato in alto. Pochi lo fanno. Vi lascio andare.'],
     perso: ['Il cavallo più veloce, un giorno, inciampa. Riconosco la buca, e chi l’ha scavata.'],
+    piazza: ['Un uomo legato non è un nemico, è un ospite. Avete ucciso un ospite. Il vento porta queste cose lontano.'],
   },
 }

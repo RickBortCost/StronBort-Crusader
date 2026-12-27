@@ -27,15 +27,22 @@ const withArticle = (n: string) => /^(Barone|Conte|Visir|Pascià|Khan)/.test(n) 
 const count = (n: number) => WORDS[n] ?? String(n)
 const when = (t: number, end: number) => { const f = t / Math.max(1, end); return f < .2 ? 'In principio' : f < .45 ? 'Non molto dopo' : f < .7 ? 'A metà della guerra' : f < .9 ? 'Verso la fine' : 'All’ultimo' }
 
+/** I titoli della cronaca, raccontati al passato. */
+const PAST: [RegExp, string][] = [
+  [/^Siete accerchiati$/, 'il nemico chiuse il cerchio attorno alle mura'], [/^L’assedio è rotto$/, 'il cerchio si spezzò'], [/^Cade il vostro signore$/, 'cadde il nostro signore, e per un poco nessuno parlò'],
+  [/^Cade il signore di (.*)$/, 'cadde il signore di $1'], [/^Cade la vostra rocca$/, 'cadde la nostra rocca'], [/^Cade la rocca di (.*)$/, 'cadde la rocca di $1'], [/^Si apre una breccia nelle vostre mura$/, 'le mura si aprirono, e fu combattuto tra le pietre'],
+  [/^Vincete il duello$/, 'i signori si sfidarono, e vinse il nostro'], [/^Perdete il duello$/, 'i signori si sfidarono, e il nostro ebbe la peggio'], [/^Ondata (\d+)$/, 'arrivò l’ondata $1'], [/^(.*) preso$/, 'i nostri presero questo luogo: $1'], [/^(.*) perso$/, 'fu perduto questo luogo: $1'],
+]
+
 /** Il testo, in capoversi: il primo comincia con la lettera miniata. */
 export function tell(d: Deeds): string[] {
   const min = Math.max(1, Math.round(d.time / 60)), foes = d.foes.length ? listed(d.foes.map(withArticle)) : 'uomini venuti da fuori'
-  const out = [`${d.where ? `Si narra che a ${d.where.replace(/^A /, '')}` : 'Si narra che in quella terra'} ${d.you ?? 'un signore di cui questa carta tace il nome'} ${d.you?.match(/^(i|gli|le|l’esercito) /) && !d.you.startsWith('l’esercito') ? 'si trovarono' : 'si trovò'} in guerra contro ${foes}. La contesa durò ${min === 1 ? 'un minuto' : `${count(min)} minuti`} di clessidra, e ${count(d.lost)} ${d.lost === 1 ? 'uomo non tornò' : d.lost ? 'uomini non tornarono' : 'fu pianto, che è cosa rara'}${d.lost ? ' a casa' : ''}.`]
+  const out = [`Si narra che ${d.where ? '' : 'in quella terra '}${d.you ?? 'un signore di cui questa carta tace il nome'} ${d.you?.match(/^(i|gli|le|l’esercito) /) && !d.you.startsWith('l’esercito') ? 'si trovarono' : 'si trovò'} in guerra contro ${foes}. La contesa durò ${min === 1 ? 'un minuto' : `${count(min)} minuti`} di clessidra, e ${count(d.lost)} ${d.lost === 1 ? 'uomo non tornò' : d.lost ? 'uomini non tornarono' : 'fu pianto, che è cosa rara'}${d.lost ? ' a casa' : ''}.`]
   if (d.recruited > 0) out.push(`${d.recruited === 1 ? 'Un uomo prese' : `${count(d.recruited).replace(/^./, c => c.toUpperCase())} uomini presero`} le armi, e ${d.razed === 0 ? 'nessun tetto andò perduto' : d.razed === 1 ? 'un edificio andò perduto' : `${count(d.razed)} edifici andarono perduti`}. Il pane, a sentire i fornai, non bastava mai.`)
   // i momenti che contano, uno per tempo
   const seen = new Set<string>(), told: string[] = []
   for (const m of d.marks) {
-    const w = when(m.t, d.time), text = m.text.charAt(0).toLowerCase() + m.text.slice(1)
+    const w = when(m.t, d.time), said = PAST.find(([from]) => from.test(m.text)), text = said ? m.text.replace(...said) : m.text.charAt(0).toLowerCase() + m.text.slice(1)
     if (seen.has(m.text) || told.length >= 5) continue
     seen.add(m.text)
     told.push(told.some(t => t.startsWith(w)) ? `poi ${text}` : `${w} ${text}`)

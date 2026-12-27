@@ -40,11 +40,11 @@ describe('dall’altra parte', () => {
 describe('la pagina miniata', () => {
   const base = { title: 'Prova', won: true, time: 1500, foes: ['Visir delle Sabbie', 'Jarl Ketil'], marks: [], heroes: [], lost: 0, recruited: 9, razed: 0, pop: 31.7 }
   it('racconta con nomi e momenti', () => {
-    const text = tell({ ...base, where: 'Antiochia, 1098', you: 'i crociati', lost: 7, duel: 'vinto', marks: [{ t: 80, text: 'Prima battaglia' }, { t: 90, text: 'Il castello è circondato' }, { t: 1400, text: 'Vincete il duello' }],
+    const text = tell({ ...base, where: 'Antiochia, 1098', you: 'i crociati', lost: 7, duel: 'vinto', marks: [{ t: 80, text: 'Siete accerchiati' }, { t: 90, text: 'L’assedio è rotto' }, { t: 1400, text: 'Vincete il duello' }],
       heroes: [{ id: 4, kind: 'keshik', kills: 9, alive: true }, { id: 7, kind: 'arciere', kills: 1, alive: false }] }).join('\n')
     expect(text).toMatch('i crociati si trovarono in guerra contro il Visir delle Sabbie e lo Jarl Ketil')
     expect(text).toMatch('sette uomini non tornarono a casa')
-    expect(text).toMatch('In principio prima battaglia; poi il castello è circondato')
+    expect(text).toMatch('In principio il nemico chiuse il cerchio attorno alle mura; poi il cerchio si spezzò')
     expect(text).toMatch(nameOf({ id: 4, kind: 'keshik' }) + ', keshik, abbatté nove nemici')
     expect(text).toMatch('31 anime')
     expect(text).not.toMatch(/undefined|NaN|\.\./)

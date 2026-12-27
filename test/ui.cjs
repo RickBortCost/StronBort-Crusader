@@ -680,7 +680,7 @@ async function main() {
         await page.reload()
         await press(page, /^Imprese/)
         assert.equal(await page.locator('.deeds .on').count(), 2)
-        assert.equal(await page.locator('.deeds > div').count(), 24)
+        assert.equal(await page.locator('.deeds > div').count(), 27)
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-imprese.png` })
         await press(page, /^Indietro/)
         return page

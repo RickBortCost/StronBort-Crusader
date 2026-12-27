@@ -82,6 +82,8 @@ export class Realm {
       stats: keeps.map(() => ({ recruited: 0, lost: 0, razed: 0 })),
       buildings: [], units: [], wave: 0, timer: d.firstWave, nextId: 1, over: null, difficulty,
       rules: opts.rules, aim: opts.aim, province: opts.province, waves: opts.waves, quick: opts.quick && structuredClone(opts.quick), week: opts.week, seed: opts.seed,
+      // chi arriva tardi non si lascia trascinare da una lega
+      league: opts.wait ? Math.max(...opts.wait) + 420 : undefined,
       arrivals: opts.army?.length ? opts.army : undefined, fort: lords.length ? opts.fort : undefined,
     }
     if (!state && opts.people && Object.hasOwn(PEOPLES, opts.people)) this.s.players[0].people = opts.people

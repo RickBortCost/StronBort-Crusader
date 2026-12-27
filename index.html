@@ -242,9 +242,10 @@
   #card .journey h2 { font-size: 19px; color: #f0cd7a; margin: 0; }
   .go { background: linear-gradient(#8a4a18b0, #c4561480), url(/src/menu/corteccia.webp) 0 0 / 120px; font-size: 16px; }
   /* avversari a carte */
-  .rivals { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: none; }
+  .rivals { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: none; }
   #card .rivals button { display: flex; gap: 8px; align-items: stretch; padding: 0; overflow: hidden; text-align: left; opacity: .72; }
   #card .rivals button.on { opacity: 1; }
+  #card .folk { opacity: .72; } #card .folk.on { opacity: 1; border-color: #f0cd7a; box-shadow: inset 0 0 0 1px #f0cd7a80; }
   .rivals img { width: 104px; object-fit: cover; object-position: 50% 0; background: radial-gradient(circle at 50% 35%, #6d5233, #1d140c 75%); flex: none; }
   .rivals span { padding: 7px 8px 8px 0; display: flex; flex-direction: column; gap: 3px; }
   .rivals b { font: 17px Georgia, serif; color: #f0cd7a; } .rivals i { font-style: normal; color: #ff9a3c; letter-spacing: 2px; } .rivals em { font-size: 13px; }

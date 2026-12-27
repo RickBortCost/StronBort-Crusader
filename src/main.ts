@@ -907,9 +907,18 @@ function aimChoice() {
   const all = Object.keys(AIMS) as Aim[]
   choice('Vittoria', `${AIMS[aim].name.toLowerCase()}: ${AIMS[aim].about}`, () => aim = all[(all.indexOf(aim) + 1) % all.length])
 }
+/** Chi guidare: un guerriero e un vantaggio per ogni popolo. */
 function peopleChoice() {
-  const all = [undefined, ...Object.keys(PEOPLES) as People[]], now = people && PEOPLES[people]
-  choice('Il vostro popolo', now ? `${now.name}: ${now.gift}` : 'il borgo di sempre: tutte le truppe comuni', () => people = all[(all.indexOf(people) + 1) % all.length])
+  heading('Il vostro popolo')
+  const row = (p: People | undefined, name: string, gift: string, picture: string) => {
+    menuButton(name, () => { people = p; renderMenu() }, gift, picture)
+    const b = $('card').lastElementChild!
+    b.classList.add('half', 'folk')
+    b.classList.toggle('on', people === p)
+    b.setAttribute('aria-pressed', String(people === p))
+  }
+  row(undefined, 'Il borgo', 'tutte le truppe comuni', 'spadaccino')
+  for (const p of Object.keys(PEOPLES) as People[]) row(p, PEOPLES[p].name, PEOPLES[p].gift, Object.values(PEOPLES[p].instead)[0]!)
 }
 function supplyChoice() {
   choice('Viveri e stanchezza', settings.supply ? 'sì, dalle difficoltà medie in su' : 'no', () => { settings.supply = !settings.supply; saveSettings() })
@@ -1342,11 +1351,14 @@ function renderMenu() {
     renderJourney(card, unlocked(), startMission)
     menuButton('Indietro', () => show('gioca'))
   } else if (screen === 'difficolta') {
-    if (newMode === 'solo')
+    if (newMode === 'solo') {
+      peopleChoice()
+      heading('Difficoltà')
       for (const [k, d] of Object.entries(DIFFICULTY)) menuButton(d.name, () => start(k as Difficulty), d.about)
-    else {
+    } else {
       card.classList.add('wide')
       lordChoices(foes, 3)
+      peopleChoice()
       menuButton('Inizia', () => start(easy ? 'facilissimo' : LORDS[foes[0]].level, [...foes]), `contro ${foes.map(l => LORDS[l].name).join(', ')}`, 'catapulta')
       card.lastElementChild!.classList.add('begin')
     }
@@ -1356,7 +1368,6 @@ function renderMenu() {
       choice('Difficoltà', easy ? 'molto facile: avversari lenti, scorte abbondanti' : 'quella del signore', () => easy = !easy)
       aimChoice()
     }
-    peopleChoice()
     choice('Terreno', terrainName(), () => desert = !desert)
     choice('Mappa', now.name, () => mapChoice = all[(all.indexOf(now) + 1) % all.length].id)
     if (!mapChoice.startsWith('tua:')) choice('Dimensioni', wide ? 'grande: 256 × 256 caselle, regni lontani e più luoghi da contendere' : 'piccola: 128 × 128, partite più brevi', () => wide = !wide)

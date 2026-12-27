@@ -238,8 +238,10 @@
   .journey [data-stop] i { position: absolute; right: 0; top: -3px; font-style: normal; font-size: 15px; color: #7c1a12; text-shadow: 0 0 2px #fff3d6, 0 0 2px #fff3d6; }
   @keyframes ember { to { box-shadow: 0 0 0 5px #ff7a1e70, 0 0 16px #ff7a1e; } }
   .journey .stop { display: flex; flex-direction: column; gap: 8px; }
+  canvas.page { display: block; width: min(100%, 620px); margin: 0 auto 12px; border-radius: 3px; box-shadow: 0 6px 24px #000a; }
   .journey .when { margin: 0; color: #d8b56a; font-variant: small-caps; letter-spacing: .04em; } .journey .truth { font-size: 14px; line-height: 1.45; border-left: 2px solid #b8863a; padding-left: 10px; }
   #card .journey h2 { font-size: 19px; color: #f0cd7a; margin: 0; }
+  .go.turn { background: linear-gradient(#23406ea0, #16284680), url(/src/menu/corteccia.webp) 0 0 / 120px; font-size: 15px; } .go.turn[disabled] { opacity: .55; }
   .go { background: linear-gradient(#8a4a18b0, #c4561480), url(/src/menu/corteccia.webp) 0 0 / 120px; font-size: 16px; }
   /* avversari a carte */
   .rivals { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; flex: none; }
@@ -417,7 +419,7 @@
   <div id="realm" class="panel"><span data-ico="animo">Animo</span><b id="morale"></b><span data-ico="abitanti">Abitanti</span><b id="pop"></b><span data-ico="oro">Oro</span><b id="gold"></b></div>
 </div>
 <div id="fan" hidden></div>
-<div id="end" hidden><p id="endtext"></p><p id="endstats"></p><p id="truth" hidden></p><ul id="lessons" aria-label="Che cosa insegna questa partita"></ul><button id="review" hidden>Rivedi la partita</button><button id="next" hidden>Prossima missione</button><button id="again">Gioca ancora</button></div>
+<div id="end" hidden><p id="endtext"></p><p id="endstats"></p><p id="truth" hidden></p><ul id="lessons" aria-label="Che cosa insegna questa partita"></ul><button id="review" hidden>Rivedi la partita</button><button id="page">La cronaca miniata</button><button id="next" hidden>Prossima missione</button><button id="again">Gioca ancora</button></div>
 <div id="photo"><button id="photopaper">Carta: naturale</button><button id="photoshoot">Scatta</button><button id="photoend">Chiudi</button></div>
 <div id="tale" role="dialog" aria-label="Racconto" hidden><div class="panel"><img alt=""><div><b></b><p aria-live="polite"></p><nav><button id="onward">Avanti</button><button id="hasten">Salta</button></nav></div></div></div>
 <div id="overlay" hidden><div id="card" class="panel"></div></div>

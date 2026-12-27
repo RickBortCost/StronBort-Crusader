@@ -481,6 +481,40 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   const pen = over.getContext('2d')!
   const lens = { lowered: false, /** Chi sta sotto il puntatore: solo lui, chi è scelto e chi è ferito mostrano i segni. */ over: 0, /** Quanti dei punti dello schermo si disegnano davvero, da mezzo a uno. */ detail: 1, /** Fotografia: niente barre né scritte. */ clean: false, /** Scheda grafica in affanno: le piante non fanno ombra, niente ritocchi. */ spare: false }
 
+  /** Da quando si vede ogni edificio: quelli nuovi salgono dentro le impalcature. */
+  const born = new Map<number, number>()
+  let bornIn: Game | null = null
+  const WORKING = 5
+  /** Le mura colpite perdono scaglie: resistenza dell'ultimo sguardo e colpi appena visti. */
+  const sound = new Map<number, number>()
+  let blows: { x: number; z: number; high: number; big: number; t: number }[] = []
+  /** Pali, traverse e assi attorno a un cantiere; `k` da 0 a 1 è l'avanzamento. */
+  function scaffold(x: number, z: number, n: number, high: number, k: number) {
+    const a = x - .56, b = x + n - .44, c = z - .56, d = z + n - .44, Y = y0(x + (n - 1) / 2, z + (n - 1) / 2), top = high * Math.min(1, .35 + k) + .2, fade = Math.min(1, (1 - k) * 5), wood = '#7a5a34'
+    const posts: [number, number][] = []
+    for (let i = 0; i <= n; i++) { const f = i / n; posts.push([a + (b - a) * f, c], [a + (b - a) * f, d]); if (i && i < n) posts.push([a, c + (d - c) * f], [b, c + (d - c) * f]) }
+    for (const [px, pz] of posts) ribbon([px, Y - .1, pz], [px, Y + top, pz], .026, wood, fade)
+    for (let h = .42; h < top; h += .42) for (const [p, q] of [[[a, c], [b, c]], [[b, c], [b, d]], [[b, d], [a, d]], [[a, d], [a, c]]]) {
+      ribbon([p[0], Y + h, p[1]], [q[0], Y + h, q[1]], .045, '#94713f', fade)
+      ribbon([p[0], Y + h - .42, p[1]], [q[0], Y + h, q[1]], .016, wood, fade)
+    }
+  }
+  /** Festoni e bandierine attorno al luogo della festa. */
+  function garland(b: Building, t: number) {
+    const n = BUILDINGS[b.kind].size, mx = b.x + (n - 1) / 2, mz = b.y + (n - 1) / 2, r = n / 2 + 1, tints = ['#b3452e', '#c9992f', '#2f5a8c', '#5d7a3a']
+    const spot = (i: number) => { const w = i / 8 * Math.PI * 2 + .4, x = mx + Math.cos(w) * r, z = mz + Math.sin(w) * r; return [x, y0(x, z) + 1.05, z] }
+    for (let i = 0; i < 8; i++) {
+      const p = spot(i), q = spot((i + 1) % 8)
+      ribbon([p[0], p[1] - 1.05, p[2]], p, .02, '#4c3820')
+      let was = p
+      for (let j = 1; j <= 6; j++) {
+        const f = j / 6, now = [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f - Math.sin(f * Math.PI) * .22 + Math.sin(t * 2 + i + j) * .012, p[2] + (q[2] - p[2]) * f]
+        ribbon(was, now, .007, '#d9cba4')
+        if (j < 6) ribbon(now, [now[0], now[1] - .16, now[2]], .035, tints[(i + j) % 4])
+        was = now
+      }
+    }
+  }
   let own = false
   function draw(g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghosts: Ghost[], t: number, focus: Building | null = null, viewer = 0) {
     setMap(g.s.size); viewerOf = viewer
@@ -548,7 +582,11 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const wallish = (x: number, y: number) => { const k = g.occ.get(idx(x, y))?.kind; return inside(x, y) && (k === 'muro' || k === 'porta' || k === 'torre' || k === 'palizzata') }
     const duo = g.s.mode !== 'solo'
     let sum = 0
+    // caricando una partita gli edifici ci sono già tutti
+    if (bornIn !== g) { bornIn = g; born.clear(); sound.clear(); blows = []; for (const b of g.s.buildings) born.set(b.id, -99) }
+    if (born.size > g.s.buildings.length + 40) { const here = new Set(g.s.buildings.map(b => b.id)); for (const id of born.keys()) if (!here.has(id)) { born.delete(id); sound.delete(id) } }
     for (const b of g.s.buildings) {
+      if (!born.has(b.id)) born.set(b.id, t)
       if (g.foes(viewer, b.owner) && unknown(b.x, b.y)) continue
       const seen = shown(b.x, b.y, 3), low = b.kind === 'fossato' || b.kind === 'pece' || b.kind === 'trappola' || b.kind === 'campo'
       if (!seen && (low || !shaded(b.x, b.y))) continue
@@ -589,7 +627,11 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       }
       if (!seen) continue
       const gear = gears.get(name)
-      add(name, b.x, b.y, { turn: gear ? working(b, gear.door ? through : b.active && !b.fire, dt, gear.door) : 0, sway: b.hp < top * .85 ? -Math.min(1, 1 - b.hp / top) : 0 })
+      const held = sound.get(b.id)
+      if (held === undefined || held !== b.hp) { if (held !== undefined && held - b.hp > 6 && blows.length < 24 && b.kind !== 'palizzata') blows.push({ x: b.x + (n - 1) / 2, z: b.y + (n - 1) / 2, high: (HEIGHT[b.kind] ?? 40) / LIFT, big: Math.min(1, (held - b.hp) / 90), t }); sound.set(b.id, b.hp) }
+      const age = t - born.get(b.id)!, build = Math.min(1, age / (n > 1 ? WORKING : 1.4)), high = HEIGHT[b.kind] / LIFT
+      if (build < 1 && age >= 0 && n > 1) scaffold(b.x, b.y, n, high, build)
+      add(name, b.x, b.y, { sink: build < 1 && age >= 0 ? 1 - build * (2 - build) : 0, turn: gear ? working(b, gear.door ? through : b.active && !b.fire, dt, gear.door) : 0, sway: b.hp < top * .85 ? -Math.min(1, 1 - b.hp / top) : 0 })
       if (team && !['muro', 'porta', 'torre', 'scala', 'palizzata'].includes(b.kind) && b.owner !== viewer) mark(0, mx, mz, n / 2, n / 2, team, .28)
       const Y = y0(mx, mz)
       if (b.kind === 'rocca' || b.kind === 'caserma') { const [x, z, h] = MAST[b.kind][folk ?? 'noi']; flag(b.x + x, Y + h, b.y + z, team ?? (b.kind === 'rocca' ? '#8c3b22' : '#5d3f66'), b.kind === 'rocca' ? .7 : .55) }
@@ -618,6 +660,12 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     }
     castKey = sum
     if (redo) shade.key = keyNow()   // spostandosi cambia l'elenco: è già quello nuovo
+    blows = blows.filter(o => t - o.t < 1.1 && t >= o.t)
+    for (const o of blows) for (let i = 0, k = t - o.t, y = y0(o.x, o.z); i < 4 + o.big * 12; i++) {
+      const way = hash(i, o.t * 97, 61) * Math.PI * 2, fast = .5 + hash(i, o.t * 97, 62) * 1.1, from = o.high * (.35 + hash(i, o.t * 97, 63) * .55), lift = Math.max(.02, from + k * hash(i, o.t * 97, 64) - 3.5 * k * k)
+      ball(o.x + Math.cos(way) * (.35 + fast * k), y + lift, o.z + Math.sin(way) * (.35 + fast * k), .018 + hash(i, o.t * 97, 65) * .035 * (.5 + o.big), [.42, .38, .32], Math.min(1, (1.1 - k) * 3), 1)
+      if (i < 5) ball(o.x + Math.cos(way) * .5, y + from + k * .2, o.z + Math.sin(way) * .5, .1 + k * .35, [.6, .55, .47], .3 * (1 - k / 1.1))
+    }
     for (const r of state.ruins) {
       const mx = r.x + (r.n - 1) / 2, mz = r.y + (r.n - 1) / 2
       if (!shown(mx, mz)) continue
@@ -650,7 +698,10 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       flag(s.x + 1.35, y0(s.x + 1.35, s.y - .35) + 1.3, s.y - .35, s.owner >= 0 && !unseen(s.x, s.y) ? colorOf(s.owner) : '#b9b2a0', 1.3)
     }
 
+    for (const me of g.s.players) { const at = me.feast && g.s.buildings.find(b => b.id === me.feast!.at); if (at && shown(at.x, at.y, 4) && !unseen(at.x, at.y)) garland(at, t) }
     // --- persone ---
+    const ring = g.s.duel
+    if (ring && !unseen(ring.x, ring.y)) { mark(2, ring.x, ring.y, 2.1, 2.1, '#8a6b3e', .35); mark(1, ring.x, ring.y, 2.4, 2.4, '#f0cd7a', .8, .05) }
     for (const u of g.s.units) {
       const p = placeOf(g, u)
       if (!shown(p.x, p.y) || (g.foes(viewer, u.owner) && (unseen(u.x, u.y) || g.hidden(u, viewer)))) continue
@@ -659,6 +710,14 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       // l'urto lo sposta un poco; chi colpisce ci mette il peso
       const swing = d.cooldown - u.cd, reach = !d.machine && u.cd > 0 && swing < .3 && d.range < 2 ? Math.sin(swing / .3 * Math.PI) * .07 : 0, face = tr?.face ?? 0
       stand(dress(g, u.kind, u.owner), p.x + (tr?.push[0] ?? 0) + Math.cos(face) * reach, p.y + (tr?.push[1] ?? 0) + Math.sin(face) * reach, p.lift, face, a, b, f, MAN, tr?.hurt && tr.react === 'urto' ? -Math.sin(Math.min(1, tr.hurt / .38) * Math.PI) * .14 : 0, 1, 0, u.owner, u.id)
+      // le frecce piantate addosso: due dita di asta e la penna
+      for (let i = 0; i < (u.stuck ?? 0); i++) {
+        const w = face + (hash(u.id, i, 51) - .5) * 2.2, h = y0(p.x, p.y, p.lift) + (.3 + hash(u.id, i, 52) * .26) * (d.mounted ? 1.5 : 1), up = .04 + hash(u.id, i, 53) * .1, a = [p.x + Math.cos(w) * .09, h, p.y + Math.sin(w) * .09], e = [p.x + Math.cos(w) * .29, h + up, p.y + Math.sin(w) * .29]
+        ribbon(a, e, .008, '#8d7448')
+        ribbon([a[0] + (e[0] - a[0]) * .78, a[1] + (e[1] - a[1]) * .78, a[2] + (e[2] - a[2]) * .78], e, .02, '#e6dfcc')
+      }
+      // la carica alza la terra
+      if (u.drill?.v === 'carica' && tr?.walk) for (let i = 0; i < 3; i++) { const k = (t * 1.7 + i / 3 + hash(u.id, i)) % 1; ball(p.x - Math.cos(face) * (.2 + k * .8) + (hash(u.id, i, 54) - .5) * .3, y0(p.x, p.y) + .06 + k * .2, p.y - Math.sin(face) * (.2 + k * .8), .07 + k * .2, [.6, .52, .39], .34 * (1 - k)) }
       if (pick || lens.over === u.id) mark(1, p.x, p.y, pick ? r + .07 + Math.sin(t * 6) * .02 : r, pick ? r + .07 + Math.sin(t * 6) * .02 : r, pick ? '#ffe66d' : colorOf(u.owner), pick ? 1 : .75, pick ? .045 : .03, p.lift)
       if (pick && u.goal !== null) mark(1, u.goal % MAP, (u.goal / MAP) | 0, .16, .16, '#ffe66d', .45, .03)
       if (orders.prey?.id === u.id) { const k = wall() - orders.prey.at; if (k < 1.6) mark(1, p.x, p.y, r + .14 + Math.sin(k * 14) * .06, r + .14 + Math.sin(k * 14) * .06, TINT.attacco, 1.6 - k, .06, p.lift); else orders.prey = null }
@@ -673,9 +732,11 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     }
     const people = effects.citizens ? carriers(g).map(r => walkerOn(r, t)) : []
     people.push(...folkWalkers(g, t))
+    const parade = new Set(g.s.players.flatMap((o, i) => o.feast?.v === 'processione' ? [i] : []))
     for (const p of people) {
       if (!shown(p.gx, p.gy) || unseen(p.gx, p.gy)) continue
       const v = p.step === undefined ? -1 : p.step % 1 * 16, name = p.name.split('_').slice(0, 2).join('_')
+      if (parade.has(p.owner ?? -1)) { const cx = p.gx + Math.cos(p.face) * .13, cz = p.gy + Math.sin(p.face) * .13, Y = y0(cx, cz) + .42; ribbon([cx, Y - .12, cz], [cx, Y, cz], .011, '#f0e6cc'); ball(cx, Y + .03, cz, .03 + Math.sin(t * 11 + p.luck * 9) * .004, [1, .7, .28], -.9) }
       stand(name, p.gx, p.gy, 0, p.face, v < 0 ? 0 : 1 + Math.floor(v), v < 0 ? 0 : 1 + (Math.floor(v) + 1) % 16, v < 0 ? 0 : v % 1, MAN * FOLK / 1.2 * (.94 + .1 * p.luck), 0, 1, 0, -1, p.luck * 97)
     }
     for (const k of state.corpses) if (!unseen(k.x, k.y) && shown(k.x, k.y)) {

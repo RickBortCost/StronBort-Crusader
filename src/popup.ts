@@ -6,6 +6,7 @@ import { icon, price } from './icons'
 import { art } from './miniature'
 import { doctrineError, rocksError } from './tactics'
 import { SKILLS } from './skills'
+import { FEASTS, FeastId, feastError, HOLIDAY } from './feasts'
 
 export const TAXES = ['nessuna', 'basse', 'medie', 'alte']
 
@@ -74,6 +75,12 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
         add(grid, `${art(k)}${u.name}<small>${price(u.cost)}${u.crew ? ` · ${icon('abitanti')}${u.crew}` : ''}</small>`,
           () => h.enlist(k as UKind), () => h.canRecruit(k as UKind))
   }
+  /** Una festa, col motivo per cui adesso non si può. */
+  const feast = (v: FeastId) => {
+    const f = FEASTS[v]
+    add(grid, `${f.name}<small>${price(f.cost)} · ${f.about}</small>`, () => act({ k: 'feast', v }), () => !feastError(G(), me(), v))
+    text(() => { const now = G().s.players[me()].feast; return now ? 'Festa in corso' : feastError(G(), me(), v)?.match(/Ancora/) ? feastError(G(), me(), v)! : '' })
+  }
   const free = () => Math.max(0, Math.floor(G().s.players[me()].pop - G().workers(me()) - G().crewUsed(me())))
   switch (b.kind) {
     case 'caserma':
@@ -82,6 +89,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       troops(b.kind)
       break
     case 'campo':
+      feast('torneo')
       text(() => `Soldati: ${G().soldiers(me()).length}. Le reclute si schierano qui.`)
       add(grid, 'Adunata<small>tutto l’esercito qui</small>', () =>
         act({ k: 'order', ids: G().soldiers(me()).map(u => u.id), x: bx + 2, y: by + 2 }))
@@ -108,10 +116,12 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
         add(grid, `${art(k)}${UNITS[k].name}<small>${icon('oro')}${gold}</small>`, () => act({ k: 'hire', kind: k }), () => G().s.players[me()].res.oro >= gold)
       break
     case 'taverna':
+      feast('banchetto')
       text(() => `${cur().active ? 'Aperta' : 'Chiusa: serve un abitante libero e del pane'} · +8 animo, consuma pane`)
       if (G().s.mode !== 'solo') text(() => 'Da qui partono le spie (menu Trattative), e qui si scoprono quelle altrui.')
       break
     case 'cappella':
+      feast('processione')
       text(() => '+8 animo (al massimo due contano)')
       break
     case 'giardino':
@@ -160,6 +170,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       text(() => `+6 abitanti · ${(G().s.folk ?? []).filter(p => p.home === cur().id && p.back === undefined).length} popolani`)
       break
     case 'mercato':
+      if (G().s.rules?.world) text(() => { const me0 = G().s.players[me()]; return `Giorno di mercato ${me0.feast?.v === 'fiera' ? 'oggi' : `tra ${Math.max(0, Math.ceil((me0.fair ?? 0) - G().s.time))} s`}: +${HOLIDAY.gold} oro` })
       text(() => cur().active ? `Lotti da ${LOT}. In alto compri, in basso vendi.` : 'Chiuso: serve un abitante libero.')
       for (const sell of [false, true])
         for (const [r, [buy, gain]] of Object.entries(PRICES) as [Res, [number, number]][])

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { LORDS, RANKS, UNITS, UKind } from '../src/data'
 import { Game } from '../src/game'
 import { DARING, challenge, duelError, lordOf } from '../src/duel'
-import { DRILLS, drillError, drillOf, feigning, FORCE, shove } from '../src/manoeuvres'
+import { drillError, drillOf, feigning, FORCE, shove } from '../src/manoeuvres'
 import { HOLIDAY } from '../src/feasts'
 import { bareSide, remark } from '../src/remarks'
 import { keepOf } from '../src/world'
@@ -170,7 +170,7 @@ describe('vita del castello', () => {
     run(g, 2)
     g.s.players[0].fair = 0
     run(g, 3)
-    expect(g.s.players[0].feast?.v).toBe('fiera')
+    expect(g.s.players[0]).toMatchObject({ feast: { v: 'fiera' } })
   })
 })
 

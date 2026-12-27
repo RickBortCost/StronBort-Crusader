@@ -1,12 +1,13 @@
 /** La campagna sulla pergamena: una tappa per missione. */
 import { LORDS, MISSIONS } from './data'
 import { HISTORY } from './history'
+import { OTHERS } from './otherside'
 import spots from './menu/tappe.json'
 import parchment from './menu/campagna.webp'
 import { bonusCount, clockText, hasBonus, medal, parOf, records } from './records'
 
 let chosen = -1
-export function renderJourney(card: HTMLElement, open: number, play: (n: number) => void) {
+export function renderJourney(card: HTMLElement, open: number, play: (n: number) => void, other: (n: number) => void) {
   card.classList.add('wide')
   const reached = Math.min(open, MISSIONS.length - 1)
   if (chosen < 0 || chosen > open) chosen = reached
@@ -25,6 +26,16 @@ export function renderJourney(card: HTMLElement, open: number, play: (n: number)
     go.textContent = best !== undefined ? 'Rigiocate la missione' : 'Iniziate la missione'
     go.onclick = () => play(chosen)
     el.querySelector('.truth')!.before(go)
+    // vinta la missione, la si può rigiocare dall'altra parte
+    const side = OTHERS[chosen], done = side && records()[`o${chosen}`]
+    if (side) {
+      const turn = document.createElement('button')
+      turn.className = 'go turn'
+      turn.disabled = best === undefined
+      turn.innerHTML = `Dall’altra parte: ${side.name}<small>${best === undefined ? 'si apre vincendo la missione' : `voi siete ${side.you}${done !== undefined ? ` · vinta in ${clockText(done)}` : ''}`}</small>`
+      turn.onclick = () => other(chosen)
+      go.after(turn)
+    }
   }
   const centre = () => {
     const box = el.querySelector<HTMLElement>('.scroll')!, on = el.querySelector<HTMLElement>('.on')

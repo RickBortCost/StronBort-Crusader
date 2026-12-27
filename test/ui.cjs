@@ -4,7 +4,7 @@ const { spawn } = require('node:child_process')
 const assert = require('node:assert/strict')
 const { AsyncLocalStorage } = require('node:async_hooks')
 const WINTER = 460   // secondi: il primo inverno
-const PORT = 5199, URL = `http://localhost:${PORT}`
+const PORT = +(process.env.PORTA || 5199), URL = `http://localhost:${PORT}`
 
 /** Partita preparata: borgo con mercato, ponte, porta, torre ferita e nove soldati. */
 const prepare = () => {
@@ -590,7 +590,37 @@ async function main() {
         await press(end, /^Continua/)
         await end.locator('#end').waitFor()
         assert.match(await end.locator('#endtext').innerText(), /fallito/)
+        // la pagina miniata
+        await press(end, /^La cronaca miniata/)
+        await end.locator('canvas.page').waitFor()
+        assert.match(await end.locator('canvas.page').getAttribute('aria-label'), /Si narra che/)
+        if (process.env.PAGINA) require('fs').writeFileSync(process.env.PAGINA, Buffer.from((await end.evaluate(() => document.querySelector('canvas.page').toDataURL('image/jpeg', .9))).split(',')[1], 'base64'))
+        await end.getByRole('button', { name: /^Salva la pagina/ }).waitFor()
         return end
+      },
+      'dall’altra parte: Antiochia si difende da dentro, con la manovra pronta': async () => {
+        const page = await open()
+        await page.evaluate(() => { localStorage.setItem('regni-di-brace-campagna', '10'); localStorage.setItem('regni-di-brace-primati', '{"m9":77}') })
+        await page.reload()
+        await press(page, /^Gioca/); await press(page, /^Campagna/)
+        await page.locator('.journey [data-stop="9"]').click()
+        await press(page, /^Dall’altra parte: Dentro Antiochia/)
+        await page.waitForTimeout(2500)
+        assert.match(await page.locator('#stats').innerText(), /Dentro Antiochia: reggete ancora (20|19):/)
+        const s = await read(page)
+        assert.equal(s.other, 9)
+        assert.ok(s.buildings.filter(b => b.owner === 0 && b.kind === 'muro').length > 20)
+        // la manovra del popolo, coi soldati scelti
+        s.units.filter(u => u.owner === 0 && u.kind !== 'signore').slice(0, 4).forEach(u => { u.kind = 'cavaliere' })
+        const one = s.units.find(u => u.owner === 0 && u.kind === 'cavaliere')
+        s.units.push({ ...one, id: s.nextId++, kind: 'lanciere', owner: 1, hp: 500, y: one.y + 9, tile: one.tile + 9 * 128, post: one.tile + 9 * 128, goal: null })
+        const play = await open({}, JSON.stringify(s))
+        await press(play, /^Continua/)
+        await play.getByRole('button', { name: /^Esercito/ }).first().click()
+        await press(play, /^Tutti/)
+        await play.locator('#army [data-do="manovra"]').click()
+        for (let i = 0; i < 20; i++) { if ((await read(play)).units.some(u => u.drill?.v === 'carica')) return play; await play.waitForTimeout(250) }
+        assert.fail('nessuno carica')
       },
       'altro dispositivo: il codice porta i progressi': async () => {
         const page = await open()

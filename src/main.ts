@@ -49,7 +49,9 @@ import { SKILLS, SkillId, levelOf, nextStep } from './skills'
 import { daysLeft, decodeResult, encodeResult, keepResult, results, weekNow, weekly } from './weekly'
 import { apply as applyBundle, blend, fromCode, fromLink, gather, toCode, toLink, valid } from './transfer'
 import { closeTip, tip } from './tips'
-import { chronicle, taught, hasChronicle, renderReplay, stopReplay } from './chronicle'
+import { illuminate, tell } from './manuscript'
+import { OTHERS } from './otherside'
+import { chronicle, memoir, taught, hasChronicle, renderReplay, stopReplay } from './chronicle'
 import { Draft, hook, isLine, nearest, preview } from './placing'
 import { truce, might, realmName, Talk } from './world'
 import { CARRY, PROVINCES, RECRUITS, conquered, marchMap, newMarch, provinceOf, reachable, readMarch, settle, spare, storeMarch } from './province'
@@ -104,7 +106,7 @@ let hasGame = !!saved && !saved.s.over
 let speed = 1
 /** Menu aperto: il gioco è fermo. */
 type Screen = 'titolo' | 'campagna' | 'salvataggi' | 'difficolta' | 'pausa' | 'aiuto' | 'opzioni' | 'rapporto' |
-  'trattative' | 'piante' | 'province' | 'gioca' | 'crea' | 'rapide' | 'sfida' | 'rivedi' | 'dispositivi' |
+  'trattative' | 'piante' | 'province' | 'gioca' | 'crea' | 'rapide' | 'sfida' | 'rivedi' | 'pagina' | 'dispositivi' |
   'enciclopedia' | 'imprese' | 'multi' | 'ospita' | 'partecipa' | 'attesa' | 'persa' | null
 let screen = 'titolo' as Screen
 /** Si è nei menu iniziali: dietro c'è il castello di prima, non la partita. */
@@ -760,6 +762,13 @@ function startMission(n: number) {
   tellStory(tale(n, 'before'), () => toast(m.brief))
 }
 
+/** La stessa battaglia, dalla parte opposta. */
+function startOther(n: number) {
+  const m = MISSIONS[n], o = OTHERS[n], map = m.map && encode(presetTerrain(m.map, layoutFor('conquista', 1 + o.lords.length), !!m.desert))
+  launch(new Game(undefined, 'normale', 'conquista', { lords: o.lords, desert: m.desert, other: n, stand: o.stand, map, treasure: bonusCount(), rules: { war: true, world: true, fog: settings.fog, tactics: true, supply: settings.supply },
+    walled: o.walled, stronghold: o.stronghold, people: o.people, force: o.force, wait: o.wait, army: men(o.army) }))
+  toast(o.brief, 7000)
+}
 /** Le battute della campagna, una alla volta; intanto la partita aspetta. */
 let telling: Line[] | null = null, told = () => {}
 function tellStory(list: Line[], then: () => void) {
@@ -851,7 +860,7 @@ function menuButton(text: string, onClick: () => void, sub = '', picture = MENU_
 /** "Continua", con il castello com'era. */
 function resumeCard() {
   const s = game.s, image = lastPortrait(), b = document.createElement('button')
-  const where = s.province ? provinceOf(s.province)?.name : s.mission !== undefined ? MISSIONS[s.mission].name : s.quick ? QUICK[s.quick.id].name : s.training ? s.mode === 'solo' ? 'Prima partita' : 'Addestramento' : ''
+  const where = s.province ? provinceOf(s.province)?.name : s.mission !== undefined ? MISSIONS[s.mission].name : s.other !== undefined ? OTHERS[s.other].name : s.quick ? QUICK[s.quick.id].name : s.training ? s.mode === 'solo' ? 'Prima partita' : 'Addestramento' : ''
   const against = s.bots?.length ? 'contro ' + s.bots.map(o => LORDS[o.lord].name).join(', ') : 'assedio a ondate'
   b.className = 'resume'
   b.innerHTML = `${image ? `<img src="${image}" alt="">` : art('rocca')}<span class="label">Continua<small>${[where, against].filter(Boolean).join(' · ')}</small><small>${Math.floor(s.time / 60)} min · ${game.season()[0].toLowerCase()} · ${game.owned(0).length} edifici · soldati ${game.soldiers(0).filter(u => u.kind !== 'signore').length}</small></span>`
@@ -1278,7 +1287,7 @@ function renderMenu() {
   title.textContent = {
     titolo: 'Regni di Brace', campagna: 'Campagna', salvataggi: 'Salvataggi', difficolta: newMode === 'solo' ? 'Scegli il grado' : 'Scegli l’avversario', pausa: 'Pausa',
     enciclopedia: 'Enciclopedia', imprese: 'Imprese', aiuto: 'Come si gioca', opzioni: 'Opzioni', rapporto: 'Rapporto del regno',
-    trattative: 'Trattative', piante: 'Piante di castello', province: 'Le dodici province',
+    pagina: 'La cronaca', trattative: 'Trattative', piante: 'Piante di castello', province: 'Le dodici province',
     gioca: 'Gioca', crea: 'Crea', rapide: 'Partite rapide', sfida: 'Sfida della settimana', rivedi: 'Com’è andata', dispositivi: 'Altro dispositivo',
     multi: 'Multigiocatore', ospita: 'Nuova stanza', partecipa: 'Partecipa', attesa: 'In attesa', persa: 'Collegamento perso',
   }[screen]
@@ -1314,6 +1323,10 @@ function renderMenu() {
     renderWeekly()
   } else if (screen === 'dispositivi') {
     renderDevices()
+  } else if (screen === 'pagina') {
+    card.classList.add('wide')
+    openPage(card)
+    menuButton('Indietro', () => show(null))
   } else if (screen === 'rivedi') {
     card.classList.add('wide')
     renderReplay(card, game, me())
@@ -1348,7 +1361,7 @@ function renderMenu() {
   } else if (screen === 'province') {
     renderMarch()
   } else if (screen === 'campagna') {
-    renderJourney(card, unlocked(), startMission)
+    renderJourney(card, unlocked(), startMission, startOther)
     menuButton('Indietro', () => show('gioca'))
   } else if (screen === 'difficolta') {
     if (newMode === 'solo') {
@@ -1402,6 +1415,9 @@ function renderMenu() {
     paragraph('Muri, porte e torri si migliorano dal loro riquadro, un pezzo alla volta o tutto il giro: i merli danno il 35% di resistenza in più, i beccatelli l’80%. Le porte si aprono da sole ai vostri; nessuno si ferma sotto l’arco o sul ponte. D’inverno i fossati gelano: dal loro riquadro si rompe il ghiaccio, per un minuto.')
     paragraph('Porte e torri si possono mettere anche sopra un muro già in piedi. Ogni costruzione si annulla per dodici secondi, con rimborso pieno: pulsante Annulla, o Ctrl+Z.')
     paragraph('“Accerchia” dispone gli uomini in cerchio attorno alla rocca nemica: ne servono tredici. A fine partita “Rivedi la partita” mostra mappa e grafici.')
+    paragraph('Ogni popolo ha una manovra, nel riquadro dei soldati scelti (tasto M): carica dei cavalieri, muro di scudi del Nord, finta fuga della steppa, mezzaluna ottomana. Le picche e gli scudi serrati fermano la carica.')
+    paragraph('Duello: scegliete il vostro signore, portatelo davanti alle mura avversarie e sfidate il loro. Nessuno s’intromette; chi perde torna a casa ferito, i suoi si perdono d’animo e paga un riscatto. Chi rifiuta ci rimette la faccia.')
+    paragraph('Taverna, cappella e campo di Marte offrono banchetti, processioni e tornei. Col mercato aperto, ogni quattro minuti è giorno di fiera.')
     paragraph('Taverne (consumano pane) e cappelle alzano l’animo. I giardini pure, ma si lavora meno; le gogne al contrario.')
     paragraph('Fossa di pece: invisibile al nemico, prende fuoco quando ci passa sopra e hai un arciere o balestriere a tiro.')
     paragraph('I soldati salgono su mura e torri: ordina loro di andarci. Lassù tirano più lontano e sono riparati.')
@@ -1611,6 +1627,7 @@ $('again').onclick = () => {
     forget(); centre()
     for (const seat of net.seats.keys()) welcome(seat)
   } else if (!net && game.s.mission !== undefined) { startMission(game.s.mission)
+  } else if (!net && game.s.other !== undefined) { startOther(game.s.other)
   } else if (!net && game.s.training) { if (game.s.rules?.tactics) startThird(); else if (game.s.rules?.war) startLesson(); else if (game.s.mode === 'solo') startFirst(); else startTraining()
   } else if (!net && game.s.quick) { startQuick(game.s.quick.id)
   } else if (!net && game.s.week !== undefined) { hasGame = false; game = new Game(); show('sfida')
@@ -1620,6 +1637,35 @@ $('again').onclick = () => {
 }
 
 $('review').onclick = () => show('rivedi')
+$('page').onclick = () => show('pagina')
+/** La pagina miniata di questa partita. */
+function openPage(card: HTMLElement) {
+  const s = game.s, own = s.stats[me()], side = s.other !== undefined ? OTHERS[s.other] : undefined, fact = s.mission !== undefined ? HISTORY[s.mission] : s.other !== undefined ? HISTORY[s.other] : undefined
+  // il campo di adesso fa da miniatura: il foglio 3D si copia solo appena dipinto
+  const shot = document.createElement('canvas'), sheet = eye.on && scene ? $('tre') as HTMLCanvasElement : canvas
+  if (eye.on && scene) { scene.lens.clean = true; scene.draw(game, cam, innerWidth, innerHeight, pixelRatio(), new Set(), [], clock, null, me()); scene.lens.clean = false }
+  else draw(ctx, game, cam, innerWidth, innerHeight, canvas.width / innerWidth, new Set(), [], clock, null, me())
+  shot.width = sheet.width; shot.height = sheet.height
+  shot.getContext('2d')?.drawImage(sheet, 0, 0)
+  const page = document.createElement('canvas'), won = s.mode !== 'solo' ? s.winner === game.team(me()) : s.over === 'vittoria', past = memoir()
+  page.className = 'page'
+  page.setAttribute('role', 'img')
+  const deeds = { title: side?.name ?? (s.mission !== undefined ? MISSIONS[s.mission].name : s.province ? provinceOf(s.province)!.name : s.quick ? QUICK[s.quick.id].name : 'Cronaca di una guerra'), where: fact && `${fact.place}, ${fact.year}`, you: side?.you ?? fact?.you,
+    won, time: s.time, foes: s.bots?.map(b => LORDS[b.lord].name) ?? [], ...past, fell: !game.s.buildings.some(b => b.kind === 'rocca' && b.owner === me()), lost: own.lost, recruited: own.recruited, razed: own.razed, pop: s.players[me()].pop }
+  illuminate(page, deeds, shot)
+  page.setAttribute('aria-label', tell(deeds).join(' '))
+  card.append(page)
+  menuButton('Salva la pagina', async () => {
+    const blob = await new Promise<Blob | null>(done => page.toBlob(done, 'image/jpeg', .92))
+    if (!blob) return toast('Pagina non riuscita')
+    const file = new File([blob], 'cronaca.jpg', { type: 'image/jpeg' })
+    if (coarse && await share({ files: [file] })) return
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: file.name })
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+    toast('Pagina salvata')
+  })
+}
 $('undo').onclick = () => act({ k: 'undo' })
 $('skip').onclick = () => {
   if (tipping) return closeTip(game)
@@ -2152,6 +2198,7 @@ onkeydown = e => {
   if (e.key === 't' && selected.size) army.stance = army.stance === 'attacca' ? null : 'attacca'
   if (e.key === 'g' && selected.size) army.stance = army.stance === 'pattuglia' ? null : 'pattuglia'
   if (e.key === 'x' && selected.size) halt()
+  if (e.key === 'm' && selected.size && game.s.rules?.tactics) drillNow()
   if (e.key === 'p') $('pause').click()
   if (e.key === '+' && !net) setSpeed(2)
   if (e.key === '-' && !net) setSpeed(1)
@@ -2233,6 +2280,8 @@ $('army').onclick = e => {
     if (keep) act({ k: 'surround', ids: [...selected], to: keep.owner })
     else toast('Nessuna rocca nemica: siete in tregua')
   }
+  else if (todo === 'manovra') drillNow()
+  else if (b.dataset.duel !== undefined) act({ k: 'duel', to: +b.dataset.duel })
   else if (todo === 'stop') halt()
   else if (todo === 'save') {
     const free = army.groups.findIndex(g => !g.size)
@@ -2250,6 +2299,8 @@ function rivals() {
   const s = game.s, foes = s.players.map((_, p) => p).filter(p => game.foes(me(), p))
   if (s.players[me()].out) return 'la vostra rocca è caduta'
   if (s.quick) return QUICK[s.quick.id].name + ': ' + quickAim(game, me())
+  if (s.stand !== undefined) return `${OTHERS[s.other!].name}: reggete ancora ${clockText(Math.max(0, s.stand - s.time))}, o abbattete le loro rocche`
+  if (s.other !== undefined && foes.length < 2) return `${OTHERS[s.other].name}: abbatti la rocca avversaria`
   if (s.province) return `${provinceOf(s.province)?.name}: abbatti ${foes.length > 1 ? 'le rocche avversarie' : 'la rocca avversaria'}`
   if (foes.length < 2) return 'abbatti la rocca avversaria'
   return 'rocche da abbattere: ' + foes.map(p => `<b style="color:${colorOf(p)}${s.players[p].out ? ';opacity:.35;text-decoration:line-through' : ''}">${
@@ -2262,6 +2313,7 @@ function goToAlarm() {
   if (at) [cam.x, cam.y] = toWorld(at.x, at.y)
 }
 /** La guarnigione ai suoi posti, con un solo comando. */
+function drillNow() { play('horn'); act({ k: 'drill', ids: [...selected] }) }
 function toPosts() { play('horn'); act({ k: 'posts' }); postsAt = performance.now() }
 $('alarm').onclick = e => {
   if ((e.target as HTMLElement).dataset.posts !== undefined) return toPosts()
@@ -2301,10 +2353,12 @@ function hud() {
   if (s.won && s.over) $('endtext').textContent = `${s.winner === game.team(me()) ? 'Vittoria' : 'Sconfitta'}: ${{ oro: 'il tesoro è pieno', prestigio: 'il mondo intero ne parla', luoghi: 'i luoghi contesi hanno un padrone', rocche: '' }[s.won]}.`
   if (s.quick && s.over) $('endtext').textContent = `${QUICK[s.quick.id].name}: ${(s.mode === 'solo' ? s.over === 'vittoria' : s.winner === game.team(me())) ? 'riuscito' : 'fallito'}.`
   $('review').hidden = !hasChronicle()
+  if (s.stand !== undefined && s.over) $('endtext').textContent = s.winner === game.team(me()) ? 'Vittoria: avete retto. La storia, qui, prende un’altra strada.' : 'Sconfitta: la rocca è caduta, come accadde davvero.'
   const won = s.mission !== undefined && s.over === 'vittoria' && (s.winner === undefined || s.winner === game.team(me()))
   const beaten = s.over && s.mode !== 'solo' ? s.winner === game.team(me()) : s.over === 'vittoria'
   if (beaten && !ended) {
     if (s.mission !== undefined) { keepRecord(`m${s.mission}`, s.time); if (game.bonusMet()) keepBonus(s.mission) }
+    else if (s.other !== undefined) keepRecord(`o${s.other}`, s.time)
     else if (s.quick) keepRecord(`q-${s.quick.id}`, s.time)
     else if (s.week !== undefined) { if (s.week === weekNow()) keepResult({ week: s.week, name: myName(), time: s.time }) }
     else if (s.lord && !s.province && !s.fort && s.bots?.length === 1 && !s.training && s.difficulty !== 'facilissimo' && !net) keepRecord(s.lord, s.time)
@@ -2316,7 +2370,7 @@ function hud() {
   }
   $('next').hidden = !won || s.mission! + 1 >= MISSIONS.length
   if (s.over) $('endstats').textContent = summary()
-  const fact = s.over && s.mission !== undefined ? HISTORY[s.mission] : undefined
+  const fact = !s.over ? undefined : s.mission !== undefined ? HISTORY[s.mission] : s.other !== undefined ? { ...HISTORY[s.other], truth: OTHERS[s.other].truth } : undefined
   $('truth').hidden = !fact
   if (fact) $('truth').innerHTML = `<b>${fact.place}, ${fact.year}.</b> ${fact.truth}`
   if (s.wave > waveSeen && waveSeen >= 0) play('horn')

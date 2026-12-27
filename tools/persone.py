@@ -497,7 +497,7 @@ def beard(who, pose, colour, length=.035, count=2600, style='piena'):
             i = np.flatnonzero(mask); got = [i[np.abs(yy[i]).argmin()]] if len(i) else []
             while len(i) and len(got) < k: got.append(i[np.min([np.linalg.norm(core[i] - core[g], axis=1) for g in got], 0).argmax()])
             return got
-        for i in spread(lip & (np.abs(yy) > .003) & (np.abs(yy) < .034) & (hide_ > .7), 8): lock(i, np.array([.35, np.sign(yy[i]) * (.5 + abs(yy[i]) * 18), -.62]), .02 if style != 'baffi' else length * (.35 + abs(yy[i]) * 20), .0042)
+        for i in spread(lip & (np.abs(yy) > .003) & (np.abs(yy) < .034) & (hide_ > .7), 8): lock(i, np.array([.35, np.sign(yy[i]) * (.4 + abs(yy[i]) * 12), -.85]), .02 if style != 'baffi' else length * (.3 + abs(yy[i]) * 16), .0034)
         if style != 'baffi':
             for i in spread(~lip & (hide_ > .6) & (side > .25), 26 if length > .03 else 18):
                 c = np.clip(1 - abs(yy[i]) / .055, 0, 1); lock(i, np.array([.3, (yy[i] * 7 if style != 'forcuta' else (yy[i] - np.sign(yy[i]) * .017) * -14), -1.]) + n[i] * .35, length * (.3 + .55 * c) * rnd.uniform(.75, 1.2), rnd.uniform(.0045, .0075))

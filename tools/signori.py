@@ -56,7 +56,7 @@ LORDS = {
     'pascia': dict(mix={**man(age=.55, muscle=.3, weight=.45), 'head/head-round': .3, 'nose/nose-hump-incr': .5, 'nose/nose-scale-depth-incr': .4, 'nose/nose-volume-incr': .3, **both('eyes/*-eye-bag-incr', .6), 'eyebrows/eyebrows-trans-down': .3, **sided(14, .4), **scowl(.2), **face('eyebrows-right-up', .3)},
         skin='middleage_caucasian_male', tint=(.86, .68, .56), blush=.35, eyes='brown', turn=(14, -18, 4, 2), beard=('lunga', GREY, .085), brow=(DARK, 1.5), tunic=(134, 34, 36), mantle=(104, 24, 32), fur=(BROWN, .045), trim=(200, 156, 68), hat='turbante', cloth=(226, 220, 206), big=1.25, plume=True),
     'jarl': dict(mix={**man(age=.48, muscle=.8, weight=.35), 'head/head-square': .5, 'chin/chin-width-incr': .4, 'nose/nose-scale-horiz-incr': .3, 'nose/nose-compression-compress': .3, 'forehead/forehead-nubian-incr': .3, 'eyebrows/eyebrows-trans-forward': .4, **both('cheek/*-cheek-bones-incr', .4), **sided(17, .6), **scowl(.35), **face('mouth-corner-puller', .2)},
-        skin='middleage_caucasian_male', tint=(.98, .8, .71), blush=.8, eyes='lightblue', turn=(-16, 18, 4, 3), scalp=('lunghi', BLOND, .34), beard=('intrecciata', BLOND, .11), brow=(BLOND, 1.2), tunic=(56, 72, 80), mantle=(62, 54, 46), fur=(BROWN, .075), trim=(150, 126, 82), scar=False, torque=True),
+        skin='middleage_caucasian_male', tint=(.98, .8, .71), blush=.8, eyes='lightblue', turn=(-16, 18, 4, 3), scalp=('lunghi', BLOND, .34), beard=('lunga', BLOND, .11), brow=(BLOND, 1.2), tunic=(56, 72, 80), mantle=(62, 54, 46), fur=(BROWN, .075), trim=(150, 126, 82), scar=False, torque=True),
     'khan': dict(mix={**man('asian', .4, .6, .25), 'head/head-round': .3, **both('cheek/*-cheek-bones-incr', .7), **both('eyes/*-eye-epicanthus-in', .5), 'nose/nose-scale-horiz-incr': .2, **sided(23, .4), **scowl(.4), **face('mouth-corner-puller', .1)},
         skin='middleage_asian_male', tint=(.9, .7, .56), blush=.65, eyes='brown', turn=(15, -19, 5, -3), scalp=('trecce', BLACK, .3), beard=('baffi', BLACK, .05), brow=(BLACK, .8), tunic=(140, 92, 38), mantle=(96, 44, 36), fur=(DARK, .06), trim=(190, 146, 66), hat='colbacco'),
     'siniscalco': dict(mix={**man(age=.8, muscle=.15, weight=.15), 'nose/nose-scale-vert-incr': .3, 'nose/nose-volume-incr': .3, **both('eyes/*-eye-bag-incr', .6), 'mouth/mouth-laugh-lines-in': .5, **both('ears/*-ear-scale-incr', .5), **sided(27, .4), **face('eyebrows-left-inner-up', .5), **face('eyebrows-right-inner-up', .5), **face('mouth-corner-puller', .3)},
@@ -230,16 +230,7 @@ def beard(c, mid, lips, jaw, roots, R, wall, rnd, r):
     chin = np.clip(1 - np.abs(yy) / .055, 0, 1) * np.clip((-.005 - z) / .03, 0, 1)
     L = np.where(lip, np.minimum(length, .03 if style != 'baffi' else length), length * (.3 + .7 * chin if style != 'curata' else .5 + .5 * chin)) * rnd.uniform(.7, 1.12, len(a))
     if style in ('pizzo',): L = L * np.where(chin > .3, 1.5, np.where(w[0] * 0 + lip, .8, .35))
-    g = grow(a, way, L, wall, rnd, 14, .3, curl={'piena': .2, 'lunga': .08, 'intrecciata': .06}.get(style, .05), gap=.0025)
-    if style == 'intrecciata':                                      # due trecce legate, dal mento
-        low = (chin > .35) & ~lip
-        for s in (-1, 1):
-            i = np.nonzero(low & (np.sign(yy) == s))[0]
-            if len(i) < 5: continue
-            c0 = g[i, 5].mean(0); t = np.linspace(0, 1, 9)[:, None]; line = c0 + (R @ np.array([.012, s * .006, -.115])) * t; ph = i % 3 * math.tau / 3
-            spin = np.stack([np.cos(np.linspace(0, 11, 9)[None] + ph[:, None]), np.sin(np.linspace(0, 22, 9)[None] + 2 * ph[:, None]), 0 * ph[:, None] + np.zeros(9)], 2) * .0062 * (1 - .5 * t.T[..., None])
-            g[i, 5:] = line[None] + spin
-            at = line[-2]; P.tube([at + [0, 0, .006], at - [0, 0, .008]], .0068, P.brass(), 14)
+    g = grow(a, way, L, wall, rnd, 14, .3, curl={'piena': .2, 'lunga': .08}.get(style, .05), gap=.0025)
     curves(lock(g, 7, .0016, rnd, .75, .0008), .000075, m)
 
 def scalp(c, name, mid, xc, top, ry, roots, R, wall, rnd, p, b):
@@ -254,7 +245,7 @@ def scalp(c, name, mid, xc, top, ry, roots, R, wall, rnd, p, b):
     elif style == 'incolto': way = np.stack([.35 * x - .2, s * (.7 + 0 * x), -.8 + 0 * x], 1); curl = .16; lift = .35; g = .45
     elif style == 'corona': way = np.stack([-.5 + 0 * x, s * .3, -.8 + 0 * x], 1); lift = .45; curl = .1
     elif style == 'mossi': way = np.stack([-.35 + 0 * x, s * (.8 + 0 * x), -.55 + 0 * x], 1); curl = .2; lift = .4; g = .4
-    elif style == 'lunghi': way = np.stack([-.75 + 0 * x, s * .55, -.5 + 0 * x], 1); lift = .3; g = .5; curl = .05
+    elif style == 'lunghi': way = np.stack([-.75 + 0 * x, s * .55, -.5 + 0 * x], 1); lift = .1; g = .5; curl = .05
     elif style in ('raccolti', 'trecce'): way = np.stack([-1.0 + 0 * x, s * (.35 + .2 * side), -.45 - .3 * side], 1); lift = .1; g = .3; length = .17
     if c.get('hat') in ('cuffia', 'berretto', 'colbacco'): lift *= .5
     way = (R @ way.T).T + n * lift + rnd.normal(0, .07 if style in ('raccolti', 'indietro', 'trecce') else .14, n.shape)

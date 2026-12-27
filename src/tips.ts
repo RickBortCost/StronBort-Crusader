@@ -3,7 +3,7 @@ import type { Game } from './game'
 import { heard } from './gallerie'
 import { allies } from './leghe'
 import { oathError } from './vassalli'
-import { SIEGE, UNITS } from './data'
+import { BOWS, SIEGE, UNITS } from './data'
 import { doctrineError } from './tactics'
 
 const STORE = 'regni-di-brace-consigli'
@@ -32,6 +32,9 @@ const TIPS: Tip[] = [
   { id: 'porto', when: (g, me) => g.s.buildings.some(b => b.owner === me && b.kind === 'porto' && b.active), text: 'Toccate il porto: da lì parte la nave mercantile, e coi soldati vicini si sbarca sull’altra riva.' },
   { id: 'flotta', when: (g, me) => !!g.s.rules?.tactics && !!g.s.boats?.some(b => g.hostile(me, b.owner) && b.kind !== 'mercante'), text: 'Barche nemiche. Dal porto: la galea le caccia, il brulotto le incendia, la catena chiude l’imbocco.' },
   { id: 'incendio', when: (g, me) => g.s.buildings.some(b => b.owner === me && b.fire), text: 'Al fuoco! Le scintille volano sottovento da un tetto all’altro. Con un pozzo o una riva vicini i popolani corrono coi secchi: lasciate spazio tra le case.' },
+  { id: 'campana', when: (g, me) => g.s.players[me].bell === undefined && (g.s.folk ?? []).some(f => f.owner === me && f.mode === 'fuga'), text: 'La gente scappa: «Campana», in alto o dalla rocca, chiude tutti al sicuro. Il lavoro si ferma, e dalle finestre piovono sassi.' },
+  { id: 'incendiarie', when: (g, me) => !!g.s.rules?.tactics && g.s.units.some(u => u.owner === me && BOWS.includes(u.kind) && u.goal !== null && g.s.buildings.some(b => g.hostile(me, b.owner) && Math.hypot(b.x - u.x, b.y - u.y) < 14)), text: 'Agli arcieri si possono ordinare frecce incendiarie, dal riquadro dei selezionati: tetti, navi e macchine. Con la pioggia non prendono.' },
+  { id: 'tegole', when: (g, me) => !!g.s.ruins?.some(r => r.owner === me && r.kind === 'casa'), text: 'Dal riquadro di una casa si rifanno i tetti di tegole, a una o a tutte: le scintille quasi sempre si spengono.' },
   { id: 'rudere', when: (g, me) => !!g.s.ruins?.some(r => r.owner === me), text: 'Di un edificio bruciato restano i muri neri. Toccate il rudere: rifare lì lo stesso edificio costa la metà.' },
   { id: 'rampini', when: (g, me) => !!g.s.boats?.some(b => b.owner === me && b.kind === 'guerra') && !!g.s.boats?.some(b => g.hostile(me, b.owner) && b.kind !== 'brulotto'), text: 'Dal porto, «All’abbordaggio»: le galee agganciano la barca nemica e chi vince la mischia se la prende, col carico.' },
   { id: 'vassallo', when: (g, me) => !!g.s.bots?.some(b => !g.s.players[b.p].out && oathError(g, me, b.p) === null), text: 'Un signore è alle strette. In Trattative può giurarvi fedeltà: tiene la rocca, paga la decima e combatte per voi.' },

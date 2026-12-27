@@ -77,7 +77,7 @@ function recorded(name: Sound): boolean {
   return true
 }
 
-export type Sound = 'click' | 'build' | 'arrow' | 'sword' | 'stone' | 'crumble' | 'horn' | 'coin' | 'recruit' | 'win' | 'lose' | 'clang'
+export type Sound = 'click' | 'build' | 'arrow' | 'sword' | 'stone' | 'crumble' | 'horn' | 'coin' | 'recruit' | 'win' | 'lose' | 'clang' | 'bell'
 const last: Partial<Record<Sound, number>> = {}
 
 export function play(name: Sound) {
@@ -98,6 +98,8 @@ export function play(name: Sound) {
     case 'stone': noise(t, .5, .5, 240, 1, .4); tone(sfxOut, 70, t, .4, .45, 'sine', .5); break
     case 'crumble': noise(t, 1.1, .8, 420, .7, .2); tone(sfxOut, 55, t, .8, .4, 'sine', .6); break
     case 'horn': for (const [d, f] of [[0, 146.8], [.35, 196], [.7, 146.8]]) { tone(sfxOut, f, t + d, .55, .22, 'sawtooth', 1, .08); tone(sfxOut, f * 1.005, t + d, .55, .16, 'sawtooth', 1, .08) } break
+    // rintocchi a martello: la fondamentale e i suoi armonici storti, che si spengono uno dopo l'altro
+    case 'bell': for (let i = 0; i < 7; i++) for (const [k, v, l] of [[.5, .16, 1.6], [1, .2, 1.3], [1.19, .13, .9], [1.5, .1, .7], [2, .12, .55], [2.74, .06, .3], [4.1, .04, .16]]) tone(sfxOut, 392 * k * (i % 2 ? 1 : 1.002), t + i * .42, l, v, 'sine', 1, .004); break
     case 'coin': tone(sfxOut, 1319, t, .12, .2); tone(sfxOut, 1976, t + .07, .25, .2); break
     case 'recruit': tone(sfxOut, 392, t, .12, .2, 'square'); tone(sfxOut, 523, t + .1, .2, .2, 'square'); break
     case 'win': [523, 659, 784, 1047].forEach((f, i) => tone(sfxOut, f, t + i * .18, .6, .25)); break

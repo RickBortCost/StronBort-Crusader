@@ -248,7 +248,7 @@ def export(name, build, out, limit=0):
     parts = gather(limit)
     if name != whole:
         ed.MOVES.clear(); parts[4][:, 3] = 1
-        ed.ruin(rs.RUINED[whole][0], rs.RUINED[whole][1] * (1.5 if whole.startswith(tuple(HIGHER)) or whole.startswith(('casa', 'rocca')) or whole in ('casa', 'casa1', 'casa2', 'rocca', 'mulino') else 1), parts)
+        ed.ruin(rs.RUINED[whole][0], rs.RUINED[whole][1] * (1.5 if whole.startswith(tuple(HIGHER)) or whole.startswith(('casa', 'rocca')) or whole in ('casa', 'casa1', 'casa2', 'cantiere', 'rocca', 'mulino') else 1), parts)
         for o in rs.OBJS: bpy.data.objects.remove(o)
         rs.OBJS.clear()
         parts = gather(limit)
@@ -272,6 +272,7 @@ if __name__ == '__main__':
     jobs = {j[0]: j[5] for j in rs.jobs()}
     for i in (1, 2):                                   # altri disegni della casa, scelti dal gioco secondo il posto
         jobs[f'casa{i}'] = jobs[f'casa{i}Rotto'] = lambda i=i: ed.m_casa(i); rs.RUINED[f'casa{i}'] = rs.RUINED['casa']
+    for i, k in enumerate(('casaT', 'casaT1', 'casaT2')): jobs[k] = jobs[k + 'Rotto'] = lambda i=i: ed.m_casa(i, True)
     for k, f in popoli.jobs().items():                # le rocche, le case e le caserme dei popoli lontani
         jobs[k] = jobs[k + 'Rotto'] = f; rs.RUINED[k] = rs.RUINED[re.match('rocca|caserma|casa', k)[0]]
     for k, (common, f) in mura.jobs().items():        # e le loro mura

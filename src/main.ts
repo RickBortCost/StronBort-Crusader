@@ -188,7 +188,7 @@ function panels(now: number) {
   council($('council'), app.game, me(), !!app.screen || !!editor || !!app.game.s.over)
   hud()
   watch(app.game, me(), toast)
-  paintAlerts($('alarm'), !!app.screen || !!editor, menaced && performance.now() - app.postsAt > 15000)
+  paintAlerts($('alarm'), !!app.screen || !!editor, menaced && performance.now() - app.postsAt > 15000, app.game.s.players[me()].bell !== undefined ? 'on' : menaced && !app.game.s.over ? 'off' : '')
   paintQueue(!!app.screen || !!editor || !!app.tool)
   $('speed').hidden = !!app.net
   loadBar()

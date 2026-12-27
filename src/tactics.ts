@@ -1,5 +1,5 @@
 /** Arte della guerra: imboscate, viveri, stanchezza, mine, dottrine, spie, soccorsi, vittorie alternative. */
-import { RIDERS, AIMS, AMMO, Ammo, BUILDINGS, CAGE, DOCTRINE, DOCTRINES, Doctrine, FIELD, FLAMMABLE, GEAR, MAP, MINE, RELIEF, ROCKS, SIEGE, SPY, SUPPLY, UNITS, WEARY } from './data'
+import { RIDERS, AIMS, AMMO, Ammo, ARROWS, BOWS, BUILDINGS, CAGE, DOCTRINE, DOCTRINES, Doctrine, FIELD, FLAMMABLE, GEAR, MAP, MINE, RELIEF, ROCKS, SIEGE, SPY, SUPPLY, UNITS, WEARY } from './data'
 import { HILL } from './climate'
 import type { Building, Game, Unit } from './game'
 import { idx } from './path'
@@ -31,8 +31,19 @@ export function hiddenFrom(g: Game, o: Unit, team: (owner: number) => boolean) {
 
 const embers = (g: Game, u: Unit) => (u.kind === 'arciere' || u.kind === 'giannizzero' || RIDERS.includes(u.kind)) && g.sky.rain < .4 &&
   g.s.buildings.some(b => b.kind === 'braciere' && !g.foes(b.owner, u.owner) && far(b, u) <= GEAR.ember)
-/** Le frecce passate nel braciere. */
-export const flaming = embers
+/** Frecce incendiarie a comando: non sotto la pioggia. */
+export const tarred = (g: Game, u: Unit) => u.ammo === 'fuoco' && BOWS.includes(u.kind) && g.sky.rain < .4
+/** Le frecce accese: a comando, o passate nel braciere. */
+export const flaming = (g: Game, u: Unit) => tarred(g, u) || embers(g, u)
+/** Si accende la freccia; vicino a un braciere non costa niente. Falso se è spenta, o se manca la stoppa: allora si torna alle frecce comuni. */
+export function light(g: Game, u: Unit): boolean {
+  if (embers(g, u)) return true
+  if (!tarred(g, u)) return false
+  if (g.canAfford(ARROWS.cost, u.owner)) { g.spend(ARROWS.cost, u.owner); return true }
+  delete u.ammo
+  note(g, u.owner, 'Stoppa e pece finite: si torna alle frecce comuni')
+  return false
+}
 
 /** Quanto cambia un colpo di `u` su `o`, oltre a gradi e mura. */
 export function edge(g: Game, u: Unit, o: Unit) {
@@ -41,7 +52,7 @@ export function edge(g: Game, u: Unit, o: Unit) {
   if (u.hungry) k *= SUPPLY.weak
   if (way === 'cavalleria' && d.mounted) k *= DOCTRINE.charge
   if (way === 'assedio' && d.machine) k *= DOCTRINE.siege
-  if (t.machine && embers(g, u)) k *= GEAR.scorch
+  if (t.machine && flaming(g, u)) k *= GEAR.scorch
   if (u.ammo === 'carogne') k *= .3
   if (g.s.rules?.tactics) {
     if (d.range > 2 && !d.machine) k *= 1 - FIELD.rainShot * g.sky.rain
@@ -65,6 +76,7 @@ export function wear(g: Game, u: Unit, b: Building) {
   let k = 1 + WEARY.stone * g.worn() + (g.worn() === 1 ? Math.max(0, g.s.time - WEARY.from - WEARY.fade) / WEARY.rot : 0)
   if (d.machine && g.s.players[u.owner]?.doctrine === 'assedio') k *= DOCTRINE.siege
   if (STONE.includes(b.kind) && g.s.players[b.owner]?.doctrine === 'fortezza') k *= DOCTRINE.wall
+  // la stoppa pesa: la freccia accesa buca poco, è il fuoco che fa il danno
   if (u.ammo === 'fuoco') k *= .4
   if (u.ammo === 'carogne') k *= .1
   if (u.hungry && !d.machine) k *= SUPPLY.weak
@@ -73,7 +85,7 @@ export function wear(g: Game, u: Unit, b: Building) {
 
 /** Prima del tiro si paga la munizione: se manca si torna alle pietre. Vero se il colpo incendia. */
 export function loose(g: Game, u: Unit, b: Building): boolean {
-  if (flaming(g, u)) return g.random() < GEAR.burn
+  if (BOWS.includes(u.kind)) return light(g, u) && g.random() < GEAR.burn
   if (!u.ammo) return false
   const cost = AMMO[u.ammo].cost, me = g.s.players[u.owner]
   if (!me || !g.canAfford(cost, u.owner)) { delete u.ammo; if (me) note(g, u.owner, 'Munizioni speciali finite: si torna alle pietre'); return false }
@@ -117,8 +129,8 @@ export function topple(g: Game, b: Building, dt: number) {
 }
 
 export function load(g: Game, ids: number[], v: Ammo, p: number) {
-  const chosen = new Set(ids), men = g.s.units.filter(u => u.owner === p && chosen.has(u.id) && LOBS.includes(u.kind))
-  if (!men.length) return 'Servono catapulte o trabucchi'
+  const chosen = new Set(ids), men = g.s.units.filter(u => u.owner === p && chosen.has(u.id) && (LOBS.includes(u.kind) || (v !== 'carogne' && BOWS.includes(u.kind))))
+  if (!men.length) return v === 'carogne' ? 'Servono catapulte o trabucchi' : 'Servono arcieri, balestrieri o catapulte'
   for (const u of men) if (v === 'pietra') delete u.ammo; else u.ammo = v
   return null
 }

@@ -1,6 +1,6 @@
 /** Riquadro dell'edificio scelto: stato, reclute, commercio, difese. */
 import { idx } from './path'
-import { FLEET, PORT, DRENCH, MINE, TUNNEL, trains, THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
+import { FLEET, REFITS, YARD, PORT, DRENCH, MINE, TUNNEL, trains, THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
 import type { Building, Command, Game } from './game'
 import { fullHp } from './state'
 import { icon, price } from './icons'
@@ -11,6 +11,8 @@ import { outworkCost, outworkError } from './barbacane'
 import { heard } from './gallerie'
 import { doctrineError, rocksError } from './tactics'
 import { SKILLS } from './skills'
+import { sheltered } from './campana'
+import { crewOf, hullOf } from './flotta'
 import { DEED_ART, ruleArt } from './orderart'
 import { ACTS, actError, actWait, capped, DeedId, LIMITS, RuleId, RULES, ruleOf, saving, BASE } from './bylaws'
 import { epithet, fameNote, fameOf } from './fame'
@@ -26,6 +28,8 @@ export interface Host {
   act(c: Command): void
   toast(text: string): void
   selected: Set<number>
+  /** La campana a martello. */
+  bell(on: boolean): void
   focused(): Building | null
   close(): void
   rally(): void
@@ -173,6 +177,10 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
         const self = add(grid, `${art('porta')}Ripiego da soli<small>appena cade una cerchia</small>`, () => act({ k: 'fallback', auto: !G().s.players[me()].fall }))
         popupLive.push(() => { self.classList.toggle('on', !!G().s.players[me()].fall); self.hidden = (G().s.players[me()].rings ?? 0) < 2 && !G().s.players[me()].fall })
       }
+      const bell = add(grid, '', () => h.bell(G().s.players[me()].bell === undefined))
+      popupLive.push(() => { const on = G().s.players[me()].bell !== undefined, now = `${art('cappella')}${on ? 'Cessato allarme' : 'Campana'}<small>${on ? `${sheltered(G(), me())} popolani al sicuro, nessuno lavora` : 'la gente si chiude nella rocca e tira sassi, ma il lavoro si ferma'}</small>`; bell.classList.toggle('on', on); if (bell.dataset.now !== now) bell.innerHTML = bell.dataset.now = now })
+      const self = add(grid, `${art('cappella')}Campana da sola<small>suona quando il nemico si avvicina</small>`, () => act({ k: 'bell', on: !G().s.players[me()].toll, auto: true }))
+      popupLive.push(() => self.classList.toggle('on', !!G().s.players[me()].toll))
       if (G().s.players[me()].heir) text(() => { const e = G().s.players[me()].heir!; return `Comanda ${e.name} · ${SKILLS[e.skill].name}: ${SKILLS[e.skill].about}` })
       if (G().s.players[me()].doctrine) text(() => { const v = DOCTRINES[G().s.players[me()].doctrine!]; return `Dottrina ${v.name}: ${v.about}` })
       else if (G().s.rules?.tactics) {
@@ -241,6 +249,12 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       }
       break
     }
+    case 'cantiere': {
+      text(() => { const me0 = G().s.players[me()]; return !cur().active ? 'Fermo: servono quattro abitanti liberi.' : me0.refit ? `${REFITS[me0.refit.v].name}: ancora ${Math.ceil(me0.refit.left)} s di lavoro.` : `Le galee qui vicino si rifanno ${YARD.mend} volte più in fretta, e se ne armano fino a ${FLEET.most + YARD.more}.` })
+      text(() => { const done = G().s.players[me()].refits ?? []; return done.length ? `Fatto: ${done.map(v => REFITS[v].name.toLowerCase()).join(', ')}.` : '' })
+      text(() => { const sea = G().s.boats?.filter(o => o.owner === me() && o.kind === 'guerra') ?? []; return sea.map(o => `Galea: scafo ${Math.ceil(o.hp / hullOf(G(), o) * 100)}%, ${Math.floor(crewOf(o))} uomini${o.dock ? ', in cantiere' : ''}`).join('<br>') })
+      break
+    }
     case 'mulino':
       text(() => G().wheel(cur()) ? 'La ruota gira con l’acqua: macina il doppio.' : 'Gira col vento. In riva a un fiume o a un lago grande macinerebbe il doppio.')
       break
@@ -271,6 +285,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       text(() => 'Sotto assedio il pane dura di più e l’animo regge meglio (al massimo due contano).')
       break
     case 'casa':
+      text(() => cur().up ? 'Tetto di tegole: le scintille quasi sempre si spengono.' : 'Tetto di paglia o di scandole: una scintilla basta.')
       text(() => `+6 abitanti · ${(G().s.folk ?? []).filter(p => p.home === cur().id && p.back === undefined).length} popolani`)
       break
     case 'mercato':
@@ -337,7 +352,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       popupLive.push(() => {
         const w = G().worksFor(cur(), all), hp = w && WORKS[b.kind]!.find(o => o.name === w.name)!.hp
         btn.hidden = !w || (all && w.list.length < 2)
-        const now = w ? `${art(b.kind === 'fossato' ? 'fossato' : w.name === 'Merli' ? 'merli' : 'beccatelli')}${all ? `${w.name} a tutte` : w.name}<small>${price(w.cost)} · ${all ? `${w.list.length} pezzi` : `resistenza ×${String(hp).replace('.', ',')}`}</small>` : ''
+        const now = w ? `${art(b.kind === 'casa' ? 'tegole' : b.kind === 'fossato' ? 'fossato' : w.name === 'Merli' ? 'merli' : 'beccatelli')}${all ? `${w.name} a tutte` : w.name}<small>${price(w.cost)} · ${all ? `${w.list.length} ${b.kind === 'casa' ? 'case' : 'pezzi'}` : `resistenza ×${String(hp).replace('.', ',')}${b.kind === 'casa' ? ', brucia di rado' : ''}`}</small>` : ''
         if (btn.dataset.now !== now) btn.innerHTML = btn.dataset.now = now
       })
     }

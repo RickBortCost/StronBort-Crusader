@@ -29,7 +29,7 @@ import { lookUp, show, telling, endTale, nextLine } from './launch'
 import { photo, closePhoto, takePhoto } from './social'
 import { savedFrom, setSpeed, menuButtons } from './menu'
 import { editor, brush, endStroke } from './editor'
-import { goToAlarm, toPosts, drillNow } from './hud'
+import { goToAlarm, toPosts, ringBell, drillNow } from './hud'
 
 const mini = $('minimap') as HTMLCanvasElement
 export const miniCtx = mini.getContext('2d')!
@@ -449,12 +449,13 @@ function choicesAt(e: PointerEvent): [string, Choice[]] {
     if (b.kind === 'campo') out.push({ name: 'Adunata', sign: '⚑', run: () => act({ k: 'order', ids: men.map(o => o.id), x: x + 2, y: y + 2 }) }, { name: 'Scegli tutti', picture: 'spadaccino', run: selectArmy })
     if (b.kind === 'porta') out.push({ name: 'Olio', sign: '♨', ok: !app.game.oilError(x, y, me()), run: () => act({ k: 'oil', x, y }) })
     const works = app.game.worksFor(b, true)
-    if (works) out.push({ name: `${works.name} (${works.list.length})`, picture: works.name === 'Merli' ? 'merli' : 'beccatelli', ok: !app.game.improveError(x, y, me(), true), run: () => act({ k: 'improve', x, y, all: true }) })
+    if (works) out.push({ name: `${works.name} (${works.list.length})`, picture: b.kind === 'casa' ? 'tegole' : works.name === 'Merli' ? 'merli' : 'beccatelli', ok: !app.game.improveError(x, y, me(), true), run: () => act({ k: 'improve', x, y, all: true }) })
     if (b.kind === 'fossato' && app.game.sky.ice) out.push({ name: 'Rompi ghiaccio', sign: '❄', ok: !app.game.thawError(x, y, me()), run: () => act({ k: 'thaw', x, y }) })
     if (b.kind === 'chiusa') out.push({ name: 'Allaga', picture: 'chiusa', ok: !sluiceError(app.game, x, y, me()), run: () => act({ k: 'sluice', x, y }) })
     if (b.kind === 'porta' && b.out !== undefined) out.push({ name: b.trap ? 'Porta chiusa' : 'Porta esca', picture: 'porta', run: () => act({ k: 'snare', x, y }) })
     if (b.kind === 'ponte') out.push({ name: b.raised ? 'Abbassa' : 'Alza', picture: 'ponte', run: () => act({ k: 'lift', x, y }) })
     if (b.kind === 'caserma' || b.kind === 'officina') out.push({ name: 'Raduno', sign: '⚑', run: () => { app.rallying = true; toast('Toccate dove si raduneranno le reclute') } })
+    if (b.kind === 'rocca') { const on = app.game.s.players[me()].bell === undefined; out.push({ name: on ? 'Campana' : 'Cessato allarme', picture: 'cappella', run: () => ringBell(on) }) }
     if (b.kind === 'rocca') out.push({ name: 'Adunata', sign: '⚑', ok: men.length > 0, run: () => act({ k: 'order', ids: men.map(o => o.id), x: x + 1, y: y + 4 }) }, { name: 'Tasse', sign: '%', run: () => show('rapporto') }, { name: 'Piante', picture: 'muro', run: () => show('piante') })
     out.push({ name: 'Ripara', sign: '⚒', ok: !app.game.repairError(x, y, me()), run: () => act({ k: 'repair', x, y }) })
     if (b.kind !== 'rocca') out.push({ name: 'Demolisci', picture: 'demolisci', run: () => act({ k: 'demolish', x, y }) })
@@ -616,6 +617,7 @@ onkeydown = e => {
   }
   if (e.key === 'v') goToAlarm()
   if (e.key === 'b') toPosts()
+  if (e.key === 'k') ringBell(app.game.s.players[me()].bell === undefined)
   if (e.key === 'c') {
     const lord = app.game.s.units.find(u => u.owner === me() && u.kind === 'signore')
     if (lord) { selected.clear(); selected.add(lord.id); [cam.x, cam.y] = toWorld(lord.x, lord.y) }

@@ -177,6 +177,8 @@ export function advise(g: Game, p: number, most = 6): Advice[] {
   if (n('muro') >= 8 && !n('fossato')) say('fossato', 30, 'Davanti alle mura rallenta l’assalto')
   if (n('porta') && !n('pece')) say('pece', 28, 'Davanti alla porta: brucia chi ci passa sopra')
   if (at.n >= 1 && !n('porto') && g.s.sky !== 'inverno' && shoreNear(g, p)) say('porto', 26, 'C’è acqua vicina: pesce sicuro, navi mercantili e sbarchi')
+  if (g.s.rules?.tactics && n('porto') && !n('cantiere') && g.s.boats?.some(b => b.owner === p && b.kind === 'guerra')) say('cantiere', 29, 'Rifà le galee in fretta, ne arma due in più e le migliora')
+  if (g.s.ruins?.some(o => o.owner === p) && n('casa') >= 3 && r.pietra > 30 && r.oro > 30 && g.owned(p).some(b => b.kind === 'casa' && !b.up)) say('casa', 42, 'I tetti di tegole prendono fuoco di rado: dal riquadro, a tutte le case', 'riquadro')
   if (at.n >= 2 && !n('taverna')) say('taverna', 27, 'Alza l’animo, e da qui partono le spie')
   // a parità di bisogno, prima quel che ci si può permettere
   return out.sort((a, b) => (b.score - (b.lacks.length && b.score < 80 ? 6 : 0)) - (a.score - (a.lacks.length && a.score < 80 ? 6 : 0)))

@@ -3,7 +3,7 @@ import { feigning, impact, manoeuvre, stick, stride } from './manoeuvres'
 import { challenge, duelling, mayStrike, station } from './duel'
 import { FEASTS, celebrate } from './feasts'
 import { AIMS3, enter, strike } from './joust'
-import { trains, RIDERS, BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, MISSIONS, RAID, JAIL, HELP, QUEUE, RUBBLE, RUIN, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY, FILL, DITCH, BRIDGE } from './data'
+import { trains, RIDERS, ARROWS, BOWS, BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, MISSIONS, RAID, JAIL, HELP, QUEUE, RUBBLE, RUIN, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY, FILL, DITCH, BRIDGE } from './data'
 import { distanceField, findPath, nextStep, walked, idx, inside, DIRS } from './path'
 import { think } from './bot'
 import { Realm, Options } from './realm'
@@ -14,6 +14,7 @@ import { skyOf, HILL, MUD } from './climate'
 import { drill, enlist } from './queue'
 import { ACTS, cap, decree, perform, RULES, saving, schooled, wrath } from './bylaws'
 import { manPosts } from './posts'
+import { toll, tollSelf } from './campana'
 import { STEWARD, tickSteward } from './steward'
 import { dig } from './moat'
 import { wallIn } from './cinta'
@@ -26,7 +27,7 @@ import { summon } from './leghe'
 import { breach, cut, foul, openSluice, splashed, torch, wade } from './acque'
 import { counter } from './gallerie'
 import { raiseOutwork, snare } from './barbacane'
-import { callRelief, edge, follow, hiddenFrom, load, loose, mine, sendSpy, stack, topple, wear } from './tactics'
+import { callRelief, edge, follow, hiddenFrom, load, loose, mine, sendSpy, stack, topple, wear, flaming, light, tarred } from './tactics'
 import { decide, hire, lordFell, note, reply, sortie, talk, tickWorld, usePlan, Talk } from './world'
 import { edges, fullHp, SHOT_TIME, State, Mode, Building, Unit, Shot, Stance, Formation, RAIDERS, Command, KEEPS, onGrid, corner, rankOf, isFlat, isOpen } from './state'
 export * from './state'
@@ -218,6 +219,9 @@ export class Game extends Realm {
       case 'board':
         if (typeof c.on !== 'boolean') break
         return boarding(this, p, c.on)
+      case 'bell':
+        if (typeof c.on !== 'boolean') break
+        return c.auto === true ? tollSelf(this, p, c.on) : toll(this, p, c.on)
       case 'vassal':
         if (!Number.isInteger(c.to) || !['decima', 'leva', 'dono', 'libera'].includes(c.v) || (c.n !== undefined && !Number.isInteger(c.n))) break
         return vassal(this, p, c.to, c.v, c.n)
@@ -755,7 +759,7 @@ export class Game extends Realm {
     const aimed = u.goal === null ? undefined : this.occ.get(u.goal)
     const target = aimed && !isFlat(aimed.kind) && this.hostile(u.owner, aimed.owner) ? aimed : undefined
     // chi tira da lontano colpisce l'edificio ordinato; le macchine ferme scelgono da sole
-    if (ranged && (target || (d.machine && u.goal === null)) && this.bombard(u, range, target)) return
+    if (ranged && (target || ((d.machine || tarred(this, u)) && u.goal === null)) && this.bombard(u, range, target)) return
     if (u.route) {
       // un altro ordine cancella il giro
       if (u.post !== u.leg) { if (u.leg === undefined) u.leg = u.post; else { delete u.route; delete u.leg } }
@@ -993,9 +997,9 @@ export class Game extends Realm {
     if (b.hp <= 0) this.remove(b)
   }
 
-  private shoot(u: Unit, x: number, y: number) {
+  private shoot(u: Unit, x: number, y: number, hot = false) {
     const max = UNITS[u.kind].splash || u.kind === 'mangano' ? SHOT_TIME * 3 : SHOT_TIME
-    this.shots.push({ x1: u.x, y1: u.y, x2: x, y2: y, t: max, max, kind: u.kind })
+    this.shots.push({ x1: u.x, y1: u.y, x2: x, y2: y, t: max, max, kind: u.kind, ...hot && { hot } })
   }
 
   private strike(u: Unit, target: Unit) {
@@ -1031,7 +1035,7 @@ export class Game extends Realm {
         if (this.hostile(u.owner, o.owner) && Math.hypot(o.x - target.x, o.y - target.y) <= d.splash) hit(o)
     } else hit(target)
     u.fought = this.s.time
-    if (d.range > 2) this.shoot(u, target.x, target.y)
+    if (d.range > 2) this.shoot(u, target.x, target.y, UNITS[target.kind].machine && BOWS.includes(u.kind) && light(this, u))
   }
 
   private seize(u: Unit, o: Unit) {
@@ -1053,19 +1057,19 @@ export class Game extends Realm {
     }
     let target: Building | null = null, best = range
     for (const b of only ? [only] : this.s.buildings) {
-      if (!this.hostile(u.owner, b.owner) || isFlat(b.kind) || ((b.kind === 'fossato' || b.kind === 'ponte' || (u.ammo === 'fuoco' && !FLAMMABLE.includes(b.kind))) && !only)) continue
+      if (!this.hostile(u.owner, b.owner) || isFlat(b.kind) || ((b.kind === 'fossato' || b.kind === 'ponte' || (u.ammo === 'fuoco' && (!FLAMMABLE.includes(b.kind) || (b.fire && !d.machine)))) && !only)) continue
       const [x, y] = centre(b)
       const dist = Math.hypot(x - u.x, y - u.y)
       if (dist <= best && dist >= (d.minRange ?? 0)) { best = dist; target = b }
     }
     if (!target) return false
     if (u.cd === 0) {
-      this.shoot(u, ...centre(target))
+      this.shoot(u, ...centre(target), flaming(this, u))
       const lit = loose(this, u, target)
       target.hp -= wear(this, u, target)
       if (lit) this.ignite(target)
       if ((u.kind === 'catapulta' || u.kind === 'trabucco' || u.kind === 'mangano') && this.random() < FIRE.ignite) this.ignite(target)
-      u.cd = d.cooldown
+      u.cd = d.cooldown * (tarred(this, u) ? ARROWS.slow : 1)
       if (target.hp <= 0) this.remove(target)
     }
     return true

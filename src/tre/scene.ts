@@ -18,7 +18,8 @@ import { torchOn } from '../weather'
 import { unknown, unseen, veilBits } from '../fog'
 import { afloat, bridgesOf } from '../fiumi'
 import { fisher, quayOf, seats, wading, wheelOf } from '../rive'
-import { boom, crewOf, HULLS } from '../flotta'
+import { boom, crewOf, hullName } from '../flotta'
+import { tarred } from '../tactics'
 import { ahead, boatOf, footing, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
 import { form, shape } from '../land'
 import { advance, buildingName, canal, mounted, WAYS, Camera, colorOf, common, DUST, effects, FLUE, folkOf, frostOf, Ghost, HEIGHT, look, MAST, OWNER_COLOR, ruinOf, seedOf, stairName, stage, stainSize, variant } from '../render'
@@ -802,6 +803,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       if (team && !['muro', 'porta', 'torre', 'scala', 'palizzata'].includes(b.kind) && b.owner !== viewer) mark(0, mx, mz, n / 2, n / 2, team, .28)
       const Y = y0(mx, mz)
       if (b.kind === 'rocca' || b.kind === 'caserma') { const [x, z, h] = MAST[b.kind][folk ?? 'noi']; flag(b.x + x, Y + h, b.y + z, team ?? (b.kind === 'rocca' ? '#8c3b22' : '#5d3f66'), b.kind === 'rocca' ? .7 : .55) }
+      if (b.kind === 'rocca' && g.s.players[b.owner]?.bell !== undefined) for (let i = 0; i < 3; i++) { const k = (t * .55 + i / 3) % 1; mark(1, mx, mz, 1.6 + k * 4.5, 1.6 + k * 4.5, '#f0cd7a', .5 * (1 - k), .05) }
+      if (b.kind === 'cantiere') { flag(b.x + .1, Y + 1.72, b.y + 2, colorOf(b.owner), .5); if (b.active && !b.fire && effects.ambience) { smoke(b.x + 2.12, Y + .32, b.y + 2.1, t, seed, .6); fire(b.x + 2.12, Y + .02, b.y + 2.1, t, seed, .28) } }
       else if (b.kind === 'torre') flag(b.x - .2, Y + 2.95, b.y - .2, team ?? '#8c3b22', .8)
       else if (b.kind === 'porta' && team) flag(b.x, Y + (GATE_TOP + 30) / LIFT, b.y, team, .75)
       else if (b.kind === 'stendardo') flag(b.x, Y + 1.7, b.y, colorOf(b.owner))
@@ -899,7 +902,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const p = boatOf(g, b)
       if (!shown(p.x, p.y, 3) || (g.foes(viewer, b.owner) && unseen(p.x, p.y))) continue
       const up = wave(b.id), c = Math.cos(p.face), s = Math.sin(p.face), ship = b.kind === 'mercante', war = b.kind === 'guerra', go = b.path.length ? t : 0
-      add(HULLS[b.kind], p.x, p.y, { turn: go, heading: p.face, lift: up })
+      add(hullName(g, b), p.x, p.y, { turn: go, heading: p.face, lift: up })
       const aboard = (kind: string, a: number, o: number, low: number, n: number, whose: number) => stand(kind, p.x + c * a - s * o, p.y + s * a + c * o, up + low * LIFT, p.face, 0, 0, 0, MAN, 0, 1, 0, whose, n)
       if (ship) for (const [i, a] of [-.42, 1.02].entries()) aboard(i ? 'popolo_uomo' : 'popolo_donna', a, 0, -.04, b.id + i, -1)
       else if (war) {
@@ -942,6 +945,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       // l'urto lo sposta un poco; chi colpisce ci mette il peso
       const swing = d.cooldown - u.cd, reach = !d.machine && u.cd > 0 && swing < .3 && d.range < 2 ? Math.sin(swing / .3 * Math.PI) * .07 : 0, face = tr?.face ?? 0
       stand(dress(g, u.kind, u.owner), p.x + (tr?.push[0] ?? 0) + Math.cos(face) * reach, p.y + (tr?.push[1] ?? 0) + Math.sin(face) * reach, p.lift, face, a, b, f, MAN, tr?.hurt && tr.react === 'urto' ? -Math.sin(Math.min(1, tr.hurt / .38) * Math.PI) * .14 : 0, 1, 0, u.owner, u.id)
+      // la freccia pronta, con la punta accesa
+      if (g.s.rules?.tactics && tarred(g, u) && tr) fire(p.x + Math.cos(face) * (d.mounted ? .4 : .31), y0(p.x, p.y, p.lift) + (d.mounted ? .84 : .44), p.y + Math.sin(face) * (d.mounted ? .4 : .31), t, u.id * .37, .1)
       // la fascina in spalla, di traverso
       if (u.bundle) { const w = face + Math.PI / 2; add('fascina', p.x - Math.cos(face) * .1 + Math.cos(w) * .06, p.y - Math.sin(face) * .1 + Math.sin(w) * .06, { turn: w + .25, scale: .62, lift: p.lift + .5 * LIFT }) }
       // le frecce piantate addosso: due dita di asta e la penna
@@ -1023,6 +1028,11 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const [x, y, z] = point(f)
       if (stone) ball(x, y, z, s.kind === 'fromboliere' ? .045 : s.kind === 'trabucco' ? .15 : .11, [.34, .32, .28], 1, 1)
       else ribbon(point(Math.max(0, f - .05)), [x, y, z], s.kind === 'balista' ? .028 : .016, '#d8cba6')
+      if (s.hot) {
+        // la stoppa accesa, e il filo di fumo che lascia
+        fire(x, y - .05, z, t, s.x1 * 7 + s.y1, .2)
+        for (let i = 1; i < 4; i++) { const [a, b, c] = point(Math.max(0, f - i * .07)); ball(a, b + i * .02, c, .02 + i * .012, [.3, .27, .24], .34 - i * .08, 0) }
+      }
     }
 
     // --- campi allagati ---

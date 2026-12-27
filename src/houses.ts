@@ -2,7 +2,7 @@
 import type { BKind } from './data'
 
 export const HOUSES: Partial<Record<BKind, string>> = {
-  rocca: 'Il cuore del regno: se cade, è finita. Da qui tasse, mercenari, dottrina e piante.', casa: 'Sei abitanti in più, e due popolani che girano per il borgo.',
+  rocca: 'Il cuore del regno: se cade, è finita. Da qui tasse, mercenari, dottrina e piante.', casa: 'Sei abitanti in più, e due popolani che girano per il borgo. Col tetto di tegole prende fuoco di rado.',
   boscaiolo: 'Va accanto al bosco. Il legno serve a tutto: è il primo da costruire.', cava: 'Va accanto alla roccia. La pietra diventa mura e torri.',
   orto: 'Pane subito, senza lavorazione: buono per cominciare.', fattoria: 'Grano, da portare al mulino.', mulino: 'Macina il grano in farina: uno regge più fattorie. In riva a un’acqua grande gira con la ruota e macina il doppio.',
   forno: 'La farina diventa molto più pane di quanto ne dia un orto.', miniera: 'Va accanto alla roccia. Il ferro serve al fabbro.', arcaio: 'Un arco per ogni arciere o balestriere.',
@@ -16,6 +16,7 @@ export const HOUSES: Partial<Record<BKind, string>> = {
   chiusa: 'Su un tratto di fossato pieno. Aperta, allaga il campo davanti alle mura: chi c’è in mezzo arranca e le gallerie crollano; intanto il fossato lì accanto resta basso.',
   catino: 'L’acqua trema quando qualcuno scava: scopre le gallerie nemiche entro undici passi, e i vostri possono scendere a fermarle.',
   porto: 'Va in riva a un fiume, a un lago grande o al mare. Pesca, e il pesce arriva anche sotto assedio; manda navi mercantili e sbarca i soldati sull’altra riva.',
+  cantiere: 'In riva alla stessa acqua del porto. Rifà in fretta scafi e uomini delle galee, ne fa armare due in più e le migliora: ferro, remi, balista doppia, pelli bagnate.',
   palizzata: 'Ferma il nemico con poco legno, ma brucia e non ci si sale.', pali: 'Fermano e feriscono la cavalleria; a piedi si passa.', trappola: 'Il nemico non la vede, se non la scopre un esploratore.',
   braciere: 'Gli arcieri vicini tirano frecce di fuoco, e la notte si vede meglio.', stendardo: 'Coraggio a chi è vicino. Sguarnito, il nemico lo prende.', tenda: 'Lontano da casa: chi è vicino mangia, riposa e guarisce.',
 }

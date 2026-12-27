@@ -79,10 +79,11 @@ export function watch(game: Game, me: number, toast: (text: string) => void) {
 
 let shown = ''
 /** I pulsanti degli avvisi, sotto alle risorse. */
-export function paintAlerts(el: HTMLElement, covered: boolean, posts = false) {
+export function paintAlerts(el: HTMLElement, covered: boolean, posts = false, bell: 'on' | 'off' | '' = '') {
   const list = covered ? [] : recent(), call = posts && !covered
-  el.hidden = !list.length && !call
-  const key = list.map(a => a.id + a.text).join('|') + (call ? '!' : '')
+  if (covered) bell = ''
+  el.hidden = !list.length && !call && !bell
+  const key = list.map(a => a.id + a.text).join('|') + (call ? '!' : '') + bell
   if (key === shown) return
   shown = key
   // il pulsante resta lo stesso quando cambia solo la frase: chi lo sta premendo non perde il tocco
@@ -94,6 +95,11 @@ export function paintAlerts(el: HTMLElement, covered: boolean, posts = false) {
     b.classList.toggle('calm', !a.bad)
     return b
   })
+  if (bell) {
+    const b = el.querySelector<HTMLButtonElement>('[data-bell]') ?? document.createElement('button')
+    b.textContent = bell === 'on' ? 'Cessato allarme' : 'Campana'; b.dataset.bell = bell === 'on' ? '0' : '1'; b.className = bell === 'on' ? 'posts calm' : 'posts'
+    row.unshift(b)
+  }
   if (call) {
     const b = drums ?? document.createElement('button')
     b.textContent = 'Ai posti!'; b.dataset.posts = ''; b.className = 'posts'

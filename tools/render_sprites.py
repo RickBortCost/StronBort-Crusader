@@ -1314,6 +1314,8 @@ def m_rudere(*_): pass                         # case bruciate
 def m_arcata(*_): pass                          # ponti di pietra, barche, moli e ruote ad acqua
 def m_barca(*_): pass
 def m_nave(*_): pass
+def m_cantiere(): pass
+def m_galeaF(*_): pass
 def m_galea(*_): pass
 def m_brulotto(*_): pass
 def m_catena(*_): pass
@@ -2039,7 +2041,7 @@ def jobs():
         out.append((n, round((w + 2 * margin) * k), round((h + 2 * margin) * k),
                     round((ox + margin) * k), round((oy + margin) * k), f, res))
     add('rocca', 700, 500, 220, 260, m_rocca, margin=140)
-    for n in ('casa', 'casa1', 'casa2'):
+    for n in ('casa', 'casa1', 'casa2', 'casaT', 'casaT1', 'casaT2'):
         add(n, 480, 320, 116, 180, m_casa)
     add('boscaiolo', 480, 300, 116, 160, m_boscaiolo)
     add('cava', 480, 300, 116, 160, m_cava)
@@ -2071,8 +2073,9 @@ def jobs():
     for n, a in (('chiusa', (0, 0)), ('chiusaA', (0, 1)), ('chiusaY', (1, 0)), ('chiusaYA', (1, 1))): add(n, 220, 200, 90, 135, lambda a=a: m_chiusa(*a), margin=60)
     add('catino', 180, 150, 85, 85, m_catino, margin=40)
     add('porto', 250, 230, 125, 150, m_porto, margin=60)
+    add('cantiere', 700, 460, 220, 220, m_cantiere, margin=140)
     for i in range(3): add(f'rudere{i}', 250, 210, 125, 130, lambda i=i: m_rudere(i), margin=60)
-    for n, f, w, h in (('arcata', lambda a: m_arcata(a), 620, 380), ('barca', lambda a: m_barca(a), 240, 170), ('nave', lambda a: m_nave(a), 270, 200), ('galea', lambda a: m_galea(a), 330, 270), ('brulotto', lambda a: m_brulotto(a), 240, 190), ('catena', lambda a: m_catena(a), 130, 90), ('barchino', lambda a: m_barchino(a), 150, 110), ('molo', lambda a: m_molo(a), 150, 130), ('ruota', lambda a: m_ruota(a), 190, 190)):
+    for n, f, w, h in (('arcata', lambda a: m_arcata(a), 620, 380), ('barca', lambda a: m_barca(a), 240, 170), ('nave', lambda a: m_nave(a), 270, 200), ('galea', lambda a: m_galea(a), 330, 270), ('galeaF', lambda a: m_galeaF(a), 330, 270), ('brulotto', lambda a: m_brulotto(a), 240, 190), ('catena', lambda a: m_catena(a), 130, 90), ('barchino', lambda a: m_barchino(a), 150, 110), ('molo', lambda a: m_molo(a), 150, 130), ('ruota', lambda a: m_ruota(a), 190, 190)):
         for k, y in enumerate(('', 'Y')): add(n + y, w, h, w // 2, h * 6 // 10, lambda f=f, k=k: f(k), margin=60)
     for k in range(4):                          # montato sulla porta; `pontile` è la forma mobile della vista 3D
         add(f'pontile{k}', 190, 130, 95, 80, lambda k=k: m_pontile(k), margin=40)
@@ -2305,7 +2308,7 @@ def ruin(size, tall):
     return gone
 
 # nome -> (caselle, altezza): si rendono anche in rovina
-RUINED = {'rocca': (3, .95), 'casa': (2, .62), 'casa1': (2, .62), 'casa2': (2, .62), 'boscaiolo': (2, .5), 'caserma': (2, .62), 'officina': (2, .58), 'taverna': (2, .58), 'cappella': (2, .7), 'arcaio': (2, .55),
+RUINED = {'rocca': (3, .95), 'casa': (2, .62), 'casa1': (2, .62), 'casa2': (2, .62), 'casaT': (2, .62), 'casaT1': (2, .62), 'casaT2': (2, .62), 'cantiere': (3, .5), 'boscaiolo': (2, .5), 'caserma': (2, .62), 'officina': (2, .58), 'taverna': (2, .58), 'cappella': (2, .7), 'arcaio': (2, .55),
           'lanciaio': (2, .55), 'fabbro': (2, .55), 'miniera': (2, .4), 'fattoria': (2, .4), 'forno': (2, .45), 'mercato': (2, .45), 'prigione': (2, .5), 'granaio': (2, .55), 'mulino': (2, .85)}
 RUINED |= {f'torre{q}': (2, 1.25) for q in GRADES} | {f'muro{k}{q}': (1, 1.05) for k in range(16) for q in GRADES} | {f'porta{a}{q}': (1, 1.35) for a in (0, 1) for q in GRADES} | {f'palizzata{k}': (1, .5) for k in range(16)}
 

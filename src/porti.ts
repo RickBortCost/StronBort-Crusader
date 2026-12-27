@@ -1,5 +1,7 @@
 /** Porti e barche: la nave mercantile che va e torna, e gli uomini sbarcati sull'altra riva. */
-import { BOARD, FLEET, KEEP_BONUS, MAP, PORT, UNITS } from './data'
+import { ARROWS, BUILDINGS, YARD, BOARD, FLEET, KEEP_BONUS, MAP, PORT, UNITS } from './data'
+import { fitted } from './cantiere'
+import { light, tarred } from './tactics'
 import type { Boat, Building, Game, Unit } from './game'
 import { SHOT_TIME } from './state'
 import { afloat, basins } from './fiumi'
@@ -126,12 +128,15 @@ function unload(g: Game, b: Boat) {
 /** Le barche a tiro prendono frecce: chi affonda porta giù anche gli uomini. */
 function harass(g: Game, b: Boat) {
   let hurt = 0, shown = 0
-  const hit = (x: number, y: number, range: number, dmg: number, every: number, kind: Unit['kind']) => {
+  const hit = (x: number, y: number, range: number, dmg: number, every: number, kind: Unit['kind'], bow?: Unit) => {
     if (Math.hypot(x - b.x, y - b.y) > range) return
     hurt += dmg / every * .5 * (b.kind === 'guerra' ? PORT.soak * .6 : PORT.soak)
-    if (shown++ < 3) g.shots.push({ x1: x, y1: y, x2: b.x, y2: b.y, t: SHOT_TIME, max: SHOT_TIME, kind })
+    const hot = !!bow && tarred(g, bow) && light(g, bow)
+    // la stoppa accesa prende sulle vele, meno sulle pelli bagnate
+    if (hot && g.random() < ARROWS.boat * (b.kind === 'guerra' && fitted(g, b.owner, 'pelli') ? YARD.wet : 1)) b.burn = Math.max(b.burn ?? 0, g.s.time + ARROWS.burn)
+    if (shown++ < 3) g.shots.push({ x1: x, y1: y, x2: b.x, y2: b.y, t: SHOT_TIME, max: SHOT_TIME, kind, ...hot && { hot } })
   }
-  for (const u of g.s.units) { const d = UNITS[u.kind]; if (d.range > 2 && u.hp > 0 && !u.under && u.goal === null && g.hostile(u.owner, b.owner)) hit(u.x, u.y, d.range + (g.wallAt(u.tile, u.owner) ? KEEP_BONUS : 0), d.dmg, d.cooldown, u.kind) }
+  for (const u of g.s.units) { const d = UNITS[u.kind]; if (d.range > 2 && u.hp > 0 && !u.under && u.goal === null && g.hostile(u.owner, b.owner)) hit(u.x, u.y, d.range + (g.wallAt(u.tile, u.owner) ? KEEP_BONUS : 0), d.dmg, d.cooldown, u.kind, u) }
   for (const t of g.s.buildings) if (t.ballista && g.hostile(t.owner, b.owner)) hit(t.x + .5, t.y + .5, UNITS.balista.range + KEEP_BONUS, UNITS.balista.dmg, UNITS.balista.cooldown, 'balista')
   b.hp -= hurt
 }
@@ -171,7 +176,7 @@ export function tickBoats(g: Game, dt: number) {
       note(g, b.owner, 'Una catena chiude il porto: si sbarca prima')
       b.path = []
     }
-    for (let go = (b.kind === 'guerra' ? FLEET.speed * (s.players[b.owner].board ? BOARD.oars : 1) : PORT.speed) * dt; go > 0 && b.path.length;) {
+    for (let go = (b.kind === 'guerra' ? FLEET.speed * (s.players[b.owner].board ? BOARD.oars : 1) * (fitted(g, b.owner, 'remi') ? YARD.oars : 1) : PORT.speed) * dt; go > 0 && b.path.length;) {
       const i = b.path[0], dx = i % MAP - b.x, dy = ((i / MAP) | 0) - b.y, len = Math.hypot(dx, dy)
       if (len <= go) { b.x = i % MAP; b.y = (i / MAP) | 0; go -= len; b.path.shift() } else { b.x += dx / len * go; b.y += dy / len * go; go = 0 }
     }
@@ -208,13 +213,13 @@ export function landing(g: Game, p: number, prey: Building, free: Unit[]): numbe
 }
 
 /** Il posto migliore per un porto vicino alla rocca. */
-export function quaySite(g: Game, keep: Building, p: number, reserved = new Set<number>()): [number, number] | null {
-  const { of, size } = basins(g.terrain), reach = 34
+export function quaySite(g: Game, keep: { x: number; y: number }, p: number, reserved = new Set<number>(), kind: 'porto' | 'cantiere' = 'porto'): [number, number] | null {
+  const { of, size } = basins(g.terrain), reach = 34, n = BUILDINGS[kind].size, feet = Array.from({ length: n * n }, (_, i) => [i % n, (i / n) | 0])
   let best: [number, number] | null = null, near = reach
   for (let y = Math.max(0, keep.y - reach); y < Math.min(MAP - 1, keep.y + reach); y++) for (let x = Math.max(0, keep.x - reach); x < Math.min(MAP - 1, keep.x + reach); x++) {
     const d = Math.hypot(x - keep.x, y - keep.y)
-    if (d >= near || of[idx(x, y)] || ![[2, 0], [-1, 0], [0, 2], [0, -1]].some(([i, j]) => inside(x + i, y + j) && size[of[idx(x + i, y + j)]] >= PORT.least)) continue
-    if ([[0, 0], [1, 0], [0, 1], [1, 1]].some(([i, j]) => reserved.has(idx(x + i, y + j))) || g.buildError('porto', x, y, p)) continue
+    if (d >= near || of[idx(x, y)] || ![[n, 0], [-1, 0], [0, n], [0, -1]].some(([i, j]) => inside(x + i, y + j) && size[of[idx(x + i, y + j)]] >= PORT.least)) continue
+    if (feet.some(([i, j]) => reserved.has(idx(x + i, y + j))) || g.buildError(kind, x, y, p)) continue
     near = d; best = [x, y]
   }
   return best

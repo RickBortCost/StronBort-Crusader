@@ -34,6 +34,8 @@ export interface Options {
   size?: number
   /** Il giocatore parte dentro il castello di quel signore. */
   stronghold?: LordId
+  /** Missione dall'altra parte, e dopo quanti secondi si è resistito. */
+  other?: number; stand?: number
 }
 
 export interface Stair { head: number; foot: number; /** Verso il muro. */ dx: number; dy: number; /** Porta a una torre. */ tower: boolean }
@@ -81,7 +83,7 @@ export class Realm {
       time: 0, lord: lords[0], desert: opts.desert, mission: opts.mission, tale: opts.mission === undefined ? undefined : TALE, map: opts.map, sky: opts.sky,
       stats: keeps.map(() => ({ recruited: 0, lost: 0, razed: 0 })),
       buildings: [], units: [], wave: 0, timer: d.firstWave, nextId: 1, over: null, difficulty,
-      rules: opts.rules, aim: opts.aim, province: opts.province, waves: opts.waves, quick: opts.quick && structuredClone(opts.quick), week: opts.week, seed: opts.seed,
+      rules: opts.rules, aim: opts.aim, province: opts.province, waves: opts.waves, other: opts.other, stand: opts.stand, quick: opts.quick && structuredClone(opts.quick), week: opts.week, seed: opts.seed,
       // chi arriva tardi non si lascia trascinare da una lega
       league: opts.wait ? Math.max(...opts.wait) + 420 : undefined,
       arrivals: opts.army?.length ? opts.army : undefined, fort: lords.length ? opts.fort : undefined,
@@ -124,7 +126,8 @@ export class Realm {
     if (!state && opts.training && opts.rules?.war) this.s.players[1].res.pane = 30
     if (!state && opts.stronghold) {
       const keep = this.s.buildings.find(b => b.kind === 'rocca')!
-      for (const w of castle(opts.stronghold, keep)) this.add(w.kind, w.x, w.y, 0)
+      this.reindex()
+      for (const w of castle(opts.stronghold, keep)) if (!this.buildError(w.kind, w.x, w.y, 0)?.startsWith('Spazio')) this.add(w.kind, w.x, w.y, 0)
     }
     this.reindex()
     if (old < 4) this.widenTowers()

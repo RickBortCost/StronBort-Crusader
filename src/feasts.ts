@@ -1,0 +1,61 @@
+/** Vita del castello: banchetti, processioni, tornei e il mercato settimanale. */
+import { BKind, Cost, RANKS, UNITS } from './data'
+import type { Game } from './game'
+import { mood, note } from './world'
+
+export type FeastId = 'banchetto' | 'processione' | 'torneo'
+export interface Feast { v: FeastId | 'fiera'; until: number; /** Edificio attorno a cui ci si raduna. */ at: number }
+export const FEASTS: Record<FeastId, { name: string; about: string; at: BKind; cost: Cost; mood: number; /** Quanto dura l'effetto. */ lasts: number }> = {
+  banchetto: { name: 'Banchetto', about: 'animo +12', at: 'taverna', cost: { pane: 45, oro: 15 }, mood: 12, lasts: 110 },
+  processione: { name: 'Processione', about: 'animo +8, via paura e febbre', at: 'cappella', cost: { oro: 25 }, mood: 8, lasts: 110 },
+  torneo: { name: 'Torneo', about: 'animo +6, cinque reclute diventano veterani', at: 'campo', cost: { oro: 45, pane: 15 }, mood: 6, lasts: 90 },
+}
+/** Durata della festa, attesa per la prossima, ogni quanto il mercato e che cosa rende. */
+export const HOLIDAY = { time: 35, again: 150, fair: 240, gold: 25, men: 5 }
+
+export function feastError(g: Game, p: number, v: FeastId): string | null {
+  const f = FEASTS[v], me = g.s.players[p]
+  if (g.s.over) return 'Partita finita'
+  if (!g.owned(p).some(b => b.kind === f.at && (b.active || b.kind === 'campo' || b.kind === 'cappella'))) return `Serve: ${f.at === 'campo' ? 'il campo di Marte' : f.at === 'taverna' ? 'una taverna aperta' : 'una cappella'}`
+  if (me.feast) return 'La festa è già in corso'
+  if ((me.feastBack ?? 0) > g.s.time) return `Ancora ${Math.ceil(me.feastBack! - g.s.time)} s prima della prossima festa`
+  if (me.siege !== undefined && v !== 'processione') return 'Non sotto assedio'
+  if (v === 'torneo' && green(g, p).length < 2) return 'Servono almeno due soldati senza gradi'
+  return g.canAfford(f.cost, p) ? null : 'Risorse insufficienti'
+}
+const green = (g: Game, p: number) => g.soldiers(p).filter(u => !UNITS[u.kind].machine && u.kind !== 'signore' && UNITS[u.kind].dmg > 0 && (u.kills ?? 0) < RANKS[0])
+
+export function celebrate(g: Game, p: number, v: FeastId): string | null {
+  const err = feastError(g, p, v)
+  if (err) return err
+  const f = FEASTS[v], me = g.s.players[p]
+  g.spend(f.cost, p)
+  gather(g, p, v, g.owned(p).find(b => b.kind === f.at)!.id)
+  me.feastBack = g.s.time + HOLIDAY.again
+  mood(g, p, f.name, f.mood, f.lasts)
+  if (v === 'processione') {
+    for (const u of g.soldiers(p)) delete u.fear
+    me.moods = me.moods?.filter(m => m.name !== 'Peste' && m.name !== 'Febbre nel borgo')
+  }
+  if (v === 'torneo') for (const u of green(g, p).slice(0, HOLIDAY.men)) u.kills = RANKS[0]
+  return null
+}
+function gather(g: Game, p: number, v: Feast['v'], at: number) {
+  g.s.players[p].feast = { v, until: g.s.time + HOLIDAY.time, at }
+  // si lascia quel che si stava facendo
+  for (const f of g.s.folk ?? []) if (f.owner === p && f.mode !== 'riparo' && f.mode !== 'fuga') { f.path = []; f.mode = 'giro'; f.rest = Math.min(f.rest, g.random() * 4); delete f.job }
+}
+export function tickFeasts(g: Game) {
+  g.s.players.forEach((me, p) => {
+    if (me.out) return
+    if (me.feast && (me.feast.until <= g.s.time || !g.s.buildings.some(b => b.id === me.feast!.at))) delete me.feast
+    if (!g.s.rules?.world || g.isBot(p) || me.siege !== undefined) return
+    if ((me.fair ??= g.s.time + HOLIDAY.fair) > g.s.time || me.feast) return
+    me.fair = g.s.time + HOLIDAY.fair
+    const market = g.owned(p).find(b => b.kind === 'mercato' && b.active)
+    if (!market) return
+    gather(g, p, 'fiera', market.id)
+    me.res.oro += HOLIDAY.gold
+    note(g, p, `Giorno di mercato: +${HOLIDAY.gold} oro`)
+  })
+}

@@ -4,6 +4,9 @@ import type { PlanItem } from './plan'
 import type { Talk } from './world'
 import type { SkillId } from './skills'
 import type { QuickState } from './quick'
+import type { Drill } from './manoeuvres'
+import type { Duel } from './duel'
+import type { Feast, FeastId } from './feasts'
 import { idx } from './path'
 
 export const SHOT_TIME = 0.3
@@ -50,12 +53,16 @@ export interface Unit {
   dig?: { to: number; t: number }
   /** Secondi di sabotaggio. */
   work?: number
+  /** Manovra in corso: quando ci si volta (finta fuga), e chi sta sulle ali. */
+  drill?: { v: Drill; until: number; turn?: number; back?: boolean; wing?: boolean }
+  /** Frecce piantate addosso. */
+  stuck?: number
 }
 /** Le parti che si possono spegnere: guerra (signori, coraggio, accerchiamenti), mondo (luoghi ed eventi), nebbia,
  * tattica (notte, meteo, rilievo) e viveri (rifornimenti e stanchezza). */
 export interface Rules { war?: boolean; world?: boolean; fog?: boolean; tactics?: boolean; supply?: boolean }
 export interface Site { x: number; y: number; kind: SiteKind; /** -2: di nessuno. */ owner: number; by: number; grip: number }
-export interface Offer { id: number; from: number; to: number; kind: 'tregua' | 'resa'; oro: number; until: number }
+export interface Offer { id: number; from: number; to: number; kind: 'tregua' | 'resa' | 'duello'; oro: number; until: number }
 export interface Shot { x1: number; y1: number; x2: number; y2: number; t: number; max: number; kind: UKind }
 
 /** solo: assedio a ondate. conquista: contro uno o più signori. coop: alleati contro il computer. sfida: tutti contro tutti. */
@@ -74,6 +81,8 @@ export interface Player { /** Il popolo che si è scelto di guidare. */ people?:
   siege?: number; sortie?: number
   /** Il siniscalco costruisce da sé: quando guarda la prossima volta. */
   steward?: number
+  /** Quando si potrà ripetere: manovra, sfida, festa; prossimo giorno di mercato; festa in corso. */
+  drillBack?: number; duelBack?: number; feastBack?: number; fair?: number; feast?: Feast
   /** Quando torna il signore caduto. */
   lordBack?: number
   moods?: { name: string; v: number; until: number }[]
@@ -126,6 +135,9 @@ export interface State {
   /** L'episodio storico della missione, dopo che è accaduto: quando e dove. */
   episode?: { at: number; x: number; y: number }
   sites?: Site[]
+  duel?: Duel
+  /** Missione giocata dall'altra parte, e fino a quando resistere. */
+  other?: number; stand?: number
   /** Tregue, offerte e signori passati per un po' dall'altra parte. */
   pacts?: { a: number; b: number; until: number }[]
   offers?: Offer[]
@@ -182,6 +194,9 @@ export type Command =
   | { k: 'undo' }
   | { k: 'steward'; on: boolean }
   | { k: 'posts' }
+  | { k: 'drill'; ids: number[] }
+  | { k: 'duel'; to: number }
+  | { k: 'feast'; v: FeastId }
   | { k: 'surround'; ids: number[]; to: number }
   | { k: 'arm'; x: number; y: number }
   | { k: 'oil'; x: number; y: number }

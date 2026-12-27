@@ -7,6 +7,10 @@ export type Mood =
   | 'retreat' | 'regroup' | 'camp' | 'breach' | 'sortie' | 'siege' | 'march'
   /** Chiacchiere quando non succede niente, e l'arrivo dell'inverno. */
   | 'idle' | 'winter'
+  /** Come giocate: un lato senza mura, oro fermo, pane finito, breccia tenuta, tregua tradita. */
+  | 'nudo' | 'forziere' | 'fame' | 'tenuta' | 'tradito'
+  /** Duelli: sfida lanciata o accolta, rifiutata da loro o da voi, com'è finita per loro. */
+  | 'sfida' | 'rifiuto' | 'codardo' | 'vinto' | 'perso'
 
 export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
   fango: {
@@ -49,6 +53,16 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
       'Possiedo un libro solo, Vegezio. Raccomanda l’esercizio quotidiano. Mi sono fermato lì.',
     ],
     winter: ['San Martino è passato. D’inverno la gente perbene non fa guerre: fa cause.'],
+    nudo: ['Avete murato tre lati su quattro. Al quarto ci pensa la Provvidenza, o ci penso io?'],
+    forziere: ['Tutto quell’oro e così pochi soldati. Creso fece lo stesso ragionamento, e non finì bene.'],
+    fame: ['Non sento odore di pane, da voi. Il mio fornaio cerca lavoro, se vi interessa.'],
+    tenuta: ['Avete tenuto la breccia. Lo racconterò come se fosse stato più difficile per tutti e due.'],
+    tradito: ['Avevate firmato! Ho qui la pergamena, il sigillo e tre testimoni. Vi costerà più della guerra.'],
+    sfida: ['Un duello, dunque. La mia armatura è del nonno, il coraggio pure. Venite!'],
+    rifiuto: ['Il duello è vietato dai canoni. Oggi mi sento devotissimo.'],
+    codardo: ['Non venite? Che sollievo. Voglio dire, che vergogna!'],
+    vinto: ['Ho vinto io? Scrivano, presto, prima che qualcuno mi contraddica!'],
+    perso: ['Sono inciampato nel mantello. Mettete agli atti il mantello.'],
   },
   ferro: {
     start: [
@@ -90,6 +104,16 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
       'Ho degradato un capitano: aveva vinto disobbedendo. La volta dopo avrebbe perso.',
     ],
     winter: ['D’inverno si spezza il ferro, e gli uomini pure. Doppia legna alle sentinelle.'],
+    nudo: ['Un lato è senza mura. O è una trappola, o è una dimenticanza. Verrò a verificare.'],
+    forziere: ['L’oro in cassa non monta la guardia. Convertitelo in uomini, finché potete.'],
+    fame: ['I vostri fuochi sono pochi, e a mezzogiorno. Avete finito la farina, vero?'],
+    tenuta: ['Avete tenuto la breccia. La vostra terza fila non ha ceduto. Fatele i miei complimenti.'],
+    tradito: ['Una tregua è un muro come gli altri. Adesso so quanto vale la vostra calce.'],
+    sfida: ['Uno contro uno. È il modo più economico di finire una guerra. Accomodatevi.'],
+    rifiuto: ['Un comandante che rischia sé stesso rischia tutti. Oggi il conto non torna.'],
+    codardo: ['Restate pure dentro. I vostri uomini, intanto, prendono nota.'],
+    vinto: ['Guardia troppo alta, ginocchio rigido. Curatevi, e tornate ad allenarvi.'],
+    perso: ['Avete aspettato il mio terzo colpo. Era quello giusto da aspettare. Ben fatto.'],
   },
   corvo: {
     start: [
@@ -131,6 +155,16 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
       'Nei monasteri avevano una preghiera contro i razziatori. Mi dicono che ne serve una nuova.',
     ],
     winter: ['Fiumi gelati, fossati gelati. L’inverno è un ponte che nessuno sorveglia.'],
+    nudo: ['Una casa con tre muri. La chiamerei una stalla, e nelle stalle io entro senza bussare.'],
+    forziere: ['Dormite sopra un mucchio d’oro, come i draghi. Ai draghi, di solito, capita qualcuno.'],
+    fame: ['Pane finito? Strano. Da me ce n’è molto, e sa di casa vostra.'],
+    tenuta: ['Non siete scappati. Peccato: siete meno prevedibili di quanto dicono i vostri campi.'],
+    tradito: ['Avete rotto la parola prima di me. È la prima volta che arrivo secondo.'],
+    sfida: ['Da soli, voi e io. Niente fumo, niente notte. Sarà quasi una novità.'],
+    rifiuto: ['Un lupo non accetta appuntamenti.'],
+    codardo: ['Avete paura di un uomo solo? E io che ne portavo cento per cortesia.'],
+    vinto: ['Vi lascio la vita e mi tengo il cavallo. So distinguere le cose utili.'],
+    perso: ['Bel colpo. Ricordatevi questa faccia: la prossima volta non la vedrete arrivare.'],
   },
   visir: {
     start: [
@@ -172,6 +206,16 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
       'Il mio trabucco ha un contrappeso di cento quintali, e nessuna opinione.',
     ],
     winter: ['Un califfo si fece portare la neve fino alla Mecca, a dorso di cammello. Voi la spalate via.'],
+    nudo: ['Il cerchio è perfetto perché si chiude. Le vostre mura, vedo, preferiscono la libertà.'],
+    forziere: ['L’oro fermo è acqua stagnante. Un regno, invece, vive di canali.'],
+    fame: ['Un popolo sazio discute, un popolo affamato decide. Affrettatevi a sfamarlo.'],
+    tenuta: ['Avevo calcolato il muro, non gli uomini dietro. L’errore è mio, il merito è vostro.'],
+    tradito: ['La parola data è una moneta. La vostra, da oggi, è rame dipinto.'],
+    sfida: ['Sia. Anche il re, a volte, avanza di una casella.'],
+    rifiuto: ['Il giocatore non sale sulla scacchiera. Mandatemi una mossa migliore.'],
+    codardo: ['Rifiutate? È prudenza. Speravo soltanto che fosse qualcosa di più interessante.'],
+    vinto: ['Avevate la forza, e l’avete spesa tutta all’inizio. È successo a imperi interi.'],
+    perso: ['Il mio maestro di scherma aveva ragione. Dovrò anche pagarlo, che è peggio.'],
   },
   cenere: {
     start: [
@@ -213,6 +257,16 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
       'Il silenzio si impara in un anno. Quando romperlo, in tutta la vita.',
     ],
     winter: ['È Avvento. Si digiuna per scelta o per mancanza. Da voi, temo, per la seconda.'],
+    nudo: ['Avete lasciato aperto un lato. La carità è una virtù, ma non in architettura.'],
+    forziere: ['Non accumulate tesori dove i ladri scassinano e rubano. È Matteo, ma vale anche come consiglio militare.'],
+    fame: ['Digiunate, e non è Quaresima. Aprite la porta, e stasera ci sarà zuppa per tutti.'],
+    tenuta: ['Gedeone tenne con trecento uomini. Voi non siete Gedeone, ma stanotte ci somigliavate.'],
+    tradito: ['Avevate giurato sulle reliquie. Io perdono. Loro, di solito, no.'],
+    sfida: ['Mi sfidate? Davide non aveva l’armatura. Io almeno ho questa, sotto la tonaca.'],
+    rifiuto: ['Porgo l’altra guancia, ma da dietro le mura.'],
+    codardo: ['Non siete venuti. Pregherò per il vostro coraggio: si è smarrito.'],
+    vinto: ['I superbi li ha rovesciati, dice il cantico. Io ho dato una mano.'],
+    perso: ['Sono caduta. Sette volte cade il giusto, e si rialza. Contate voi: io perdo il conto.'],
   },
   volpe: {
     start: [
@@ -254,6 +308,16 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
       'La fiducia è una moneta strana: tutti la accettano, e nessuno la pesa.',
     ],
     winter: ['La neve conserva le impronte. Per fortuna i miei uomini portano stivali fatti come i vostri.'],
+    nudo: ['Vi manca un lato di mura. Conosco un buon muratore: lavora per me, ma i prezzi sono onesti.'],
+    forziere: ['Novecento monete ferme? Mi si stringe il cuore. Affidatele a me, al dieci per cento.'],
+    fame: ['Il grano da voi costa il triplo di ieri. Lo so perché il venditore sono io.'],
+    tenuta: ['Avete tenuto la breccia, e ho dovuto rimborsare le scommesse. Tutte.'],
+    tradito: ['Tradire me! È come rubare in casa del ladro: scortese, ma istruttivo.'],
+    sfida: ['Di persona? Che idea antiquata. D’accordo, ma la spada la scelgo io.'],
+    rifiuto: ['Ho qualcuno per queste cose. Purtroppo oggi è malato. Lo è sempre.'],
+    codardo: ['Rifiutate il duello? Ottimo. Avevo puntato proprio su questo.'],
+    vinto: ['Non era un trucco. La sabbia negli occhi è solo una spezia.'],
+    perso: ['Avete vinto lealmente. Non ci avevo pensato, lo confesso.'],
   },
   pascia: {
     start: [
@@ -295,6 +359,16 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
       'Un giannizzero impara prima il silenzio, poi l’arco. Il silenzio richiede più anni.',
     ],
     winter: ['Si fa guerra da San Giorgio a San Demetrio. Dopo, si combatte contro il cielo.'],
+    nudo: ['Tre lati di pietra e uno di speranza. I miei zappatori ringraziano per il risparmio.'],
+    forziere: ['Un tesoro senza esercito ha già un padrone, e non è chi lo custodisce.'],
+    fame: ['Le vostre cucine tacciono. Un comandante perde la guerra lì, molto prima che sul campo.'],
+    tenuta: ['Hanno retto alla breccia. Scrivete i loro nomi: gente così la si assume, non la si spreca.'],
+    tradito: ['A Varna un re ruppe la tregua giurata. Portarono il trattato in battaglia, su una lancia. Lui non tornò.'],
+    sfida: ['Che i tamburi tacciano. Due uomini, un campo, e nessuna fretta.'],
+    rifiuto: ['Sono responsabile di ventimila razioni al giorno. Il duello non è tra le voci di spesa.'],
+    codardo: ['Nessuno esce? Prendete nota dell’ora. Servirà quando chiederanno patti migliori.'],
+    vinto: ['Alzatevi. Chi si è battuto così torna a casa con la sua spada.'],
+    perso: ['La giornata è vostra. Il soldo, domani, lo pago comunque: per questo mi seguono.'],
   },
   jarl: {
     start: [
@@ -336,6 +410,16 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
       'D’estate si combatte, d’inverno si litiga in famiglia. La guerra vera è la seconda.',
     ],
     winter: ['I fiumi sono diventati strade! Legatevi gli ossi sotto gli stivali: si pattina.'],
+    nudo: ['Avete dimenticato un muro! Mia madre costruiva porcili più chiusi di così.'],
+    forziere: ['L’oro sotto il letto? Anelli, si regalano anelli! Un re avaro beve da solo.'],
+    fame: ['Sento la vostra pancia da qui. Noi abbiamo aringhe. Molte. Troppe.'],
+    tenuta: ['Avete tenuto! Accidenti, avete tenuto! Se cadete, vi faccio seppellire con una nave.'],
+    tradito: ['Chi rompe il giuramento, da noi, lo chiamano lupo. E ai lupi si dà la caccia in tanti.'],
+    sfida: ['Finalmente! Stendete il mantello, segnate il recinto: chi esce, paga da bere!'],
+    rifiuto: ['Oggi no: ho una spalla che scricchiola come una barca vecchia. Domani, forse!'],
+    codardo: ['Non venite? Pianterò un palo con una testa di cavallo, rivolta verso casa vostra. È tradizione.'],
+    vinto: ['In piedi, in piedi! Avete perso bene. Raccontatelo voi, che io esagero.'],
+    perso: ['Che botta! Da oggi zoppico, e nella saga zoppicherò con molta dignità.'],
   },
   khan: {
     start: [
@@ -377,5 +461,15 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
       'Un re che non sa mungere dipende dal primo servo. Io, di servi, ne ho pochi.',
     ],
     winter: ['Voi aspettate la primavera. Noi aspettavamo il ghiaccio: adesso i fiumi reggono i cavalli.'],
+    nudo: ['Avete un recinto aperto da un lato. Nella steppa lo costruiamo così per farci entrare le bestie.'],
+    forziere: ['Il mio oro mangia erba e corre. Il vostro sta fermo, e aspetta un padrone.'],
+    fame: ['Quando finisce il pane si guarda il cavallo. Quando finisce il cavallo si guarda la porta.'],
+    tenuta: ['Il vostro muro è caduto, e gli uomini no. Avevo capito male che cosa fosse il muro.'],
+    tradito: ['Uccisero i nostri ambasciatori, una volta. Quel regno non c’è più. Pensateci, stanotte.'],
+    sfida: ['Senza archi e senza cavalli. Come da bambini, nella polvere. Venite.'],
+    rifiuto: ['Il falco non scende per ogni lepre. Oggi guardo.'],
+    codardo: ['Avete lasciato il mio messaggero solo nel vento. Lui se ne ricorderà, e io pure.'],
+    vinto: ['Siete caduti, e avete guardato in alto. Pochi lo fanno. Vi lascio andare.'],
+    perso: ['Il cavallo più veloce, un giorno, inciampa. Riconosco la buca, e chi l’ha scavata.'],
   },
 }

@@ -47,6 +47,17 @@ function go(g: Game, p: Folk, to: number) {
 /** Al lavoro, a un ritrovo del borgo, oppure due passi vicino a casa. */
 function errand(g: Game, p: Folk, home: Building) {
   const own = g.s.buildings.filter(b => b.owner === p.owner && b !== home)
+  // giorno di festa: si va tutti nello stesso posto, e si gira lì attorno
+  const feast = g.s.players[p.owner]?.feast, place = feast && own.find(b => b.id === feast.at)
+  if (place) {
+    p.mode = 'giro'
+    delete p.job
+    const goal = feast.v === 'processione' && g.random() < .5 ? own.find(b => b.kind === 'rocca') ?? place : place, n = BUILDINGS[goal.kind].size
+    for (let i = 0; i < 6; i++) {
+      const x = Math.floor(goal.x) - 2 + Math.floor(g.random() * (n + 4)), y = Math.floor(goal.y) - 2 + Math.floor(g.random() * (n + 4))
+      if (inside(x, y) && passable(g, idx(x, y))) return go(g, p, idx(x, y))
+    }
+  }
   const works = own.filter(b => BUILDINGS[b.kind].workers && b.active)
   const meets = own.filter(b => MEET.includes(b.kind))
   const pick = (list: Building[]) => list[Math.floor(g.random() * list.length)]
@@ -134,7 +145,7 @@ export function tickFolk(g: Game, dt: number) {
       const o = all.find(o => o !== p && out(o) && o.mode === 'giro' && o.chat <= 0 && o.shy === 0 && o.owner === p.owner &&
         Math.hypot(o.x - p.x, o.y - p.y) < 1.3)
       if (o) {
-        const say = p.woman !== o.woman && g.random() < .25 ? '♥' : g.random() < .2 ? '♪' : '…'
+        const say = g.s.players[p.owner]?.feast && g.random() < .6 ? '♪' : p.woman !== o.woman && g.random() < .25 ? '♥' : g.random() < .2 ? '♪' : '…'
         for (const [a, b] of [[p, o], [o, p]]) {
           a.chat = 4
           a.say = say

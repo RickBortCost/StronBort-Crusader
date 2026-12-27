@@ -367,7 +367,8 @@ export function think(g: Game, bot: Bot, dt: number) {
     if (!gone) {
       delete bot.sent
       g.order(free.map(u => u.id), Math.floor(keep.x) + 1, Math.floor(keep.y) + 5, p)
-      g.say(bot, 'retreat')
+      // chi ha retto alla breccia si merita un riconoscimento, una volta
+      g.say(bot, bot.told?.tenuta === undefined && !g.isBot(prey.owner) ? 'tenuta' : 'retreat')
     }
     return
   }

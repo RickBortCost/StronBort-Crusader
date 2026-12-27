@@ -7,10 +7,11 @@ import { MAP, BKind, BUILDINGS, SITES, UNITS, UKind, trains } from './data'
 import { unknown, unseen } from './fog'
 import { placeOf } from './smooth'
 import { idx } from './path'
+import { thicken } from './moat'
 import { meaning, wall as wallClock, sign, orders } from './orders'
 import { Call, reply, crewOf } from './banter'
 import { shout, unlock } from './audio'
-import { Draft, isLine, hook, nearest, preview } from './placing'
+import { Draft, isLine, moat, hook, nearest, preview } from './placing'
 import { price } from './icons'
 import { HOUSES } from './houses'
 import { realmName } from './world'
@@ -120,6 +121,23 @@ function place(t: [number, number], quiet = false) {
   const err = app.game.buildError(app.tool, x, y, me())
   if (!err) act({ k: 'build', kind: app.tool, x, y, g: gesture }, quiet)
   else if (!quiet) toast(err)
+}
+
+/** Trascinando in fretta il mouse salta delle caselle: quelle in mezzo si riempiono, senza varchi in diagonale. */
+let stroke: [number, number] | null = null
+function paint(t: [number, number]) {
+  const at: [number, number] = [Math.round(t[0]), Math.round(t[1])]
+  if (!app.tool || app.tool === 'demolisci' || !isLine(app.tool)) return place(t, true)
+  if (stroke && stroke[0] === at[0] && stroke[1] === at[1]) return
+  // un passo per volta: il giro d'angolo segue la mano
+  const line: [number, number][] = [stroke ?? at]
+  for (let [x, y] = line[0]; x !== at[0] || y !== at[1];) {
+    if (Math.abs(at[0] - x) >= Math.abs(at[1] - y)) x += Math.sign(at[0] - x); else y += Math.sign(at[1] - y)
+    line.push([x, y])
+  }
+  stroke = at
+  const keep = keepsOf(app.game.s)[me()]
+  for (const o of app.tool === 'fossato' && moat.wide > 1 && keep ? thicken(line, [keep[0] + 1, keep[1] + 1]) : line) place(o, true)
 }
 
 function march(x: number, y: number) {
@@ -242,7 +260,7 @@ function touchTap(e: PointerEvent) {
     const [x, y] = anchor(app.draft.kind, mapAt(e)), at = nearest(app.game, me(), app.draft.kind, x, y, 1.5) ?? [x, y]
     ;[app.draft.x, app.draft.y] = at
   } else if (app.draft?.mode === 'linea') app.draft.to = hook(app.game, me(), roundSpot(mapAt(e)))
-  else if (app.tool !== 'demolisci') {
+  else if (app.tool !== 'demolisci') {   // anche dal giro delle mura si torna a tracciare a mano
     const from = hook(app.game, me(), roundSpot(mapAt(e)))
     app.draft = { mode: 'linea', kind: app.tool, from, to: from, bend: false }
   }
@@ -257,6 +275,7 @@ function confirmDraft() {
     return
   }
   gesture++
+  if (d.mode === 'giro') { act({ k: 'giro', wide: moat.wide, g: gesture }); app.draft = null; return }
   for (const [x, y] of good) act({ k: 'build', kind: d.kind, x, y, g: gesture }, true)
   if (d.mode === 'linea') { app.draft = null; return }
   // pronti per il prossimo, accanto a questo
@@ -275,9 +294,9 @@ export function edgeScroll(dt: number) {
 }
 let placeShown = ''
 export function placeBar() {
-  const show = !!app.tool && app.touching && !app.screen && !editor
+  const moated = app.tool === 'fossato', show = !!app.tool && (app.touching || moated) && !app.screen && !editor
   $('placing').hidden = !show
-  document.body.classList.toggle('placing', show)
+  document.body.classList.toggle('placing', show && app.touching)
   if (!show) return []
   const p = app.draft && preview(app.game, me(), app.draft), n = p?.good.length ?? 0
   let text = '', yes = 'Costruisci'
@@ -285,17 +304,25 @@ export function placeBar() {
   else if (app.tool) {
     const d = BUILDINGS[app.tool], line = isLine(app.tool)
     const total = Object.fromEntries(Object.entries(d.cost).map(([r, c]) => [r, c * Math.max(1, n)]))
-    text = line && !app.draft ? `${d.name}: trascinate un dito per tracciare, due dita per spostare la vista`
+    if (app.draft?.mode === 'giro') text = `Giro delle mura: ${n} ${n === 1 ? 'pezzo' : 'pezzi'} ${price(p?.cost ?? {})}${p?.error ? ` · <span class="bad">${p.error}</span>` : ''}`
+    else if (!app.touching) text = 'Trascinate per scavare a mano, o fate tutto il giro'
+    else text = line && !app.draft ? `${d.name}: trascinate un dito per tracciare, due dita per spostare la vista`
       : `${d.name}${line ? ` ×${n}` : ''} ${price(total)}${p?.error ? ` · <span class="bad">${p.error}</span>` : ''}`
   }
   $('placebend').hidden = app.draft?.mode !== 'linea' || app.draft.from[0] === app.draft.to[0] || app.draft.from[1] === app.draft.to[1]
   $('placeyes').classList.toggle('poor', !n)
+  $('placeyes').hidden = !app.touching && !app.draft
+  $('placering').hidden = $('placewide').hidden = !moated
+  $('placering').classList.toggle('on', app.draft?.mode === 'giro')
+  $('placewide').classList.toggle('on', moat.wide > 1); $('placewide').textContent = moat.wide > 1 ? 'Doppio' : 'Singolo'
   if (text + yes !== placeShown) { placeShown = text + yes; $('placetext').innerHTML = text; $('placeabout').textContent = app.tool && app.tool !== 'demolisci' ? HOUSES[app.tool] ?? '' : ''; $('placeyes').textContent = yes }
   return p?.ghosts ?? []
 }
 $('placeyes').onclick = confirmDraft
 // la prima volta si annulla la linea, poi si esce
-$('placeno').onclick = () => { if (app.draft?.mode === 'linea') app.draft = null; else setTool(null) }
+$('placeno').onclick = () => { if (app.draft?.mode === 'linea' || app.draft?.mode === 'giro') app.draft = null; else setTool(null) }
+$('placering').onclick = () => { app.draft = app.draft?.mode === 'giro' ? null : { mode: 'giro', kind: 'fossato' } }
+$('placewide').onclick = () => { moat.wide = moat.wide > 1 ? 1 : 2 }
 $('placebend').onclick = () => { if (app.draft?.mode === 'linea') app.draft.bend = !app.draft.bend }
 
 let lastHit = 0, lastHitAt = 0
@@ -477,8 +504,8 @@ canvas.onpointermove = e => {
     return
   }
   if (painting() && p.button === 0) {
-    if (!dragged) place(toMap(cam, innerWidth, innerHeight, p.sx, p.sy), true)
-    place(mapAt(e), true)
+    if (!dragged) { stroke = null; if (app.draft?.mode === 'giro') app.draft = null; paint(toMap(cam, innerWidth, innerHeight, p.sx, p.sy)) }
+    paint(mapAt(e))
   } else if (boxing(p)) {
     const box = $('box')
     box.hidden = false

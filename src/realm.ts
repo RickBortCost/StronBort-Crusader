@@ -469,6 +469,7 @@ export class Realm {
       this.s.buildings = this.s.buildings.filter(b => !old.includes(b))
     }
     this.add(kind, x, y, p)
+    if (kind === 'fossato' && this.s.rules?.tactics) this.s.buildings[this.s.buildings.length - 1].dig = 0
     return true
   }
 
@@ -612,7 +613,8 @@ export class Realm {
       const w = out[n], size = BUILDINGS[w.kind].size
       for (let j = -1; j <= size; j++) for (let i = -1; i <= size; i++) {
         const o = inside(w.x + i, w.y + j) ? this.occ.get(idx(w.x + i, w.y + j)) : undefined
-        if (o && !met.has(o) && o.owner === b.owner && WORKS[o.kind]) { met.add(o); out.push(o) }
+        // le rive non c'entrano con le mura; il canale prosegue sotto i ponti
+        if (o && !met.has(o) && o.owner === b.owner && (b.kind === 'fossato' ? o.kind === 'fossato' || o.kind === 'ponte' : WORKS[o.kind] && o.kind !== 'fossato')) { met.add(o); out.push(o) }
       }
     }
     return out
@@ -621,7 +623,9 @@ export class Realm {
   /** Che cosa si può aggiungere a un pezzo, o a tutto il giro cominciando dai pezzi rimasti indietro. */
   worksFor(b: Building, all = false): { name: string; list: Building[]; cost: Cost } | null {
     if (!WORKS[b.kind]) return null
-    const ring = all ? this.circuit(b) : [b], level = Math.min(...ring.map(w => w.up ?? 0))
+    const ring = (all ? this.circuit(b) : [b]).filter(w => WORKS[w.kind] && w.dig === undefined)
+    if (!ring.length) return null
+    const level = Math.min(...ring.map(w => w.up ?? 0))
     const list = ring.filter(w => (w.up ?? 0) === level), next = WORKS[b.kind]![level]
     if (!next) return null
     const cost: Cost = {}
@@ -632,9 +636,9 @@ export class Realm {
   improveError(x: number, y: number, p = 0, all = false): string | null {
     const b = this.occ.get(idx(x, y))
     if (this.s.over) return 'Partita finita'
-    if (!b || b.owner !== p || !WORKS[b.kind]) return 'Serve un tuo muro, una porta o una torre'
+    if (!b || b.owner !== p || !WORKS[b.kind]) return 'Serve un tuo muro, una porta, una torre o un fossato'
     const works = this.worksFor(b, all)
-    if (!works) return 'Già al massimo'
+    if (!works) return b.dig !== undefined ? 'Prima va finito lo scavo' : 'Già al massimo'
     // con tutto il giro si arriva fin dove bastano le scorte
     if (!works.list.some(w => this.canAfford(WORKS[w.kind]![w.up ?? 0].cost, p) && !this.pressed(w.x, w.y, p)))
       return works.list.every(w => this.pressed(w.x, w.y, p)) ? 'Nemici troppo vicini' : 'Risorse insufficienti'
@@ -657,6 +661,9 @@ export class Realm {
     return null
   }
 
+  /** Un ostacolo è comparso o sparito: chi attacca rifà i conti. */
+  rethink() { this.enemyField = null }
+
   /** Il canale a cui appartiene una casella di fossato, senza quelle su cui c'è qualcuno. */
   private canalOf(b: Building) {
     const out = [b], met = new Set(out)
@@ -665,7 +672,7 @@ export class Realm {
       if (o && !met.has(o) && o.owner === b.owner && (o.kind === 'fossato' || o.kind === 'ponte')) { met.add(o); out.push(o) }
     }
     const busy = new Set(this.s.units.map(u => u.tile))
-    return out.filter(o => o.kind === 'fossato' && !busy.has(idx(o.x, o.y)) && (o.thaw ?? 0) <= this.s.time)
+    return out.filter(o => o.kind === 'fossato' && o.dig === undefined && !busy.has(idx(o.x, o.y)) && (o.thaw ?? 0) <= this.s.time)
   }
   thawing(b: Building): Cost { return { legno: this.canalOf(b).length * THAW.cost } }
   thawError(x: number, y: number, p = 0): string | null {

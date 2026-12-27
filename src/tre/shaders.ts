@@ -100,9 +100,13 @@ void main() {
   if (trod > .01) { vec4 m = lay(desert > .5 ? 1 : 5, p * 1.3); c = mix(c, m.rgb * mix(.8, 1.12, noise(p * 1.1 + 3.)), trod * (desert > .5 ? .5 : .92)); rough = mix(rough, m.a, trod); }
   float rock = max(smoothstep(.15, .65, k.g), smoothstep(.05, .16, steep) * smoothstep(.42, .7, noise(p * .9 + 5.)));
   float shore = smoothstep(.08, .3, k.b);
-  rock = max(max(rock, shore * .8), smoothstep(-.03, -.16, vAt.y));
+  // sotto il piano: la riva dei laghi è di sasso, un fossato è terra tagliata con la pala
+  float down = smoothstep(-.015, -.09, vAt.y), pit = down * (1. - smoothstep(.0, .05, k.b));
+  rock = max(max(rock, shore * .8), smoothstep(-.03, -.16, vAt.y)) * (1. - pit);
+  if (pit > .01) { vec4 m = lay(desert > .5 ? 1 : 5, vec2(p.x + p.y, vAt.y * 1.6 + (p.x - p.y) * .4) * 1.5); c = mix(c, m.rgb * mix(.95, .6, smoothstep(.0, -.4, vAt.y)) * (.85 + .3 * noise(vec2(p.x + p.y, vAt.y * 14.) * 3.)), pit); }
+  rough = mix(rough, .4, max(pit, smoothstep(.04, .1, steep) * (1. - smoothstep(.0, .05, k.b))) * .85);   // sui pendii la grana si sgrana
   if (rock > .01) { vec4 r = lay(3, p); c = mix(c, r.rgb, rock); rough = mix(rough, r.a, rock); }
-  c *= 1. - .55 * smoothstep(-.02, -.12, vAt.y);
+  c *= 1. - .55 * smoothstep(-.02, -.12, vAt.y) * (1. - pit * .6);
   if (snow > 0.) c = mix(c, vec3(.54, .59, .66) * (.8 + .4 * noise(p * 6.)), min(1., snow * 2.5) * smoothstep(1.02 - .4 * snow, 1.35 - .4 * snow, noise(p * .8) * .5 + noise(p * 3.1) * .22 + normalize(vN).y * .45 + (.4 - rough) * .5) * .9 * step(-.02, vAt.y));
   c *= 1. - wet * .3;
   vec3 g = vec3(dFdx(rough), dFdy(rough), 0.), n = normalize(vN);

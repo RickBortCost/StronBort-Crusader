@@ -323,7 +323,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   for (const b of own) if (b.hp < fullHp(b) * .6 || b.fire) g.repair(Math.floor(b.x), Math.floor(b.y), p)
   // con la pietra che avanza si abbelliscono e si rinforzano le mura, a partire dalle porte
   if (s.rules?.tactics && wallet.pietra > 160) {
-    const next = own.filter(b => WORKS[b.kind] && (b.up ?? 0) < 2).sort((a, b) => (a.up ?? 0) - (b.up ?? 0) || +(b.kind === 'porta') - +(a.kind === 'porta'))[0]
+    const next = own.filter(b => WORKS[b.kind] && b.kind !== 'fossato' && (b.up ?? 0) < 2).sort((a, b) => (a.up ?? 0) - (b.up ?? 0) || +(b.kind === 'porta') - +(a.kind === 'porta'))[0]
     if (next) g.improve(next.x, next.y, p)
   }
 

@@ -16,6 +16,7 @@ const field = () => {
   const res = g.s.players[0].res
   for (const r of Object.keys(res) as (keyof typeof res)[]) res[r] = 9999
   for (let y = 50; y <= 78; y++) { g.build(y === GATE ? 'porta' : 'muro', X, y); g.build(y === GATE ? 'ponte' : 'fossato', X + 1, y) }
+  for (const b of g.s.buildings) delete b.dig   // scavo finito
   expect(g.s.buildings.filter(b => b.x === X && b.owner === 0 && WORKS[b.kind])).toHaveLength(29)
   return g
 }

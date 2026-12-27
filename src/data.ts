@@ -246,6 +246,7 @@ export const WORKS: Partial<Record<BKind, { name: string; cost: Cost; hp: number
   muro: [{ name: 'Merli', cost: { pietra: 2 }, hp: 1.35 }, { name: 'Beccatelli', cost: { pietra: 4 }, hp: 1.8 }],
   porta: [{ name: 'Merli', cost: { pietra: 6 }, hp: 1.35 }, { name: 'Beccatelli', cost: { pietra: 10, ferro: 2 }, hp: 1.8 }],
   torre: [{ name: 'Merli', cost: { pietra: 10 }, hp: 1.35 }, { name: 'Beccatelli', cost: { pietra: 18, legno: 6 }, hp: 1.8 }],
+  fossato: [{ name: 'Sponde di pietra', cost: { pietra: 3 }, hp: 2 }],
 }
 /** Ghiaccio rotto a colpi di mazza: legno per casella e secondi prima che richiuda. */
 export const THAW = { cost: 1, time: 60 }

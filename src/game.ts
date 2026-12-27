@@ -15,6 +15,7 @@ import { drill, enlist } from './queue'
 import { ACTS, cap, decree, perform, RULES, saving, schooled, wrath } from './bylaws'
 import { manPosts } from './posts'
 import { STEWARD, tickSteward } from './steward'
+import { dig } from './moat'
 import { callRelief, edge, follow, hiddenFrom, load, loose, mine, sendSpy, stack, topple, wear } from './tactics'
 import { decide, hire, lordFell, note, reply, sortie, talk, tickWorld, usePlan, Talk } from './world'
 import { edges, fullHp, SHOT_TIME, State, Mode, Building, Unit, Shot, Stance, Formation, RAIDERS, Command, KEEPS, onGrid, corner, rankOf, isFlat, isOpen } from './state'
@@ -47,7 +48,7 @@ export class Game extends Realm {
   rank(u: Unit) { return rankOf(u) }
 
   /** Ci si passa sopra: anche il fossato gelato, e i pali per chi va a piedi. */
-  open(b: Building, mounted = false) { return isOpen(b) || (b.kind === 'fossato' && this.sky.ice && (b.thaw ?? 0) <= this.s.time) || (b.kind === 'pali' && !mounted) }
+  open(b: Building, mounted = false) { return isOpen(b) || b.dig !== undefined || (b.kind === 'fossato' && this.sky.ice && (b.thaw ?? 0) <= this.s.time) || (b.kind === 'pali' && !mounted) }
   /** L'unità entra nella casella di un edificio nemico senza abbatterlo? */
   private entry(u: Unit, b: Building) {
     const d = UNITS[u.kind]
@@ -72,6 +73,8 @@ export class Game extends Realm {
       case 'build':
         if (!Object.hasOwn(BUILDINGS, c.kind) || c.kind === 'rocca' || !(onGrid(c.kind) ? tile : half)(c.x, c.y)) break
         return this.buildError(c.kind, c.x, c.y, p) ?? (this.raiseBy(Number.isFinite(c.g) ? c.g! : 0, c.kind, c.x, c.y, p) ? null : 'Impossibile')
+      case 'giro':
+        return dig(this, p, c.wide === 2 ? 2 : 1, Number.isFinite(c.g) ? c.g! : 0)
       case 'undo':
         // chi annulla non vuole rivedere lo stesso edificio un attimo dopo
         if (this.s.players[p].steward !== undefined) this.s.players[p].steward = this.s.time + STEWARD.sulk

@@ -333,7 +333,7 @@ function bubble(c: C, x: number, y: number, text: string) {
 export const canal = (g: Game, b: Building) => [[-1, 0], [0, -1], [1, 0], [0, 1]].reduce((m, [dx, dy], i) =>
   m | (['fossato', 'ponte'].includes(g.occ.get(idx(b.x + dx, b.y + dy))?.kind ?? '') ? 1 << i : 0), 0)
 
-const WAYS = [[-1, 0], [0, -1], [1, 0], [0, 1]]
+export const WAYS = [[-1, 0], [0, -1], [1, 0], [0, 1]]
 /** Da che lato il ponte è montato su una porta (0 ovest, 1 nord, 2 est, 3 sud), o −1 se sta da solo: la porta deve passare di lì. */
 export const mounted = (g: Game, b: Building) => WAYS.findIndex(([dx, dy], i) => {
   const gate = g.occ.get(idx(b.x + dx, b.y + dy))
@@ -356,10 +356,18 @@ export function frostOf(g: Game, t: number) {
 
 /** Fossato: un canale d'acqua scura, continuo tra caselle vicine. */
 function moat(c: C, g: Game, b: Building, frost: number) {
+  const x0 = b.x - .5, y0 = b.y - .5
+  // ancora da finire: la buca si allarga, con la terra tolta di lato
+  if (b.dig !== undefined) {
+    const pit = (r: number, tint: string) => poly(c, Array.from({ length: 9 }, (_, i) => { const a = i / 9 * 6.283, q = r * (.86 + hash(b.x, b.y, i) * .28); return at(b.x + Math.cos(a) * q, b.y + Math.sin(a) * q) }), tint), k = .2 + b.dig * .8
+    pit(.52 * k + .06, '#8a6c4a'); pit(.48 * k, '#5c4630'); pit(.34 * k, '#3a2c1e')
+    if (hash(b.x, b.y, 3) > .45) sprite(c, 'sterro', ...toWorld(b.x + .3, b.y - .42), .5 + b.dig * .4)
+    return
+  }
   const m = canal(g, b), broken = (b.thaw ?? 0) > g.s.time, ice = broken ? 0 : frost, [wx, wy] = toWorld(b.x, b.y)
   if (ice < 1) sprite(c, 'fossato' + m, wx, wy)
   if (ice > 0) { c.globalAlpha = ice; sprite(c, 'gelo' + m, wx, wy); c.globalAlpha = 1 }
-  const x0 = b.x - .5, y0 = b.y - .5
+  if (b.up) for (let i = 0; i < 4; i++) if (!(m & (1 << i))) sprite(c, 'argine' + i, wx, wy)
   // ogni casella ha le sue crepe: la lastra non si ripete
   if (ice > .6) for (let i = 0; i < 2; i++) if (hash(b.x, b.y, 40 + i) > .35) {
     let px = .15 + hash(b.x, b.y, 50 + i) * .7, py = .2 + hash(b.x, b.y, 60 + i) * .6

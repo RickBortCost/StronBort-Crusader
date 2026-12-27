@@ -1,6 +1,7 @@
 /** I popolani delle case: lavorano, si fermano a parlare, scappano dai nemici e possono morire. */
 import { BUILDINGS, BKind, MAP, UNITS } from './data'
 import type { Building, Game } from './game'
+import { pits } from './moat'
 import { findPath, idx, inside } from './path'
 
 export interface Folk {
@@ -24,7 +25,7 @@ const facing = (dx: number, dy: number) => (Math.round(Math.atan2(dy, dx) / (Mat
 
 function passable(g: Game, i: number) {
   const t = g.terrain[i], o = g.occ.get(i)
-  return t !== 'acqua' && t !== 'roccia' && (!o || o.kind === 'porta' || o.kind === 'campo' || o.kind === 'pece' || (o.kind === 'ponte' && !o.raised))
+  return t !== 'acqua' && t !== 'roccia' && (!o || o.kind === 'porta' || o.kind === 'campo' || o.kind === 'pece' || o.dig !== undefined || (o.kind === 'ponte' && !o.raised))
 }
 
 /** La casella libera più vicina alla porta di un edificio. */
@@ -68,6 +69,12 @@ function errand(g: Game, p: Folk, home: Building) {
       if (inside(x, y) && passable(g, idx(x, y))) return go(g, p, idx(x, y))
     }
   }
+  // se si scava un fossato, quasi tutti danno una mano
+  const holes = pits(g, p.owner)
+  if (holes.length && g.random() < .85) {
+    const hole = holes[Math.floor(g.random() * holes.length)], to = doorstep(g, hole)
+    if (to !== null) { p.mode = 'giro'; p.job = hole.id; return go(g, p, to) }
+  }
   const works = own.filter(b => BUILDINGS[b.kind].workers && b.active)
   const meets = own.filter(b => MEET.includes(b.kind))
   const pick = (list: Building[]) => list[Math.floor(g.random() * list.length)]
@@ -83,6 +90,12 @@ function errand(g: Game, p: Folk, home: Building) {
   }
   const x = Math.round(home.x + g.random() * 12 - 5), y = Math.round(home.y + g.random() * 12 - 5)
   if (inside(x, y) && passable(g, idx(x, y))) go(g, p, idx(x, y))
+}
+
+/** Scavava una casella ormai finita: si passa subito alla prossima. */
+function spent(g: Game, p: Folk) {
+  const b = p.mode === 'lavoro' && p.job !== undefined ? g.s.buildings.find(b => b.id === p.job) : undefined
+  return !!b && b.kind === 'fossato' && b.dig === undefined
 }
 
 export function tickFolk(g: Game, dt: number) {
@@ -176,7 +189,8 @@ export function tickFolk(g: Game, dt: number) {
       if (p.path.length) continue
       if (p.job !== undefined && p.mode === 'giro') { p.mode = 'lavoro'; p.rest = 8 + g.random() * 6 }
       else p.rest = 1 + g.random() * 4
-    } else if (p.mode !== 'fuga' && (p.rest -= dt) <= 0 && planned < 2) {
+    } else if (p.mode === 'lavoro' && (p.rest -= dt) > 0 && !spent(g, p)) continue
+    else if (p.mode !== 'fuga' && ((p.rest -= dt) <= 0 || spent(g, p)) && planned < 2) {
       planned++
       p.rest = 1
       errand(g, p, home)

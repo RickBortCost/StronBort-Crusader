@@ -4,6 +4,7 @@ import type { Building, Command, Game } from './game'
 import { fullHp } from './state'
 import { icon, price } from './icons'
 import { art } from './miniature'
+import { digLeft } from './moat'
 import { doctrineError, rocksError } from './tactics'
 import { SKILLS } from './skills'
 import { DEED_ART, ruleArt } from './orderart'
@@ -26,6 +27,8 @@ export interface Host {
   rally(): void
   selectArmy(): void
   plans(): void
+  /** Prepara il fossato attorno a tutte le mura. */
+  moat(): void
   /** Regole, limiti e feste di tutto il regno. */
   govern(): void
   canRecruit(kind: UKind): boolean
@@ -236,7 +239,8 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       })
       break
     case 'fossato':
-      text(() => !G().sky.ice ? 'Il nemico deve riempirlo per passare. I genieri lo attraversano.'
+      text(() => cur().dig === undefined ? '' : `In scavo: ${Math.floor(cur().dig! * 100)}%. ${digLeft(G(), me()) ? `Tutto pronto fra ${digLeft(G(), me())} s` : 'Fermo: nemici troppo vicini'}. Finché manca l’acqua ci si passa.`)
+      text(() => cur().dig !== undefined ? '' : !G().sky.ice ? 'Il nemico deve riempirlo per passare. I genieri lo attraversano.'
         : (cur().thaw ?? 0) > G().s.time ? `Ghiaccio rotto: ferma il nemico ancora per ${Math.ceil(cur().thaw! - G().s.time)} s.` : 'Gelato: ci passa chiunque, finché non sgela o non lo rompete.')
       popupLive.push(() => { ice.hidden = !G().sky.ice })
       const ice = add(grid, 'Rompi il ghiaccio', () => act({ k: 'thaw', x: bx, y: by }), () => !G().thawError(bx, by, me()))
@@ -266,10 +270,12 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       popupLive.push(() => {
         const w = G().worksFor(cur(), all), hp = w && WORKS[b.kind]!.find(o => o.name === w.name)!.hp
         btn.hidden = !w || (all && w.list.length < 2)
-        const now = w ? `${art(w.name === 'Merli' ? 'merli' : 'beccatelli')}${all ? `${w.name} a tutte` : w.name}<small>${price(w.cost)} · ${all ? `${w.list.length} pezzi` : `resistenza ×${String(hp).replace('.', ',')}`}</small>` : ''
+        const now = w ? `${art(b.kind === 'fossato' ? 'fossato' : w.name === 'Merli' ? 'merli' : 'beccatelli')}${all ? `${w.name} a tutte` : w.name}<small>${price(w.cost)} · ${all ? `${w.list.length} pezzi` : `resistenza ×${String(hp).replace('.', ',')}`}</small>` : ''
         if (btn.dataset.now !== now) btn.innerHTML = btn.dataset.now = now
       })
     }
+    if (b.kind === 'porta' || b.kind === 'muro' || b.kind === 'torre' || b.kind === 'fossato')
+      add(grid, `${art('fossato')}Fossato<small>attorno a tutte le mura</small>`, () => h.moat())
     if (b.kind === 'porta' || b.kind === 'muro' || b.kind === 'torre') {
       text(() => cur().rocks ? `Massi pronti: ${cur().rocks!.left}.` : '')
       add(grid, `Massi<small>${price(ROCKS.cost)} · cadono su chi è sotto</small>`, () => act({ k: 'rocks', x: bx, y: by }), () => !rocksError(G(), bx, by, me()))

@@ -283,7 +283,9 @@
   .shelf small { font-size: 11px; opacity: 1; text-align: center; line-height: 1.1; }
   #alarm[hidden] { display: none; }
   #placing { position: fixed; left: 50%; bottom: calc(8px + var(--sb)); transform: translateX(-50%); width: min(440px, calc(100% - 12px)); padding: 8px; }
-  #placing[hidden], #placebend[hidden] { display: none; }
+  #placing[hidden], #placing button[hidden] { display: none; }
+  body:not(.placing) #placing { bottom: calc(196px + var(--sb)); padding: 4px 6px; } body:not(.placing) #placing button { min-height: 36px; font-size: 14px; } body:not(.placing) #placeabout { display: none; } body:not(.placing) #placing p { margin-bottom: 3px; }
+  #placing button.on { border-color: #ffb45e; box-shadow: 0 0 10px #ff7a1a66; }
   #placing p { text-align: center; margin-bottom: 6px; min-height: 20px; }
   #placing div { display: flex; gap: 8px; }
   #placing button { flex: 1; min-height: 52px; font-size: 16px; }
@@ -426,7 +428,7 @@
 <div id="loading" hidden></div>
 <div id="army" class="panel" hidden></div>
 <button id="undo" hidden></button>
-<div id="placing" class="panel" hidden><p id="placetext"></p><p id="placeabout"></p><div><button id="placeno" aria-label="Annulla">✕</button><button id="placebend">Gira l’angolo</button><button id="placeyes"></button></div></div>
+<div id="placing" class="panel" hidden><p id="placetext"></p><p id="placeabout"></p><div><button id="placeno" aria-label="Annulla">✕</button><button id="placering" aria-label="Fossato attorno a tutte le mura" hidden>Tutto il giro</button><button id="placewide" aria-label="Quante file scavare" hidden></button><button id="placebend">Gira l’angolo</button><button id="placeyes"></button></div></div>
 <div id="compass" hidden><button id="left" aria-label="Gira a sinistra" title="Gira a sinistra (Q)">↺</button><button id="needle" aria-label="Raddrizza la vista" title="Raddrizza la vista (N)"></button><button id="right" aria-label="Gira a destra" title="Gira a destra (E)">↻</button><button id="steep" aria-label="Inclina la vista" title="Inclina la vista (R, F)">⤒</button><button id="lower" aria-label="Abbassa le mura" title="Abbassa le mura (H)">▂</button></div>
 <button id="boxmode" hidden>Riquadro</button>
 <div id="lord" class="panel" hidden></div>

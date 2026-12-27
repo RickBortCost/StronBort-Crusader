@@ -183,7 +183,7 @@ void main() {
 // --- edifici, alberi, sassi ---
 const STATIC_IN = `
 layout(location=0) in vec3 pos; layout(location=1) in uint sheet; layout(location=2) in vec4 side4; layout(location=3) in vec2 uv; layout(location=4) in vec4 tint;
-layout(location=5) in vec4 where; layout(location=6) in vec4 more;    // x y z verso | ampiezza, quanto è crollato, quanto si piega al vento (se negativo: quanto è malconcio), trasparenza
+uniform float cut; layout(location=5) in vec4 where; layout(location=6) in vec4 more;    // x y z verso | ampiezza, quanto è crollato (se negativo: fin dove è già costruito), quanto si piega al vento (se negativo: quanto è malconcio), trasparenza
 uniform float scale; uniform vec2 lite; uniform vec3 watch;
 // organi mobili (tools/edifici.py, moving): perno e tipo, asse e quantità, ritmo fase pausa. In questi modelli where.w è il tempo di lavoro, o l'apertura.
 uniform int moves, only; uniform vec4 pivot[8], hinge[8], pace[8];
@@ -219,7 +219,7 @@ out vec3 vAt; out vec4 vSun; out vec3 vN; out vec2 vUv; out vec4 vTint; flat out
 void main() {
   vHurt = max(0., -more.z);
   vec3 n; vAt = stand(n); vN = n; vUv = uv / 4096.; vTint = vec4(tint.rgb * tint.rgb, tint.a);
-  vSheet = int(sheet & 63u); vContrast = sheet >= 32768u ? -1. : float((sheet >> 8) & 127u) / 100.; vAlpha = more.w; vHigh = pos.z * scale;
+  vSheet = int(sheet & 63u); vContrast = sheet >= 32768u ? -1. : float((sheet >> 8) & 127u) / 100.; vAlpha = more.w; vHigh = pos.z * scale + (more.y < 0. ? cut + more.y : 0.);
   vec2 seed = floor(where.xz + .5); vLuck = fract(sin(dot(seed, vec2(12.99, 78.23)) + vec4(0, 1.7, 3.1, 5.3)) * 43758.5);
   if ((sheet & 128u) != 0u) vContrast -= 10.;   // metallo
   if ((sheet & 64u) != 0u && sheet < 32768u) {   // lastra a colori: la trama scorre col posto, così i muri vicini combaciano
@@ -305,7 +305,7 @@ void main() {
 }`
 export const STATIC_SHADOW_V = `uniform mat4 sun; uniform float time; uniform vec3 eye;${STATIC_IN}
 out vec2 vUv; flat out int vSheet; flat out float vCut; out float vHigh;
-void main() { vec3 n; vec3 p = stand(n); vUv = uv / 4096.; vSheet = int(sheet & 63u); vCut = sheet >= 32768u ? 1. : 0.; vHigh = pos.z * scale; if (more.w < .7 || (only == 1 && side4.w > 3.5) || (only == 2 && side4.w < 3.5)) p.y -= 100.; gl_Position = sun * vec4(p, 1); }`
+void main() { vec3 n; vec3 p = stand(n); vUv = uv / 4096.; vSheet = int(sheet & 63u); vCut = sheet >= 32768u ? 1. : 0.; vHigh = pos.z * scale + (more.y < 0. ? cut + more.y : 0.); if (more.w < .7 || (only == 1 && side4.w > 3.5) || (only == 2 && side4.w < 3.5)) p.y -= 100.; gl_Position = sun * vec4(p, 1); }`
 export const STATIC_SHADOW_F = `in vec2 vUv; flat in int vSheet; flat in float vCut; in float vHigh; uniform sampler2DArray sheets; uniform float cut;
 void main() { if (vHigh > cut) discard; if (vCut > .5 && texture(sheets, vec3(vUv.x, 1. - vUv.y, vSheet)).a < .42) discard; }`
 

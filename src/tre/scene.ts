@@ -490,13 +490,13 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   let blows: { x: number; z: number; high: number; big: number; t: number }[] = []
   /** Pali, traverse e assi attorno a un cantiere; `k` da 0 a 1 è l'avanzamento. */
   function scaffold(x: number, z: number, n: number, high: number, k: number) {
-    const a = x - .56, b = x + n - .44, c = z - .56, d = z + n - .44, Y = y0(x + (n - 1) / 2, z + (n - 1) / 2), top = high * Math.min(1, .35 + k) + .2, fade = Math.min(1, (1 - k) * 5), wood = '#7a5a34'
+    const a = x - .56, b = x + n - .44, c = z - .56, d = z + n - .44, Y = y0(x + (n - 1) / 2, z + (n - 1) / 2), top = high * Math.min(1, .35 + k) + .2, fade = Math.min(1, (1 - k) * 5), wood = '#4e3a22'
     const posts: [number, number][] = []
     for (let i = 0; i <= n; i++) { const f = i / n; posts.push([a + (b - a) * f, c], [a + (b - a) * f, d]); if (i && i < n) posts.push([a, c + (d - c) * f], [b, c + (d - c) * f]) }
-    for (const [px, pz] of posts) ribbon([px, Y - .1, pz], [px, Y + top, pz], .026, wood, fade)
+    for (const [px, pz] of posts) ribbon([px, Y - .1, pz], [px, Y + top, pz], .02, wood, fade)
     for (let h = .42; h < top; h += .42) for (const [p, q] of [[[a, c], [b, c]], [[b, c], [b, d]], [[b, d], [a, d]], [[a, d], [a, c]]]) {
-      ribbon([p[0], Y + h, p[1]], [q[0], Y + h, q[1]], .045, '#94713f', fade)
-      ribbon([p[0], Y + h - .42, p[1]], [q[0], Y + h, q[1]], .016, wood, fade)
+      ribbon([p[0], Y + h, p[1]], [q[0], Y + h, q[1]], .028, '#6e5433', fade)
+      ribbon([p[0], Y + h - .42, p[1]], [q[0], Y + h, q[1]], .011, wood, fade)
     }
   }
   /** Festoni e bandierine attorno al luogo della festa. */
@@ -631,7 +631,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       if (held === undefined || held !== b.hp) { if (held !== undefined && held - b.hp > 6 && blows.length < 24 && b.kind !== 'palizzata') blows.push({ x: b.x + (n - 1) / 2, z: b.y + (n - 1) / 2, high: (HEIGHT[b.kind] ?? 40) / LIFT, big: Math.min(1, (held - b.hp) / 90), t }); sound.set(b.id, b.hp) }
       const age = t - born.get(b.id)!, build = Math.min(1, age / (n > 1 ? WORKING : 1.4)), high = HEIGHT[b.kind] / LIFT
       if (build < 1 && age >= 0 && n > 1) scaffold(b.x, b.y, n, high, build)
-      add(name, b.x, b.y, { sink: build < 1 && age >= 0 ? 1 - build * (2 - build) : 0, turn: gear ? working(b, gear.door ? through : b.active && !b.fire, dt, gear.door) : 0, sway: b.hp < top * .85 ? -Math.min(1, 1 - b.hp / top) : 0 })
+      add(name, b.x, b.y, { sink: build < 1 && age >= 0 ? -(.06 + build * high * 1.3) : 0, turn: gear ? working(b, gear.door ? through : b.active && !b.fire, dt, gear.door) : 0, sway: b.hp < top * .85 ? -Math.min(1, 1 - b.hp / top) : 0 })
       if (team && !['muro', 'porta', 'torre', 'scala', 'palizzata'].includes(b.kind) && b.owner !== viewer) mark(0, mx, mz, n / 2, n / 2, team, .28)
       const Y = y0(mx, mz)
       if (b.kind === 'rocca' || b.kind === 'caserma') { const [x, z, h] = MAST[b.kind][folk ?? 'noi']; flag(b.x + x, Y + h, b.y + z, team ?? (b.kind === 'rocca' ? '#8c3b22' : '#5d3f66'), b.kind === 'rocca' ? .7 : .55) }

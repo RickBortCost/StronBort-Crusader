@@ -399,20 +399,42 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         (i * .37 + seed) % 1, f, soot, 5, r * light, v * light, b * light, (soot ? .62 : .5) * Math.min(1, f * (soot ? 3.5 : 7)) * (1 - f) * thick)
     }
   }
-  /** Il fuoco: qualche lingua viva disegnata punto per punto, faville che salgono, fuliggine e un chiarore attorno. */
-  function fire(x: number, y: number, z: number, t: number, seed: number, big = 1, near = 0) {
+  /** Un lembo di fuoco: `along` è la direzione del fronte (niente: verso chi guarda), `wide` quante lingue ci stanno. */
+  const lick = (x: number, y: number, z: number, w: number, tall: number, seed: number, force: number, wide: number, along = [0, 0]) => put(puffs, x, y, z, w, seed, tall, force, 4, 0, along[0], along[1], wide)
+  /** Faville: tratti sottili che il vento porta via, ognuno col suo passo. */
+  function sparks(x: number, y: number, z: number, t: number, seed: number, big: number, n: number) {
+    for (let i = 0; i < n; i++) {
+      const pace = .35 + .5 * hash(i, 5), at = t * pace + hash(i, seed * 31), f = at % 1, k = Math.floor(at), h = (a: number) => hash(i + k * 7, seed * 13 + a)
+      const px = x + (h(1) - .5) * big + f * (.2 + h(2) * .9) + Math.sin(t * 4 + i) * .06, py = y + f * (1 + 1.8 * h(3)) * big, pz = z + (h(4) - .5) * big + f * (h(6) - .5) * .8, r = .008 + .009 * h(7)
+      put(puffs, px, py, pz, r, px - .035 * h(2) - .01, py - .06 * h(3) - .02, pz, 2, 1, .55 - .3 * f, .12, -(1 - f) * (.5 + .5 * Math.sin(t * 17 + i * 5)))
+    }
+  }
+  /** Il fuoco piccolo: bracieri, torce, barche, fossi di pece. */
+  function fire(x: number, y: number, z: number, t: number, seed: number, big = 1) {
     if (big <= .02) return
-    const large = big > .5, pulse = .85 + .15 * Math.sin(t * 9 + seed * 40) * Math.sin(t * 5.3 + seed * 7)
-    ball(x, y + .25 * big, z, 1.05 * big, [1, .36, .08], -(.1 + .2 * shadeNow) * pulse)
-    if (large) smoke(x, y + .5 * big, z, t, seed, 1, 1)
-    for (let i = 0; i < (large ? 3 : 1); i++) {
-      const o = large ? .26 * big : 0
-      put(puffs, x + (hash(i, seed * 99) - .5) * 2 * o, y - .06 * big, z + (hash(i, seed * 57) - .5) * 2 * o, (i ? .26 : .36) * big, (seed + i * .31) % 1, i ? 2.3 : 2.7, 1, 4, near, 1, 1, 1)
+    const large = big > .5, flare = .8 + .35 * hash(Math.floor(t * 7 + seed * 9), 3)
+    ball(x, y + .25 * big, z, 1.05 * big, [1, .36, .08], -(.08 + .18 * shadeNow) * flare)
+    if (large) smoke(x, y + .5 * big, z, t, seed, .8, 1)
+    lick(x, y - .06 * big, z, (large ? .46 : .34) * big, large ? 2.5 : 2.9, (seed * 7.3) % 1, 1.1, large ? 1.5 : .8)
+    if (large) { lick(x + .1 * big, y - .05, z + .1 * big, .3 * big, 2, (seed * 3.1 + .4) % 1, 1, 1.1); sparks(x, y + .3 * big, z, t, seed, .7 * big, 4) }
+  }
+  /** Un incendio: prende il colmo e le gronde, esce dalle finestre, annerisce il tetto e alza una colonna di fumo. */
+  function blaze(x: number, y: number, z: number, n: number, high: number, t: number, id: number) {
+    // tutto un passo verso la camera, sulla stessa linea di vista: non affonda nel tetto
+    const cp = Math.cos(eye.pitch), v = [Math.sin(eye.yaw) * cp, Math.sin(eye.pitch), Math.cos(eye.yaw) * cp], near = n * .62, h = (i: number, k: number) => hash(id * 7 + i, k)
+    const X = x + v[0] * near, Y = y + v[1] * near, Z = z + v[2] * near
+    for (let i = 0; i < 5; i++) put(puffs, X + (h(i, 1) - .5) * n * .5, Y + high * (.45 + .4 * h(i, 2)), Z + (h(i, 3) - .5) * n * .5, n * (.22 + .2 * h(i, 4)), h(i, 5), .3, 0, 5, .035, .028, .022, .85)
+    for (let i = 0; i < 11; i++) {
+      const f = (t * .15 + i / 11 + h(i, 6) * .05) % 1
+      put(puffs, X + (h(i, 7) - .5) * .4 * n + f * f * 1.6 * n + Math.sin(f * 7 + i) * .1, Y + high * .85 + f * 3.1 * n, Z + (h(i, 8) - .5) * .4 * n + f * .4, n * (.24 + f * .66), h(i, 9), f, 1.1, 5, .12, .108, .1, .92 * Math.min(1, f * 4) * (1 - f) ** .7)
     }
-    if (large) for (let i = 0; i < 6; i++) {
-      const f = (t * (.5 + .3 * hash(i, 5)) + hash(i, seed * 31)) % 1, w = Math.sin(t * 3 + i * 2.4) * .12 * f
-      ball(x + (hash(i, seed * 13) - .5) * .5 * big + w + f * .3, y + (.3 + f * 1.5) * big, z + (hash(i, seed * 17) - .5) * .5 * big + w, .016 + .012 * hash(i, 2), [1, .5 - .25 * f, .1], -(1 - f) * 1.6)
+    ball(X, Y + high * .6, Z, n * 1.15, [1, .33, .06], -(.12 + .2 * shadeNow) * (.8 + .3 * hash(Math.floor(t * 8), id)))
+    // i fronti seguono i lati della casa, a quote diverse; ognuno divampa e cala per conto suo
+    for (let i = 0; i < 6; i++) {
+      const side = i % 2, big = i < 3, puls = .72 + .5 * Math.max(0, Math.sin(t * (.5 + .5 * h(i, 10)) + h(i, 11) * 6)), a = (h(i, 12) - .5) * n * (big ? .25 : .7), o = (h(i, 13) - .5) * n * .45
+      lick(X + (side ? o : a), Y + high * (big ? .52 + .3 * h(i, 14) : .16 + .4 * h(i, 14)), Z + (side ? a : o), n * (big ? .4 + .2 * h(i, 15) : .1 + .13 * h(i, 15)), big ? 1.15 + .7 * h(i, 16) : 2.2, h(i, 17), (big ? 1 : .95) * puls + .15, big ? 2.6 + 1.2 * h(i, 18) : 1.1, side ? [0, 1] : [1, 0])
     }
+    sparks(X, Y + high * .7, Z, t, h(1, 19), n * .8, 12)
   }
 
   /** Pioggia, neve e sabbia: gocce vere in aria, ognuna compare e svanisce per conto suo. */
@@ -770,7 +792,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       if (!seen) continue
       const gear = gears.get(name)
       const held = sound.get(b.id)
-      if (held === undefined || held !== b.hp) { if (held !== undefined && held - b.hp > 6 && blows.length < 24 && b.kind !== 'palizzata') blows.push({ x: b.x + (n - 1) / 2, z: b.y + (n - 1) / 2, high: (HEIGHT[b.kind] ?? 40) / LIFT, big: Math.min(1, (held - b.hp) / 90), t }); sound.set(b.id, b.hp) }
+      if (held === undefined || held !== b.hp) { if (held !== undefined && !b.fire && held - b.hp > 6 && blows.length < 24 && b.kind !== 'palizzata') blows.push({ x: b.x + (n - 1) / 2, z: b.y + (n - 1) / 2, high: (HEIGHT[b.kind] ?? 40) / LIFT, big: Math.min(1, (held - b.hp) / 90), t }); sound.set(b.id, b.hp) }
       const age = t - born.get(b.id)!, build = Math.min(1, age / (n > 1 ? WORKING : 1.4)), high = HEIGHT[b.kind] / LIFT
       if (build < 1 && age >= 0 && n > 1) scaffold(b.x, b.y, n, high, build)
       add(name, b.x, b.y, { sink: build < 1 && age >= 0 ? -(.06 + build * high * 1.3) : 0, turn: gear ? working(b, gear.door ? through : b.active && !b.fire, dt, gear.door) : 0, sway: b.hp < top * .85 ? -Math.min(1, 1 - b.hp / top) : 0 })
@@ -797,9 +819,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         stand('balistatorre', b.x + .5, b.y + .5, TOWER_TOP, turret.get(b.id)!, i, j, k, MAN)
       }
       if (b.ramp) add('rampa', b.x, b.y)
-      // un incendio vero: più fuochi, grandi e piccoli, sul tetto e alle finestre
-      if (b.fire) for (let i = 0; i < 2 * n + 2; i++) fire(mx + (hash(b.id, i, 1) - .5) * n * .62, Y + HEIGHT[b.kind] / LIFT * (.3 + hash(b.id, i, 3) * .45), mz + (hash(b.id, i, 2) - .5) * n * .62, t, hash(b.id, i, 4), i % 3 ? .55 : 1.1, n * .75)
-      else if (b.hp < top * .4) fire(mx, Y + HEIGHT[b.kind] / LIFT * .5, mz, t, seed, .8, n * .6)
+      if (b.fire) blaze(mx, Y, mz, n, HEIGHT[b.kind] / LIFT, t, b.id)
+      else if (b.hp < top * .4) fire(mx, Y + HEIGHT[b.kind] / LIFT * .5, mz, t, seed, .8)
     }
     castKey = sum
     if (redo) shade.key = keyNow()   // spostandosi cambia l'elenco: è già quello nuovo

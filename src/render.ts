@@ -6,7 +6,7 @@ import { fullHp } from './state'
 import { idx, inside } from './path'
 import { at, C, ellipse, hash, line, PEAK, poly, toLand, TW, TH, toWorld } from './draw'
 import { has, sprite, spriteSlice } from './sprites'
-import { damage, fire, flag, smoke } from './fx'
+import { blaze, damage, fire, flag, smoke } from './fx'
 import { drawGround } from './ground'
 import { carriers, folkWalkers, walkerOn } from './citizens'
 import { bubble as scroll } from './bubble'
@@ -746,10 +746,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
       }
       if (b.ramp) sprite(c, 'rampa', ox, oy)
       damage(c, b, n, HEIGHT[b.kind], top, t, !broken)
-      if (b.fire) for (let i = 0; i < n + 1; i++) {
-        const [px, py] = at(b.x + hash(b.id, i, 1) * (n - 1), b.y + hash(b.id, i, 2) * (n - 1), HEIGHT[b.kind] * (.25 + hash(b.id, i, 3) * .4))
-        fire(c, px, py, t, hash(b.id, i, 4))
-      }
+      if (b.fire) blaze(c, ...at(b.x + (n - 1) / 2, b.y + (n - 1) / 2), n, HEIGHT[b.kind], t, b.id)
       if (hit) for (const k of [.2, .8]) {
         const [px, py] = at(b.x + k, b.y + 1 - k, HEIGHT[b.kind] * .4)
         ellipse(c, px, py, 2, 2, '#ffd34d')

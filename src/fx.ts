@@ -14,8 +14,10 @@ export function flag(c: C, x: number, y: number, t: number, color: string) {
 }
 
 /** Le immagini del fuoco e del fumo, calcolate una volta sola: `FRAMES` quadri che si ripetono senza salto. */
-const FRAMES = 32, FW = 48, FH = 88, SW = 64, PUFFS = 8
-let flames: HTMLCanvasElement | null = null, clouds: Record<'chiaro' | 'nero', HTMLCanvasElement> | null = null
+const FRAMES = 32, FW = { lingua: 32, fronte: 80 }, FH = 64, SW = 64, PUFFS = 8
+type Flame = keyof typeof FW
+const flames: Partial<Record<Flame, HTMLCanvasElement>> = {}
+let clouds: Record<'chiaro' | 'nero', HTMLCanvasElement> | null = null
 const mod = (n: number, m: number) => ((n % m) + m) % m, step = (a: number, b: number, v: number) => { const k = Math.max(0, Math.min(1, (v - a) / (b - a))); return k * k * (3 - 2 * k) }
 /** Rumore morbido che in verticale si ripete ogni `loop`. */
 function curl(x: number, y: number, loop: number) {
@@ -31,15 +33,17 @@ function paint(w: number, h: number, n: number, dot: (u: number, v: number, k: n
   d.putImageData(im, 0, 0)
   return cv
 }
-const HEAT: [number, number, number, number][] = [[.1, .5, .07, .015], [.38, .97, .32, .05], [.66, 1, .64, .2], [.98, 1, .92, .68]]
-/** Una lingua di fuoco: turbolenza che sale e colori della combustione, dal rosso cupo al giallo pallido. */
-const flame = () => flames ??= paint(FW, FH, FRAMES, (u0, v, k) => {
-  const t = k / FRAMES
-  const u = u0 - (curl(3, v * 1.3 - t * 3, 3) - .5) * v * 1.1 - (curl(9, v * 3.4 - t * 6, 6) - .5) * v * .5
-  const n = curl(u * 2.3 + 20, v * 2.1 - t * 5, 5) * .5 + curl(u * 5.5 + 50, v * 4.6 - t * 9, 9) * .32 + curl(u * 12 + 80, v * 9 - t * 14, 14) * .18
-  const h = (1.2 - Math.abs(u) / (.62 - .42 * v) * .72 - v * .62 + (n - .5) * 2.1 * (.3 + v)) * step(0, .24, v - .2 * u0 * u0) * (1 - step(.72, 1, v)) * (1 - step(.8, 1, Math.abs(u0)))
-  const i = h < .38 ? 0 : h < .66 ? 1 : 2, a = HEAT[i], b = HEAT[i + 1], f = step(a[0], b[0], h), c = (j: number) => a[j] + (b[j] - a[j]) * f
-  return [c(1), c(2), c(3), step(.1, .72, h) * .92]
+const HEAT: [number, number, number, number][] = [[.06, .26, .03, .008], [.28, .8, .21, .03], [.5, .98, .5, .13], [.82, 1, .83, .5]]
+/** Il fuoco: ogni punto del fronte ha la sua altezza, i filamenti salgono, si piegano e si staccano. `wide` quante lingue ci stanno, `tall` lo slancio. */
+const flame = (kind: Flame) => flames[kind] ??= paint(FW[kind], FH, FRAMES, (u, v, k) => {
+  const wide = kind === 'fronte' ? 3 : 1.2, tall = kind === 'fronte' ? 1.6 : 3.6, t = k / FRAMES, py = v * tall * .5 * wide, many = Math.min(1, wide - 1)
+  const px = u * wide + 20 + ((curl(u * wide * 1.1 + 60, py * 1.1 - t * 3, 3) - .5) * 1.5 + (curl(u * wide * 2.7 + 90, py * 2.7 - t * 6, 6) - .5) * .6) * (.12 + v)
+  const one = .62 + .38 * curl(7, t * 4, 4), all = .12 + 1.05 * curl(px * 1.15, t * 2, 2) * (.5 + .7 * curl(px * 3.1, t * 4, 4))
+  const top = (one + (all - one) * many) * (1 - Math.abs(u) ** 3)
+  const f = curl(px * 3.4, py * 1.3 - t * 5, 5) * .46 + curl(px * 7.5, py * 3 - t * 9, 9) * .32 + curl(px * 17, py * 6 - t * 14, 14) * .22
+  const q = v / Math.max(top, .04), h = ((1 - q) * .72 + (f - .46) * (1.5 + .5 * Math.min(q, 1.5))) * step(0, .2, v + .1 - .22 * curl(px * 3.7, t, 1)) * (1 - step(.8, 1, v)) * (1 - step(.7, 1, Math.abs(u)))
+  const hot = h * (1.12 - .45 * v) + .1 * (1 - v), i = hot < .28 ? 0 : hot < .5 ? 1 : 2, a = HEAT[i], b = HEAT[i + 1], m = step(a[0], b[0], hot), c = (j: number) => a[j] + (b[j] - a[j]) * m
+  return [c(1), c(2), c(3), step(.02, .55, h) * (1 - .45 * v * v)]
 })
 const cloud = (tone: [number, number, number]) => paint(SW, SW, PUFFS, (u, v0, k) => {
   const v = v0 * 2 - 1, r = Math.hypot(u, v), n = curl(u * 1.7 + k * 7, v * 1.7 + 40, 999) * .6 + curl(u * 4.1 + k * 9, v * 4.1 + 80, 999) * .28 + curl(u * 9 + k * 5, v * 9 + 120, 999) * .12, light = .72 + .5 * n + .16 * v
@@ -59,21 +63,43 @@ export function smoke(c: C, x: number, y: number, t: number, seed: number, soot 
   c.restore()
 }
 
-/** Il fuoco: tre lingue vive, le faville e la fuliggine. */
+/** Un lembo di fuoco, col piede in `x`, `y`. */
+function lick(c: C, kind: Flame, x: number, y: number, w: number, h: number, t: number, seed: number, alpha = 1) {
+  const img = flame(kind), k = Math.floor(mod(t * 16 + seed * FRAMES * 5.3, FRAMES))
+  c.globalCompositeOperation = 'source-over'; c.globalAlpha = .92 * alpha; c.drawImage(img, k * FW[kind], 0, FW[kind], FH, x - w / 2, y - h, w, h)
+  c.globalCompositeOperation = 'lighter'; c.globalAlpha = .28 * alpha; c.drawImage(img, k * FW[kind], 0, FW[kind], FH, x - w / 2, y - h, w, h)
+}
+function sparks(c: C, x: number, y: number, t: number, seed: number, wide: number, high: number, n: number) {
+  c.globalCompositeOperation = 'lighter'
+  for (let i = 0; i < n; i++) {
+    const at = t * (.35 + .5 * hash(i, 5)) + hash(i, seed * 31), f = at % 1, h = (a: number) => hash(i + Math.floor(at) * 7, seed * 13 + a)
+    c.globalAlpha = (1 - f) * (.5 + .5 * Math.sin(t * 17 + i * 5))
+    ellipse(c, x + (h(1) - .5) * wide + f * (6 + 24 * h(2)), y - f * high * (.6 + .8 * h(3)), .4 + .5 * h(4), .4 + .6 * h(5), '#ff9a3c')
+  }
+}
+/** Il fuoco piccolo: bracieri, barche, fossi di pece. */
 export function fire(c: C, x: number, y: number, t: number, seed: number) {
   smoke(c, x, y - 18, t, seed, true)
-  const img = flame()
   c.save()
-  for (const [i, [dx, w]] of ([[-5, 11], [5, 10], [0, 15]] as const).entries()) {
-    const k = Math.floor(mod(t * 17 + (seed + i * .31) * FRAMES, FRAMES)), h = w * 1.85, put = () => c.drawImage(img, k * FW + 1, 0, FW - 2, FH, x + dx - w / 2 * 1.2, y + 4 - h, w * 1.2, h)
-    c.globalCompositeOperation = 'source-over'; c.globalAlpha = .85; put()
-    c.globalCompositeOperation = 'lighter'; c.globalAlpha = .3; put()
+  lick(c, 'lingua', x + 3, y + 3, 12, 24, t, seed + .4); lick(c, 'lingua', x - 1, y + 4, 17, 34, t, seed)
+  sparks(c, x, y - 8, t, seed, 18, 40, 4)
+  c.restore()
+}
+/** Un incendio: fronti larghi sul tetto, lingue alle finestre, tetto annerito, colonna di fumo. `size` in caselle. */
+export function blaze(c: C, x: number, y: number, size: number, high: number, t: number, id: number) {
+  const h = (i: number, k: number) => hash(id * 7 + i, k), w = 32 * size, soot = (clouds ??= { chiaro: cloud([.8, .78, .75]), nero: cloud([.17, .15, .14]) }).nero
+  c.save()
+  for (let i = 0; i < 4; i++) { const r = w * (.3 + .16 * h(i, 1)); c.globalAlpha = .8; c.drawImage(soot, i * 2 * SW, 0, SW, SW, x + (h(i, 2) - .5) * w * .5 - r, y - high * (.45 + .4 * h(i, 3)) - r * .7, r * 2, r * 1.4) }
+  for (let i = 0; i < 9; i++) {
+    const f = (t * .15 + i / 9 + h(i, 4) * .05) % 1, r = w * (.2 + f * .5), px = x + (h(i, 5) - .5) * w * .4 + f * f * w * 1.1, py = y - high * .9 - f * w * 2
+    c.globalAlpha = .8 * Math.min(1, f * 4) * (1 - f) ** .7
+    c.drawImage(soot, i % PUFFS * SW, 0, SW, SW, px - r, py - r, r * 2, r * 2)
   }
   for (let i = 0; i < 5; i++) {
-    const f = (t * (.5 + .3 * hash(i, 5)) + hash(i, seed * 31)) % 1, px = x + (hash(i, seed * 13) - .5) * 18 + Math.sin(t * 3 + i * 2.4) * 4 * f + f * 9, py = y - 8 - f * 46
-    c.globalAlpha = 1 - f
-    ellipse(c, px, py, .8, .8, '#ff9a3c')
+    const big = i < 3, puls = .7 + .3 * Math.max(0, Math.sin(t * (.5 + .5 * h(i, 6)) + h(i, 7) * 6)), fw = big ? w * (.75 + .4 * h(i, 8)) : w * (.2 + .15 * h(i, 8))
+    lick(c, big ? 'fronte' : 'lingua', x + (h(i, 9) - .5) * w * (big ? .35 : .8), y - high * (big ? .5 + .3 * h(i, 10) : .15 + .35 * h(i, 10)), fw, (big ? fw * (.75 + .35 * h(i, 11)) : fw * 2) * puls, t * (.9 + .25 * h(i, 12)), h(i, 13))
   }
+  sparks(c, x, y - high * .8, t, h(1, 14), w * .8, w * 1.4, 10)
   c.restore()
 }
 

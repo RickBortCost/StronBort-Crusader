@@ -251,7 +251,7 @@ export function renderReplay(card: HTMLElement, g: Game, me: number) {
       let seen = -1
       const file = await film(g, me, s.mission !== undefined ? MISSIONS[s.mission].name : 'Regni di Brace', s.over ? won ? 'Vittoria' : 'Sconfitta' : 'Continua…', n => { const now = Math.floor(n * 10) * 10; if (now !== seen) said.textContent = `Registro: ${seen = now}%. Tenete aperta la pagina.` })
       // il foglio di condivisione vuole un gesto nuovo: il filmato è pronto, si sceglie che farne
-      const url = URL.createObjectURL(file), size = `${(file.size / 1e6).toFixed(1).replace('.', ',')} MB`
+      const url = URL.createObjectURL(file), size = file.size < 1e6 ? `${Math.ceil(file.size / 1e3)} KB` : `${(file.size / 1e6).toFixed(1).replace('.', ',')} MB`
       said.textContent = `Pronto, ${size}. `
       const save = Object.assign(document.createElement('a'), { href: url, download: file.name, textContent: 'Scaricate', className: 'go' })
       said.append(save)

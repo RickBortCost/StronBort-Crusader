@@ -11,6 +11,8 @@ import { begin, dare, refused, tickDuel } from './duel'
 import { tickFeasts } from './feasts'
 import { tickJoust } from './joust'
 import { tickBridges, tickMoats } from './moat'
+import { tickWaters } from './acque'
+import { tickSnares } from './barbacane'
 import { rivalOf, sow, tickIntrigue } from './intrigue'
 import { dread, FAME, fameOf, mercy, renown } from './fame'
 import { boon, tickBylaws } from './bylaws'
@@ -531,6 +533,8 @@ export function tickWorld(g: Game, dt: number) {
   tickDrills(g, g.beat)
   tickDuel(g)
   tickMoats(g, STEP)
+  tickWaters(g, STEP)
+  tickSnares(g)
   if (g.s.rules?.tactics) tickBridges(g)
   s.players.forEach((me, p) => { if (me.feast?.joust) tickJoust(g, p) })
   if (!g.beat) {

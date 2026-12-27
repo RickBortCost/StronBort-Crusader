@@ -1,5 +1,6 @@
+import { depth } from './acque'
 import { JOUST, riders } from './joust'
-import { BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, LORDS, BKind, People, UKind, UDef } from './data'
+import { DRENCH, BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, LORDS, BKind, People, UKind, UDef } from './data'
 import { Game, Building, Unit, SHOT_TIME, isFlat, onGrid, rankOf } from './game'
 import { fullHp } from './state'
 import { idx, inside } from './path'
@@ -45,7 +46,7 @@ export const HEIGHT: Record<BKind, number> = {
   campo: 6, taverna: 62, cappella: 96, giardino: 16, gogna: 40, pece: 4,
   fattoria: 40, mulino: 98, forno: 52, miniera: 48, arcaio: 56, lanciaio: 56, fabbro: 60, mercato: 46,
   rocca: 135, casa: 76, boscaiolo: 48, cava: 46, orto: 16, caserma: 74, officina: 62, muro: 54, porta: 72, torre: 100, fossato: 2, ponte: 6, prigione: 44, granaio: 66,
-  scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50, pozzo: 44,
+  scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50, pozzo: 44, chiusa: 50, catino: 24,
 }
 /** I disegni sono ritratti dei modelli 3D, già nella loro misura (tools/studio.cjs). */
 const UNIT_SCALE = 1
@@ -69,6 +70,7 @@ export function buildingName(b: Building, links: boolean[], way?: { dx: number; 
   if (b.kind === 'torre') return 'torre' + grade
   if (b.kind === 'palizzata') return 'palizzata' + links.reduce((m, on, i) => m | (on ? 1 << i : 0), 0)
   if (b.kind === 'scala') return stairName(way)
+  if (b.kind === 'chiusa') return 'chiusa' + (links[1] || links[3] ? 'Y' : '') + (b.leak ? 'A' : '')
   return b.kind
 }
 /** Il disegno comune al posto di quello di un popolo, finché il suo non è arrivato. */
@@ -331,8 +333,10 @@ function bubble(c: C, x: number, y: number, text: string) {
 
 /** Da che parte proseguono fossati e ponti vicini. */
 export const canal = (g: Game, b: Building) => [[-1, 0], [0, -1], [1, 0], [0, 1]].reduce((m, [dx, dy], i) =>
-  m | (['fossato', 'ponte'].includes(g.occ.get(idx(b.x + dx, b.y + dy))?.kind ?? '') ? 1 << i : 0), 0)
+  m | (['fossato', 'ponte', 'chiusa'].includes(g.occ.get(idx(b.x + dx, b.y + dy))?.kind ?? '') ? 1 << i : 0), 0)
 
+/** Una chiusa sta per il lungo del canale: i lati da cui prosegue, senza quelli di traverso. */
+export const sluiced = (g: Game, b: Building) => { const k = canal(g, b); return k & 5 ? [true, false, true, false] : [false, true, false, true] }
 export const WAYS = [[-1, 0], [0, -1], [1, 0], [0, 1]]
 /** Da che lato il ponte è montato su una porta (0 ovest, 1 nord, 2 est, 3 sud), o −1 se sta da solo: la porta deve passare di lì. */
 export const mounted = (g: Game, b: Building) => WAYS.findIndex(([dx, dy], i) => {
@@ -409,6 +413,32 @@ function drawbridge(c: C, g: Game, b: Building) {
   sprite(c, `${way < 0 ? canal(g, b) & 5 ? 'ponte5' : 'ponte10' : 'montato' + way}${b.raised ? 'su' : ''}`, ...toWorld(b.x, b.y))
 }
 
+/** Il campo allagato: un velo d'acqua torbida con l'orlo frastagliato, poi la terra fradicia che asciuga. */
+function flooding(c: C, g: Game, t: number, visible: (x: number, y: number) => boolean, unknown: (x: number, y: number) => boolean) {
+  for (const f of g.s.floods ?? []) {
+    const set = new Set(f.tiles), d = depth(f, g.s.time), mud = Math.min(1, Math.max(0, (f.at + DRENCH.time + DRENCH.mud - g.s.time) / DRENCH.mud * 1.6), (g.s.time - f.at) / 3)
+    for (const i of f.tiles) {
+      const x = i % MAP, y = (i / MAP) | 0
+      if (!visible(x, y) || unknown(x, y) || (g.occ.get(i) && g.occ.get(i)!.kind === 'fossato')) continue
+      const side = (dx: number, dy: number) => set.has(idx(x + dx, y + dy)) ? 0 : 1, e = (k: number) => .06 + hash(x + k, y, 71) * .2
+      const w = side(-1, 0) * e(0), n = side(0, -1) * e(1), o = side(1, 0) * e(2), s = side(0, 1) * e(3), x0 = x - .5, y0 = y - .5
+      const shape = [at(x0 + w, y0 + n * 1.6), at(x0 + w * 1.6 + (w && n ? .16 : 0), y0 + n), at(x0 + 1 - o * 1.6 - (o && n ? .16 : 0), y0 + n), at(x0 + 1 - o, y0 + n * 1.6), at(x0 + 1 - o, y0 + 1 - s * 1.6), at(x0 + 1 - o * 1.6 - (o && s ? .16 : 0), y0 + 1 - s), at(x0 + w * 1.6 + (w && s ? .16 : 0), y0 + 1 - s), at(x0 + w, y0 + 1 - s * 1.6)]
+      c.globalAlpha = .5 * mud; poly(c, shape, '#3b2c1c')
+      if (d <= 0) continue
+      c.globalAlpha = .66 * d; poly(c, shape, '#3a4438')
+      // chiaroscuri larghi, poi increspature piatte che scorrono, e l'erba che affiora
+      const [px, py] = toWorld(x, y), a = hash(x, y, 72), b = hash(y, x, 73)
+      c.globalAlpha = .06 * d; ellipse(c, px + (a - .5) * 40, py + (b - .5) * 18, 20 + 22 * b, 7 + 7 * a, a > .5 ? '#8f9a84' : '#1d231c')
+      for (let n = 0; n < 2; n++) {
+        const u = hash(x * 3 + n, y, 74), v = hash(x, y * 3 + n, 75), k = (t * (.1 + .08 * u) + v) % 1, wx = px + (u - .5) * 50, wy = py + (v - .5) * 24 - k * 3, l = 5 + 9 * u
+        c.globalAlpha = .42 * d * Math.sin(k * Math.PI)
+        line(c, [wx - l, wy], [wx - l * .2, wy - 1], '#b6bfae', 1.1); line(c, [wx - l * .2, wy - 1], [wx + l, wy + .4], '#b6bfae', .8)
+      }
+      if (a > .45) for (let n = 0; n < 4; n++) { const gx = px + (hash(x, n, 76) - .5) * 44, gy = py + (hash(n, y, 77) - .5) * 20; c.globalAlpha = .7 * d; line(c, [gx, gy], [gx + (hash(n, x, 78) - .5) * 4, gy - 4 - 4 * hash(y, n, 79)], n % 2 ? '#7c7a45' : '#5d6638', 1) }
+    }
+    c.globalAlpha = 1
+  }
+}
 function pit(c: C, b: Building, burning: boolean, t: number) {
   const x0 = b.x - .5, y0 = b.y - .5
   poly(c, [at(x0 + .08, y0 + .08), at(x0 + .92, y0 + .08), at(x0 + .92, y0 + .92), at(x0 + .08, y0 + .92)], burning ? '#3a1606dd' : '#14100ccc')
@@ -597,8 +627,10 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     else if (b.kind === 'trappola') { if (!g.hostile(viewer, b.owner) || b.seen?.includes(g.team(viewer))) sprite(c, 'trappola', ...toWorld(b.x, b.y)) }
     // le fosse nemiche si scoprono solo quando bruciano
     else if (b.kind === 'pece' && (b.burn !== undefined || !g.hostile(viewer, b.owner))) pit(c, b, b.burn !== undefined, t)
-    else if (b.kind === 'fossato') moat(c, g, b, frost)
+    else if (b.kind === 'fossato') { moat(c, g, b, frost); if (b.burn !== undefined) { const [x, y] = toWorld(b.x, b.y); fire(c, x - 9, y, t, hash(b.x, b.y)); fire(c, x + 9, y + 3, t, hash(b.y, b.x)) } }
+    else if (b.kind === 'chiusa') moat(c, g, b, frost)
     else if (b.kind === 'ponte') { moat(c, g, b, frost); if (mounted(g, b) < 0) drawbridge(c, g, b) }
+  flooding(c, g, t, (x, y) => { const [wx, wy] = toWorld(x, y); return Math.abs(wx - cam.x) < w / 2 / cam.zoom + TW && Math.abs(wy - cam.y) < h / 2 / cam.zoom + TH }, unknown)
   if (focus) {
     const n = BUILDINGS[focus.kind].size, x0 = focus.x - .5, y0 = focus.y - .5
     poly(c, [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)], '#ffe66d55')
@@ -674,13 +706,13 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     if (isFlat(b.kind) || b.kind === 'fossato' || b.kind === 'ponte' || !visible(b.x, b.y) || hiddenBuilding(b)) continue
     // chi passa sotto l'arco sta dietro la facciata
     items.push([b.x + b.y + (n - 1) + (b.kind === 'porta' ? .4 : 0), () => {
-      const links = [wallish(b.x - 1, b.y), wallish(b.x, b.y - 1), wallish(b.x + 1, b.y), wallish(b.x, b.y + 1)]
+      const links = b.kind === 'chiusa' ? sluiced(g, b) : [wallish(b.x - 1, b.y), wallish(b.x, b.y - 1), wallish(b.x + 1, b.y), wallish(b.x, b.y + 1)]
       const hit = g.s.units.some(u => u.cd > UNITS[u.kind].cooldown - .2 && g.hostile(u.owner, b.owner) &&
         u.x > b.x - 1.2 && u.x < b.x + n + .2 && u.y > b.y - 1.2 && u.y < b.y + n + .2)
       const [ox, oy] = toWorld(b.x, b.y)
       const duo = g.s.mode !== 'solo'
       // le mura non hanno il bordo colorato, che si vedrebbe attraverso il fossato: di chi sono lo dicono le bandiere
-      if (duo && !['muro', 'porta', 'torre', 'scala'].includes(b.kind)) {
+      if (duo && !['muro', 'porta', 'torre', 'scala', 'chiusa'].includes(b.kind)) {
         const x0 = b.x - .5, y0 = b.y - .5
         c.strokeStyle = OWNER_COLOR[b.owner]; c.lineWidth = 2
         c.beginPath()
@@ -803,7 +835,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   // la terra smossa delle gallerie: la propria sempre, quella nemica solo da vicino
   for (const u of g.s.units) {
     const over = u.dig && u.goal === null && g.s.buildings.find(b => b.id === u.dig!.to)
-    if (!over || (g.foes(viewer, u.owner) && (unseen(u.x, u.y) || !g.s.units.some(o => !g.foes(viewer, o.owner) && Math.hypot(o.x - u.x, o.y - u.y) < 5)))) continue
+    if (!over || (g.foes(viewer, u.owner) && (unseen(u.x, u.y) || !g.s.units.some(o => !g.foes(viewer, o.owner) && Math.hypot(o.x - u.x, o.y - u.y) < 5)) && !(u.dig!.heard && !g.foes(viewer, over.owner)))) continue
     const f = u.dig!.t / MINE.time
     for (let i = 0; i < 8 * f; i++) {
       const [mx, my] = toWorld(u.x + (over.x - u.x) * i / 8 + (hash(i, u.id) - .5) * .4, u.y + (over.y - u.y) * i / 8 + (hash(u.id, i) - .5) * .4)

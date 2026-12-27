@@ -10,7 +10,7 @@ export type Cost = Partial<Record<Res, number>>
 export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'scala' | 'fossato' | 'ponte' | 'officina' | 'campo'
   | 'taverna' | 'cappella' | 'giardino' | 'gogna' | 'pece' | 'prigione' | 'granaio'
   | 'fattoria' | 'mulino' | 'forno' | 'miniera' | 'arcaio' | 'lanciaio' | 'fabbro' | 'mercato'
-  | 'palizzata' | 'pali' | 'trappola' | 'braciere' | 'stendardo' | 'tenda' | 'pozzo'
+  | 'palizzata' | 'pali' | 'trappola' | 'braciere' | 'stendardo' | 'tenda' | 'pozzo' | 'chiusa' | 'catino'
 export type UKind =
   | 'arciere' | 'balestriere' | 'lanciere' | 'picchiere' | 'spadaccino' | 'cavaliere'
   | 'balista' | 'catapulta' | 'trabucco'
@@ -74,6 +74,8 @@ export const BUILDINGS: Record<BKind, BDef> = {
   stendardo: { name: 'Stendardo', size: 1, hp: 90, cost: { legno: 8, oro: 25 } },
   tenda: { name: 'Accampamento', size: 2, hp: 180, cost: { legno: 35, pane: 10 } },
   pozzo: { name: 'Pozzo', size: 1, hp: 160, cost: { pietra: 10, legno: 8 } },
+  chiusa: { name: 'Chiusa', size: 1, hp: 450, cost: { legno: 15, pietra: 12 } },
+  catino: { name: 'Catino d’ascolto', size: 1, hp: 60, cost: { legno: 4, pietra: 4 } },
 }
 
 export interface UDef {
@@ -254,6 +256,15 @@ export const WORKS: Partial<Record<BKind, { name: string; cost: Cost; hp: number
 export const FILL = { bundle: 60, spade: 9, clumsy: 3, gap: 1.4, from: 5, cover: .7, plank: 4 }
 /** Fossato asciutto: passo sul fondo, ferite dei pali, frecce più facili dall'alto. Un pozzo riempie `feeds` caselle entro `near`, e aiuta a spegnere il fuoco entro `douse`. */
 export const DITCH = { slow: .35, stakes: 14, open: 1.35, feeds: 60, near: 2, douse: 8 }
+/** Acque: portata e caselle di un campo allagato, secondi d'acqua, di fango e per tornare pieni; passo di uomini, cavalli e macchine nell'acqua e nel fango;
+ * caselle di canale che un argine rotto svuota, secondi per romperlo (e dei genieri) e per richiuderlo; quanto dura un pozzo avvelenato. */
+export const DRENCH = { reach: 8, most: 90, time: 40, mud: 45, refill: 70, foot: [.5, .75], ride: [.4, .6], cart: [.15, .4], drain: 45, cut: 24, sapper: 11, mend: 20, foul: 150 }
+/** Fascine accese: secondi, danno, probabilità che passi a quella accanto, tiro degli arcieri col braciere e della pece dalla porta. */
+export const KINDLE = { time: 9, hurt: 14, spread: .3, shot: 9, chance: .05, pour: 3.6 }
+/** Barbacane: profondità del recinto, quanti fanno scattare la trappola, quanto lontano devono stare per riaprirla, danno in più dei tiratori. */
+export const CAGE = { deep: 4, least: 4, calm: 14, cross: 1.3 }
+/** Gallerie: raggio del catino, secondi per sentire, uomini, quanto vicini, da dove si scende, secondi per arrivare, colpi nello stretto. */
+export const TUNNEL = { reach: 11, ear: 2, men: 4, call: 26, near: 6, walk: 3, hit: .8 }
 /** Ponte automatico: a che distanza dal nemico si alza e si riabbassa, secondi in cui resta giù per i propri. */
 export const BRIDGE = { up: 9, down: 12, hold: 5 }
 /** Ghiaccio rotto a colpi di mazza: legno per casella e secondi prima che richiuda. */

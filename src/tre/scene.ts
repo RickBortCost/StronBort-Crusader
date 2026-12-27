@@ -3,7 +3,7 @@ import { JOUST, riders } from '../joust'
 import { settings } from '../settings'
 import { bubble } from '../bubble'
 import { NOD, orders, SPEECH, standing, TINT, wall } from '../orders'
-import { trains, People, BKind, BUILDINGS, FIELD, MAP, MINE, setMap, SIEGE, UNITS } from '../data'
+import { trains, People, BKind, BUILDINGS, DRENCH, FIELD, MAP, MINE, setMap, SIEGE, UNITS } from '../data'
 import type { Building, Game, Unit } from '../game'
 import { isFlat, onGrid, rankOf, SHOT_TIME } from '../game'
 import { fullHp } from '../state'
@@ -11,6 +11,7 @@ import { idx, inside } from '../path'
 import { hash, rise } from '../draw'
 import { type Air, airOf } from '../air'
 import { crests, foliage, height } from '../climate'
+import { depth as waterAt } from '../acque'
 import { parseColour } from '../glcanvas'
 import { carriers, folkWalkers, walkerOn } from '../citizens'
 import { torchOn } from '../weather'
@@ -202,7 +203,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   function trenches(g: Game, whole: boolean) {
     if (whole) dug = new Float32Array(MAP * MAP)
     const now = new Map<number, number>(), side = MAP * 2 + 1
-    for (const b of g.s.buildings) if (b.kind === 'fossato' || b.kind === 'ponte') now.set(idx(b.x, b.y), b.dig === undefined ? 1 : Math.ceil(b.dig * 4) / 4 * .8)
+    for (const b of g.s.buildings) if (b.kind === 'fossato' || b.kind === 'ponte' || b.kind === 'chiusa') now.set(idx(b.x, b.y), b.dig === undefined ? 1 : Math.ceil(b.dig * 4) / 4 * .8)
     const fresh = new Set<number>()
     for (const [i, v] of now) if (dug[i] !== v) { dug[i] = v; fresh.add(i) }
     for (const i of trench) if (!now.has(i)) { dug[i] = 0; fresh.add(i) }
@@ -677,7 +678,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       if (!seen && (low || !shaded(b.x, b.y))) continue
       const n = BUILDINGS[b.kind].size, mx = b.x + (n - 1) / 2, mz = b.y + (n - 1) / 2, team = duo ? OWNER_COLOR[b.owner] : null, seed = seedOf(b)
       switch (b.kind) {
-        case 'fossato': case 'ponte': {
+        case 'fossato': case 'ponte': case 'chiusa': {
+          if (b.burn !== undefined) { fire(b.x - .2, y0(b.x, b.y), b.y, t, seed); fire(b.x + .2, y0(b.x, b.y), b.y + .1, t, seed + .4) }
           const ice = (b.thaw ?? 0) > g.s.time ? 0 : frost, links = canal(g, b), top0 = fullHp(b)
           if (b.dig !== undefined) {
             filling.set(b.id, -1)
@@ -712,6 +714,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
               }
             }
           }
+          else if (b.kind === 'chiusa') add(b.leak ? 'chiusaA' : 'chiusa', b.x, b.y, { turn: links & 5 ? 0 : Math.PI / 2 })
           else if (b.hp < top0) {
             // le fascine già gettate: affiorano una sull'altra
             const share = 1 - b.hp / top0, many = Math.ceil(share * 9)
@@ -827,7 +830,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     if (ring && !unseen(ring.x, ring.y)) { mark(2, ring.x, ring.y, 2.1, 2.1, '#8a6b3e', .35); mark(1, ring.x, ring.y, 2.4, 2.4, '#f0cd7a', .8, .05) }
     for (const u of g.s.units) {
       const spot = placeOf(g, u), deep = g.dry.size ? sunk(g, spot.x, spot.y) : 0, p = deep ? { ...spot, lift: spot.lift - deep * LIFT } : spot
-      if (!shown(p.x, p.y) || (g.foes(viewer, u.owner) && (unseen(u.x, u.y) || g.hidden(u, viewer)))) continue
+      if (u.under || !shown(p.x, p.y) || (g.foes(viewer, u.owner) && (unseen(u.x, u.y) || g.hidden(u, viewer)))) continue
       const tr = state.tracks.get(u.id), d = UNITS[u.kind], pick = selected.has(u.id), r = d.machine ? .38 : d.mounted ? .27 : .17
       const [a, b, f] = posture(g, u, dt)
       // l'urto lo sposta un poco; chi colpisce ci mette il peso
@@ -891,7 +894,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     else ball(p.x, y0(p.x, p.y, p.z), p.y, p.size / 45, rgb(p.color), 1 - p.age / p.life, 1)
     for (const u of g.s.units) {
       const o = u.dig && u.goal === null && g.s.buildings.find(b => b.id === u.dig!.to)
-      if (!o || (g.foes(viewer, u.owner) && (unseen(u.x, u.y) || !g.s.units.some(k => !g.foes(viewer, k.owner) && Math.hypot(k.x - u.x, k.y - u.y) < 5)))) continue
+      if (!o || (g.foes(viewer, u.owner) && (unseen(u.x, u.y) || !g.s.units.some(k => !g.foes(viewer, k.owner) && Math.hypot(k.x - u.x, k.y - u.y) < 5)) && !(u.dig!.heard && !g.foes(viewer, o.owner)))) continue
+      if (u.dig!.fight) for (let i = 0; i < 4; i++) { const k = (t * .9 + i / 4) % 1; ball((u.x + o.x) / 2 + (hash(i, u.id, 91) - .5) * .8, y0(u.x, u.y) + .1 + k * .5, (u.y + o.y) / 2 + (hash(u.id, i, 92) - .5) * .8, .12 + k * .22, [.45, .38, .29], .5 * (1 - k)) }
       for (let i = 0; i < 8 * u.dig!.t / MINE.time; i++) mark(2, u.x + (o.x - u.x) * i / 8, u.y + (o.y - u.y) * i / 8, .3, .3, '#4b3825', .9)
     }
     for (const s of g.shots) {
@@ -903,6 +907,18 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const [x, y, z] = point(f)
       if (stone) ball(x, y, z, s.kind === 'fromboliere' ? .045 : s.kind === 'trabucco' ? .15 : .11, [.34, .32, .28], 1, 1)
       else ribbon(point(Math.max(0, f - .05)), [x, y, z], s.kind === 'balista' ? .028 : .016, '#d8cba6')
+    }
+
+    // --- campi allagati ---
+    for (const f of g.s.floods ?? []) {
+      const set = new Set(f.tiles), d = waterAt(f, g.s.time), mud = Math.min(1, Math.max(0, (f.at + DRENCH.time + DRENCH.mud - g.s.time) / DRENCH.mud * 1.6), (g.s.time - f.at) / 3)
+      for (const i of f.tiles) {
+        const x = i % MAP, y = (i / MAP) | 0
+        if (!shown(x, y, 2) || (g.foes(viewer, f.owner) && unknown(x, y))) continue
+        const edges = [[-1, 0], [0, -1], [1, 0], [0, 1]].reduce((m, [dx, dy], k) => m | (set.has(idx(x + dx, y + dy)) ? 0 : 1 << k), 0)
+        mark(2, x + (hash(x, y, 71) - .5) * .3, y + (hash(x, y, 72) - .5) * .3, .85, .85, '#2c2014', .55 * mud)
+        if (d > 0) put(waters, x, y, y0(x, y) + .015 + .085 * d, 1, 2 + d, edges, 0, 0)
+      }
     }
 
     // --- segni ---

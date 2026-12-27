@@ -759,6 +759,49 @@ def m_fondo(up=0):
     dirt = rs.mat('terra smossa2', (70, 52, 36), noise=.5, scale=30)
     for _ in range(10): k = rnd(.05, .1); box(rnd(-.4, .4), rnd(-.4, .4), up - .55, k, k, k * .4, dirt, (0, 0, rnd(0, 3)), jit=.014)
 
+def m_chiusa(way=0, up=0):
+    """Chiusa sul fossato: due spalle di conci, la paratia di assi nelle guide, l'argano che la solleva. `up`: aperta."""
+    q = lambda x, y, z: (y, x, z) if way else (x, y, z)
+    for e in (-1, 1):
+        for r in range(7):
+            for j in (-1, 1): sx, sy = rnd(.2, .23), rnd(.29, .32); box(*q(e * .39, j * .155 + (.05 if r % 2 else -.05) * j * .3, -.56 + r * .13), *((sy, sx) if way else (sx, sy)), .125, rs.stone(random.choice((0, 1, 2, 4))), jit=.009)
+        box(*q(e * .39, 0, .35), *((.68, .28) if way else (.28, .68)), .045, rs.stone(2), jit=.008)
+        for j in (-1, 1): beam(q(e * .3, j * .055, -.5), q(e * .3, j * .055, 1.18), .045, rs.wood(1))
+        beam(q(e * .3, .05, .62), q(e * .42, .3, .38), .032, rs.wood(0)); beam(q(e * .3, -.05, .62), q(e * .42, -.3, .38), .032, rs.wood(0))
+        rod(q(e * .3, -.1, 1.0), q(e * .3, .1, 1.0), .02, rs.iron(), verts=8)
+    beam(q(-.42, 0, 1.2), q(.42, 0, 1.2), .07, rs.wood(0))
+    lift = .56 if up else 0
+    for i in range(6): box(*q(0, rnd(-.004, .004), -.46 + i * .125 + lift), *((.045, .56) if way else (.56, .045)), .118, rs.wood(i % 3), jit=.005)
+    for e in (-1, 1): box(*q(e * .16, 0, -.45 + lift), *((.075, .05) if way else (.05, .075)), .86, rs.wood(2), jit=.004)
+    for z in (.02, .5): box(*q(0, 0, -.36 + z + lift), *((.06, .54) if way else (.54, .06)), .035, rs.iron(), jit=.002)
+    c = V(*q(0, 0, .98))
+    rod(q(-.36, 0, .98), q(.4, 0, .98), .042, rs.wood(2), verts=10)
+    for e in (-1, 1):
+        rope(q(e * .16, .04, .4 + lift), q(e * .16, .04, .98))
+        for k in range(5 if up else 3): ring(V(*q(e * .16 - .03 + k * .016, 0, .98)), q(1, 0, 0), .05, .012, 9, ROPE())
+    for k in range(4): a = k * math.pi / 2 + .4; rod(q(.44, 0, .98), q(.44, math.cos(a) * .19, .98 + math.sin(a) * .19), .013, rs.wood(0), .01, 6)
+    for i in range(4): box(*q(0, -.2 - i * .075, .385), *((.068, 1.02) if way else (1.02, .068)), .026, rs.wood(i % 3), jit=.005)
+    for _ in range(5): ed.rock(*q(random.choice((-1, 1)) * rnd(.36, .46), rnd(-.4, .4), rnd(.03, .05)))
+
+@real
+def m_catino():
+    """La scolta delle gallerie: un catino di rame pieno d'acqua, un tamburo coi ceci, uno sgabello."""
+    box(0, 0, 0, .82, .78, .035, rs.stone(2), (0, 0, .06), jit=.012)
+    copper = rs.mat('rame', (152, 88, 52), noise=.35, scale=30, metal=.75, rough=.42)
+    for k, (z, r) in enumerate(((.07, .17), (.12, .22), (.17, .25), (.215, .268))): ring(V(-.1, -.08, z), (0, 0, 1), r, .03, 26, copper)
+    rod((-.1, -.08, .04), (-.1, -.08, .1), .2, copper, .2, 24); rod((-.1, -.08, .185), (-.1, -.08, .19), .25, rs.mat('acqua catino', (46, 62, 64), rough=.08), verts=26)
+    for r in (.07, .14, .2): ring(V(-.1, -.08, .192), (0, 0, 1), r, .004, 24, rs.mat('increspa', (120, 140, 140), rough=.2))
+    for e in (-1, 1): ring(V(-.1 + e * .29, -.08, .19), (0, 1, 0), .035, .009, 10, rs.iron())
+    skin = rs.mat('pelle tesa', (206, 184, 146), noise=.3, scale=20)
+    rod((.24, .22, .035), (.24, .22, .22), .13, rs.wood(1), verts=18); rod((.24, .22, .22), (.24, .22, .228), .132, skin, verts=18)
+    for z in (.06, .2): ring(V(.24, .22, z), (0, 0, 1), .134, .008, 18, ROPE())
+    for i in range(8): a = i * math.tau / 8; rope((.24 + math.cos(a) * .134, .22 + math.sin(a) * .134, .06), (.24 + math.cos(a + .39) * .134, .22 + math.sin(a + .39) * .134, .2), r=.004)
+    for _ in range(9): a = rnd(0, math.tau); r = rnd(0, .09); ed.rock(.24 + math.cos(a) * r, .22 + math.sin(a) * r, .011, .232)
+    rod((-.26, .27, .2), (-.26, .27, .235), .11, rs.wood(0), verts=16)
+    for k in range(3): a = k * math.tau / 3 + .4; rod((-.26 + math.cos(a) * .06, .27 + math.sin(a) * .06, .2), (-.26 + math.cos(a) * .1, .27 + math.sin(a) * .1, .03), .016, rs.wood(1))
+    beam((.34, -.3, 0), (.34, -.3, .72), .04, rs.wood(1)); beam((.34, -.3, .68), (.18, -.3, .68), .026, rs.wood(0)); box(.2, -.3, .5, .07, .07, .12, rs.iron(), jit=.003); rod((.2, -.3, .62), (.2, -.3, .68), .005, rs.iron())
+    bucket((.3, -.12, .03), .75)
+
 @real
 def m_pozzo():
     """Pozzo di conci col tettuccio di scandole, l'argano e il secchio che scende e risale."""
@@ -987,5 +1030,5 @@ def apply():
         try: m_ponte(mask)
         finally: ed.TALL = keep
     rs.m_ponte = ponte
-    for f in (m_sponda, m_argine, m_sterro, m_fascina, m_colmata, m_passerella, m_fondo): setattr(rs, f.__name__, (lambda f: lambda *a: (setattr(ed, 'TALL', 1.0), f(*a)))(f))
+    for f in (m_sponda, m_argine, m_sterro, m_fascina, m_colmata, m_passerella, m_fondo, m_chiusa): setattr(rs, f.__name__, (lambda f: lambda *a: (setattr(ed, 'TALL', 1.0), f(*a)))(f))
     rs.m_pontile = lambda *a: (setattr(ed, 'TALL', 1.0), m_pontile(*a))

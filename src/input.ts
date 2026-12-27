@@ -1,4 +1,5 @@
 /** Mouse, dita e tasti sul campo. */
+import { breachError, sluiceError } from './acque'
 import { minimapToWorld } from './minimap'
 import { toTile, HEIGHT, unitSpot, toMap, toWorld } from './render'
 import { Building, Unit, onGrid, keepsOf } from './game'
@@ -197,7 +198,7 @@ function command(e: PointerEvent) {
   if (army.mining) {
     army.mining = false
     answer('scavo', x, y)
-    act({ k: 'mine', ids: [...selected], x, y })
+    act({ k: b?.kind === 'fossato' || b?.kind === 'chiusa' ? 'breach' : 'mine', ids: [...selected], x, y })
   } else march(x, y)
   app.focus = null
 }
@@ -277,7 +278,7 @@ function confirmDraft() {
   }
   gesture++
   if (d.mode === 'giro') { act({ k: 'giro', wide: moat.wide, g: gesture }); app.draft = null; return }
-  if (d.mode === 'cinta') { act({ k: 'cinta', size: ring.size, g: gesture }); app.draft = null; return }
+  if (d.mode === 'cinta') { act({ k: 'cinta', size: ring.size, land: ring.land || undefined, g: gesture }); app.draft = null; return }
   for (const [x, y] of good) act({ k: 'build', kind: d.kind, x, y, g: gesture }, true)
   if (d.mode === 'linea') { app.draft = null; return }
   // pronti per il prossimo, accanto a questo
@@ -317,6 +318,8 @@ export function placeBar() {
   $('placering').hidden = !moated
   // la larghezza delle mura conta solo per la cerchia
   $('placewide').hidden = !moated || (walled && !whole)
+  $('placeland').hidden = !walled || !whole
+  $('placeland').classList.toggle('on', ring.land); $('placeland').textContent = ring.land ? 'Terreno' : 'Quadrata'
   $('placering').classList.toggle('on', whole)
   $('placering').setAttribute('aria-label', walled ? 'Mura attorno alla rocca' : 'Fossato attorno a tutte le mura')
   $('placewide').setAttribute('aria-label', walled ? 'Quanto larga la cerchia' : 'Quante file scavare')
@@ -325,6 +328,7 @@ export function placeBar() {
   return p?.ghosts ?? []
 }
 $('placeyes').onclick = confirmDraft
+$('placeland').onclick = () => { ring.land = !ring.land; placeShown = '' }
 // la prima volta si annulla la linea, poi si esce
 $('placeno').onclick = () => { if (app.draft && ['linea', 'giro', 'cinta'].includes(app.draft.mode)) app.draft = null; else setTool(null) }
 $('placering').onclick = () => { app.draft = app.draft?.mode === 'giro' || app.draft?.mode === 'cinta' ? null : app.tool === 'muro' ? { mode: 'cinta', kind: 'muro' } : { mode: 'giro', kind: 'fossato' } }
@@ -423,6 +427,8 @@ function choicesAt(e: PointerEvent): [string, Choice[]] {
     const works = app.game.worksFor(b, true)
     if (works) out.push({ name: `${works.name} (${works.list.length})`, picture: works.name === 'Merli' ? 'merli' : 'beccatelli', ok: !app.game.improveError(x, y, me(), true), run: () => act({ k: 'improve', x, y, all: true }) })
     if (b.kind === 'fossato' && app.game.sky.ice) out.push({ name: 'Rompi ghiaccio', sign: '❄', ok: !app.game.thawError(x, y, me()), run: () => act({ k: 'thaw', x, y }) })
+    if (b.kind === 'chiusa') out.push({ name: 'Allaga', picture: 'chiusa', ok: !sluiceError(app.game, x, y, me()), run: () => act({ k: 'sluice', x, y }) })
+    if (b.kind === 'porta' && b.out !== undefined) out.push({ name: b.trap ? 'Porta chiusa' : 'Porta esca', picture: 'porta', run: () => act({ k: 'snare', x, y }) })
     if (b.kind === 'ponte') out.push({ name: b.raised ? 'Abbassa' : 'Alza', picture: 'ponte', run: () => act({ k: 'lift', x, y }) })
     if (b.kind === 'caserma' || b.kind === 'officina') out.push({ name: 'Raduno', sign: '⚑', run: () => { app.rallying = true; toast('Toccate dove si raduneranno le reclute') } })
     if (b.kind === 'rocca') out.push({ name: 'Adunata', sign: '⚑', ok: men.length > 0, run: () => act({ k: 'order', ids: men.map(o => o.id), x: x + 1, y: y + 4 }) }, { name: 'Tasse', sign: '%', run: () => show('rapporto') }, { name: 'Piante', picture: 'muro', run: () => show('piante') })
@@ -434,6 +440,7 @@ function choicesAt(e: PointerEvent): [string, Choice[]] {
   if (some) return [b ? BUILDINGS[b.kind].name : `${selected.size} scelti`, [
     { name: b ? 'Colpite' : 'Marciate', sign: '➜', run: () => { army.stance = null; command(e) } },
     ...b ? [] : [stance('attacca', 'Attaccate', '⚔'), stance('pattuglia', 'Pattuglia', '⇄')],
+    ...b && (b.kind === 'fossato' || b.kind === 'chiusa') && app.game.s.rules?.tactics ? [{ name: 'Rompete l’argine', sign: '⛏', ok: !breachError(app.game, tx, ty, me()), run: () => act({ k: 'breach', ids: [...selected], x: tx, y: ty }) }] : [],
     { name: 'Fermi', sign: '■', run: halt },
     { name: 'Lasciate', sign: '✕', run: () => { selected.clear(); army.stance = null } },
   ]]

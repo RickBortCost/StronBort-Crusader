@@ -1,11 +1,14 @@
 /** Riquadro dell'edificio scelto: stato, reclute, commercio, difese. */
 import { idx } from './path'
-import { trains, THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
+import { DRENCH, MINE, TUNNEL, trains, THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
 import type { Building, Command, Game } from './game'
 import { fullHp } from './state'
 import { icon, price } from './icons'
 import { art } from './miniature'
 import { digLeft } from './moat'
+import { sluiceError, torchError } from './acque'
+import { outworkCost, outworkError } from './barbacane'
+import { heard } from './gallerie'
 import { doctrineError, rocksError } from './tactics'
 import { SKILLS } from './skills'
 import { DEED_ART, ruleArt } from './orderart'
@@ -212,9 +215,27 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     case 'tenda':
       text(() => 'Chi è vicino mangia dalle vostre scorte, riposa e guarisce.')
       break
+    case 'chiusa':
+      text(() => { const c = cur(), t = G().s.time; return c.leak ? c.leak > t + 1e6 ? 'L’argine è rotto: passato il pericolo si richiude da sé.' : `Il fossato si riempie fra ${Math.ceil(c.leak - t)} s.` : sluiceError(G(), bx, by, me()) ?? 'Pronta: un quarto di campo davanti alle mura finisce sott’acqua.' })
+      add(grid, `${art('chiusa')}Allaga il campo<small>${DRENCH.time} s d’acqua, poi fango · il fossato qui resta basso</small>`, () => act({ k: 'sluice', x: bx, y: by }), () => !sluiceError(G(), bx, by, me()))
+      break
+    case 'catino':
+      text(() => { const n = heard(G(), me()).filter(h => Math.hypot(h.man.x - bx, h.man.y - by) < 20).length; return n ? `L’acqua trema: ${n === 1 ? 'una galleria' : `${n} gallerie`} qui vicino.` : 'Tutto tace: nessuno scava qui attorno.' })
+      break
     case 'porta':
       text(() => cur().oil ? `Olio pronto: ${cur().oil!.left} colate.` : 'Con l’olio bollente colpisce chi arriva sotto.')
       add(grid, `Olio bollente<small>${price(OIL.cost)}</small>`, () => act({ k: 'oil', x: bx, y: by }), () => !G().oilError(bx, by, me()))
+      if (mine && G().s.rules?.tactics) {
+        const pitch = add(grid, `${art('pece')}Pece accesa<small>una colata · brucia le fascine nel fossato</small>`, () => act({ k: 'torch', x: bx, y: by }), () => !torchError(G(), bx, by, me()))
+        popupLive.push(() => { pitch.hidden = !cur().oil })
+        const front = add(grid, '', () => act({ k: 'barbacane', x: bx, y: by, g: performance.now() }), () => !outworkError(G(), bx, by, me()))
+        popupLive.push(() => { const cost = outworkCost(G(), bx, by, me()); front.hidden = !cost; const now = cost ? `${art('porta')}Barbacane<small>${price(cost)} · una seconda porta oltre il fossato</small>` : ''; if (front.dataset.now !== now) front.innerHTML = front.dataset.now = now })
+        if (cur().out !== undefined) {
+          text(() => cur().trap ? 'Socchiusa: si chiude alle spalle di chi entra, e chi resta fra le due porte prende più colpi.' : 'La porta del barbacane.')
+          const bait = add(grid, `${art('porta')}Porta esca<small>lasciata aperta, scatta da sola</small>`, () => act({ k: 'snare', x: bx, y: by }))
+          popupLive.push(() => bait.classList.toggle('on', !!cur().trap))
+        }
+      }
       break
     case 'prigione':
       text(() => `Prigionieri ${G().s.players[me()].prisoners ?? 0}/${G().jailRoom(me())}: si prendono in mischia, e mangiano.`)
@@ -244,16 +265,19 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       })
       break
     case 'pozzo':
+      text(() => (cur().foul ?? 0) > G().s.time ? `Avvelenato: niente acqua per il fossato ancora per ${Math.ceil(cur().foul! - G().s.time)} s.` : '')
       text(() => 'Riempie il fossato entro due caselle, fino a sessanta caselle. Qui attorno gli incendi durano la metà.')
       break
     case 'fossato':
       text(() => cur().dig === undefined ? '' : `In scavo: ${Math.floor(cur().dig! * 100)}%. ${digLeft(G(), me()) ? `Tutto pronto fra ${digLeft(G(), me())} s` : 'Fermo: nemici troppo vicini'}. Finché manca l’acqua ci si passa.`)
       text(() => cur().full ? 'Il nemico l’ha colmato: passato il pericolo, si riscava da sé.' : cur().ramp ? 'Il nemico ci ha steso una passerella.' : '')
-      text(() => cur().dig !== undefined ? '' : G().dry.has(idx(bx, by)) ? 'Asciutto: chi è a piedi si cala tra i pali, piano e ferendosi. Per riempirlo serve un pozzo accanto, o il collegamento a un fiume o a un lago.' : !G().sky.ice ? 'Pieno d’acqua: il nemico deve colmarlo di fascine per passare. I genieri ci stendono una passerella.'
+      text(() => cur().burn !== undefined ? 'Le fascine bruciano: a fuoco spento torna l’acqua.' : cur().leak ? 'L’argine è rotto: passato il pericolo si richiude da sé.' : cur().dig !== undefined ? '' : G().dry.has(idx(bx, by)) ? 'Asciutto: chi è a piedi si cala tra i pali, piano e ferendosi. Per riempirlo serve un pozzo accanto, o il collegamento a un fiume o a un lago.' : !G().sky.ice ? 'Pieno d’acqua: il nemico deve colmarlo di fascine per passare. I genieri ci stendono una passerella.'
         : (cur().thaw ?? 0) > G().s.time ? `Ghiaccio rotto: ferma il nemico ancora per ${Math.ceil(cur().thaw! - G().s.time)} s.` : 'Gelato: ci passa chiunque, finché non sgela o non lo rompete.')
       popupLive.push(() => { ice.hidden = !G().sky.ice || G().dry.has(idx(bx, by)) })
       const well = add(grid, `${art('pozzo')}Pozzo<small>${price(BUILDINGS.pozzo.cost)} · poi sceglietene il posto</small>`, () => h.tool('pozzo'))
       popupLive.push(() => { well.hidden = !G().dry.has(idx(bx, by)) })
+      const lock = add(grid, `${art('chiusa')}Chiusa<small>${price(BUILDINGS.chiusa.cost)} · per allagare il campo</small>`, () => { act({ k: 'build', kind: 'chiusa', x: bx, y: by }); close() }, () => !G().buildError('chiusa', bx, by, me()))
+      popupLive.push(() => { lock.hidden = !mine || cur().dig !== undefined || G().dry.has(idx(bx, by)) })
       const ice = add(grid, 'Rompi il ghiaccio', () => act({ k: 'thaw', x: bx, y: by }), () => !G().thawError(bx, by, me()))
       popupLive.push(() => { const now = `Rompi il ghiaccio<small>tutto il canale, per ${THAW.time} s · ${G().thawing(cur()).legno ? price(G().thawing(cur())) : 'già rotto'}</small>`; if (ice.dataset.now !== now) ice.innerHTML = ice.dataset.now = now })
       break
@@ -275,6 +299,13 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
   }
   if (mine) {
     orders()
+    // gallerie sentite sotto questo muro, o attorno al catino
+    if (['catino', 'muro', 'porta', 'torre'].includes(b.kind)) {
+      const near = () => heard(G(), me()).filter(o => o.wall.id === b.id || (b.kind === 'catino' ? 20 : 4) > Math.hypot(o.wall.x - bx, o.wall.y - by)).sort((p, q) => Math.hypot(p.wall.x - bx, p.wall.y - by) - Math.hypot(q.wall.x - bx, q.wall.y - by))[0]
+      const down = add(grid, `${art('spadaccino')}Scendete in galleria<small>${TUNNEL.men} uomini: i selezionati, o i più vicini</small>`, () => { const o = near(); if (o) act({ k: 'counter', ids: [...selected], to: o.man.id }) }, () => !!near())
+      popupLive.push(() => { down.hidden = b.kind !== 'catino' && !near() })
+      text(() => { const o = near(); return o ? `Scavano da ${Math.floor(o.man.dig!.t)} s: il muro cede a ${MINE.time}.${o.man.dig!.fight ? ' Si combatte là sotto.' : ''}` : '' })
+    }
     // migliorie della pietra: un pezzo solo, o tutto il giro di mura
     if (WORKS[b.kind]) for (const all of [false, true]) {
       const btn = add(grid, '', () => act({ k: 'improve', x: bx, y: by, all }), () => !G().improveError(bx, by, me(), all))

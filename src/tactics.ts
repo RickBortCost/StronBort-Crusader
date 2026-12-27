@@ -1,9 +1,10 @@
 /** Arte della guerra: imboscate, viveri, stanchezza, mine, dottrine, spie, soccorsi, vittorie alternative. */
-import { RIDERS, AIMS, AMMO, Ammo, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, FIELD, FLAMMABLE, GEAR, MAP, MINE, RELIEF, ROCKS, SIEGE, SPY, SUPPLY, UNITS, WEARY } from './data'
+import { RIDERS, AIMS, AMMO, Ammo, BUILDINGS, CAGE, DOCTRINE, DOCTRINES, Doctrine, FIELD, FLAMMABLE, GEAR, MAP, MINE, RELIEF, ROCKS, SIEGE, SPY, SUPPLY, UNITS, WEARY } from './data'
 import { HILL } from './climate'
 import type { Building, Game, Unit } from './game'
 import { idx } from './path'
 import { mood, note } from './world'
+import { tickTunnels } from './gallerie'
 import { edges } from './state'
 
 const far = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -21,6 +22,7 @@ const lit = (g: Game, x: number, y: number) => g.s.buildings.some(b => (b.kind =
 
 /** `o` è nascosto agli occhi di `team`: nel bosco, o è un sabotatore. */
 export function hiddenFrom(g: Game, o: Unit, team: (owner: number) => boolean) {
+  if (o.under) return true
   const sneak = o.kind === 'sabotatore'
   if ((!sneak && !(g.s.rules?.tactics && g.terrain[o.tile] === 'bosco' && !UNITS[o.kind].machine)) || calm(g, o) < 4) return false
   const r = sneak ? g.sky.dark > .4 && !lit(g, o.x, o.y) ? 2 : 5 : FIELD.hide
@@ -48,6 +50,8 @@ export function edge(g: Game, u: Unit, o: Unit) {
     // il primo colpo dal bosco coglie di sorpresa
     if (g.terrain[u.tile] === 'bosco' && calm(g, u) > FIELD.calm && !d.machine) k *= FIELD.ambush
   }
+  // chiusi fra due porte, sotto il tiro di tutti
+  if (d.range > 2 && g.pinned.has(o.id)) k *= CAGE.cross
   if (d.range > 2 && !d.splash && !t.machine) {
     const board = g.s.units.find(p => p.kind === 'pavese' && p.hp > 0 && !g.foes(p.owner, o.owner) && far(p, o) < GEAR.shield)
     if (board) { board.hp -= d.dmg * GEAR.wear; k *= GEAR.cover }
@@ -300,8 +304,9 @@ export function siegePhase(g: Game, p: number): { to: number; step: number } | n
 // --- due volte al secondo ---
 
 function dig(g: Game, step: number) {
+  tickTunnels(g, step)
   for (const u of g.s.units) {
-    if (!u.dig || u.goal !== null || u.hp <= 0) continue
+    if (!u.dig || u.dig.fight || u.goal !== null || u.hp <= 0) continue
     const b = g.s.buildings.find(b => b.id === u.dig!.to)
     if (!b || !g.hostile(u.owner, b.owner) || far(u, middle(b)) > MINE.from + 4) { delete u.dig; continue }
     // un geniere del difensore vicino alle mura trova la galleria

@@ -1,6 +1,7 @@
 /** Fossati: si scavano casella per casella, chi è fuori dal lavoro impugna la pala, e a fossa finita entra l'acqua. */
-import { BKind, BRIDGE, BUILDINGS, Cost, DITCH, MAP, Res } from './data'
+import { BKind, BRIDGE, BUILDINGS, Cost, DITCH, DRENCH, MAP, Res } from './data'
 import type { Building, Game } from './game'
+import { yard } from './barbacane'
 import { idx, inside } from './path'
 import { keepsOf, type Terrain } from './state'
 
@@ -57,9 +58,9 @@ export function tickBridges(g: Game) {
 }
 
 /** Dove l'acqua non arriva: i canali si riempiono da un fiume, da un lago o da un pozzo lì accanto. */
-export function dryDitches(buildings: Building[], occ: Map<number, Building>, terrain: Terrain[]): Set<number> {
-  const canal = new Set<number>(), dry = new Set<number>(), wells = buildings.filter(b => b.kind === 'pozzo')
-  for (const b of buildings) if ((b.kind === 'fossato' && b.dig === undefined) || b.kind === 'ponte') canal.add(idx(b.x, b.y))
+export function dryDitches(buildings: Building[], occ: Map<number, Building>, terrain: Terrain[], time = 0): Set<number> {
+  const canal = new Set<number>(), dry = new Set<number>(), wells = buildings.filter(b => b.kind === 'pozzo' && (b.foul ?? 0) <= time)
+  for (const b of buildings) if ((b.kind === 'fossato' && b.dig === undefined) || b.kind === 'ponte' || b.kind === 'chiusa') canal.add(idx(b.x, b.y))
   for (const i of canal) dry.add(i)
   const flow = (from: number[], most: number) => {
     const queue: number[] = []
@@ -78,6 +79,14 @@ export function dryDitches(buildings: Building[], occ: Map<number, Building>, te
     const edge = near.some(i => dry.has(i)) ? near : near.some(i => canal.has(i)) ? [...dry].filter(i => EIGHT.slice(0, 4).some(([dx, dy]) => { const x = i % MAP + dx, y = ((i / MAP) | 0) + dy; return inside(x, y) && canal.has(idx(x, y)) && !dry.has(idx(x, y)) })).slice(0, 1) : []
     flow(edge, DITCH.feeds)
   }
+  // da una chiusa aperta o da un argine rotto se ne va l'acqua del tratto attorno
+  for (const b of buildings) if ((b.leak ?? 0) > time) {
+    const line = [idx(b.x, b.y)], met = new Set(line)
+    for (let n = 0; n < line.length; n++) {
+      dry.add(line[n])
+      for (const [dx, dy] of EIGHT.slice(0, 4)) { const x = line[n] % MAP + dx, y = ((line[n] / MAP) | 0) + dy, i = idx(x, y); if (met.size < DRENCH.drain && inside(x, y) && canal.has(i) && !met.has(i)) { met.add(i); line.push(i) } }
+    }
+  }
   return dry
 }
 
@@ -89,6 +98,8 @@ export function around(g: Game, p: number, wide = 1, /** Ci finiscono le caselle
   if (!mine.length || !keep) return []
   const wall = new Set<number>()
   for (const b of mine) for (let j = 0; j < BUILDINGS[b.kind].size; j++) for (let i = 0; i < BUILDINGS[b.kind].size; i++) wall.add(idx(b.x + i, b.y + j))
+  // il recinto di un barbacane resta all'asciutto
+  for (const b of mine) for (const i of yard(b)) if (!g.occ.has(i) || !['fossato', 'ponte'].includes(g.occ.get(i)!.kind)) wall.add(i)
   const cx = keep[0] + 1, cy = keep[1] + 1, xs = [...wall].map(i => i % MAP), ys = [...wall].map(i => (i / MAP) | 0)
   const x0 = Math.min(...xs) - 4, x1 = Math.max(...xs) + 4, y0 = Math.min(...ys) - 4, y1 = Math.max(...ys) + 4, w = x1 - x0 + 1
   // l'esterno è ciò che si raggiunge da fuori senza passare le mura
@@ -123,7 +134,7 @@ export function around(g: Game, p: number, wide = 1, /** Ci finiscono le caselle
     .filter(o => { const err = g.buildError(o.kind, o.x, o.y, p)
       if (!err || err === 'Risorse insufficienti') return true
       const there = g.occ.get(idx(o.x, o.y))?.kind, ground = g.terrain[idx(o.x, o.y)]
-      if (there !== 'fossato' && there !== 'ponte' && ground !== 'acqua' && ground !== 'roccia') gaps.push(idx(o.x, o.y))
+      if (there !== 'fossato' && there !== 'ponte' && there !== 'chiusa' && ground !== 'acqua' && ground !== 'roccia') gaps.push(idx(o.x, o.y))
       return false
     })
     .sort((a, b) => +(b.kind === 'ponte') - +(a.kind === 'ponte') || a.turn - b.turn).map(({ kind, x, y }) => ({ kind, x, y }))

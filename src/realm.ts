@@ -11,6 +11,7 @@ import { Sky, reliefOf, skyOf } from './climate'
 import type { QuickState } from './quick'
 import { castle } from './castle'
 import { dryDitches } from './moat'
+import { FOREVER, soaked } from './acque'
 import { fullHp, Rules, Terrain, Building, Bot, KEEPS, Mode, Player, RAIDERS, State, layout, keepsOf, onGrid, corner, enlarge, isFlat, isOpen, makeTerrain } from './state'
 
 export interface Options {
@@ -377,18 +378,18 @@ export class Realm {
 
   /** Pezzi di muro propri che una porta o una torre prenderebbe il posto di. */
   swapped(kind: BKind, x: number, y: number, p: number): Building[] {
-    if (kind !== 'porta' && kind !== 'torre') return []
+    if (kind !== 'porta' && kind !== 'torre' && kind !== 'chiusa') return []
     const n = BUILDINGS[kind].size, out: Building[] = []
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const b = inside(x + i, y + j) ? this.occ.get(idx(x + i, y + j)) : undefined
-      if (b?.kind === 'muro' && b.owner === p && !b.ramp) out.push(b)
+      if (b?.kind === (kind === 'chiusa' ? 'fossato' : 'muro') && b.owner === p && !b.ramp && !b.full) out.push(b)
     }
     return out
   }
 
   /** Costruzione con ripensamento: per qualche secondo si può annullare. */
   raiseBy(gesture: number, kind: BKind, x: number, y: number, p: number) {
-    const me = this.s.players[p], walls = this.swapped(kind, x, y, p).map(w => ({ id: w.id, x: w.x, y: w.y, hp: w.hp, up: w.up }))
+    const me = this.s.players[p], walls = this.swapped(kind, x, y, p).map(w => ({ kind: w.kind === 'muro' ? undefined : w.kind, id: w.id, x: w.x, y: w.y, hp: w.hp, up: w.up }))
     const before = { ...me.res }
     if (!this.build(kind, x, y, p)) return false
     const cost: Cost = {}
@@ -412,7 +413,7 @@ export class Realm {
       if (b.hp < fullHp(b) || b.up || b.ballista || b.oil || b.rocks) continue
       this.s.buildings = this.s.buildings.filter(o => o !== b)
       for (const [k, n] of Object.entries(r.cost)) me.res[k as Res] += n
-      for (const w of r.walls ?? []) { this.add('muro', w.x, w.y, p); Object.assign(this.s.buildings[this.s.buildings.length - 1], { id: w.id, hp: w.hp, up: w.up }) }
+      for (const w of r.walls ?? []) { this.add(w.kind ?? 'muro', w.x, w.y, p); Object.assign(this.s.buildings[this.s.buildings.length - 1], { id: w.id, hp: w.hp, up: w.up }) }
     }
     me.recent = me.recent!.filter(r => !list.includes(r) && r.until > this.s.time)
     if (!me.recent.length) delete me.recent
@@ -444,6 +445,7 @@ export class Realm {
     if (this.s.buildings.some(b => this.foes(p, b.owner) &&
       Math.max(Math.abs(b.x - x), Math.abs(b.y - y)) < 6)) return 'Troppo vicino al nemico'
     if (d.near && !this.touches(Math.floor(x), Math.floor(y), d.size, d.near)) return `Serve vicino a: ${d.near}`
+    if (kind === 'chiusa' && !swap.length) return 'Va messa su un tratto di fossato'
     if (kind === 'scala' && !this.stairWay(x, y, p)) return 'Serve accanto a un muro, con posto ai piedi'
     if (!isFlat(kind) && kind !== 'ponte') for (let j = 0; j < d.size; j++) for (let i = 0; i < d.size; i++) {
       const whose = this.feet.get(idx(Math.floor(x) + i, Math.floor(y) + j))
@@ -494,6 +496,8 @@ export class Realm {
     if (b.hp <= 0) this.s.stats[b.owner].razed++
     if (b.hp <= 0 && (b.kind === 'muro' || b.kind === 'porta' || b.kind === 'torre')) this.crumble(b)
     this.s.buildings = this.s.buildings.filter(o => o !== b)
+    // tolta la chiusa resta il fossato; se l'ha abbattuta il nemico, l'argine è rotto
+    if (b.kind === 'chiusa') { this.add('fossato', b.x, b.y, b.owner); if (b.hp <= 0) this.s.buildings[this.s.buildings.length - 1].leak = FOREVER }
     this.reindex()
     if (b.kind !== 'rocca' || this.s.over) return
     if (this.s.mode === 'solo') { this.s.over = 'sconfitta'; return }
@@ -682,17 +686,23 @@ export class Realm {
   }
 
   /** Un ostacolo è comparso o sparito: chi attacca rifà i conti. */
+  /** Le strade dei razziatori vanno ricontate. */
+  stale() { this.enemyField = null }
   rethink() { this.enemyField = null; this.waters() }
   /** Le caselle di fossato rimaste senz'acqua. */
   dry = new Set<number>()
-  protected waters() { this.dry = this.s.springs ? dryDitches(this.s.buildings, this.occ, this.terrain) : new Set() }
+  protected waters() { this.dry = this.s.springs ? dryDitches(this.s.buildings, this.occ, this.terrain, this.s.time) : new Set(); this.flooded = soaked(this.s.floods, this.s.time) }
+  /** Campi allagati: 1 sott'acqua, 2 fango. */
+  flooded = new Map<number, 1 | 2>()
+  /** Chiusi nel recinto di un barbacane. */
+  pinned = new Set<number>()
 
   /** Il canale a cui appartiene una casella di fossato, senza quelle su cui c'è qualcuno. */
   private canalOf(b: Building) {
     const out = [b], met = new Set(out)
     for (let n = 0; n < out.length; n++) for (const [dx, dy] of DIRS.slice(0, 4)) {
       const o = inside(out[n].x + dx, out[n].y + dy) ? this.occ.get(idx(out[n].x + dx, out[n].y + dy)) : undefined
-      if (o && !met.has(o) && o.owner === b.owner && (o.kind === 'fossato' || o.kind === 'ponte')) { met.add(o); out.push(o) }
+      if (o && !met.has(o) && o.owner === b.owner && (o.kind === 'fossato' || o.kind === 'ponte' || o.kind === 'chiusa')) { met.add(o); out.push(o) }
     }
     const busy = new Set(this.s.units.map(u => u.tile))
     return out.filter(o => o.kind === 'fossato' && o.dig === undefined && !this.dry.has(idx(o.x, o.y)) && !busy.has(idx(o.x, o.y)) && (o.thaw ?? 0) <= this.s.time)

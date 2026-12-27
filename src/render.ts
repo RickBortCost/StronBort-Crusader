@@ -1,3 +1,4 @@
+import { JOUST, riders } from './joust'
 import { BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, LORDS, BKind, People, UKind, UDef } from './data'
 import { Game, Building, Unit, SHOT_TIME, isFlat, onGrid, rankOf } from './game'
 import { fullHp } from './state'
@@ -332,6 +333,16 @@ function bubble(c: C, x: number, y: number, text: string) {
 export const canal = (g: Game, b: Building) => [[-1, 0], [0, -1], [1, 0], [0, 1]].reduce((m, [dx, dy], i) =>
   m | (['fossato', 'ponte'].includes(g.occ.get(idx(b.x + dx, b.y + dy))?.kind ?? '') ? 1 << i : 0), 0)
 
+const WAYS = [[-1, 0], [0, -1], [1, 0], [0, 1]]
+/** Da che lato il ponte è montato su una porta (0 ovest, 1 nord, 2 est, 3 sud), o −1 se sta da solo: la porta deve passare di lì. */
+export const mounted = (g: Game, b: Building) => WAYS.findIndex(([dx, dy], i) => {
+  const gate = g.occ.get(idx(b.x + dx, b.y + dy))
+  if (gate?.kind !== 'porta') return false
+  const wall = (x: number, y: number) => ['muro', 'porta', 'torre', 'palizzata'].includes(g.occ.get(idx(gate.x + x, gate.y + y))?.kind ?? '')
+  const along = wall(-1, 0) || wall(1, 0) || !(wall(0, -1) || wall(0, 1))
+  return along === (i % 2 === 1)
+})
+
 /** Quanto è spesso il ghiaccio, da 0 a 1: i fossati gelano e sgelano in qualche secondo. */
 const freezing = new WeakMap<Game, { v: number; t: number; born: number }>()
 export function frostOf(g: Game, t: number) {
@@ -370,10 +381,10 @@ function moat(c: C, g: Game, b: Building, frost: number) {
 }
 
 /** Ponte levatoio: di traverso al canale; alzato sta tra le cose alte. */
-function drawbridge(c: C, g: Game, b: Building, frost: number) {
-  const m = canal(g, b), name = `ponte${m === 15 ? 15 : m & 5 ? 5 : m & 10 ? 10 : 0}${b.raised ? 'su' : ''}`
-  if (frost < 1) sprite(c, name, ...toWorld(b.x, b.y))
-  if (frost > 0) { c.globalAlpha = frost; sprite(c, name + 'gelo', ...toWorld(b.x, b.y)); c.globalAlpha = 1 }
+/** Il tavolato: l'acqua o il ghiaccio sotto li disegna il fossato. Montato sulla porta ha le catene e il cardine da quel lato. */
+function drawbridge(c: C, g: Game, b: Building) {
+  const way = mounted(g, b)
+  sprite(c, `${way < 0 ? canal(g, b) & 5 ? 'ponte5' : 'ponte10' : 'montato' + way}${b.raised ? 'su' : ''}`, ...toWorld(b.x, b.y))
 }
 
 function pit(c: C, b: Building, burning: boolean, t: number) {
@@ -474,6 +485,21 @@ function stageplay(c: C, g: Game, p: number, t: number): [number, () => void][] 
     sprite(c, name, 0, 0, UNIT_SCALE, dye); c.restore()
   }]
   if (f.v === 'processione') return [[mid, () => sprite(c, 'sacello', ...toWorld(x, y))]]
+  if (f.joust) {
+    const j = f.joust, now = g.s.time, at = (dx: number, dy: number, up = 0): [number, number] => { const [px, py] = toWorld(x + dx, y + dy); return [px, py - up] }
+    return [[x + y, () => {
+      for (let i = -3; i <= 3; i++) line(c, at(i, 0), at(i, 0, 12), '#4a3820', 2)
+      for (const h of [5, 11]) for (let i = -3; i < 3; i++) line(c, at(i, 0, h), at(i + 1, 0, h), i % 2 ? '#8c2f22' : '#d8c9a2', 2.4)
+      for (const s of [-1, 1]) for (const d of [-1, 1]) { const px = s * (JOUST.half + .5), [a, b] = at(px, d, 48); line(c, at(px, d), [a, b], '#4c3820', 1.6); poly(c, [[a, b], [a + 15, b + 4], [a, b + 9]], s > 0 ? dye : '#c9992f') }
+    }], ...riders(j, now).map((r, i): [number, () => void] => {
+      const dx = r.x * JOUST.half, dy = i ? .42 : -.42, step = Math.floor(r.gallop * 2.75) % 8, broken = j.step === 'fine' || (j.step === 'corsa' && !!j.last?.[i] && JOUST.run - (j.until - now) > JOUST.hit), len = broken ? .45 : 1.25
+      return [x + y + dx + dy, () => {
+        sprite(c, `cavaliere_${r.way > 0 ? 0 : 4}_${r.gallop ? 'w' + step : 'i'}`, ...at(dx, dy), UNIT_SCALE, i ? '#8d8478' : dye)
+        line(c, at(dx - r.way * .2, dy, 20), at(dx + r.way * (.1 + len * r.low), dy * (1 - r.low * .5), 21 + len * (1 - r.low) * 30), i ? '#cfcabb' : '#e3c98a', 1.8)
+        if (r.fall > .5) sprite(c, `spadaccino_${has('spadaccino_dead') ? 'dead' : '2_i'}`, ...at(dx - r.way * .9, dy + (i ? .4 : -.4)), UNIT_SCALE, i ? '#8d8478' : dye)
+      }]
+    })]
+  }
   if (f.v !== 'piazza') {
     const a = t * 1.7, step = Math.floor(t * 10) % 8
     return [[mid - .5, () => sprite(c, 'tavolata', ...toWorld(x, y))], man(mid - 1.9, `geniere_2_${beat(2.4)}`, -1.35, -.5),
@@ -549,7 +575,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     // le fosse nemiche si scoprono solo quando bruciano
     else if (b.kind === 'pece' && (b.burn !== undefined || !g.hostile(viewer, b.owner))) pit(c, b, b.burn !== undefined, t)
     else if (b.kind === 'fossato') moat(c, g, b, frost)
-    else if (b.kind === 'ponte') drawbridge(c, g, b, frost)
+    else if (b.kind === 'ponte') { moat(c, g, b, frost); if (mounted(g, b) < 0) drawbridge(c, g, b) }
   if (focus) {
     const n = BUILDINGS[focus.kind].size, x0 = focus.x - .5, y0 = focus.y - .5
     poly(c, [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)], '#ffe66d55')
@@ -619,7 +645,9 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     return inside(x, y) && (k === 'muro' || k === 'porta' || k === 'torre' || k === 'palizzata')
   }
   for (const b of g.s.buildings) {
-    const d = BUILDINGS[b.kind], n = d.size
+    const d = BUILDINGS[b.kind], n = d.size, way = b.kind === 'ponte' ? mounted(g, b) : -1
+    // montato sulla porta si disegna con lei: davanti o dietro, secondo il lato
+    if (way >= 0 && visible(b.x, b.y) && !hiddenBuilding(b)) items.push([b.x + b.y - (way < 2 ? .55 : .1), () => drawbridge(c, g, b)])
     if (isFlat(b.kind) || b.kind === 'fossato' || b.kind === 'ponte' || !visible(b.x, b.y) || hiddenBuilding(b)) continue
     // chi passa sotto l'arco sta dietro la facciata
     items.push([b.x + b.y + (n - 1) + (b.kind === 'porta' ? .4 : 0), () => {

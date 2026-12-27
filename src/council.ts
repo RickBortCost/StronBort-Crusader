@@ -1,5 +1,6 @@
 /** Il consiglio: eventi con una scelta, offerte dei vicini e stato dell'assedio. */
 import { CHOICES, RELIEF, SIEGE } from './data'
+import { AIMS3, Aim3, GUARDS, RIVALS } from './joust'
 import { reliefError } from './tactics'
 import { realmName } from './world'
 import type { Command, Game } from './game'
@@ -32,6 +33,16 @@ export function council(el: HTMLElement, g: Game, me: number, hidden: boolean) {
   for (const o of s.offers ?? []) if (o.to === me && o.kind !== 'duello')
     out.push(`<section><h2>${realmName(g, o.from)}</h2><p>${o.kind === 'resa' ? 'Offre la resa: lascia la rocca, le scorte e' : 'Chiede una tregua' + (o.oro ? ' e offre' : '')}${o.oro ? ` ${o.oro} monete` : ''}. ${clock(o.until)}</p>` +
       button({ k: 'reply', id: o.id, yes: true }, 'Accettate') + button({ k: 'reply', id: o.id, yes: false }, 'Rifiutate') + '</section>')
+  const j = mine.feast?.joust
+  if (j) {
+    const r = RIVALS[j.to], score = `<b>${j.mine > 8 ? '★' : j.mine} – ${j.theirs > 8 ? '★' : j.theirs}</b>`
+    const tale = (n: number) => n > 8 ? 'getta l’altro a terra' : n ? n === 2 ? 'elmo' : 'scudo' : 'a vuoto'
+    const gone = j.last && j.step !== 'corsa' ? `<p>Voi: ${tale(j.last[0])}. Lui: ${tale(j.last[1])}.</p>` : ''
+    out.push(`<section><h2>Giostra${j.step === 'fine' ? '' : `, corsa ${j.run}`} · ${score}</h2>` + (j.step === 'mira'
+      ? `${gone}<p>${r.name}: «${GUARDS[j.hint]}», dicono gli scudieri. ${clock(j.until)}</p>` +
+        `<div class="trio">${(Object.keys(AIMS3) as Aim3[]).map(v => button({ k: 'lance', v }, AIMS3[v].name, AIMS3[v].about)).join('')}</div>`
+      : j.step === 'corsa' ? '<p>Al galoppo!</p>' : `${gone}<p>${j.won ? `${r.name} è battuto.` : j.won === null ? 'Pari: la scommessa è resa.' : `${r.name} vince.`}</p>`) + '</section>')
+  }
   el.hidden = hidden || !out.length
   const html = out.join('')
   if (html !== shown) el.innerHTML = shown = html

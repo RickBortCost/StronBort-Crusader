@@ -1,4 +1,5 @@
 /** La vista 3D: lo stesso campo di render.ts, con modelli veri, ombre e un occhio che gira. */
+import { JOUST, riders } from '../joust'
 import { settings } from '../settings'
 import { bubble } from '../bubble'
 import { NOD, orders, SPEECH, standing, TINT, wall } from '../orders'
@@ -16,7 +17,7 @@ import { torchOn } from '../weather'
 import { unknown, unseen, veilBits } from '../fog'
 import { ahead, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
 import { form, shape } from '../land'
-import { advance, buildingName, canal, Camera, colorOf, common, DUST, effects, FLUE, folkOf, frostOf, Ghost, HEIGHT, look, MAST, OWNER_COLOR, seedOf, stairName, stage, stainSize, variant } from '../render'
+import { advance, buildingName, canal, mounted, Camera, colorOf, common, DUST, effects, FLUE, folkOf, frostOf, Ghost, HEIGHT, look, MAST, OWNER_COLOR, seedOf, stairName, stage, stainSize, variant } from '../render'
 import { aim, at, axes, eye, LIFT, lookFrom, M4, multiply, project, vp } from './eye'
 import { catalogue, Figure, GL, instanced, loadFigure, loadModel, Model, picture, Program, programs } from './gl'
 import { createSqueezer } from './squeeze'
@@ -532,6 +533,28 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const f = g.s.players[me].feast!, [sx, sy] = f.spot!, x = sx + .5, y = sy + .5, left = f.until - g.s.time, small = settings.quality === 'bassa'
     const beat = (rate: number, off = 0) => { const v = ((t * rate + off) % 1) * 4, i = Math.min(3, Math.floor(v)); return [17 + i, 18 + i, v - i] as const }
     if (f.v === 'processione') { add('sacello', x, y); return }
+    if (f.joust) {
+      // la lizza: la tavola in mezzo, i pennoni in capo, e i due cavalieri con la lancia bassa
+      const L = JOUST.half, Y = (dx: number, dz: number) => y0(sx + dx, sy + dz), tints = ['#c9992f', colorOf(me)]
+      for (let i = -3; i <= 3; i++) ribbon([sx + i, Y(i, 0), sy], [sx + i, Y(i, 0) + .3, sy], .025, '#4a3820')
+      for (const h of [.14, .27]) for (let i = -3; i < 3; i++) ribbon([sx + i, Y(i, 0) + h, sy], [sx + i + 1, Y(i + 1, 0) + h, sy], .035, i % 2 ? '#8c2f22' : '#d8c9a2')
+      for (const s of [-1, 1]) for (const d of [-1, 1]) flag(sx + s * (L + .5), Y(s * (L + .5), d) + 1.5, sy + d, tints[(s + 1) / 2], 1.5)
+      const now = g.s.time, j = f.joust, k = 1 - (j.until - now) / JOUST.run, clash = j.step === 'corsa' ? k * JOUST.run - JOUST.hit : -1
+      riders(j, now).forEach((r, i) => {
+        const x = sx + r.x * L, z = sy + (i ? .42 : -.42), face = r.way > 0 ? 0 : Math.PI, v = r.gallop * 5.5 % 16
+        const whose = i ? me === 5 ? 4 : 5 : me
+        stand('cavaliere', x, z, 0, face, r.gallop ? 1 + Math.floor(v) : 0, r.gallop ? 1 + (Math.floor(v) + 1) % 16 : 0, r.gallop ? v % 1 : 0, MAN, 0, 1, 0, whose, 60 + i)
+        if (r.gallop) for (let n = 0; n < 3; n++) { const q = (t * 1.7 + n / 3) % 1; ball(x - r.way * (.25 + q * .9), y0(x, z) + .06 + q * .22, z + (n - 1) * .1, .08 + q * .22, [.6, .52, .39], .32 * (1 - q)) }
+        // la lancia è dritta finché non si parte, poi si abbassa sull'avversario; toccando si spezza
+        const split = clash > 0 && !!j.last?.[i] || j.step === 'fine', h = y0(x, z) + .62, up = 1 - r.low, len = split ? .45 : 1.25, side = i ? -.12 : .12
+        ribbon([x - r.way * .22, h - .04, z + side], [x + r.way * (.1 + len * r.low), h + len * up * .9, z + side * (1 - r.low * 1.6)], .022, i ? '#cfcabb' : '#b98d4c')
+        const down = Math.min(2, Math.floor(r.fall * 3))
+        if (r.fall) stand('spadaccino', x - r.way * (.7 + r.fall * .3), z + (i ? .35 : -.35), Math.max(0, 1 - r.fall) * 14, face, down ? 24 + down : 0, 25 + down, Math.min(1, r.fall * 3 - down), MAN, 0, 1, 0, whose, 70 + i)
+      })
+      // schegge
+      if (clash > 0 && clash < .7) for (let n = 0; n < 14; n++) if (j.last?.[n % 2]) { const w = hash(n, j.run, 61) * 6.3, d = clash * (1 + hash(n, 3, 62) * 1.8), X = sx + Math.cos(w) * d, Z = sy + Math.sin(w) * d, H = Y(0, 0) + .7 + clash * 1.4 * hash(n, 5, 63) - clash * clash * 3; ribbon([X, H, Z], [X + Math.cos(w + n) * .1, H + .05, Z + Math.sin(w + n) * .1], .012, '#e3d3a6', 1 - clash) }
+      return
+    }
     if (f.v !== 'piazza') {
       add('tavolata', x, y)
       // il tamburino batte il tempo, due ballano
@@ -626,7 +649,21 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         case 'fossato': case 'ponte': {
           const ice = (b.thaw ?? 0) > g.s.time ? 0 : frost
           put(waters, b.x, b.y, y0(b.x, b.y) - .2, 1, ice, 0, 0, 0)
-          if (b.kind === 'ponte') { const m = canal(g, b); const deck = `ponte${m & 5 ? 5 : 10}`; if (gears.has(deck)) add(deck, b.x, b.y, { turn: working(b, !!b.raised, dt, true) }); else add(deck + (b.raised ? 'su' : ''), b.x, b.y) }
+          if (b.kind === 'ponte') {
+            const m = canal(g, b), way = mounted(g, b), deck = way >= 0 && gears.has('pontile' + way) ? 'pontile' + way : `ponte${m & 5 ? 5 : 10}`
+            if (!gears.has(deck)) { add(deck + (b.raised ? 'su' : ''), b.x, b.y); continue }
+            const turn = working(b, !!b.raised, dt, true)
+            add(deck, b.x, b.y, { turn })
+            // le catene vanno dai verricelli sopra l'arco alla punta del tavolato, e si accorciano mentre sale
+            if (deck[4] === 'i') {
+              const [ux, uz] = [[-1, 0], [0, -1], [1, 0], [0, 1]][way], w = turn * 1.5, L = 1.1, a = .645 - L * Math.cos(w) + .09 * Math.sin(w), up = .05 + L * Math.sin(w) + .09 * Math.cos(w), Y = y0(b.x, b.y)
+              for (const p of [-1, 1]) {
+                const from = [b.x + ux * .655 - uz * p * .23, Y + 1.3, b.y + uz * .655 + ux * p * .23], to = [b.x + ux * a - uz * p * .27, Y + up, b.y + uz * a + ux * p * .27], n = Math.max(2, Math.round((1 - turn) * 20))
+                let was = from
+                for (let k = 1; k <= n; k++) { const q = k / n, now = [from[0] + (to[0] - from[0]) * q, from[1] + (to[1] - from[1]) * q - Math.sin(q * Math.PI) * .09 * (1 - turn), from[2] + (to[2] - from[2]) * q]; ribbon(was, now, k % 2 ? .011 : .021, k % 2 ? '#4a4844' : '#35332f'); was = now }
+              }
+            }
+          }
           else if (b.hp < BUILDINGS.fossato.hp / 2) mark(2, b.x, b.y, .45, .45, '#4a3d2c', .8)
           continue
         }

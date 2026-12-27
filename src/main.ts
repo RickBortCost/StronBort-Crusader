@@ -1,4 +1,5 @@
 /** Il giro di ogni fotogramma. */
+import { toWorld } from './draw'
 import { loaded, waiting, sharpen, forgetSheets, fetchSheets } from './sprites'
 import { eye, aim as look3d } from './tre/eye'
 import { governor, gate, meter, rate, tempo, watchBattery } from './pace'
@@ -170,7 +171,19 @@ function frame(now: number) {
   requestAnimationFrame(frame)
 }
 let panelled = 0
+/** Quando si scende in lizza lo sguardo va lì, una volta sola. */
+let lists = -1
+function watchLists() {
+  const f = app.game.s.players[me()]?.feast, now = f?.joust ? f.joust.hero : -1
+  if (now === lists) return
+  lists = now
+  if (now < 0 || !f!.spot) return
+  const [x, y] = f!.spot;
+  [cam.x, cam.y] = toWorld(x, y)
+  cam.zoom = Math.max(cam.zoom, innerWidth < 700 ? 1.2 : 1.6)
+}
 function panels(now: number) {
+  if (app.hasGame) watchLists()
   council($('council'), app.game, me(), !!app.screen || !!editor || !!app.game.s.over)
   hud()
   watch(app.game, me(), toast)

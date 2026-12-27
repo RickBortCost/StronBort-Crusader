@@ -6,6 +6,7 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { MeshoptSimplifier as M } from 'meshoptimizer'
 import { forge } from '../src/tre/forge.ts'
+import { knit, loose, spread, unknit } from '../src/tre/knit.ts'
 await M.ready
 const dir = new URL('../public/3d/', import.meta.url), list = JSON.parse(readFileSync(new URL('indice.json', dir), 'utf8'))
 let before = 0, after = 0, grown = 0, done = 0, light = 0
@@ -38,7 +39,9 @@ function lighter(body, { points, count, poses, solid }, at, extra) {
   return gzipSync(out, { level: 9 })
 }
 for (const name of list.models) {
-  const file = new URL(name + '.rdb', dir), old = readFileSync(file), raw = gunzipSync(old), points = raw.readUInt32LE(4), count = raw.readUInt32LE(8), wide = raw.readUInt32LE(12) ? 4 : 2, scale = raw.readFloatLE(16)
+  const file = new URL(name + '.rdb', dir), old = readFileSync(file), raw = gunzipSync(old)
+  if (raw[3] === 52) continue                          // già intrecciato: è passato di qui
+  const points = raw.readUInt32LE(4), count = raw.readUInt32LE(8), wide = raw.readUInt32LE(12) ? 4 : 2, scale = raw.readFloatLE(16)
   const end = 20 + points * 20 + count * wide, body = raw.subarray(0, end)
   if (count < 900 || /^(pino|quercia|palma)\d/.test(name)) continue   // piccoli oggetti già al minimo; gli alberi hanno le loro fette (alberi.py)
   const at = new Float32Array(points * 3), extra = new Float32Array(points * 9), index = new Uint32Array(count), sheet = []
@@ -61,6 +64,17 @@ for (const name of list.models) {
   const out = gzipSync(Buffer.concat([body, tail]), { level: 9 })
   writeFileSync(file, out); before += count / 3; after += low.length / 3; grown += out.length - old.length; done++
 }
+// tutti, tranne gli alberi, si intrecciano (src/tre/knit.ts): pesano un terzo in meno e restano gli stessi, bit per bit
+let was = 0, now = 0
+for (const name of list.models) {
+  const file = new URL(name + '.rdb', dir), old = readFileSync(file), raw = gunzipSync(old)
+  if (raw[3] === 52 || /^(pino|quercia|palma)\d/.test(name)) continue
+  const plain = loose(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length)), tight = knit(plain), back = unknit(tight.buffer)
+  if (Buffer.compare(spread(plain), spread(back)) || Buffer.compare(spread(plain, plain.low), spread(back, back.low)) || plain.scale !== back.scale) throw new Error(`${name}: non è più lo stesso`)
+  const out = gzipSync(tight, { level: 9 })
+  writeFileSync(file, out); was += old.length; now += out.length
+}
+console.log('intrecciati:', was >> 10, '→', now >> 10, 'KB')
 for (const name of list.men) {
   const file = new URL(name + '.rdb', dir), old = readFileSync(file), raw = gunzipSync(old), [points, count, poses, , solid] = [4, 8, 12, 16, 20].map(o => raw.readUInt32LE(o))
   const end = 28 + points * 6 + count * 2 + solid * poses * 6, body = raw.subarray(0, end), c = forge(body.buffer.slice(body.byteOffset, body.byteOffset + end))

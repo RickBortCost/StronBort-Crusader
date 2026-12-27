@@ -9,6 +9,8 @@ import { idx, inside } from './path'
 import { tickDrills, inDrill } from './manoeuvres'
 import { begin, dare, refused, tickDuel } from './duel'
 import { tickFeasts } from './feasts'
+import { tickJoust } from './joust'
+import { rivalOf, sow, tickIntrigue } from './intrigue'
 import { dread, FAME, fameOf, mercy, renown } from './fame'
 import { boon, tickBylaws } from './bylaws'
 import { tickRemarks } from './remarks'
@@ -329,7 +331,7 @@ function agree(g: Game, a: number, b: number, time: number) {
   }
 }
 
-export type Talk = 'tregua' | 'tributo' | 'pretendi' | 'aiuto' | 'rompi' | 'resa'
+export type Talk = 'tregua' | 'tributo' | 'pretendi' | 'aiuto' | 'rompi' | 'resa' | 'zizzania'
 export function talk(g: Game, p: number, to: number, v: Talk): string | null {
   const s = g.s, me = s.players[p], you = s.players[to]
   if (!you || you.out || !g.foes(p, to)) return 'Nessuno con cui trattare'
@@ -345,9 +347,10 @@ export function talk(g: Game, p: number, to: number, v: Talk): string | null {
     note(g, to, 'La tregua è stata rotta')
     return null
   }
+  if (v === 'zizzania') return sow(g, p, to)
   if (v === 'aiuto') {
     if (!bot || !pact) return 'Serve prima una tregua'
-    if (!s.bots!.some(b => b !== bot && !s.players[b.p].out && g.hostile(p, b.p) && g.team(b.p) === g.team(to))) return 'Non c’è un nemico comune'
+    if (!s.bots!.some(b => b !== bot && !s.players[b.p].out && g.hostile(p, b.p))) return 'Non c’è un nemico comune'
     if (me.res.oro < PACT.help) return 'Oro insufficiente'
     me.res.oro -= PACT.help
     you.res.oro += PACT.help
@@ -427,7 +430,7 @@ function treaties(g: Game) {
   if (s.offers) s.offers = s.offers.filter(o => o.until > s.time && !s.players[o.from].out)
   for (const [p, side] of Object.entries(s.sides ?? {})) {
     const bot = s.bots?.find(b => b.p === +p)
-    if (side.until > s.time || !bot) continue
+    if (side.until > s.time || !bot || rivalOf(g, bot) !== null && !g.s.players.some((_, q) => !g.isBot(q) && g.team(q) === side.team)) continue
     delete s.sides![+p]
     g.speak(bot, 'I patti finiscono. Guardatevi le spalle.')
   }
@@ -526,9 +529,11 @@ export function tickWorld(g: Game, dt: number) {
   tickTactics(g, STEP, g.beat)
   tickDrills(g, g.beat)
   tickDuel(g)
+  s.players.forEach((me, p) => { if (me.feast?.joust) tickJoust(g, p) })
   if (!g.beat) {
     tickFeasts(g)
     tickBylaws(g, STEP * 4)
+    tickIntrigue(g, STEP * 4)
     // le frecce si strappano via, una alla volta
     for (const u of s.units) if (u.stuck && g.random() < .12 && !--u.stuck) delete u.stuck
     for (const bot of s.bots ?? []) if (!s.players[bot.p].out) { tickRemarks(g, bot); if (rules?.war) dare(g, bot) }

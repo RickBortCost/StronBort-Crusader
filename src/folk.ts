@@ -53,7 +53,12 @@ function errand(g: Game, p: Folk, home: Building) {
     p.mode = 'giro'
     delete p.job
     // attorno al palco o alla tavolata: chi può, in cerchio
-    if (feast.spot && !(feast.v === 'processione' && g.random() < .4)) for (let i = 0; i < 6; i++) {
+    // alla giostra si sta di qua e di là della lizza
+    if (feast.joust) for (let i = 0; i < 6; i++) {
+      const x = Math.round(feast.spot![0] - 4 + g.random() * 8), y = feast.spot![1] + (g.random() < .5 ? -2 : 2)
+      if (inside(x, y) && passable(g, idx(x, y))) return go(g, p, idx(x, y))
+    }
+    else if (feast.spot && !(feast.v === 'processione' && g.random() < .4)) for (let i = 0; i < 6; i++) {
       const a = g.random() * Math.PI * 2, r = 1.8 + g.random() * 1.3, x = Math.round(feast.spot[0] + .5 + Math.cos(a) * r), y = Math.round(feast.spot[1] + .5 + Math.sin(a) * r)
       if (inside(x, y) && passable(g, idx(x, y))) return go(g, p, idx(x, y))
     }

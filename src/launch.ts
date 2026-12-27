@@ -10,13 +10,13 @@ import { Difficulty, LordId, Aim, People, DIFFICULTY, AIMS, PEOPLES, MISSIONS, L
 import { encode, presetTerrain } from './maps'
 import { layoutFor } from './state'
 import { bonusCount, carriedFame } from './records'
-import { epithet } from './fame'
+import { FAME, epithet } from './fame'
 import { settings } from './settings'
 import { tale, Line, tellerName } from './story'
 import { OTHERS } from './otherside'
 import { figure } from './mark'
 import { speak, silence } from './audio'
-import { readMarch, provinceOf } from './province'
+import { readMarch, provinceOf, TOWN } from './province'
 import { QuickId, quickSetup, QUICK } from './quick'
 import { toWorld } from './render'
 import { weekly, weekNow } from './weekly'
@@ -152,8 +152,8 @@ export function fight(id: string) {
   const m = readMarch(), p = provinceOf(id)!, defence = m.own.includes(id)
   const mode: Mode = defence ? 'solo' : 'conquista'
   const map = p.map && encode(presetTerrain(p.map, layoutFor(mode, 1 + (defence ? 0 : p.lords.length)), !!p.desert))
-  launch(new Game(undefined, 'normale', mode, { lords: p.lords, desert: p.desert, map, rules: rules(), army: m.army, gold: m.gold, skills: m.skills, province: id, waves: defence ? 4 : undefined }))
-  toast(defence ? `${p.name}: reggete quattro ondate` : `${p.name}: abbattete ${p.lords.map(l => LORDS[l].name).join(' e ')}`)
+  launch(new Game(undefined, 'normale', mode, { lords: p.lords, desert: p.desert, map, rules: rules(), army: m.army, gold: m.gold, skills: m.skills, province: id, waves: defence ? m.unrest === id ? TOWN.waves : 4 : undefined, fame: Math.round(m.fame * FAME.carry) }))
+  toast(defence ? `${p.name}: reggete ${m.unrest === id ? 'tre' : 'quattro'} ondate` : `${p.name}: abbattete ${p.lords.map(l => LORDS[l].name).join(' e ')}`)
 }
 export function startQuick(id: QuickId) {
   const { mode, opts } = quickSetup(id)

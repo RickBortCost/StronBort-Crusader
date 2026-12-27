@@ -489,6 +489,50 @@ def m_scala(way, tower=False):
         place(ax, .785 * far, 0, rs.WALK - .012, .37, .42, .03, rs.stone(2))
         for e in (-1, 1): place(ax, .77 * far, e * .235, rs.WALK - .02, .13, .09, .24, rs.stone(2))
 
+# i due torrioni ai fianchi della porta: dove stanno, quanto sono larghi e fondi, quanto salgono
+FLANK, FLANK_W, FLANK_D, FLANK_H = .59, .25, .5, 1.98
+SLOT = 1.3                                          # da dove escono le catene del ponte levatoio
+def flanks(ax, build):
+    """Ripete `build` (centrato nell'origine, con s lungo le mura) ai due lati del passaggio."""
+    for e in (-1, 1):
+        first = len(SOUP); build(e)
+        for s in SOUP[first:]: s[0] += (*G_(ax, e * FLANK, 0), 0)
+def windlass(ax, d):
+    """Le due bocche delle catene sopra l'arco, con la carrucola di ferro."""
+    o = 1 if d > 0 else -1
+    for e in (-1, 1):
+        place(ax, e * .23, d + o * .012, SLOT - .07, .11, .03, .17, rs.stone(2), jit=.004); place(ax, e * .23, d + o * .03, SLOT - .045, .05, .012, .11, rs.dark(), jit=0)
+        c = lambda s: (*G_(ax, s, d + o * .035), SLOT); rod(c(e * .23 - .035), c(e * .23 + .035), .026, rs.iron(), verts=10)
+def walkway(ax, w, m):
+    """Le porticine dei torrioni: chi fa la ronda entra dal muro ed esce sopra l'arco."""
+    for x in (-1, 1):
+        for z, h in ((1.2, .5), (rs.GATE, .32)):
+            place(ax, x * (w + .008), 0, z, .02, .26, h, rs.dark(), jit=0)
+            for y in (-1, 1): place(ax, x * (w + .016), y * .155, z, .045, .06, h, m(), jit=.004)
+            place(ax, x * (w + .02), 0, z + h - .01, .06, .4, .06, m(), jit=.004)
+def bastion(ax, e, grade):
+    """Torrione in muratura: scarpa, cantonali, feritoie, cordoli e il suo parapetto."""
+    w, d, H = FLANK_W, FLANK_D, FLANK_H; foot = .11 if grade == 2 else .07
+    for a, b, o in (((-w, -d), (w, -d), (0, -1)), ((w, d), (-w, d), (0, 1)), ((-w, d), (-w, -d), (-1, 0)), ((w, -d), (w, d), (1, 0))):
+        panel(G_(ax, *a), G_(ax, *b), 0, H, 'mura', G_(ax, *o), cell=.13, amp=.014, foot=foot)
+    for x in (-1, 1):
+        for y in (-1, 1): p, q = G_(ax, x * (w + .006), y * (d + .006)), G_(ax, x, y); quoins(*p, .1, H - .08, *q, .17)
+    for y in (-1, 1):
+        for z in (.72, 1.46): slit(('Y' if y > 0 else 'y') if ax == 0 else ('x' if y > 0 else 'X'), *G_(ax, 0, y * d), z)
+        for z in (.52, 1.18, H - .06): course(ax, -w, w, y * d, z, .055, .06)
+        studs(ax, -w, w, y * d, .8, H - .25, 2)
+    for x in (-1, 1): course(1 - ax, -d, d, x * w, H - .06, .055, .06); course(1 - ax, -d, d, x * w, 1.18, .05, .05)
+    walkway(ax, w, lambda: rs.stone(2))
+    slab(*G_(ax, -w - .02, -d - .02), *G_(ax, w + .02, d + .02), H, 'mura')
+    parapet(ax, -w, w, H, grade, d, merlons=(-.17, .17), ends=True, scale=.95)
+    parapet(1 - ax, -d, d, H + .004, grade, w, merlons=(-.4, 0, .4), ends=True, scale=.92)
+def crest(ax, d, z, cloth=(96, 40, 32)):
+    """Lo stemma scolpito sopra l'arco, sotto la sua tettoia di pietra."""
+    o = 1 if d > 0 else -1; gold = lambda: rs.mat('gold', (112, 88, 48), rough=.5, metal=.85)
+    place(ax, 0, d + o * .014, z - .03, .25, .035, .27, rs.stone(2), jit=.004); place(ax, 0, d + o * .034, z, .18, .02, .2, rs.mat('stemma', cloth, rough=.7), jit=.002)
+    place(ax, 0, d + o * .046, z, .032, .012, .2, gold()); place(ax, 0, d + o * .046, z + .1, .18, .012, .032, gold())
+    place(ax, 0, d + o * .035, z + .24, .3, .09, .035, rs.stone(1), jit=.004)
+
 def m_porta(axis, grade=0, opened=False):
     ax, H, D = axis, rs.GATE, .32; A, SPRING = .29, .74; foot = .09 if grade == 2 else .04
     for e in (-1, 1):                               # piedritti: fuori, dentro il passaggio
@@ -511,8 +555,9 @@ def m_porta(axis, grade=0, opened=False):
             else: box(d * (D - .015), math.cos(a) * r, z, .08, .092, k, m, (a - math.pi / 2, 0, 0), jit=.006)
     slab(*G_(ax, -.5, -D - .03), *G_(ax, .5, D + .03), H, 'mura')
     for e in (-1, 1): course(ax, -.5, .5, e * D, H - .06, .06, .07); studs(ax, -.5, .5, e * D, H - .4, H - .2, 3)
-    parapet(ax, -.5, .5, H, grade, D + .03, merlons=(-.4, -.133, .133, .4), ends=True)
-    for e in (-1, 1): place(ax, e * .465, 0, H, .07, D * 2, .11, rs.stone())
+    parapet(ax, -.36, .36, H, grade, D + .03, merlons=(-.133, .133))
+    flanks(ax, lambda e: bastion(ax, e, grade))
+    for d in (-1, 1): windlass(ax, d * D); crest(ax, d * D, 1.17 if grade < 2 else 1.14)
     if opened:
         for e in (-1, 1):
             for i in range(4): place(ax, e * (A - .025), -D + .1 + i * .11, .02, .035, .105, .78, rs.wood(i % 3), jit=.004)
@@ -523,10 +568,6 @@ def m_porta(axis, grade=0, opened=False):
     else:
         import botteghe
         botteghe.leaves(ax, A, SPRING, -.05 if ax == 0 else .05)
-    if grade == 2:
-        for d in (-1, 1):
-            place(ax, 0, d * (D + .012), 1.2, .17, .03, .17, rs.mat('stemma', (96, 40, 32), rough=.7), jit=.002)
-            place(ax, 0, d * (D + .03), 1.2, .03, .012, .17, rs.mat('gold', (112, 88, 48), rough=.5, metal=.85)); place(ax, 0, d * (D + .03), 1.28, .17, .012, .03, rs.mat('gold', (112, 88, 48), rough=.5, metal=.85))
 
 def m_torre(grade=0):
     cx, cy, H, R = .5, -.5, rs.KEEPTOP, .92; first = len(SOUP); foot = (.05, .05, .1)[grade]

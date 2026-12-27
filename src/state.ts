@@ -8,6 +8,8 @@ import type { QuickState } from './quick'
 import type { Drill } from './manoeuvres'
 import type { Duel } from './duel'
 import type { Feast, FeastId } from './feasts'
+import type { Bond } from './intrigue'
+import type { Aim3 } from './joust'
 import { idx } from './path'
 
 export const SHOT_TIME = 0.3
@@ -148,6 +150,8 @@ export interface State {
   /** Tregue, offerte e signori passati per un po' dall'altra parte. */
   pacts?: { a: number; b: number; until: number }[]
   offers?: Offer[]
+  /** Come stanno tra loro i signori rivali. */
+  bonds?: Bond[]
   sides?: Record<number, { team: number; until: number }>
   /** Pianta del castello del primo signore. */
   fort?: string
@@ -204,6 +208,8 @@ export type Command =
   | { k: 'drill'; ids: number[] }
   | { k: 'duel'; to: number }
   | { k: 'feast'; v: FeastId }
+  | { k: 'joust'; hero: number; to: number; bet: number }
+  | { k: 'lance'; v: Aim3 }
   | { k: 'rule'; id: RuleId; v: number }
   | { k: 'cap'; res: Res; v: number; sell?: boolean }
   | { k: 'deed'; v: DeedId; x: number; y: number }

@@ -3,12 +3,13 @@ import { BKind, BUILDINGS, Cost, RANKS, UNITS } from './data'
 import { idx, inside } from './path'
 import type { Spot } from './state'
 import type { Building, Game } from './game'
+import type { Joust } from './joust'
 import { mood, note } from './world'
 import { renown } from './fame'
 import { BASE, ruleOf } from './bylaws'
 
 export type FeastId = 'banchetto' | 'processione' | 'torneo'
-export interface Feast { v: FeastId | 'fiera' | 'piazza'; until: number; /** Edificio attorno a cui ci si raduna. */ at: number; /** Lo spiazzo di due caselle per due con il palco o la tavolata. */ spot?: Spot }
+export interface Feast { v: FeastId | 'fiera' | 'piazza'; until: number; /** Edificio attorno a cui ci si raduna. */ at: number; /** Lo spiazzo di due caselle per due con il palco o la tavolata. */ spot?: Spot; /** La giostra in corso, se il torneo è giocato. */ joust?: Joust }
 /** Uno spiazzo libero lì accanto, dove tutti possano guardare. */
 export function clearing(g: Game, b: Building): Spot | undefined {
   const n = BUILDINGS[b.kind].size, free = (x: number, y: number) => inside(x, y) && g.walkCost(idx(x, y)) === 1 && !g.occ.has(idx(x, y))

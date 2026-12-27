@@ -1,6 +1,8 @@
 /** Trattative, piante, province e le scelte prima di una battaglia. */
+import { BOND, bondText, closest, sowError } from './intrigue'
 import { lastPortrait } from './saves'
-import { provinceOf, readMarch, marchMap, PROVINCES, CARRY, spare, storeMarch, conquered, reachable, RECRUITS, newMarch } from './province'
+import { provinceOf, readMarch, marchMap, PROVINCES, CARRY, spare, storeMarch, conquered, reachable, RECRUITS, newMarch, HOME, TOWN, abandon, appease, faithOf, faithText, handle, welcome } from './province'
+import { FAME, epithet } from './fame'
 import { MISSIONS, LORDS, BIG, SMALL, setMap, LordId, AIMS, Aim, People, PEOPLES, SPY, PACT, UNITS, UKind } from './data'
 import { OTHERS } from './otherside'
 import { QUICK } from './quick'
@@ -97,6 +99,11 @@ export function renderTalks() {
     if (!app.game.foes(me(), p)) { paragraph(side ? `Combatte con voi, ${until(side.until)}.` : 'Alleato.'); continue }
     paragraph((pact ? `In tregua, ${until(pact.until)}.` : 'In guerra.') + ` Esercito ${strength > 1.3 ? 'più forte del vostro' : strength < .7 ? 'più debole del vostro' : 'pari al vostro'}.` +
       (s.players[p].grudge?.includes(me()) ? ' Non si fida più di voi.' : ''))
+    for (const b of s.bonds ?? []) if (b.a === p || b.b === p) { const o = b.a === p ? b.b : b.a; if (!s.players[o].out) paragraph(`Con ${realmName(app.game, o)}: ${bondText(b)}${b.state ? `, ${until(b.until!)}` : ''}.`) }
+    if (bot && closest(app.game, p)) {
+      const other = closest(app.game, p)!, err = sowError(app.game, me(), p)
+      menuButton('Seminate zizzania', () => { act({ k: 'talk', to: p, v: 'zizzania' }); show(null) }, `${BOND.forge} oro: lettere false perché rompa con ${realmName(app.game, other.a === p ? other.b : other.a)}${err ? ` · ${err.toLowerCase()}` : ''}`)
+    }
     const news = mine.news?.to === p
     if (news) paragraph(`La spia riferisce: ${(['oro', 'pane', 'legno', 'pietra'] as const).map(r => `${Math.floor(s.players[p].res[r])} ${r}`).join(', ')}; ${app.game.soldiers(p).length} soldati. ${until(mine.news!.until)}.`)
     if (mine.spy) paragraph(`Una spia è in viaggio, ${until(mine.spy.until)}.`)
@@ -161,6 +168,7 @@ export function renderMarch() {
   const count = new Map<string, number>()
   for (const a of m.army) count.set(UNITS[a.kind].name, (count.get(UNITS[a.kind].name) ?? 0) + 1)
   paragraph(`Province ${m.own.length}/${PROVINCES.length} · tesoro ${m.gold} · esercito ${m.army.length}/${CARRY.men}${count.size ? ': ' + [...count].map(([k, n]) => `${n} ${k.toLowerCase()}`).join(', ') : ''}`)
+  if (Math.round(m.fame)) paragraph(`Fama ${m.fame > 0 ? '+' : ''}${m.fame}${epithet(m.fame) ? `: vi chiamano ${epithet(m.fame)}` : ''}. ${m.fame >= FAME.kind ? 'Le città vicine possono aprirvi le porte.' : m.fame <= FAME.cruel ? 'Qualcuno si arrende per terrore, ma le vostre città covano rivolta.' : m.fame <= FAME.crude ? 'Le vostre città si fidano sempre meno.' : ''}`)
   const level = levelOf(m.xp), next = nextStep(m.xp)
   paragraph(`Il vostro signore: livello ${level + 1}${next ? `, esperienza ${m.xp}/${next}` : ''}${m.skills.length ? ' · ' + m.skills.map(k => SKILLS[k].name).join(', ') : ''}.`)
   if (spare(m)) {
@@ -174,7 +182,22 @@ export function renderMarch() {
   if (m.threat) {
     paragraph(`${p!.name} è sotto attacco: difendetela o la perderete.`)
     menuButton(`Difendete ${p!.name}`, () => fight(now), 'quattro ondate')
-    menuButton('Abbandonatela', () => { storeMarch({ ...m, own: m.own.filter(o => o !== now), threat: undefined }); renderMenu() })
+    menuButton('Abbandonatela', () => { storeMarch(abandon(m, now)); renderMenu() })
+  } else if (m.unrest) {
+    const town = provinceOf(m.unrest)!, pay = appease(m)
+    paragraph(`${town.name} si ribella: ${m.fame <= FAME.crude ? 'la vostra durezza ha passato il segno' : 'dice che di voi vede solo gli esattori'}. Finché non è in pace non si marcia altrove.`)
+    menuButton(`Domate ${town.name}`, () => fight(town.id), 'tre ondate · la fama ne risente')
+    menuButton('Trattate con i capi', () => { if (typeof pay === 'string') return toast(pay); storeMarch(pay); renderMenu() }, `${TOWN.pay} oro del tesoro: la città resta vostra`)
+    menuButton('Lasciatela andare', () => { storeMarch(abandon(m, town.id)); renderMenu() })
+  } else if (m.gate && (!picked || picked === m.gate)) {
+    const town = provinceOf(m.gate)!
+    paragraph(m.fame > 0 ? `${town.name} vi manda le chiavi: ha sentito dire che mantenete la parola.` : `${town.name} apre le porte prima che arriviate: ha sentito che cosa fate a chi resiste.`)
+    menuButton(`Entrate a ${town.name}`, () => { storeMarch(welcome(m)); picked = town.id; renderMenu() }, `senza combattere${town.gold ? ` · ${Math.floor(town.gold / 2)} oro` : ''}${m.fame > 0 ? '' : ' · vi sarà poco fedele'}`)
+  } else if (p && m.own.includes(now) && now !== HOME) {
+    paragraph(`${p.name} ${faithText(faithOf(m, now))}: fedeltà ${faithOf(m, now)} su 100.`)
+    const touch = (v: 'gift' | 'squeeze') => { const next = handle(m, now, v); if (typeof next === 'string') return toast(next); storeMarch(next); renderMenu() }
+    menuButton('Fate riparare le case', () => touch('gift'), `${TOWN.gift.cost} oro: fedeltà +${TOWN.gift.faith}`)
+    menuButton('Raddoppiate le tasse', () => touch('squeeze'), `+${TOWN.squeeze.gold} oro: fedeltà ${TOWN.squeeze.faith}, e se ne parlerà`)
   } else if (p && reachable(m, now)) {
     menuButton(`Attaccate ${p.name}`, () => fight(now), `${p.lords.map(l => LORDS[l].name).join(' e ')}${p.desert ? ' · deserto' : ''}${p.gold ? ` · bottino ${p.gold} oro` : ''}`)
   } else if (!conquered(m)) paragraph(p && !m.own.includes(now) ? `${p.name} è troppo lontana.` : 'Scegliete una provincia rossa confinante.')

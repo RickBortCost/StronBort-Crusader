@@ -1307,6 +1307,8 @@ def m_colmata(): pass
 def m_passerella(*_): pass
 def m_fondo(*_): pass
 def m_pozzo(): pass
+def m_chiusa(*_): pass
+def m_catino(): pass
 
 def m_campo():
     """Terra battuta e steccato intorno alle cinque caselle."""
@@ -2055,6 +2057,8 @@ def jobs():
     for n, f in (('fascina', m_fascina), ('passerella', m_passerella), ('fondo', m_fondo), ('fondoY', lambda: m_fondo(.56)), ('fascinaY', lambda: m_fascina(1)), ('passerellaY', lambda: m_passerella(1))): add(n, 150, 110, 75, 75, f, margin=20)    # le `Y`, di traverso, solo per la vista piatta
     add('colmata', 150, 110, 75, 65, m_colmata, margin=20)
     add('pozzo', 220, 190, 90, 130, m_pozzo, margin=60)
+    for n, a in (('chiusa', (0, 0)), ('chiusaA', (0, 1)), ('chiusaY', (1, 0)), ('chiusaYA', (1, 1))): add(n, 220, 200, 90, 135, lambda a=a: m_chiusa(*a), margin=60)
+    add('catino', 180, 150, 85, 85, m_catino, margin=40)
     for k in range(4):                          # montato sulla porta; `pontile` è la forma mobile della vista 3D
         add(f'pontile{k}', 190, 130, 95, 80, lambda k=k: m_pontile(k), margin=40)
         add(f'montato{k}', 190, 220, 95, 170, lambda k=k: m_pontile(k, False, True), margin=90)     # per i fogli della vista piatta, con le catene

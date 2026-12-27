@@ -1,5 +1,6 @@
 /** Suggerimenti alla prima occasione: ognuno si legge una volta sola. */
 import type { Game } from './game'
+import { heard } from './gallerie'
 import { SIEGE, UNITS } from './data'
 import { doctrineError } from './tactics'
 
@@ -17,6 +18,8 @@ const TIPS: Tip[] = [
   { id: 'cerchio', when: (g, me) => g.s.mode !== 'solo' && !!g.s.rules?.war && g.soldiers(me).filter(u => !UNITS[u.kind].machine).length >= SIEGE.full, text: 'Avete uomini a sufficienza per un assedio: selezionateli e scegliete “Accerchia”. Chi resta senza pane si arrende.' },
   { id: 'notte', when: (g, me) => !!g.s.rules?.tactics && g.sky.dark > .3 && g.soldiers(me).length > 3, text: 'È notte: si vede e si tira meno lontano. Buon momento per sabotatori, riparazioni e sortite; un braciere fa luce.' },
   { id: 'pioggia', when: g => !!g.s.rules?.tactics && g.sky.rain > .5 && !g.sky.ice, text: 'Piove: gli incendi si spengono, le frecce colpiscono meno, macchine e cavalli rallentano.' },
+  { id: 'galleria', when: (g, me) => heard(g, me).length > 0, text: 'Il catino trema: scavano sotto un muro. Toccate il catino o quel muro e mandate giù quattro uomini.' },
+  { id: 'chiusa', when: (g, me) => g.s.buildings.some(b => b.kind === 'chiusa' && b.owner === me), text: 'La chiusa si apre una volta ogni settanta secondi: aspettate che il nemico sia in mezzo al campo.' },
   { id: 'gelo', when: g => g.sky.ice, text: 'L’inverno ha gelato i fossati: finché dura, ci si passa sopra. Dal riquadro di un fossato si rompe il ghiaccio.' },
   { id: 'viveri', when: (g, me) => g.s.units.some(u => u.owner === me && u.hungry), text: 'Truppe senza viveri: segnate col punto rosso. Una salmeria dall’officina le raggiunge da sola; un accampamento le sfama sul posto.' },
   { id: 'dottrina', when: (g, me) => !!g.s.rules?.tactics && !g.isBot(me) && !doctrineError(g, me), text: 'Potete scegliere una dottrina dal riquadro della rocca: una sola, per tutta la partita.' },

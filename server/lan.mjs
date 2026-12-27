@@ -1,4 +1,4 @@
-// Server per giocare in LAN: distribuisce il gioco e inoltra i messaggi tra l'host e gli ospiti (al massimo tre).
+// Server per giocare in LAN: distribuisce il gioco e inoltra i messaggi tra l'host e gli ospiti (al massimo cinque).
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { networkInterfaces } from 'node:os'
@@ -39,7 +39,7 @@ export function startServer(port = 8080, root = DIST) {
     if (role === 'host') {
       if (room?.host) return ws.close(4001, 'Codice gia in uso')
       if (!room) rooms.set(code, room = { guests: new Map() })
-      room.size = Math.max(1, Math.min(3, seat))
+      room.size = Math.max(1, Math.min(5, seat))
     } else {
       if (!room?.host) return ws.close(4002, 'Stanza inesistente: controlla il codice')
       if (room.guests.size >= room.size) return ws.close(4003, 'Stanza piena')
@@ -50,7 +50,7 @@ export function startServer(port = 8080, root = DIST) {
       room.host = ws
       for (const [n, guest] of room.guests) { tell(ws, `{"t":"peer","on":true,"seat":${n}}`); tell(guest, '{"t":"peer","on":true}') }
     } else {
-      if (!(seat >= 1 && seat <= room.size) || room.guests.has(seat)) seat = [1, 2, 3].find(n => !room.guests.has(n))
+      if (!(seat >= 1 && seat <= room.size) || room.guests.has(seat)) seat = [1, 2, 3, 4, 5].find(n => !room.guests.has(n))
       room.guests.set(seat, ws)
       tell(room.host, `{"t":"peer","on":true,"seat":${seat}}`)
       tell(ws, '{"t":"peer","on":true}')
@@ -62,7 +62,7 @@ export function startServer(port = 8080, root = DIST) {
       // i messaggi "peer" li manda solo il server
       if (binary) return
       if (role === 'client') { if (!text.startsWith('{"t":"peer"')) tell(room.host, `@${seat} ${text}`); return }
-      const to = /^@([1-3]) /.exec(text)
+      const to = /^@([1-5]) /.exec(text)
       if (to) tell(room.guests.get(Number(to[1])), text.slice(3))
       else for (const guest of room.guests.values()) tell(guest, text)
     })

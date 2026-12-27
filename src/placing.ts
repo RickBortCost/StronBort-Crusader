@@ -11,14 +11,14 @@ type Spot = [number, number]
 /** Quante file si scavano insieme. */
 export const moat = { wide: 1 as 1 | 2 }
 /** Quanto è larga la cerchia di mura. */
-export const ring = { size: 1 }
+export const ring = { size: 1, land: false }
 let surveyed: { g: Game; at: number; n: number; wide: number; works: Work[]; gaps: number } | null = null
 /** Il giro da scavare, ricontato un paio di volte al secondo. */
 function survey(g: Game, me: number, walls: boolean) {
-  const at = Math.floor(performance.now() / 500), n = g.s.nextId * 1e5 + g.s.buildings.length, wide = walls ? 10 + ring.size : moat.wide
+  const at = Math.floor(performance.now() / 500), n = g.s.nextId * 1e5 + g.s.buildings.length, wide = walls ? 10 + ring.size + (ring.land ? 10 : 0) : moat.wide
   if (!surveyed || surveyed.g !== g || surveyed.at !== at || surveyed.n !== n || surveyed.wide !== wide) {
     const gaps: number[] = []
-    surveyed = { g, at, n, wide, works: walls ? enclosure(g, me, ring.size, gaps) : around(g, me, moat.wide, gaps), gaps: gaps.length }
+    surveyed = { g, at, n, wide, works: walls ? enclosure(g, me, ring.size, gaps, ring.land) : around(g, me, moat.wide, gaps), gaps: gaps.length }
   }
   return surveyed
 }

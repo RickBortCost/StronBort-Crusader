@@ -17,6 +17,9 @@ import { manPosts } from './posts'
 import { STEWARD, tickSteward } from './steward'
 import { dig } from './moat'
 import { wallIn } from './cinta'
+import { breach, cut, foul, openSluice, splashed, torch, wade } from './acque'
+import { counter } from './gallerie'
+import { raiseOutwork, snare } from './barbacane'
 import { callRelief, edge, follow, hiddenFrom, load, loose, mine, sendSpy, stack, topple, wear } from './tactics'
 import { decide, hire, lordFell, note, reply, sortie, talk, tickWorld, usePlan, Talk } from './world'
 import { edges, fullHp, SHOT_TIME, State, Mode, Building, Unit, Shot, Stance, Formation, RAIDERS, Command, KEEPS, onGrid, corner, rankOf, isFlat, isOpen } from './state'
@@ -118,7 +121,25 @@ export class Game extends Realm {
         if (!tile(c.x, c.y)) break
         return this.lift(c.x, c.y, p, typeof c.auto === 'boolean' ? c.auto : undefined, c.all === true)
       case 'cinta':
-        return wallIn(this, p, c.size, Number.isFinite(c.g) ? c.g! : 0)
+        return wallIn(this, p, c.size, Number.isFinite(c.g) ? c.g! : 0, c.land === true)
+      case 'sluice':
+        if (!tile(c.x, c.y)) break
+        return openSluice(this, c.x, c.y, p)
+      case 'breach':
+        if (!Array.isArray(c.ids) || c.ids.length > 500 || !tile(c.x, c.y) || !this.s.rules?.tactics) break
+        return breach(this, c.ids, c.x, c.y, p)
+      case 'torch':
+        if (!tile(c.x, c.y)) break
+        return torch(this, c.x, c.y, p)
+      case 'counter':
+        if (!Array.isArray(c.ids) || c.ids.length > 500 || !Number.isInteger(c.to)) break
+        return counter(this, c.ids, c.to, p)
+      case 'barbacane':
+        if (!tile(c.x, c.y)) break
+        return raiseOutwork(this, c.x, c.y, p, Number.isFinite(c.g) ? c.g! : 0)
+      case 'snare':
+        if (!tile(c.x, c.y)) break
+        return snare(this, c.x, c.y, p)
       case 'repair':
         if (!tile(c.x, c.y)) break
         return this.repair(c.x, c.y, p)
@@ -237,6 +258,7 @@ export class Game extends Realm {
     const under = this.s.units.filter(u => this.hostile(b.owner, u.owner) && Math.hypot(u.x - b.x, u.y - b.y) <= OIL.radius)
     if (!under.length) return
     for (const u of under) u.hp -= OIL.dmg
+    splashed(this, b)
     oil.left--
     oil.cd = OIL.gap
     b.burn = 1.5
@@ -251,7 +273,7 @@ export class Game extends Realm {
     let foe: Unit | null = null, best = d.range + KEEP_BONUS
     for (const o of this.s.units) {
       const dist = Math.hypot(o.x - x, o.y - y)
-      if (o.hp > 0 && dist <= best && this.hostile(b.owner, o.owner) && !(this.s.duel && duelling(this, o))) { best = dist; foe = o }
+      if (o.hp > 0 && !o.under && dist <= best && this.hostile(b.owner, o.owner) && !(this.s.duel && duelling(this, o))) { best = dist; foe = o }
     }
     if (!foe) return
     const wall = this.wallAt(foe.tile, foe.owner)
@@ -320,6 +342,7 @@ export class Game extends Realm {
   private raidCost = (i: number) => {
     if (this.blockedTerrain(i, true)) return Infinity
     const b = this.occ.get(i)
+    if (b?.kind === 'fossato' && b.burn !== undefined) return 9
     if (b && this.dry.has(i) && b.kind === 'fossato' && !b.ramp) return 5
     return !b || b.ramp || this.open(b) || (b.ajar ?? 0) > this.s.time ? (this.debris.has(i) ? 1.6 : 1) : 4 + b.hp / 25
   }
@@ -375,6 +398,8 @@ export class Game extends Realm {
       if (!b || this.open(b, UNITS[u.kind].mounted)) {
         // le trappole già scoperte si aggirano
         if (b?.seen?.includes(this.team(u.owner))) return 6
+        // nelle fascine che bruciano non ci si butta
+        if (b?.kind === 'fossato' && b.burn !== undefined) return 9
         return this.debris.has(to) ? 1.6 : 1
       }
       if (u.kind === 'sabotatore' && to !== goal && ['muro', 'palizzata', 'fossato'].includes(b.kind)) return 5
@@ -406,7 +431,7 @@ export class Game extends Realm {
     for (const u of this.s.units) {
       if (u.owner !== p || !chosen.has(u.id)) continue
       u.goal = null; u.post = u.tile
-      delete u.amove; delete u.patrol; delete u.dig
+      delete u.amove; delete u.patrol; delete u.dig; delete u.counter; delete u.breach
       this.paths.delete(u.id)
     }
   }
@@ -453,7 +478,7 @@ export class Game extends Realm {
     const chosen = new Set(ids)
     const units = this.s.units.filter(u => u.owner === p && chosen.has(u.id))
     if (!units.length) return true
-    for (const u of units) { delete u.dig; delete u.work; delete u.march }
+    for (const u of units) { delete u.dig; delete u.work; delete u.march; delete u.counter; delete u.breach }
     if (b && !isFlat(b.kind) && this.hostile(p, b.owner)) {
       for (const u of units) { u.goal = target; if (stance) u.amove = true; else delete u.amove; delete u.patrol; this.paths.delete(u.id) }
       return true
@@ -627,6 +652,7 @@ export class Game extends Realm {
   private act(u: Unit, dt: number) {
     const d = UNITS[u.kind]
     u.cd = Math.max(0, u.cd - dt)
+    if (u.under) return   // sotto terra ci pensa gallerie.ts
     if (u.kind === 'carovana') return this.haul(u, dt)
     const high = this.wallAt(u.tile, u.owner)
     const ranged = d.range > 2
@@ -743,6 +769,8 @@ export class Game extends Realm {
     let v = d.speed * (1 - SUPPLY.tired * (u.tired ?? 0) / 100) * stride(this, u)
     if (d.mounted && this.s.players[u.owner]?.doctrine === 'cavalleria') v *= DOCTRINE.ride
     if (heavy && this.relief) v *= this.relief[u.tile] === MUD && !this.sky.ice ? FIELD.mud : this.sky.rain > .4 ? FIELD.wet : 1
+    const wet = this.flooded.get(u.tile)
+    if (wet) v *= wade(u, wet)
     return Math.min(v, u.march ?? 9)
   }
 
@@ -870,6 +898,13 @@ export class Game extends Realm {
   /** Il fossato si colma a fascine e a palate; i genieri ci stendono una passerella. */
   private fillUp(u: Unit, b: Building, dt: number) {
     const d = UNITS[u.kind]
+    if (u.breach === b.id) {
+      if (!cut(this, u, b, dt)) return
+      delete u.breach
+      u.goal = null; u.post = u.tile
+      this.paths.delete(u.id)
+      return
+    }
     if (d.digger) {
       if ((u.work = (u.work ?? 0) + dt) < FILL.plank) return
       delete u.work
@@ -889,7 +924,7 @@ export class Game extends Realm {
   /** Colpo ravvicinato a un edificio. */
   private batter(u: Unit, b: Building, dt: number) {
     if (u.kind === 'sabotatore') return this.sabotage(u, b, dt)
-    if (b.kind === 'fossato' && this.s.rules?.tactics) return this.fillUp(u, b, dt)
+    if ((b.kind === 'fossato' || u.breach === b.id) && this.s.rules?.tactics) return this.fillUp(u, b, dt)
     // la scala appoggiata resta: il muro diventa un passaggio
     if (u.kind === 'torreassedio' && b.kind === 'muro') {
       b.ramp = true; u.hp = 0; this.enemyField = null
@@ -914,12 +949,13 @@ export class Game extends Realm {
     this.paths.delete(u.id)
     const them = this.s.players[b.owner]
     if (b.kind === 'porta') { b.ajar = this.s.time + 40; this.enemyField = null }
+    else if (b.kind === 'pozzo') foul(this, b)
     else if (b.kind === 'granaio' && them) them.res.pane *= .5
     else if (b.kind === 'ponte') { delete b.raised; delete b.auto }
     else if (FLAMMABLE.includes(b.kind) && this.sky.rain < .4) this.ignite(b)
     else b.hp -= fullHp(b) * .2
-    note(this, b.owner, b.kind === 'porta' ? 'Tradimento! Una porta è stata aperta' : 'Un sabotatore è dentro il castello')
-    note(this, u.owner, b.kind === 'porta' ? 'La porta è aperta per quaranta secondi' : 'Il sabotatore ha colpito')
+    note(this, b.owner, b.kind === 'porta' ? 'Tradimento! Una porta è stata aperta' : b.kind === 'pozzo' ? 'Hanno avvelenato un pozzo: il fossato si svuota' : 'Un sabotatore è dentro il castello')
+    note(this, u.owner, b.kind === 'porta' ? 'La porta è aperta per quaranta secondi' : b.kind === 'pozzo' ? 'Il pozzo è avvelenato' : 'Il sabotatore ha colpito')
     if (b.hp <= 0) this.remove(b)
   }
 
@@ -932,7 +968,7 @@ export class Game extends Realm {
     const d = UNITS[u.kind]
     const high = !!this.wallAt(u.tile, u.owner)
     const hit = (o: Unit) => {
-      if (!mayStrike(this, u, o)) return
+      if (o.under || !mayStrike(this, u, o)) return
       const t = UNITS[o.kind]
       // le mura riparano; dall'alto, in mischia, si colpisce a metà
       const wall = this.wallAt(o.tile, o.owner)

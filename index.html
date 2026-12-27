@@ -288,10 +288,10 @@
   body:not(.placing):has(#alarm:not([hidden])) #placing { top: calc(var(--stats, 64px) + 62px); }
   #placing button.on { border-color: #ffb45e; box-shadow: 0 0 10px #ff7a1a66; }
   #placing p { text-align: center; margin-bottom: 6px; min-height: 20px; }
-  #placing div { display: flex; gap: 8px; }
-  #placing button { flex: 1; min-height: 52px; font-size: 16px; }
+  #placing div { display: flex; gap: 8px; flex-wrap: wrap; }
+  #placing button { flex: 1 1 auto; min-height: 52px; font-size: 16px; }
   #placing #placeno { flex: 0 0 60px; }
-  #placing #placeyes { flex: 2; background: linear-gradient(#5d8a3a, #35561f); border-color: #b9e08a; }
+  #placing #placeyes { flex: 2 1 auto; background: linear-gradient(#5d8a3a, #35561f); border-color: #b9e08a; }
   /* mentre si posa col dito i pannelli lasciano spazio alla mappa */
   body.placing #hud, body.placing #army, body.placing #council, body.placing #tutorial.tip { display: none; }
   body.placing #toast { bottom: 130px; }
@@ -429,7 +429,7 @@
 <div id="loading" hidden></div>
 <div id="army" class="panel" hidden></div>
 <button id="undo" hidden></button>
-<div id="placing" class="panel" hidden><p id="placetext"></p><p id="placeabout"></p><div><button id="placeno" aria-label="Annulla">✕</button><button id="placering" aria-label="Fossato attorno a tutte le mura" hidden>Tutto il giro</button><button id="placewide" aria-label="Quante file scavare" hidden></button><button id="placebend">Gira l’angolo</button><button id="placeyes"></button></div></div>
+<div id="placing" class="panel" hidden><p id="placetext"></p><p id="placeabout"></p><div><button id="placeno" aria-label="Annulla">✕</button><button id="placering" aria-label="Fossato attorno a tutte le mura" hidden>Tutto il giro</button><button id="placewide" aria-label="Quante file scavare" hidden></button><button id="placeland" aria-label="Pianta della cerchia: quadrata o secondo il terreno" hidden></button><button id="placebend">Gira l’angolo</button><button id="placeyes"></button></div></div>
 <div id="compass" hidden><button id="left" aria-label="Gira a sinistra" title="Gira a sinistra (Q)">↺</button><button id="needle" aria-label="Raddrizza la vista" title="Raddrizza la vista (N)"></button><button id="right" aria-label="Gira a destra" title="Gira a destra (E)">↻</button><button id="steep" aria-label="Inclina la vista" title="Inclina la vista (R, F)">⤒</button><button id="lower" aria-label="Abbassa le mura" title="Abbassa le mura (H)">▂</button></div>
 <button id="boxmode" hidden>Riquadro</button>
 <div id="lord" class="panel" hidden></div>

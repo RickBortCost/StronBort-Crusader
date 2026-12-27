@@ -150,16 +150,26 @@ void main() {
 // --- acqua ---
 export const WATER_V = `${COMMON}
 layout(location=0) in vec2 grid; layout(location=5) in vec4 chunk;   // x, z, quota, ampiezza
-out vec3 vAt; out vec4 vSun; out float vIce;
+out vec3 vAt; out vec4 vSun; out float vIce; out vec2 vCell; flat out int vEdge;
 layout(location=6) in vec4 more;
-void main() { vAt = vec3(chunk.x + (grid.x - .5) * chunk.w, chunk.z, chunk.y + (grid.y - .5) * chunk.w); vIce = more.x; vSun = sun * vec4(vAt, 1); gl_Position = vp * vec4(vAt, 1); }`
+void main() { vCell = grid; vEdge = int(more.y + .5); vAt = vec3(chunk.x + (grid.x - .5) * chunk.w, chunk.z, chunk.y + (grid.y - .5) * chunk.w); vIce = more.x; vSun = sun * vec4(vAt, 1); gl_Position = vp * vec4(vAt, 1); }`
 export const WATER_F = `${COMMON}${NOISE}${HEIGHTS}
-in float vIce; uniform sampler2D kinds;
+in float vIce; in vec2 vCell; flat in int vEdge; uniform sampler2D kinds;
 ${LIGHT}
 void main() {
   vec2 p = vAt.xz;
   if (vIce < 0. && texture(kinds, (p + .5) / side).b < .01) discard;   // il piano dei laghi non entra nei fossati
   float t = time * .5, e = .04;
+  // il campo allagato: acqua torbida, con l'orlo mangiato dall'erba
+  bool flood = vIce > 1.5;
+  if (flood) {
+    float brim = 1.;
+    if ((vEdge & 1) != 0) brim = min(brim, vCell.x);
+    if ((vEdge & 2) != 0) brim = min(brim, vCell.y);
+    if ((vEdge & 4) != 0) brim = min(brim, 1. - vCell.x);
+    if ((vEdge & 8) != 0) brim = min(brim, 1. - vCell.y);
+    if (brim < .08 + noise(p * 2.3) * .3 + noise(p * 9.) * .12 + (3. - vIce) * .5 || noise(p * 1.7 + 4.) * .7 + noise(p * 7.) * .3 < (3. - vIce) * 1.1) discard;
+  }
   #define WAVE(q) (noise((q) * 7. + vec2(t, t * .7)) + noise((q) * 17. - vec2(t * .8, t)) * .4)
   float h = WAVE(p); vec3 n = normalize(vec3(h - WAVE(p + vec2(e, 0)), 2.6, h - WAVE(p + vec2(0, e))));
   n = normalize(mix(n, vec3(0, 1, 0), clamp(length(fwidth(p)) * 22., .15, .95)));   // da lontano le onde si spianano, senza luccichio
@@ -167,12 +177,13 @@ void main() {
   vec3 r = reflect(-look, n); float up = clamp(r.y, 0., 1.);
   vec3 sky = mix(haze * haze * .8, skyColour * .45, up);
   // a riva l'acqua è bassa: si vede il fondo, e un filo di schiuma va e viene
-  float deep = vIce < 0. ? vAt.y - tall(p) + (noise(p * 5.) - .5) * .03 : 1., low = 1. - smoothstep(.02, .3, deep);
+  float deep = vIce < 0. ? vAt.y - tall(p) + (noise(p * 5.) - .5) * .03 : flood ? .12 : 1., low = 1. - smoothstep(.02, .3, deep);
   float lap = smoothstep(.028, .0, abs(deep - .03 - .018 * sin(t * 1.5 + noise(p * .9) * 6.))) * smoothstep(.42, .72, noise(p * 9. + vec2(t * .5, 0.)) * .7 + noise(p * 23.) * .3);
   vec4 water = shade(mix(vec3(.014, .026, .024), vec3(.075, .078, .05) * (.7 + .6 * noise(p * 6.)), low * .8), n, 1., 0., 1., .9);
   water.rgb = mix(water.rgb, sqrt(sky) * (1. - texture(veil, (p + .5) / side).a), f * .8);
   water.rgb = mix(water.rgb, vec3(.62, .66, .66) * (.35 + .65 * max(0., toSun.y)), lap * low * .5);
-  float cold = vIce < 0. ? -1. - vIce : vIce;                             // i laghi: da -1, aperti, a -2, gelati
+  if (flood) water.rgb = mix(water.rgb, vec3(.12, .1, .062) * (.35 + .9 * max(0., toSun.y)) * (.75 + .5 * noise(p * 3.)), .5);
+  float cold = flood ? 0. : vIce < 0. ? -1. - vIce : vIce;                             // i laghi: da -1, aperti, a -2, gelati
   if (cold > .0) {
     float cloud = noise(p * 1.6) * .6 + noise(p * 5.) * .3 + noise(p * 17.) * .1;
     float a = abs(noise(p * 2.7 + cloud) - .5), b = abs(noise(p * 6.1 + 9. - cloud) - .5), crack = smoothstep(.016, .0, a) * .8 + smoothstep(.02, .0, b) * .45;

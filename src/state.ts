@@ -1,6 +1,6 @@
 import type { Boon, DeedId, RuleId } from './bylaws'
 import { Folk } from './folk'
-import { People, BUILDINGS, WORKS, RANKS, MAP, SMALL, onMap, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind, Ammo, Doctrine, Aim } from './data'
+import { People, BUILDINGS, WORKS, RANKS, MAP, SMALL, BIG, onMap, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind, Ammo, Doctrine, Aim } from './data'
 import type { PlanItem } from './plan'
 import type { Talk } from './world'
 import type { SkillId } from './skills'
@@ -10,11 +10,12 @@ import type { Duel } from './duel'
 import type { Feast, FeastId } from './feasts'
 import type { Bond } from './intrigue'
 import type { Aim3 } from './joust'
+import type { Flood } from './acque'
 import { idx } from './path'
 
 export const SHOT_TIME = 0.3
 export type Terrain = 'erba' | 'oasi' | 'acqua' | 'bosco' | 'roccia'
-export interface Building { id: number; kind: BKind; x: number; y: number; hp: number; active: boolean; ramp?: boolean; /** Balista montata sulla torre: ricarica e direzione. */ ballista?: { cd: number; aim: number }; /** Calderoni d'olio bollente sulla porta. */ oil?: { left: number; cd: number }; /** Ponte alzato. */ raised?: boolean; /** Migliorie fatte: 1 merli, 2 beccatelli. */ up?: number; /** Fossato col ghiaccio rotto, fino a quando. */ thaw?: number; /** Fossato in scavo, da 0 a 1; senza, è finito. */ dig?: number; /** Colmato di fascine dal nemico: ci si passa finché non lo si riscava. */ full?: boolean; /** Ponte che si alza da sé quando arriva il nemico; giù fino a quando, se passano i nostri. */ auto?: boolean; hold?: number; /** Secondi di incendio rimasti. */ fire?: number; owner: number; /** Secondi di fuoco rimasti (fosse di pece). */ burn?: number; /** Massi pronti a cadere. */ rocks?: { left: number; cd: number }; /** Porta aperta da un sabotatore, fino a quando. */ ajar?: number; /** Squadre che hanno scoperto la trappola. */ seen?: number[] }
+export interface Building { id: number; kind: BKind; x: number; y: number; hp: number; active: boolean; ramp?: boolean; /** Balista montata sulla torre: ricarica e direzione. */ ballista?: { cd: number; aim: number }; /** Calderoni d'olio bollente sulla porta. */ oil?: { left: number; cd: number }; /** Ponte alzato. */ raised?: boolean; /** Tratto da cui l'acqua se ne va, fino a quando; quanto manca a richiudere l'argine. */ leak?: number; mend?: number; /** Pozzo avvelenato, fino a quando. */ foul?: number; /** Porta di un barbacane: verso dove guarda (0 ovest, 1 nord, 2 est, 3 sud), e se fa da trappola. */ out?: number; trap?: boolean; /** Migliorie fatte: 1 merli, 2 beccatelli. */ up?: number; /** Fossato col ghiaccio rotto, fino a quando. */ thaw?: number; /** Fossato in scavo, da 0 a 1; senza, è finito. */ dig?: number; /** Colmato di fascine dal nemico: ci si passa finché non lo si riscava. */ full?: boolean; /** Ponte che si alza da sé quando arriva il nemico; giù fino a quando, se passano i nostri. */ auto?: boolean; hold?: number; /** Secondi di incendio rimasti. */ fire?: number; owner: number; /** Secondi di fuoco rimasti (fosse di pece). */ burn?: number; /** Massi pronti a cadere. */ rocks?: { left: number; cd: number }; /** Porta aperta da un sabotatore, fino a quando. */ ajar?: number; /** Squadre che hanno scoperto la trappola. */ seen?: number[] }
 export interface Unit {
   id: number; kind: UKind; x: number; y: number; hp: number; cd: number; goal: number | null; owner: number
   /** Casella occupata: mai due unità sulla stessa. */
@@ -53,7 +54,12 @@ export interface Unit {
   /** Munizioni delle macchine a parabola. */
   ammo?: Ammo
   /** Mina in corso: edificio sopra la galleria e secondi di scavo. */
-  dig?: { to: number; t: number }
+  dig?: { to: number; t: number; /** Un catino li ha sentiti; ora si combatte là sotto. */ heard?: boolean; fight?: boolean }
+  /** Sta andando a fermare uno scavo, o è già sotto terra: chi scava. */
+  counter?: number
+  under?: { to: number; t: number }
+  /** Il fossato di cui rompe l'argine. */
+  breach?: number
   /** Porta una fascina da gettare nel fossato. */
   bundle?: boolean
   /** Secondi di sabotaggio. */
@@ -74,7 +80,7 @@ export interface Shot { x1: number; y1: number; x2: number; y2: number; t: numbe
 export type Stance = 'attacca' | 'pattuglia'
 export type Formation = 'blocco' | 'linea' | 'largo'
 export type Mode = 'solo' | 'conquista' | 'coop' | 'sfida'
-export interface Stats { recruited: number; lost: number; razed: number; /** Macchine catturate e prigionieri presi. */ seized?: number; jailed?: number; /** Mine riuscite. */ mines?: number }
+export interface Stats { recruited: number; lost: number; razed: number; /** Macchine catturate e prigionieri presi. */ seized?: number; jailed?: number; /** Mine riuscite, e gallerie nemiche prese. */ mines?: number; tunnels?: number }
 /** Un avversario comandato dal computer: `said` è l'ultima battuta. */
 export interface Bot { /** Quando riguarda il fossato. */ moat?: number; /** Dove gli assedi sono falliti. */ lost?: Spot[]; /** Quanto è forte rispetto al solito; se sta in un campo senza mura. */ force?: number; open?: boolean; p: number; lord: LordId; think: number; attack: number; /** Assedi falliti: la volta dopo si parte in più. */ beaten?: number; said?: string; /** Quando può partire la prossima razzia. */ raid?: number; /** Quando l'accerchiamento diventa assalto, e quanti erano a partire. */ ring?: number; sent?: number; /** L'ultima battuta di ogni gruppo, e quando fa due chiacchiere. */ told?: Record<string, number>; chat?: number; prey?: number; /** Assedio in corso: campo, muro da aprire, momento (0 raduno, 1 breccia, 2 assalto) e scadenza. */ camp?: Camp }
 export interface Camp { x: number; y: number; wall?: number; at: Spot; step: 0 | 1 | 2; until: number; /** Uomini al via. */ men: number; /** Assalti già respinti. */ tries?: number }
@@ -122,7 +128,7 @@ export interface Player { /** Il popolo che si è scelto di guidare. */ people?:
   /** Pianta in costruzione. */
   plan?: PlanItem[]
 }
-export interface Recent { id: number; g: number; until: number; cost: Partial<Record<Res, number>>; /** Pezzi di muro che c'erano prima. */ walls?: { id: number; x: number; y: number; hp: number; up?: number }[] }
+export interface Recent { id: number; g: number; until: number; cost: Partial<Record<Res, number>>; /** Pezzi di muro che c'erano prima. */ walls?: { kind?: BKind; id: number; x: number; y: number; hp: number; up?: number }[] }
 /** Proprietario delle unità dei razziatori. */
 export const RAIDERS = -1
 export interface State {
@@ -138,6 +144,8 @@ export interface State {
   keeps?: Spot[]
   /** I fossati vanno riempiti d'acqua: le partite di prima non lo sapevano. */
   springs?: boolean
+  /** Campi allagati dalle chiuse. */
+  floods?: Flood[]
   /** Partita di addestramento: l'avversario non attacca. */
   training?: boolean
   /** La lezione di governo, che ha il borgo già pronto. */
@@ -230,7 +238,13 @@ export type Command =
   | { k: 'relief' }
   | { k: 'lift'; x: number; y: number; /** Che si regoli da solo, o no; senza, lo si muove a mano. */ auto?: boolean; /** Tutti i propri ponti insieme: come diventa questo. */ all?: boolean }
   /** La cerchia di mura attorno alla rocca. */
-  | { k: 'cinta'; size: number; g?: number }
+  | { k: 'cinta'; size: number; /** Segue colline e rive invece di fare un quadrato. */ land?: boolean; g?: number }
+  | { k: 'sluice'; x: number; y: number }
+  | { k: 'breach'; ids: number[]; x: number; y: number }
+  | { k: 'torch'; x: number; y: number }
+  | { k: 'counter'; ids: number[]; to: number }
+  | { k: 'barbacane'; x: number; y: number; g?: number }
+  | { k: 'snare'; x: number; y: number }
   | { k: 'repair'; x: number; y: number }
   | { k: 'improve'; x: number; y: number; all?: boolean }
   | { k: 'stair'; x: number; y: number } | { k: 'thaw'; x: number; y: number }
@@ -256,21 +270,28 @@ const SEATS: Record<'small' | 'big', Record<Mode, Spot[]>> = {
   big: { solo: [[126, 126]], conquista: [[78, 126], [175, 126]], coop: [[76, 100], [76, 152], [175, 126]], sfida: [[78, 126], [175, 126]] },
 }
 export let KEEPS = SEATS.small
-onMap(() => { KEEPS = MAP > SMALL ? SEATS.big : SEATS.small })
+/** Nella mappa più grande chi è in pochi sta al centro, alle distanze di sempre. */
+const inward = (l: Spot[]) => l.map(([x, y]): Spot => [x + (MAP - BIG) / 2, y + (MAP - BIG) / 2])
+onMap(() => { KEEPS = MAP > BIG ? Object.fromEntries(Object.entries(SEATS.big).map(([k, l]) => [k, inward(l)])) as typeof SEATS.big : MAP > SMALL ? SEATS.big : SEATS.small })
 
 /** Quanti regni al massimo in una partita. */
 export const MAX_REALMS = 6
 /** Le rocche per `n` regni: gli alleati, che vengono prima, stanno a sinistra. */
 export function layout(mode: Mode, n: number): Spot[] {
   if (n === KEEPS[mode].length) return KEEPS[mode]
+  // in cinque o sei stanno in cerchio, alla distanza di chi gioca in quattro
+  if (MAP > BIG && n > 4) return (n === 5 ? [180, 108, 252, 36, 324] : [180, 120, 240, 60, 300, 0]).map((a): Spot => {
+    const r = n === 5 ? 112 : 122, at = (v: number) => Math.round((MAP - 3) / 2 + v * r)
+    return [at(Math.cos(a / 180 * Math.PI)), at(Math.sin(a / 180 * Math.PI))]
+  })
   const grid: Spot[] = MAP > SMALL ? n <= 4 ? [[66, 66], [66, 187], [187, 66], [187, 187]] : [[52, 66], [52, 187], [126, 66], [126, 187], [201, 66], [201, 187]]
     : n <= 4 ? [[32, 32], [32, 93], [93, 32], [93, 93]] : [[24, 32], [24, 93], [63, 32], [63, 93], [102, 32], [102, 93]]
-  return grid.slice(0, n)
+  return (MAP > BIG ? inward(grid) : grid).slice(0, n)
 }
 export const keepsOf = (s: State) => s.keeps ?? KEEPS[s.mode]
 
 /** Questi stanno solo su caselle intere; gli altri edifici anche a mezza casella. */
-export const onGrid = (k: BKind) => k === 'fossato' || k === 'ponte' || k === 'muro' || k === 'porta' || k === 'torre' || k === 'scala' || k === 'pece' || k === 'rocca' || k === 'palizzata' || k === 'pali' || k === 'trappola' || k === 'braciere' || k === 'stendardo' || k === 'pozzo'
+export const onGrid = (k: BKind) => k === 'fossato' || k === 'ponte' || k === 'muro' || k === 'porta' || k === 'torre' || k === 'scala' || k === 'pece' || k === 'rocca' || k === 'palizzata' || k === 'pali' || k === 'trappola' || k === 'braciere' || k === 'stendardo' || k === 'pozzo' || k === 'chiusa' || k === 'catino'
 /** Casella d'angolo occupata da un edificio. */
 export const corner = (b: { x: number; y: number }): [number, number] => [Math.floor(b.x), Math.floor(b.y)]
 
@@ -315,7 +336,8 @@ export function makeTerrain(where: Mode | Spot[] = 'solo', desert = false): Terr
   if (MAP > SMALL) {
     // la mappa grande si riempie a coppie speculari rispetto al centro: nessun regno è favorito
     const lots: [Terrain, number, number, number][] = [['bosco', 26, 5, 5], ['roccia', 11, 3, 2.5], ['acqua', 8, 3.5, 4]]
-    lots.forEach(([kind, n, least, more], k) => {
+    lots.forEach(([kind, few, least, more], k) => {
+      const n = Math.round(few * (MAP / BIG) ** 2)
       for (let i = 0; i < n; i++) {
         const x = 6 + dice(i, k, 1) * (MAP - 12), y = 6 + dice(i, k, 2) * (MAP - 12), r = least + dice(i, k, 3) * more
         for (const [cx, cy] of [[x, y], [MAP - 1 - x, MAP - 1 - y]])
@@ -355,6 +377,7 @@ export function makeTerrain(where: Mode | Spot[] = 'solo', desert = false): Terr
   const mid = MAP / 2
   oasis(mid, mid - 18, 9); oasis(mid, mid + 16, 9)
   if (MAP > SMALL) for (const [x, y] of [[60, 40], [40, 90], [100, 30]]) { oasis(x, y, 10); oasis(MAP - 1 - x, MAP - 1 - y, 10) }
+  if (MAP > BIG) for (const [x, y] of [[30, 30], [190, 36], [40, 290]]) { oasis(x, y, 10); oasis(MAP - 1 - x, MAP - 1 - y, 10) }
   return t
 }
 

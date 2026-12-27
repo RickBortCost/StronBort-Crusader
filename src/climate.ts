@@ -1,5 +1,5 @@
 /** Cielo e terreno: funzioni pure, usate sia dalla simulazione sia dal disegno. */
-import { MAP, SMALL, onMap, SEASON_TIME } from './data'
+import { BIG, MAP, SMALL, onMap, SEASON_TIME } from './data'
 import type { State, Terrain } from './state'
 import { idx, inside } from './path'
 
@@ -57,8 +57,11 @@ export function foliage(s: State): number[] {
 /** Colline: scostamento dal centro della mappa e raggio. Speculari, perché nessun regno sia favorito. */
 const LITTLE = [[12, 14, 7], [38, 25, 6.5], [51, 7, 5.5], [20, 44, 6.5], [52, 46, 5.5]]
 const LARGE = [[14, 16, 9], [30, 34, 8], [72, 28, 8], [95, 12, 9], [102, 44, 9], [30, 88, 9], [37, 66, 7], [98, 92, 9], [62, 98, 8], [108, 68, 7]]
+/** Per cinque o sei regni: lontane dalle rocche messe in cerchio. */
+const VAST = [[166, 60, 7], [134, 100, 7.5], [137, 138, 7.5], [52, 74, 8.5], [90, 166, 8.5], [164, 164, 8], [100, 114, 7.5], [30, 149, 9], [79, 37, 7], [115, 50, 7], [166, 15, 8.5], [72, 137, 8.5], [34, 24, 7],
+  [166, 96, 7.5], [18, 86, 7.5], [126, 169, 7.5], [57, 173, 7.5], [171, 130, 8], [18, 52, 7.5], [13, 179, 7.5], [11, 118, 8], [132, 24, 7]]
 let HILLS = LITTLE, midX = 63.5, midY = 63
-onMap(() => { HILLS = MAP > SMALL ? LARGE : LITTLE; midX = MAP / 2 - .5; midY = MAP / 2 - 1 })
+onMap(() => { HILLS = MAP > BIG ? VAST : MAP > SMALL ? LARGE : LITTLE; midX = MAP / 2 - .5; midY = MAP / 2 - 1 })
 /** Altezza del terreno, da 0 a 1. */
 export function height(x: number, y: number) {
   const dx = Math.abs(x - midX), dy = Math.abs(y - midY)

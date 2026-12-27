@@ -1,4 +1,5 @@
 /** Consigli per costruire: quel che serve adesso, visto quel che c'è, le scorte e quanto è cresciuto il castello. */
+import { heard } from './gallerie'
 import { BASE, capped, ration, ruleOf } from './bylaws'
 import { idx } from './path'
 import { PEOPLES, BUILDINGS, BKind, Cost, MAP, Res, UKind, UNITS } from './data'
@@ -169,6 +170,9 @@ export function advise(g: Game, p: number, most = 6): Advice[] {
   else if (o && n('caserma')) say(muster(g, p), 45, `Forze ${times(o.ratio)} su ${realmName(g, o.to)}: per un assalto serve almeno ${times(ENOUGH)}`)
   else if (war && !o && men(g, p) >= 40) say('signore', 46, `${men(g, p)} uomini: mandate un esploratore, poi marciate`, 'esercito')
   if (g.s.buildings.some(b => b.owner === p && b.kind === 'fossato' && g.dry.has(idx(b.x, b.y)))) say('pozzo', 43, 'Il fossato è asciutto: un pozzo accanto lo riempie')
+  if (g.s.rules?.tactics && heard(g, p).length) say('catino', 90, 'Scavano sotto le mura: dal catino mandate giù quattro uomini', 'riquadro')
+  if (g.s.rules?.tactics && at.n >= 2 && n('fossato') >= 12 && !g.dry.size && !n('chiusa')) say('chiusa', 25, 'Allaga il campo davanti alle mura quando il nemico è lì')
+  if (g.s.rules?.tactics && at.n >= 2 && n('muro') >= 8 && !n('catino') && g.s.units.some(u => UNITS[u.kind].digger && g.hostile(p, u.owner))) say('catino', 47, 'Il nemico ha genieri: il catino sente dove scavano')
   if (n('muro') >= 8 && !n('fossato')) say('fossato', 30, 'Davanti alle mura rallenta l’assalto')
   if (n('porta') && !n('pece')) say('pece', 28, 'Davanti alla porta: brucia chi ci passa sopra')
   if (at.n >= 2 && !n('taverna')) say('taverna', 27, 'Alza l’animo, e da qui partono le spie')

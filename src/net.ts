@@ -1,6 +1,6 @@
 /**
- * Collegamento a stella, fino a quattro giocatori: via server LAN (WebSocket) o diretto (WebRTC).
- * L'host parla con ogni ospite per numero di posto (1-3); per l'ospite il posto non conta.
+ * Collegamento a stella, fino a sei giocatori: via server LAN (WebSocket) o diretto (WebRTC).
+ * L'host parla con ogni ospite per numero di posto (1-5); per l'ospite il posto non conta.
  */
 export interface Link {
   /** Senza posto, a tutti. */

@@ -12,7 +12,7 @@ npm run build   # dist/
 npm run test:ui # prove dell'interfaccia (dopo la build; serve `npx playwright install chromium`)
 ```
 
-**Obiettivo:** abbattere la rocca avversaria (*Conquista*, contro uno, due o tre signori, o in rete fino a quattro). *Assedio a ondate*: resistere a 8 ondate.
+**Obiettivo:** abbattere la rocca avversaria (*Conquista*, contro uno fino a cinque signori, o in rete fino a sei). *Assedio a ondate*: resistere a 8 ondate.
 
 | Azione | PC | Mobile |
 |---|---|---|
@@ -51,7 +51,9 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Mondo:** villaggi, dogane e scavi rendono a chi li tiene. Ogni pochi minuti un **evento** chiede una scelta. Dal menu di pausa si **tratta**: tregue, tributi, aiuto di un signore contro un altro, tradimenti. Dalla rocca si assoldano **mercenari**, pagati in oro e subito pronti. Dove i signori sono almeno due hanno **legami tra loro** (`src/intrigue.ts`): si alleano, si guastano, si fanno guerra; sulla mappa una linea d'oro o rossa, e con lettere false si può seminare zizzania. La **nebbia di guerra** è facoltativa; l'esploratore vede lontano.
 
-**Mura e fossati:** *Tutto il giro* traccia in un gesto la cerchia di mura attorno alla rocca (stretta, media o larga) o il fossato attorno alle mura. Il fossato si riempie solo se tocca un fiume, un lago o un altro fossato pieno, o se ha un **pozzo** accanto: altrimenti resta asciutto, coi pali sul fondo. Chi assedia lo **colma di fascine** o ci getta una passerella, allo scoperto sotto il tiro delle mura. I **ponti levatoi** si alzano da soli quando arriva il nemico, o con un doppio tocco. Anche i signori avversari scavano attorno al proprio castello.
+**Mura e fossati:** *Tutto il giro* traccia in un gesto la cerchia di mura attorno alla rocca (stretta, media o larga) o il fossato attorno alle mura. Il fossato si riempie solo se tocca un fiume, un lago o un altro fossato pieno, o se ha un **pozzo** accanto: altrimenti resta asciutto, coi pali sul fondo. Chi assedia lo **colma di fascine** o ci getta una passerella, allo scoperto sotto il tiro delle mura. I **ponti levatoi** si alzano da soli quando arriva il nemico, o con un doppio tocco. La cerchia può essere **quadrata** o seguire il **terreno**: cerca creste e rive, mette le torri dove si è più esposti e taglia gli angoli. Anche i signori avversari scavano attorno al proprio castello.
+
+**Acque, fuoco e gallerie:** una **chiusa** su un tratto pieno allaga il campo davanti alle mura per quaranta secondi, poi lascia fango: chi c'è in mezzo arranca e le gallerie crollano, ma il fossato lì accanto resta basso finché non si riempie. Il nemico può **rompere l'argine** (genieri in metà tempo) o **avvelenare il pozzo** con un sabotatore. Le **fascine** gettate nel fossato bruciano: le accendono gli arcieri vicini a un braciere, la pece versata dalla porta o l'olio, e a fuoco spento torna l'acqua; non sotto la pioggia. Dal riquadro di una porta si alza il **barbacane**, una seconda porta oltre il ponte con due torri: lasciata come **porta esca** si chiude da sola alle spalle di chi entra. Il **catino d'ascolto** sente chi scava entro undici passi, e quattro uomini possono scendere a combattere sotto terra. Codice in `src/acque.ts`, `src/barbacane.ts`, `src/gallerie.ts`, `src/cinta.ts`.
 
 **Al tocco:** scelto un edificio compare un'anteprima da spostare col dito e confermare. Mura, fossati e pece si tracciano trascinando: la linea si aggancia alle difese vicine, i capi si correggono, *Gira l'angolo* cambia il lato della curva. Con due dita si sposta la vista. Anche demolire chiede conferma.
 

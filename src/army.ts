@@ -1,4 +1,5 @@
 /** Riquadro a destra: chi è selezionato, ordini e gruppi. */
+import { wrecker } from './acque'
 import { AMMO, Ammo, SIEGE, UNITS, UKind } from './data'
 import { ENOUGH, odds, realmName, times } from './world'
 import { LOBS } from './tactics'
@@ -60,7 +61,8 @@ export function armyPanel(el: HTMLElement, a: Army, g: Game, me: number, touch =
   const guns = picked.filter(u => LOBS.includes(u.kind)), kindsOfShot = Object.keys(AMMO) as Ammo[]
   const now = guns[0]?.ammo ?? 'pietra', then = kindsOfShot[(kindsOfShot.indexOf(now) + 1) % kindsOfShot.length]
   const special = (guns.length ? `<button data-ammo="${then}">${AMMO[now].name}<small>${AMMO[now].about}</small></button>` : '') +
-    (g.s.mode !== 'solo' && picked.some(u => u.kind === 'geniere') ? `<button data-do="mina"${on(!!a.mining)}>Mina<small>poi tocca il muro</small></button>` : '')
+    (g.s.mode !== 'solo' && picked.some(u => u.kind === 'geniere') ? `<button data-do="mina"${on(!!a.mining)}>Mina<small>poi tocca il muro, o l’argine di un fossato</small></button>`
+      : g.s.rules?.tactics && picked.some(wrecker) && g.s.buildings.some(b => b.kind === 'fossato' && g.hostile(picked[0].owner, b.owner)) ? `<button data-do="mina"${on(!!a.mining)}>Argine<small>poi tocca il fossato da svuotare</small></button>` : '')
   const weak = picked.filter(u => u.hungry).length, tired = picked.filter(u => (u.tired ?? 0) > 60).length
   // dove stanno conta: colline, boschi e fango
   const rival = g.s.players.findIndex((o, p) => !o.out && g.foes(me, p)), rules = g.s.rules?.tactics

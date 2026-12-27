@@ -12,6 +12,9 @@ import { manPosts } from './posts'
 import { castle } from './castle'
 import { idx, inside } from './path'
 import { around } from './moat'
+import { basin, breach, sluiceError, openSluice, torch, torchError, wrecker } from './acque'
+import { outworkError, raiseOutwork, snare } from './barbacane'
+import { counter, heard } from './gallerie'
 export { castle }
 
 /** Ordine di costruzione: quanti edifici di ogni tipo, un passo alla volta. */
@@ -49,11 +52,34 @@ function craft(g: Game, bot: Bot, own: Building[], keep: Building, gates: { x: n
     if (g.random() < (guile ? .35 : .1)) sendSpy(g, p, foe.owner, 'sabota')
     const men = s.units.filter(u => u.owner === p && u.kind === 'sabotatore')
     if (men.length < (guile ? 2 : 1) && (guile || g.sky.dark > .2) && g.random() < .15) g.recruit('sabotatore', p)
-    const doors = s.buildings.filter(b => b.owner === foe.owner && (b.kind === 'porta' || b.kind === 'granaio'))
+    const doors = s.buildings.filter(b => b.owner === foe.owner && (b.kind === 'porta' || b.kind === 'granaio' || b.kind === 'pozzo'))
     if ((g.sky.dark > .4 || guile) && doors.length) for (const u of men) if (u.goal === null) { const d = doors[Math.floor(g.random() * doors.length)]; g.order([u.id], Math.floor(d.x), Math.floor(d.y), p) }
   }
   // i trabucchi alternano pietre e fuoco, ma non mentre si apre la breccia
   if (!bot.camp) for (const u of s.units) if (u.owner === p && LOBS.includes(u.kind)) { if (!s.rubble?.length && way === 'assedio' && u.id % 2 && me.res.legno > 80) u.ammo = 'fuoco'; else delete u.ammo }
+}
+
+/** Finito il fossato: la chiusa e il catino dal lato del nemico, e a chi ha pietra d'avanzo il barbacane. */
+function outworks(g: Game, bot: Bot, own: Building[], keep: Building) {
+  const s = g.s, p = bot.p, res = s.players[p].res, front = keep.x > MAP / 2 ? -1 : 1, has = (k: BKind) => own.some(b => b.kind === k)
+  const gate = own.filter(b => b.kind === 'porta' && b.out === undefined).sort((a, b) => (b.x - a.x) * front)[0]
+  if (!gate) return
+  if (!has('chiusa') && res.legno > 60 && res.pietra > 50) for (const b of own.filter(b => b.kind === 'fossato' && b.dig === undefined && !g.dry.has(idx(b.x, b.y)) && far(b, gate) > 3 && far(b, gate) < 9).sort((a, b) => far(a, gate) - far(b, gate))) if (basin(g, b).length > 30 && g.build('chiusa', b.x, b.y, p)) break
+  if (!has('catino') && res.pietra > 40) for (const [dx, dy] of [[-3, 2], [-3, -2], [-4, 2], [-4, -2], [-4, 0]]) if (g.build('catino', gate.x + dx * front, gate.y + dy, p)) break
+  if (res.pietra > 260 && !own.some(b => b.out !== undefined) && !outworkError(g, gate.x, gate.y, p) && raiseOutwork(g, gate.x, gate.y, p, 0) === null) {
+    const outer = s.buildings.find(b => b.owner === p && b.out !== undefined)
+    if (outer) snare(g, outer.x, outer.y, p)
+  }
+}
+/** Col nemico sotto: si apre la chiusa quando ce n'è abbastanza in mezzo, e si scende nelle gallerie sentite. */
+function alarm(g: Game, own: Building[], p: number) {
+  for (const b of own) if (b.kind === 'chiusa' && !sluiceError(g, b.x, b.y, p)) {
+    const near = g.s.units.filter(u => g.hostile(p, u.owner) && far(u, b) < 14)
+    if (near.length < 6) continue
+    const under = new Set(basin(g, b))
+    if (near.filter(u => under.has(u.tile)).length >= 6) openSluice(g, b.x, b.y, p)
+  }
+  for (const { man } of heard(g, p)) if (!g.s.units.some(u => u.owner === p && (u.counter === man.id || u.under?.to === man.id))) counter(g, [], man.id, p)
 }
 
 const STONES: BKind[] = ['muro', 'porta', 'torre']
@@ -170,7 +196,13 @@ function besiege(g: Game, bot: Bot, prey: Building, free: Unit[], open: boolean,
         if (!s.rules?.tactics) send(free1, Math.floor(wall.x), Math.floor(wall.y))
         else if (mine(g, free1.map(u => u.id), Math.floor(wall.x), Math.floor(wall.y), p) !== null) send(free1.filter(u => far(u, here) > CAMP.near && u.goal === null), camp.x, camp.y)
       }
-      send(away.filter(u => !breaker(u) && u.kind !== 'pavese'), camp.x, camp.y)
+      // intanto un paio di uomini svuotano il fossato davanti alla breccia
+      if (s.rules?.tactics && !g.sky.ice && !free.some(u => u.breach !== undefined)) {
+        const wet = s.buildings.filter(b => b.kind === 'fossato' && b.owner === prey.owner && b.dig === undefined && !b.ramp && !g.dry.has(idx(b.x, b.y)) && far(b, wall!) < 6).sort((a, b) => far(a, here) - far(b, here))[0]
+        const men = free.filter(u => wrecker(u) && !u.dig && UNITS[u.kind].range < 3).sort((a, b) => far(a, wall!) - far(b, wall!)).slice(0, 2)
+        if (wet && men.length === 2) breach(g, men.map(u => u.id), wet.x, wet.y, p)
+      }
+      send(away.filter(u => u.breach === undefined && !breaker(u) && u.kind !== 'pavese'), camp.x, camp.y)
       return true
     }
     camp.step = 2; camp.until = s.time + CAMP.breach; camp.men = free.length
@@ -326,6 +358,7 @@ export function think(g: Game, bot: Bot, dt: number) {
         let laid = 0
         for (const w of works) if (laid < 8 && wallet.legno > 70 && g.build(w.kind, w.x, w.y, p)) laid++
         bot.moat = s.time + (works.length ? 4 : 45)
+        if (!works.length) outworks(g, bot, own, keep)
       }
     } else {
       const front = keep.x > MAP / 2 ? -1 : 1
@@ -334,7 +367,8 @@ export function think(g: Game, bot: Bot, dt: number) {
         for (const side of [-dy, dy + 1])
           if (dug < 2 && level.walls !== 'nessuno' && g.build('fossato', keep.x + 1 + front * 14, keep.y + 1 + side, p)) dug++
     }
-    for (const gate of own) if (gate.kind === 'porta') g.boil(gate.x, gate.y, p)
+    for (const gate of own) if (gate.kind === 'porta') { g.boil(gate.x, gate.y, p); if (!torchError(g, gate.x, gate.y, p)) torch(g, gate.x, gate.y, p) }
+    if (s.rules?.tactics) alarm(g, own, p)
   }
   for (const b of own) if (b.hp < fullHp(b) * .6 || b.fire) g.repair(Math.floor(b.x), Math.floor(b.y), p)
   // con la pietra che avanza si abbelliscono e si rinforzano le mura, a partire dalle porte

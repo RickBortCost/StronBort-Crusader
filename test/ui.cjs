@@ -347,11 +347,34 @@ async function main() {
         await bar.locator('#placewide').tap()
         await page.waitForTimeout(300)
         assert.notEqual(await pieces(), first)
+        // la pianta che segue il terreno, e ritorno: i pulsanti restano dentro il riquadro
+        const wide = await pieces()
+        await bar.locator('#placeland').tap()
+        await page.waitForTimeout(300)
+        assert.notEqual(await pieces(), wide)
+        assert.ok(await bar.evaluate(e => { const r = e.getBoundingClientRect(); return [...e.querySelectorAll('button')].filter(b => !b.hidden).every(b => b.scrollWidth <= b.clientWidth + 1 && b.getBoundingClientRect().right <= r.right) }), 'un pulsante esce dal riquadro')
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/cinta.png` })
         await bar.getByRole('button', { name: 'Costruisci' }).tap()
         await page.waitForTimeout(400)
         const now = (await read(page)).buildings, n = k => now.filter(b => b.owner === 0 && b.kind === k).length
         assert.ok(n('muro') > 20 && n('porta') >= 1 && n('torre') >= 1, `muro ${n('muro')}, porta ${n('porta')}, torre ${n('torre')}`)
+        return page
+      },
+      'chiusa: dal riquadro allaga il campo': async () => {
+        const s = JSON.parse(state), k = s.buildings[0]
+        s.rules = { ...s.rules, world: true, tactics: true }; s.timer = 9999; s.springs = true
+        s.buildings = s.buildings.slice(0, 1); s.units = []
+        for (let i = -3; i <= 5; i++) s.buildings.push({ id: s.nextId++, kind: i === 1 ? 'chiusa' : 'fossato', x: k.x + i, y: k.y + 5, hp: 250, active: true, owner: 0 })
+        s.buildings.push({ id: s.nextId++, kind: 'pozzo', x: k.x + 3, y: k.y + 4, hp: 160, active: true, owner: 0 })
+        const page = await open({}, JSON.stringify(s))
+        await press(page, /^Continua/)
+        await page.waitForTimeout(800)
+        await page.mouse.click(...await page.evaluate(() => [innerWidth / 2 - 4 * 32 * 1.2, innerHeight / 2 + 4 * 16 * 1.2]))
+        await page.locator('#popup').getByRole('button', { name: /^Allaga il campo/ }).click()
+        await page.waitForTimeout(500)
+        const now = await read(page)
+        assert.ok(now.floods?.[0].tiles.length > 20, JSON.stringify(now.floods))
+        assert.ok(now.buildings.find(b => b.kind === 'chiusa').leak > now.time)
         return page
       },
       'ponte: alzare, abbassare, da solo': async () => {

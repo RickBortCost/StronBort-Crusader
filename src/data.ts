@@ -395,9 +395,9 @@ export const TREASURE = .04
 /** I fatti veri dietro ogni missione stanno in history.ts, nello stesso ordine. */
 /** Chi prende il posto dei razziatori comuni quando le ondate sono di un popolo lontano. */
 export const RAID: Record<People, Partial<Record<UKind, UKind>>> = {
-  nord: { incursore: 'berserker', bruto: 'huscarlo' },
-  steppa: { fromboliere: 'nomade', incursore: 'keshik', bruto: 'keshik' },
-  ottomani: { fromboliere: 'giannizzero', incursore: 'sipahi', bruto: 'deli' },
+  nord: { predone: 'berserker', incursore: 'berserker', bruto: 'huscarlo' },
+  steppa: { predone: 'nomade', fromboliere: 'nomade', incursore: 'keshik', bruto: 'keshik' },
+  ottomani: { predone: 'azap', fromboliere: 'giannizzero', incursore: 'sipahi', bruto: 'deli' },
 }
 /** Edizione della campagna: cresce quando gli obiettivi cambiano posto. */
 export const TALE = 2
@@ -438,7 +438,7 @@ export const MISSIONS: Mission[] = [
     bonus: { text: 'finite in meno di un’ora', time: 3600 } },
   { name: 'La pietra di Tolosa', brief: 'Vi bruciano i campi e aspettano la fame: granai pieni, poi la rocca.', goal: { conquest: true }, lords: ['cenere'],
     bonus: { text: 'perdete al massimo 6 edifici', razed: 6 } },
-  { name: 'Il lago ghiacciato', brief: 'L’acqua è gelata: il lago e i fossati si passano a piedi, anche i vostri.', goal: { conquest: true }, lords: ['corvo'], map: 'lago', sky: 'inverno', walled: true, army: { picchiere: 8, balestriere: 6, medico: 2 },
+  { name: 'Il lago ghiacciato', brief: 'L’acqua è gelata: il lago in mezzo al campo si passa a piedi, nei due sensi.', goal: { conquest: true }, lords: ['corvo'], map: 'lago', sky: 'inverno', army: { picchiere: 8, balestriere: 6, medico: 2 },
     bonus: { text: 'finite in meno di 35 minuti', time: 2100 } },
   { name: 'Vittoria, che perse', brief: 'L’imperatore è a caccia: bruciate la sua città d’assedio.', goal: { conquest: true }, lords: ['volpe'],
     bonus: { text: 'mettete da parte 300 monete', oro: 300 } },

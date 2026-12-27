@@ -24,7 +24,7 @@ export function renderJourney(card: HTMLElement, open: number, play: (n: number)
     go.className = 'go'
     go.textContent = best !== undefined ? 'Rigiocate la missione' : 'Iniziate la missione'
     go.onclick = () => play(chosen)
-    el.querySelector('.stop')!.append(go)
+    el.querySelector('.truth')!.before(go)
   }
   const centre = () => {
     const box = el.querySelector<HTMLElement>('.scroll')!, on = el.querySelector<HTMLElement>('.on')

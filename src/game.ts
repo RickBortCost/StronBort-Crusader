@@ -504,12 +504,13 @@ export class Game extends Realm {
     const side = n % 4
     const army = WAVE_PLAN.filter(([kind]) => d.foes.includes(kind)).flatMap(([kind, count]) =>
       Array<UKind>(Math.floor(count(kind === 'predone' ? n : n + d.early) * d.enemies * Math.min(1, .4 + n * .15))).fill(kind))
+    // dei predoni comuni ne cambia uno su sei
     const from = this.s.mission === undefined ? undefined : MISSIONS[this.s.mission].raiders, raid = from && RAID[from]
     army.forEach((kind, i) => {
       const a = -13 + (i % 28), edge = 28 + ((i / 28) | 0)
       const [x, y] = [[a, -edge], [edge, a], [a, edge], [-edge, a]][side]
       const free = this.freeNear(kx + 1 + x, ky + 1 + y, new Set(this.s.units.map(u => u.tile)))
-      this.spawn(raid?.[kind] ?? kind, free % MAP, (free / MAP) | 0)
+      this.spawn((kind === 'predone' && i % 6 !== 1 ? undefined : raid?.[kind]) ?? kind, free % MAP, (free / MAP) | 0, RAIDERS)
     })
   }
 

@@ -1,5 +1,5 @@
 import { BIG, SMALL, setMap, BUILDINGS, PACT, SITES, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, AIMS, Aim, Ammo, SPY, LORDS, LordId, MISSIONS, RESOURCES, BKind, UKind } from './data'
-import { Building, Command, Game, Unit, MAX_REALMS, Mode, State, Terrain, keepsOf, layout, onGrid } from './game'
+import { Building, Command, Game, Unit, MAX_REALMS, Mode, State, Terrain, keepsOf, onGrid } from './game'
 import { createGL } from './glcanvas'
 import { settings, saveSettings } from './settings'
 import { CAP_NAMES, CAPS, density, gate, governor, meter, rate, tempo, watchBattery } from './pace'
@@ -19,6 +19,7 @@ import { drawMinimap, minimapToWorld } from './minimap'
 import { icon, price, Icon } from './icons'
 import { Host, TAXES, updatePopup } from './popup'
 import { attacked, paintAlerts, recent, watch } from './alarm'
+import { layoutFor } from './state'
 import { HISTORY } from './history'
 import { bonusCount, clockText, keepBonus, keepRecord, records } from './records'
 import { PHASES, aimProgress, siegePhase, spyError } from './tactics'
@@ -878,11 +879,6 @@ function choice(text: string, sub: string, next: () => void) {
 }
 
 const mapList = () => [...PRESETS.map(p => ({ id: p.id, name: p.name })), ...customMaps().map(m => ({ id: 'tua:' + m.name, name: m.name }))]
-/** Le rocche per tanti regni: con quelli soliti basta la modalità. */
-const layoutFor = (mode: Mode, n: number) => {
-  const spots = layout(mode, n)
-  return spots === layout(mode, mode === 'coop' ? 3 : mode === 'solo' ? 1 : 2) ? mode : spots
-}
 /** La mappa scelta, in forma compatta, e il suo lato; la pianura è quella di sempre e non serve scriverla. */
 function ground(realms: number): { map?: string; size?: number } {
   const own = mapChoice.startsWith('tua:') ? customMaps().find(m => 'tua:' + m.name === mapChoice) : undefined

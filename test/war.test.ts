@@ -100,7 +100,7 @@ describe('missioni delle nuove regole', () => {
     const night = make('La torre delle Due Sorelle'), ice = make('Il lago ghiacciato'), dig = make('Il castello orgoglioso')
     for (const g of [night, ice, dig]) {
       run(g, 3)
-      expect(g.s.buildings.filter(b => b.owner === 1 && b.kind === 'muro').length).toBeGreaterThan(30)
+      expect(g.s.buildings.filter(b => b.owner === 1 && b.kind === 'muro').length > 30).toBe(g !== ice)      // al lago si combatte in campo aperto
       expect(g.soldiers(0).length).toBeGreaterThan(10)
     }
     expect(night.sky.dark).toBeGreaterThan(.8)

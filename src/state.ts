@@ -316,3 +316,9 @@ export function makeTerrain(where: Mode | Spot[] = 'solo', desert = false): Terr
   if (MAP > SMALL) for (const [x, y] of [[60, 40], [40, 90], [100, 30]]) { oasis(x, y, 10); oasis(MAP - 1 - x, MAP - 1 - y, 10) }
   return t
 }
+
+/** Le rocche per tanti regni: con quelli soliti basta la modalità. */
+export const layoutFor = (mode: Mode, n: number) => {
+  const spots = layout(mode, n)
+  return spots === layout(mode, mode === 'coop' ? 3 : mode === 'solo' ? 1 : 2) ? mode : spots
+}

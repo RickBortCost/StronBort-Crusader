@@ -29,7 +29,7 @@ def at(lon, lat): return (lon - WEST) / (EAST - WEST) * W, (merc(NORTH) - merc(l
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 places = [at(*q) for q in json.load(open(os.path.join(TOOLS, 'luoghi.json')))]      # dove accadde, nell'ordine delle missioni
 # i sigilli si scostano finché non si coprono; un filo li lega al luogo vero
-GAP, pins = 105, [list(q) for q in places]
+GAP, pins = 124, [list(q) for q in places]
 for step in range(6000):
     for i, p in enumerate(pins):
         dx, dy = (places[i][0] - p[0]) * .004, (places[i][1] - p[1]) * .004

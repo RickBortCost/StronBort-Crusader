@@ -21,6 +21,8 @@ export interface Options {
   desert?: boolean; mission?: number; map?: string; training?: boolean
   /** Obiettivi secondari già raggiunti nella campagna. */
   treasure?: number
+  /** La fama portata dalla missione prima. */
+  fame?: number
   rules?: Rules
   /** Pianta per il castello del primo signore. */
   fort?: string
@@ -91,6 +93,7 @@ export class Realm {
       arrivals: opts.army?.length ? opts.army : undefined, fort: lords.length ? opts.fort : undefined,
     }
     if (!state && opts.people && Object.hasOwn(PEOPLES, opts.people)) this.s.players[0].people = opts.people
+    if (!state && opts.fame) this.s.players[0].fame = opts.fame
     if (!state && opts.gold) this.s.players[0].res.oro += opts.gold
     if (!state && opts.skills?.length) {
       const me = this.s.players[0]

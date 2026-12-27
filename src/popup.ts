@@ -6,6 +6,7 @@ import { icon, price } from './icons'
 import { art } from './miniature'
 import { doctrineError, rocksError } from './tactics'
 import { SKILLS } from './skills'
+import { DEED_ART, ruleArt } from './orderart'
 import { ACTS, actError, actWait, capped, DeedId, LIMITS, RuleId, RULES, ruleOf, saving, BASE } from './bylaws'
 import { epithet, fameNote, fameOf } from './fame'
 import { FEASTS, FeastId, feastError } from './feasts'
@@ -82,26 +83,26 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
   /** Una festa, col motivo per cui adesso non si può. */
   const feast = (v: FeastId) => {
     const f = FEASTS[v]
-    add(grid, `${f.name}<small>${price(f.cost)} · ${f.about}</small>`, () => act({ k: 'feast', v }), () => !feastError(G(), me(), v))
+    add(grid, `${art(DEED_ART[v])}${f.name}<small>${price(f.cost)} · ${f.about}</small>`, () => act({ k: 'feast', v }), () => !feastError(G(), me(), v))
     text(() => { const now = G().s.players[me()].feast; return now ? 'Festa in corso' : feastError(G(), me(), v)?.match(/Ancora/) ? feastError(G(), me(), v)! : '' })
   }
   const rules = document.createElement('div')
   rules.className = 'rules'
   /** Una regola: le scelte in fila, quella in vigore accesa. */
-  const row = (title: string, names: string[], now: () => number, pick: (i: number) => void, about: () => string) => {
+  const row = (title: string, names: string[], now: () => number, pick: (i: number) => void, about: () => string, pics: string[] = []) => {
     const p = document.createElement('p')
     rules.append(p)
     let was = ''
     popupLive.push(() => { const now = `<b>${title}</b> · ${about()}`; if (now !== was) p.innerHTML = was = now })
     const many = document.createElement('div')
     many.className = 'many'
-    names.forEach((n, i) => { const btn = add(many, n, () => pick(i)); btn.setAttribute('aria-label', `${title}: ${n}`); popupLive.push(() => { btn.classList.toggle('on', now() === i); btn.setAttribute('aria-pressed', String(now() === i)) }) })
+    names.forEach((n, i) => { const btn = add(many, (pics[i] ?? '') + n, () => pick(i)); btn.setAttribute('aria-label', `${title}: ${n}`); popupLive.push(() => { btn.classList.toggle('on', now() === i); btn.setAttribute('aria-pressed', String(now() === i)) }) })
     rules.append(many)
   }
   const orders = () => {
     const mine = () => G().s.players[me()]
     for (const [id, r] of Object.entries(RULES) as [RuleId, (typeof RULES)[RuleId]][]) if (r.at === b.kind)
-      row(r.name, r.options.map(o => o.name), () => ruleOf(mine(), id), v => act({ k: 'rule', id, v }), () => r.options[ruleOf(mine(), id)].about)
+      row(r.name, r.options.map(o => o.name), () => ruleOf(mine(), id), v => act({ k: 'rule', id, v }), () => r.options[ruleOf(mine(), id)].about, r.options.map((_, i) => ruleArt(id, i)))
     const made = d.produces
     if (made) {
       const set = (v: number, sell: boolean) => act({ k: 'cap', res: made, v, sell })
@@ -113,7 +114,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     }
     for (const [v, a] of Object.entries(ACTS) as [DeedId, (typeof ACTS)[DeedId]][]) if (a.at.includes(b.kind)) {
       const btn = add(grid, '', () => act({ k: 'deed', v, x: bx, y: by }), () => !actError(G(), me(), v, cur()))
-      popupLive.push(() => { const wait = actWait(G(), me(), v, cur()), now = `${a.name}<small>${wait ? `ancora ${wait} s` : `${price(a.cost)}${Object.keys(a.cost).length ? ' · ' : ''}${a.about}`}</small>`; if (btn.dataset.now !== now) btn.innerHTML = btn.dataset.now = now })
+      popupLive.push(() => { const wait = actWait(G(), me(), v, cur()), now = `${art(v === 'turno' ? b.kind : DEED_ART[v])}${a.name}<small>${wait ? `ancora ${wait} s` : `${price(a.cost)}${Object.keys(a.cost).length ? ' · ' : ''}${a.about}`}</small>`; if (btn.dataset.now !== now) btn.innerHTML = btn.dataset.now = now })
     }
   }
   const free = () => Math.max(0, Math.floor(G().s.players[me()].pop - G().workers(me()) - G().crewUsed(me())))
@@ -126,13 +127,13 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     case 'campo':
       feast('torneo')
       text(() => `Soldati: ${G().soldiers(me()).length}. Le reclute si schierano qui.`)
-      add(grid, 'Adunata<small>tutto l’esercito qui</small>', () =>
+      add(grid, art('stendardo') + 'Adunata<small>tutto l’esercito qui</small>', () =>
         act({ k: 'order', ids: G().soldiers(me()).map(u => u.id), x: bx + 2, y: by + 2 }))
-      add(grid, 'Seleziona<small>tutto l’esercito</small>', () => { h.selectArmy(); close() })
+      add(grid, art('spadaccino') + 'Seleziona<small>tutto l’esercito</small>', () => { h.selectArmy(); close() })
       break
     case 'rocca':
       text(() => { const v = Math.round(fameOf(G(), me())); return `Fama ${v > 0 ? '+' : ''}${v}${epithet(v) ? ` · vi chiamano ${epithet(v)}` : ''}: ${fameNote(v)}` })
-      add(grid, 'Governo<small>tutte le regole del regno</small>', () => { close(); h.govern() })
+      add(grid, art('signore') + 'Governo<small>tutte le regole del regno</small>', () => { close(); h.govern() })
       text(() => `Abitanti ${Math.floor(G().s.players[me()].pop)}/${G().housing(me())} · animo ${Math.floor(G().s.players[me()].morale)}`)
       add(grid, `Tasse<small>${TAXES[G().s.players[me()].tax]}</small>`, () => {
         const v = (G().s.players[me()].tax + 1) % 4
@@ -197,8 +198,8 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       break
     case 'prigione':
       text(() => `Prigionieri ${G().s.players[me()].prisoners ?? 0}/${G().jailRoom(me())}: si prendono in mischia, e mangiano.`)
-      add(grid, `Riscatto<small>+${icon('oro')}${JAIL.ransom} ciascuno</small>`, () => act({ k: 'prisoners', v: 'riscatto' }), () => !!G().s.players[me()].prisoners)
-      add(grid, `Accogli<small>diventano abitanti · ${icon('pane')}${JAIL.bread}</small>`, () => act({ k: 'prisoners', v: 'accogli' }), () => !!G().s.players[me()].prisoners)
+      add(grid, `${art('mercato')}Riscatto<small>+${icon('oro')}${JAIL.ransom} ciascuno</small>`, () => act({ k: 'prisoners', v: 'riscatto' }), () => !!G().s.players[me()].prisoners)
+      add(grid, `${art('casa')}Accogli<small>diventano abitanti · ${icon('pane')}${JAIL.bread}</small>`, () => act({ k: 'prisoners', v: 'accogli' }), () => !!G().s.players[me()].prisoners)
       break
     case 'granaio':
       text(() => 'Sotto assedio il pane dura di più e l’animo regge meglio (al massimo due contano).')
@@ -267,10 +268,10 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     }
     if (b.kind === 'caserma' || b.kind === 'officina' || b.kind === 'campo')
       add(grid, 'Punto di raduno<small>poi clicca sulla mappa</small>', () => { h.rally(); close(); toast('Scegli dove si raduneranno le reclute') })
-    add(grid, 'Ripara', () => act({ k: 'repair', x: bx, y: by }), () => !G().repairError(bx, by, me()))
+    add(grid, art('officina') + 'Ripara', () => act({ k: 'repair', x: bx, y: by }), () => !G().repairError(bx, by, me()))
     text(() => cur().fire ? 'In fiamme! Ripara per spegnere.' : cur().hp < fullHp(cur()) ? `Riparazione: ${price(G().repairCost(cur())) || 'gratis'}` : '')
   }
-  if (b.kind !== 'rocca') add(grid, 'Demolisci', () => { act({ k: 'demolish', x: bx, y: by }); close() })
+  if (b.kind !== 'rocca') add(grid, art('demolisci') + 'Demolisci', () => { act({ k: 'demolish', x: bx, y: by }); close() })
   // sul telefono regole e azioni stanno in due schede
   delete popup.dataset.tab
   if (rules.childElementCount) {

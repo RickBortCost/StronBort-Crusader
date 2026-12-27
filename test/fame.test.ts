@@ -1,8 +1,9 @@
 /** Fama del signore, e avversari che imparano. */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Res } from '../src/data'
 import { Game } from '../src/game'
-import { epithet, FAME, fameOf, renown } from '../src/fame'
+import { epithet, FAME, fameOf, mercy, renown } from '../src/fame'
+import { carriedFame, keepFame } from '../src/records'
 import { remark } from '../src/remarks'
 import { feint } from '../src/bot'
 import { FOURTH_ARMY, furnish, startTutorial, tutorial } from '../src/tutorial'
@@ -71,5 +72,33 @@ describe('finto attacco', () => {
     const gone = men.filter(u => u.goal !== null && u.goal % 128 < prey.x)
     expect(gone.length).toBe(5)
     expect(gone.every(u => u.kind === 'cavaliere')).toBe(true)
+  })
+})
+
+describe('la fama pesa', () => {
+  const beset = (fame: number, bread: number) => {
+    const g = war(), foe = g.s.buildings.find(b => b.kind === 'rocca' && b.owner === 1)!
+    g.s.bots![0].attack = 1e9; g.s.players[1].res.pane = bread
+    g.s.units = g.s.units.filter(u => u.owner === 0)
+    for (let i = 0; i < 12; i++) g.spawn('spadaccino', foe.x + 8 + i % 4, foe.y + 8 + ((i / 4) | 0), 0)
+    g.s.players[0].fame = fame
+    return g
+  }
+  it('al giusto ci si arrende prima, al crudele dopo; la fame non aspetta nessuno', () => {
+    const g = beset(0, 500), after = (fame: number, starving = false) => { g.s.players[0].fame = fame; return mercy(g, 0, starving) }
+    expect(after(60)).toBeLessThan(after(0)); expect(after(-60)).toBeGreaterThan(after(0)); expect(after(-60, true)).toBe(1); expect(after(100)).toBeGreaterThan(.5)
+  })
+  it('passa da una missione all’altra, sbiadita', () => {
+    expect(new Game(undefined, 'normale', 'solo', { fame: 36 }).s.players[0].fame).toBe(36)
+    const box = new Map<string, string>()
+    vi.stubGlobal('localStorage', { getItem: (k: string) => box.get(k) ?? null, setItem: (k: string, v: string) => { box.set(k, v) } })
+    expect(carriedFame()).toBe(0); keepFame(50); expect(carriedFame()).toBe(30); keepFame(-100); expect(carriedFame()).toBe(-60)
+    vi.unstubAllGlobals()
+  })
+  it('i signori del computer si danno un tetto, e vendono se manca l’oro', () => {
+    const g = war(), me = g.s.players[1]
+    me.res.oro = 100; run(g, 6)
+    expect(me.caps).toMatchObject({ legno: 400, pietra: 400, grano: 100 }); expect(me.sells?.pietra).toBe(true)
+    me.res.oro = 900; run(g, 6); expect(me.sells?.pietra).toBe(false)
   })
 })

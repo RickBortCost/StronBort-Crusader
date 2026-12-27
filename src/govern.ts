@@ -3,6 +3,7 @@ import { BKind, BUILDINGS, PRICES, Res } from './data'
 import type { Building } from './game'
 import { icon, price } from './icons'
 import { art } from './miniature'
+import { DEED_ART, ruleArt } from './orderart'
 import { ACTS, actError, actWait, DeedId, LIMITS, RuleId, RULES, ruleOf } from './bylaws'
 import { epithet, fameNote, fameOf } from './fame'
 import { FEASTS, FeastId, feastError } from './feasts'
@@ -19,10 +20,10 @@ export function renderGovern(card: HTMLElement, h: Pick<Host, 'game' | 'me' | 'a
   // con un ordine appena dato lo stato arriva poco dopo
   const send = (run: () => void) => () => { run(); refresh(); setTimeout(refresh, 120) }
   const section = (kind: BKind, title: string) => { const s = make('section', el); s.innerHTML = `<h3>${art(kind)}${title}</h3>`; return s }
-  const row = (parent: Element, title: string, names: string[], now: () => number, pick: (i: number) => void, about: () => string) => {
+  const row = (parent: Element, title: string, names: string[], now: () => number, pick: (i: number) => void, about: () => string, pics: string[] = []) => {
     write(make('p', parent), () => `<b>${title}</b> · ${about()}`)
     const many = make('div', parent, 'many')
-    names.forEach((n, i) => { const b = make('button', many); b.textContent = n; b.setAttribute('aria-label', `${title}: ${n}`); b.onclick = send(() => pick(i)); live.push(() => { b.classList.toggle('on', now() === i); b.setAttribute('aria-pressed', String(now() === i)) }) })
+    names.forEach((n, i) => { const b = make('button', many); b.innerHTML = (pics[i] ?? '') + n; b.setAttribute('aria-label', `${title.replace(/<svg.*<\/svg> /, '')}: ${n}`); b.onclick = send(() => pick(i)); live.push(() => { b.classList.toggle('on', now() === i); b.setAttribute('aria-pressed', String(now() === i)) }) })
   }
   const deed = (parent: Element, html: () => string, run: () => void, ok: () => boolean) => { const b = make('button', parent); write(b, html); b.onclick = send(run); live.push(() => b.classList.toggle('poor', !ok())) }
 
@@ -37,7 +38,7 @@ export function renderGovern(card: HTMLElement, h: Pick<Host, 'game' | 'me' | 'a
     if (!own(kind)) { missing.push(BUILDINGS[kind].name); continue }
     const s = section(kind, BUILDINGS[kind].name)
     for (const [id, r] of Object.entries(RULES) as [RuleId, (typeof RULES)[RuleId]][]) if (r.at === kind)
-      row(s, r.name, r.options.map(o => o.name), () => ruleOf(mine(), id), v => h.act({ k: 'rule', id, v }), () => r.options[ruleOf(mine(), id)].about)
+      row(s, r.name, r.options.map(o => o.name), () => ruleOf(mine(), id), v => h.act({ k: 'rule', id, v }), () => r.options[ruleOf(mine(), id)].about, r.options.map((_, i) => ruleArt(id, i)))
   }
   const goods = [...new Set(G().owned(h.me()).flatMap(b => BUILDINGS[b.kind].produces ?? []))]
   if (goods.length) {
@@ -51,13 +52,13 @@ export function renderGovern(card: HTMLElement, h: Pick<Host, 'game' | 'me' | 'a
   const s = section('taverna', 'Feste e azioni'), grid = make('div', s, 'deedgrid')
   const seat = (v: FeastId) => !!own(FEASTS[v].at)
   for (const [v, f] of Object.entries(FEASTS) as [FeastId, (typeof FEASTS)[FeastId]][]) if (seat(v))
-    deed(grid, () => { const err = feastError(G(), h.me(), v); return `${f.name}<small>${price(f.cost)} · ${err?.startsWith('Ancora') ? err.toLowerCase() : f.about}</small>` }, () => h.act({ k: 'feast', v }), () => !feastError(G(), h.me(), v))
+    deed(grid, () => { const err = feastError(G(), h.me(), v); return `${art(DEED_ART[v])}${f.name}<small>${price(f.cost)} · ${err?.startsWith('Ancora') ? err.toLowerCase() : f.about}</small>` }, () => h.act({ k: 'feast', v }), () => !feastError(G(), h.me(), v))
   for (const [v, a] of Object.entries(ACTS) as [DeedId, (typeof ACTS)[DeedId]][]) {
     // il doppio turno si dà da ogni edificio, per la sua risorsa
     const seats = v === 'turno' ? goods.flatMap(r => G().owned(h.me()).find(b => BUILDINGS[b.kind].produces === r) ?? []) : a.at.flatMap(k => own(k) ?? []).slice(0, 1)
     for (const b of seats) {
       const at = (): Building | undefined => G().s.buildings.find(o => o.id === b.id), name = v === 'turno' ? `${a.name}: ${BUILDINGS[b.kind].produces}` : a.name
-      deed(grid, () => { const wait = actWait(G(), h.me(), v, b); return `${name}<small>${wait ? `ancora ${wait} s` : `${price(a.cost)}${Object.keys(a.cost).length ? ' · ' : ''}${a.about}`}</small>` }, () => h.act({ k: 'deed', v, x: Math.floor(b.x), y: Math.floor(b.y) }), () => !actError(G(), h.me(), v, at()))
+      deed(grid, () => { const wait = actWait(G(), h.me(), v, b); return `${art(v === 'turno' ? b.kind : DEED_ART[v])}${name}<small>${wait ? `ancora ${wait} s` : `${price(a.cost)}${Object.keys(a.cost).length ? ' · ' : ''}${a.about}`}</small>` }, () => h.act({ k: 'deed', v, x: Math.floor(b.x), y: Math.floor(b.y) }), () => !actError(G(), h.me(), v, at()))
     }
   }
   if (!grid.childElementCount) s.remove()

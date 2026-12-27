@@ -2096,6 +2096,8 @@ def jobs():
         add(f'pino{i}', 280, 250, 86, 200, lambda i=i: m_pino(i))
     for i in range(2):
         add(f'quercia{i}', 320, 230, 106, 170, lambda i=i: m_quercia(i))
+    for n in ('palco', 'tavolata', 'sacello'):          # l'arredo delle feste
+        add(n, 420, 380, 140, 250, lambda n=n: globals()['m_' + n]())
     for i in range(3):
         add(f'roccia{i}', 240, 150, 82, 88, lambda i=i: m_roccia(i))
     import popoli                                       # le rocche, le case e le caserme dei popoli lontani

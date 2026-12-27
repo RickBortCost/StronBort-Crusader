@@ -1,7 +1,8 @@
 /** Ciò che si legge attorno al campo. */
 import { QUICK, quickAim } from './quick'
 import { OTHERS } from './otherside'
-import { clockText, keepRecord, keepBonus } from './records'
+import { clockText, keepRecord, keepBonus, keepFame } from './records'
+import { fameOf } from './fame'
 import { provinceOf, storeMarch, settle, readMarch } from './province'
 import { colorOf, toWorld } from './render'
 import { LORDS, MISSIONS, AIMS, RESOURCES } from './data'
@@ -89,7 +90,7 @@ export function hud() {
   const won = s.mission !== undefined && s.over === 'vittoria' && (s.winner === undefined || s.winner === app.game.team(me()))
   const beaten = s.over && s.mode !== 'solo' ? s.winner === app.game.team(me()) : s.over === 'vittoria'
   if (beaten && !ended) {
-    if (s.mission !== undefined) { keepRecord(`m${s.mission}`, s.time); if (app.game.bonusMet()) keepBonus(s.mission) }
+    if (s.mission !== undefined) { keepRecord(`m${s.mission}`, s.time); if (app.game.bonusMet()) keepBonus(s.mission); keepFame(fameOf(app.game, me())) }
     else if (s.other !== undefined) keepRecord(`o${s.other}`, s.time)
     else if (s.quick) keepRecord(`q-${s.quick.id}`, s.time)
     else if (s.week !== undefined) { if (s.week === weekNow()) keepResult({ week: s.week, name: myName(), time: s.time }) }

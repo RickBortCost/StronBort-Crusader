@@ -9,7 +9,7 @@ import { idx, inside } from './path'
 import { tickDrills, inDrill } from './manoeuvres'
 import { begin, dare, refused, tickDuel } from './duel'
 import { tickFeasts } from './feasts'
-import { dread, FAME, fameOf, renown } from './fame'
+import { dread, FAME, fameOf, mercy, renown } from './fame'
 import { boon, tickBylaws } from './bylaws'
 import { tickRemarks } from './remarks'
 
@@ -129,13 +129,15 @@ function siege(g: Game, p: number, dt: number) {
   if (!was) note(g, p, 'Siete accerchiati: raccolti e carovane sono tagliati')
   // chi è alla fame, o dentro da troppo, si arrende
   const bot = g.s.bots?.find(b => b.p === p), hungry = me.res.pane <= 0
-  if (!bot || !(hungry ? me.siege > SIEGE.hunger : me.siege > SIEGE.yield)) return
+  if (!bot || me.siege < SIEGE.hunger / 2) return
   const winner = besieger(g, p)
+  if (me.siege <= (hungry ? SIEGE.hunger : SIEGE.yield) * (winner === null ? 1 : mercy(g, winner, hungry))) return
   if (winner === null || g.isBot(winner) || g.s.offers?.some(o => o.from === p)) return
   if ((me.talk ?? 0) > g.s.time) return
   me.talk = g.s.time + 90
   offer(g, { from: p, to: winner, kind: 'resa', oro: Math.floor(me.res.oro / 2) })
-  g.speak(bot, 'Basta. Aprirò le porte, se risparmiate i miei.')
+  const fame = fameOf(g, winner)
+  g.speak(bot, fame >= FAME.kind ? 'Dicono che mantenete la parola. Vi apro le porte: non fatemi pentire.' : fame <= FAME.crude ? 'Apro perché non c’è più pane, non perché mi fidi di voi.' : 'Basta. Aprirò le porte, se risparmiate i miei.')
 }
 
 /** Il regno che tiene più uomini attorno alla rocca. */
@@ -412,6 +414,7 @@ export function reply(g: Game, p: number, id: number, yes: boolean): string | nu
   // la resa consegna anche le scorte
   for (const r of ['legno', 'pietra', 'pane', 'ferro'] as const) me.res[r] += Math.floor(from.res[r] / 2)
   mood(g, p, 'Resa ottenuta', 10, 120)
+  renown(g, p, 'resa')
   const keep = keepOf(g, o.from)
   if (keep) g.remove(keep)
   return null

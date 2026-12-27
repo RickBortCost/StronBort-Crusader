@@ -1,4 +1,5 @@
 // Maglia ridotta di edifici, rocce e figure, per le ombre e da lontano: solo un secondo elenco di facce in coda a ogni public/3d/*.rdb (dopo export3d.py e pack3d.py).
+// Di ogni figura fa anche NOME-lo.rdb: poco meno di metà delle facce e solo i punti che servono, per chi la vede da lontano (i telefoni partono da lì).
 //   node tools/riduci3d.mjs      (serve Node 22.18 o più recente)
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -7,7 +8,35 @@ import { MeshoptSimplifier as M } from 'meshoptimizer'
 import { forge } from '../src/tre/forge.ts'
 await M.ready
 const dir = new URL('../public/3d/', import.meta.url), list = JSON.parse(readFileSync(new URL('indice.json', dir), 'utf8'))
-let before = 0, after = 0, grown = 0, done = 0
+let before = 0, after = 0, grown = 0, done = 0, light = 0
+/** La stessa figura con meno facce: si tengono solo i punti usati, le pose restano tutte. */
+function lighter(body, { points, count, poses, solid }, at, extra) {
+  const less = (index, target, error) => M.simplifyWithAttributes(index, at, 3, extra, 8, [.5, .5, .5, .5, .5, .5, .05, .05], null, target * 3, error / M.getScale(at, 3), ['Permissive', 'Prune'])[0]
+  const from = 28 + points * 6, index = Uint32Array.from({ length: count }, (_, i) => body.readUInt16LE(from + i * 2))
+  const mid = less(index, Math.max(1800, Math.round(count / 3 * .42)), .006), few = less(mid, 1500, .02)
+  const old = [...new Set(mid)].sort((a, b) => a - b), to = new Map(old.map((v, i) => [v, i]))
+  const weld = i => body.readUInt16LE(28 + points * 4 + i * 2), firm = [...new Set(old.map(weld))].sort((a, b) => a - b), join = new Map(firm.map((v, i) => [v, i]))
+  const n = firm.length * poses, out = Buffer.alloc(28 + old.length * 6 + mid.length * 2 + n * 6 + 4 + few.length * 2)
+  body.copy(out, 0, 0, 28); out.writeUInt32LE(old.length, 4); out.writeUInt32LE(mid.length, 8); out.writeUInt32LE(firm.length, 20)
+  let o = 28
+  for (const v of old) { body.copy(out, o, 28 + v * 4, 32 + v * 4); o += 4 }
+  for (const v of old) { out.writeUInt16LE(join.get(weld(v)), o); o += 2 }
+  for (const v of mid) { out.writeUInt16LE(to.get(v), o); o += 2 }
+  // le posizioni, come in src/tre/forge.ts: differenze dalla posa prima e dal punto prima, byte bassi e alti separati
+  const m = solid * poses, lows = from + count * 2, now = new Int32Array(solid), wrap = v => v << 16 >> 16
+  for (let k = 0; k < 3; k++) {
+    now.fill(0); let j = k * n
+    for (let p = 0, i = k * m; p < poses; p++) {
+      const was = Int32Array.from(now)
+      for (let v = 0, run = 0; v < solid; v++, i++) { const z = body[lows + i] | body[lows + m * 3 + i] << 8; run += (z >>> 1) ^ -(z & 1); now[v] = wrap(run + was[v]) }
+      let run = 0
+      for (const v of firm) { const d = wrap(now[v] - was[v] - run), z = (d << 1 ^ d >> 31) & 65535; run = wrap(run + d); out[o + j] = z & 255; out[o + n * 3 + j] = z >> 8; j++ }
+    }
+  }
+  o += n * 6
+  out.writeUInt32LE(few.length, o); few.forEach((v, i) => out.writeUInt16LE(to.get(v), o + 4 + i * 2))
+  return gzipSync(out, { level: 9 })
+}
 for (const name of list.models) {
   const file = new URL(name + '.rdb', dir), old = readFileSync(file), raw = gunzipSync(old), points = raw.readUInt32LE(4), count = raw.readUInt32LE(8), wide = raw.readUInt32LE(12) ? 4 : 2, scale = raw.readFloatLE(16)
   const end = 20 + points * 20 + count * wide, body = raw.subarray(0, end)
@@ -44,9 +73,12 @@ for (const name of list.men) {
   const [low] = M.simplifyWithAttributes(Uint32Array.from(c.index.subarray(0, count)), at, 3, extra, 8, [.5, .5, .5, .5, .5, .5, .05, .05], null, 1500 * 3, .02 / M.getScale(at, 3), ['Permissive', 'Prune'])
   const tail = Buffer.alloc(4 + low.length * 2); tail.writeUInt32LE(low.length); low.forEach((v, i) => tail.writeUInt16LE(v, 4 + i * 2))
   const out = gzipSync(Buffer.concat([body, tail]), { level: 9 })
-  writeFileSync(file, out); grown += out.length - old.length; console.log(name, count / 3, '→', c.low / 3, 'prima,', low.length / 3, 'ora')
+  writeFileSync(file, out); grown += out.length - old.length
+  const small = lighter(body, { points, count, poses, solid }, at, extra)
+  writeFileSync(new URL(name + '-lo.rdb', dir), small); light += small.length
+  console.log(name, count / 3, '→', low.length / 3, 'da lontano;', out.length >> 10, '→', small.length >> 10, 'KB')
 }
-console.log(done, 'modelli:', before, '→', after, 'facce;', Math.round(grown / 1024), 'KB in più')
+console.log(done, 'modelli:', before, '→', after, 'facce;', Math.round(grown / 1024), 'KB in più; figure leggere', light >> 10, 'KB')
 // come in pack3d.py: la versione segue il contenuto, il browser non tiene modelli vecchi
 const h = createHash('sha1'); for (const f of readdirSync(dir).sort()) if (f !== 'indice.json') h.update(readFileSync(new URL(f, dir)))
 writeFileSync(new URL('indice.json', dir), JSON.stringify({ ...list, version: h.digest('hex').slice(0, 8) }))

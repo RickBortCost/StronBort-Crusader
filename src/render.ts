@@ -463,6 +463,27 @@ function unit(c: C, g: Game, u: Unit, t: number, selected: boolean, mine: boolea
   }
 }
 
+/** Le feste: palco, tavolata o altare, con chi ci sta sopra e attorno. Come nella vista 3D (tre/scene.ts). */
+const STAGE_TOP = 12
+function stageplay(c: C, g: Game, p: number, t: number): [number, () => void][] {
+  const f = g.s.players[p].feast!, [x, y] = f.spot!, mid = x + y + 1, left = f.until - g.s.time, dye = colorOf(p)
+  const beat = (rate: number, off = 0) => ['a0', 'a1', 'a2', 'a3'][Math.floor((t * rate + off) % 1 * 4)]
+  const man = (depth: number, name: string, dx: number, dy: number, lift = 0, fall = 0, seen = 1): [number, () => void] => [depth, () => {
+    const [px, py] = toWorld(x + .5 + dx, y + .5 + dy)
+    c.save(); c.globalAlpha = seen; c.translate(px, py - lift); if (fall) c.transform(Math.cos(fall * 1.45), -Math.sin(fall * 1.45), Math.sin(fall * 1.45), Math.cos(fall * 1.45), 0, 0)
+    sprite(c, name, 0, 0, UNIT_SCALE, dye); c.restore()
+  }]
+  if (f.v === 'processione') return [[mid, () => sprite(c, 'sacello', ...toWorld(x, y))]]
+  if (f.v !== 'piazza') {
+    const a = t * 1.7, step = Math.floor(t * 10) % 8
+    return [[mid - .5, () => sprite(c, 'tavolata', ...toWorld(x, y))], man(mid - 1.9, `geniere_2_${beat(2.4)}`, -1.35, -.5),
+      ...[0, Math.PI].map((o, i) => man(mid + 1.95 + Math.sin(a + o) * .5, `popolo_${i ? 'donna' : 'uomo'}_${(Math.round((a + o) / (Math.PI / 4)) + 2) % 8}_w${step}`, 1.75 + Math.cos(a + o) * .28, .2 + Math.sin(a + o) * .28))]
+  }
+  const blow = left < 5.2 && left > 4.4, k = Math.min(3, Math.floor((5.2 - left) / .5 * 4)), fall = left <= 4.7 ? Math.min(1, (4.7 - left) / .7) : 0
+  return [[mid - 1, () => sprite(c, 'palco', ...toWorld(x, y))], man(mid + .01, `popolo_uomo_2_i`, .2, -.16, STAGE_TOP, fall, left < 1.6 ? Math.max(0, left - .6) : 1), man(mid + .02, `bruto_0_${blow ? 'a' + k : 'i'}`, -.28, -.02, STAGE_TOP),
+    ...[-1, 1].map(s => man(mid + .5 + s * .86, `geniere_2_${left > 5.2 ? beat(3.2, s * .25 + .25) : 'i'}`, s * .86, .62))]
+}
+
 /** In altura, nel fango o nascosto: si vede accanto a chi è selezionato. */
 function vantage(c: C, g: Game, u: Unit, x: number, y: number) {
   const ground = g.relief?.[u.tile], foe = g.s.players.findIndex((o, p) => !o.out && g.foes(u.owner, p))
@@ -668,6 +689,8 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
       }
       c.globalAlpha = 1
     }])
+
+  for (const [p, me] of g.s.players.entries()) if (me.feast?.spot && visible(...me.feast.spot)) items.push(...stageplay(c, g, p, t))
 
   const people = effects.citizens ? routes.map(r => walkerOn(r, t)) : []
   people.push(...folkWalkers(g, t))

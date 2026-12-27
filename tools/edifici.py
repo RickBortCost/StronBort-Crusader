@@ -611,8 +611,8 @@ def chimney(x, y, z0, z1, w=.2):
     for q in (z1, z1 + .05): box(x, y, q, w + (.08 if q == z1 else .02), w + (.08 if q == z1 else .02), .045, rs.stone(1), jit=.01)
     box(x, y, z1 + .09, w * .55, w * .55, .012, rs.dark(), jit=0)
 
-def m_casa(kind=0):
-    """Casa a due piani: pietra sotto, graticcio che sporge sopra. Tre disegni diversi."""
+def m_casa(kind=0, tiled=False):
+    """Casa a due piani: pietra sotto, graticcio che sporge sopra. Tre disegni diversi, di paglia e scandole; `tiled`: rifatta coi coppi."""
     global TALL
     keep, TALL = TALL, 1.0
     cx, cy = .5, -.5; ax = 1 if kind == 1 else 0; low = .62; a, b = (.66, .52) if ax == 0 else (.52, .66)
@@ -622,7 +622,7 @@ def m_casa(kind=0):
     j = .06; high = 1.16 if kind != 2 else 1.05
     for s in np.linspace(-a, a, 6): box(cx + s, cy, low - .02, .06, b * 2 + j * 2.6, .06, rs.wood(1))
     timber(cx - a - j, cy - b - j, cx + a + j, cy + b + j, low + .03, high, posts=5 if ax == 0 else 4)
-    base = (rs.TERRACOTTA, rs.SLATE, rs.THATCH)[kind]
+    base = rs.TERRACOTTA if tiled else (rs.THATCH, rs.SLATE, rs.THATCH)[kind]
     gable(cx - a - j, cy - b - j, cx + a + j, cy + b + j, high, .72 if kind != 2 else .85, base, ax, .15)
     door(cx - .2, cy - b - .015, .03, .26, .5)
     window('y', cx + .3, cy - b - .005, .26, .14, .18, lit=True)
@@ -637,7 +637,7 @@ def m_casa(kind=0):
         for y in (-.5, .1):
             rod((x1 - .06, cy + y, 0), (x1 - .06, cy + y, .52), .032, rs.wood(0))
         beam((x1 - .06, cy - .56, .53), (x1 - .06, cy + .16, .53), .05, rs.wood(1))
-        falda((x1 + .06, cy + .24, .5), (x1 + .06, cy - .64, .5), (x0, cy - .64, .74), (x0, cy + .24, .74), 'scandole', .02)
+        falda((x1 + .06, cy + .24, .5), (x1 + .06, cy - .64, .5), (x0, cy - .64, .74), (x0, cy + .24, .74), 'coppi' if tiled else 'scandole', .02)
         logs(x0 + .2, cy - .2, 4, .55, 1); barrel(x1 - .2, cy + .42); barrel(x1 - .02, cy + .5)
     else:
         for i in range(9): box(cx - .72 + i * .17, cy - b - .26, 0, .025, .025, rnd(.17, .24), rs.wood(i % 3))

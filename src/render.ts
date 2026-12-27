@@ -18,7 +18,7 @@ import { play } from './audio'
 import { unknown, unseen } from './fog'
 import { afloat, bridgesOf } from './fiumi'
 import { fisher, quayOf, seats, wheelOf } from './rive'
-import { boom, hullOf, HULLS } from './flotta'
+import { boom, hullName, hullOf } from './flotta'
 import { ahead, boatOf, GATE_TOP, glide, placeOf, TOWER_TOP, WALL_TOP } from './smooth'
 
 import { shape } from './land'
@@ -49,7 +49,7 @@ export const HEIGHT: Record<BKind, number> = {
   campo: 6, taverna: 62, cappella: 96, giardino: 16, gogna: 40, pece: 4,
   fattoria: 40, mulino: 98, forno: 52, miniera: 48, arcaio: 56, lanciaio: 56, fabbro: 60, mercato: 46,
   rocca: 135, casa: 76, boscaiolo: 48, cava: 46, orto: 16, caserma: 74, officina: 62, muro: 54, porta: 72, torre: 100, fossato: 2, ponte: 6, prigione: 44, granaio: 66,
-  scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50, pozzo: 44, chiusa: 50, catino: 24, porto: 58,
+  scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50, pozzo: 44, chiusa: 50, catino: 24, porto: 58, cantiere: 72,
 }
 /** I disegni sono ritratti dei modelli 3D, già nella loro misura (tools/studio.cjs). */
 const UNIT_SCALE = 1
@@ -67,6 +67,7 @@ const GRADES = ['', 'm', 'b']
 export function buildingName(b: Building, links: boolean[], way?: { dx: number; dy: number; tower: boolean }, folk?: People) {
   if (folk && (b.kind === 'rocca' || b.kind === 'casa' || b.kind === 'caserma')) return b.kind + FOLK[folk]
   // mura, porte e torri dei popoli lontani: tools/mura.py
+  if (b.kind === 'casa') return b.up ? 'casaT' : 'casa'
   const grade = GRADES[b.up ?? 0] + (folk ? FOLK[folk] : '')
   if (b.kind === 'muro') return 'muro' + links.reduce((m, on, i) => m | (on ? 1 << i : 0), 0) + grade
   if (b.kind === 'porta') return 'porta' + (links[0] || links[2] || !(links[1] || links[3]) ? 0 : 1) + grade
@@ -811,12 +812,12 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     const p = boatOf(g, b)
     if (!visible(p.x, p.y) || (g.foes(viewer, b.owner) && unseen(p.x, p.y))) continue
     const under = g.terrain[idx(Math.round(p.x), Math.round(p.y))] === 'arcata' ? -9 : 0, dir = Math.round(p.face / (Math.PI / 4)) & 7
-    craft(HULLS[b.kind], p.x, p.y, p.face, under)
+    craft(hullName(g, b), p.x, p.y, p.face, under)
     items.push([p.x + p.y + under + .1, () => {
       seats(b.men?.length ?? 0).map(([a, o], i) => [p.x + Math.cos(p.face) * a - Math.sin(p.face) * o, p.y + Math.sin(p.face) * a + Math.cos(p.face) * o, i]).sort((q, r) => q[0] + q[1] - r[0] - r[1]).forEach(([x, y, i]) => sprite(c, `${look(b.men![i].kind)}_${dir}_i`, ...toWorld(x, y), UNIT_SCALE))
       const [px, py] = toWorld(p.x, p.y)
       flag(c, px, py - 40, t, colorOf(b.owner))
-      if (b.hp < hullOf(b)) bar(c, px, py - 50, b.hp / hullOf(b))
+      if (b.hp < hullOf(g, b)) bar(c, px, py - 50, b.hp / hullOf(g, b))
       if (b.burn !== undefined) { fire(c, px - 14, py - 10, t, b.id); fire(c, px + 12, py - 8, t, b.id + .5) }
     }])
   }
@@ -908,7 +909,8 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
       ellipse(c, head[0] - r * .3, head[1] - r * .3, r * .5, r * .5, '#a29c8e')
     } else {
       line(c, point(Math.max(0, f - .18)), head, '#f4e7c3', s.kind === 'balista' ? 3 : 1.8)
-      ellipse(c, head[0], head[1], 1.8, 1.8, '#444')
+      if (s.hot) { ellipse(c, head[0], head[1], 4.5, 4.5, '#ff8a2a88'); ellipse(c, head[0], head[1], 2.4, 2.4, '#ffd98a') }
+      else ellipse(c, head[0], head[1], 1.8, 1.8, '#444')
     }
   }
 

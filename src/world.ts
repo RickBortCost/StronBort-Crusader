@@ -20,6 +20,8 @@ import { tickSnares } from './barbacane'
 import { rivalOf, sow, tickIntrigue } from './intrigue'
 import { dread, FAME, fameOf, mercy, renown } from './fame'
 import { boon, tickBylaws } from './bylaws'
+import { tickBell } from './campana'
+import { tickYard } from './cantiere'
 import { tickRemarks } from './remarks'
 
 const STEP = .5
@@ -547,6 +549,7 @@ export function tickWorld(g: Game, dt: number) {
   if (rules?.war) { lords(g); nerve(g) }
   if (rules?.world) hold(g)
   g.beat = (g.beat + 1) % 4
+  tickBell(g, STEP)
   tickTactics(g, STEP, g.beat)
   tickDrills(g, g.beat)
   tickDuel(g)
@@ -558,6 +561,7 @@ export function tickWorld(g: Game, dt: number) {
   if (!g.beat) {
     tickFeasts(g)
     tickBylaws(g, STEP * 4)
+    tickYard(g, STEP * 4)
     tickWards(g)
     tickIntrigue(g, STEP * 4)
     // le frecce si strappano via, una alla volta

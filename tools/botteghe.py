@@ -1121,11 +1121,10 @@ def m_nave():
     oars(L * .8, side, top, 2, .62, 1.7)
     beam((-L * .9, .14, .3), (-L * 1.16, .22, -.2), .035, rs.wood(1)); box(-L * 1.17, .22, -.28, .16, .022, .2, rs.wood(1), jit=.003); beam((-L * .9, .14, .3), (-L * .72, .05, .42), .025, rs.wood(0))
     rod((L * .93, 0, .4), (L * .93, 0, .78), .014, rs.wood(1)); lantern(L * .93, .05, .72)
-@crosswise
-def m_galea():
+def galley(strong=False):
     """Galea: sei remi per lato, sperone, albero con la vela latina serrata, castello di prua con la balista."""
     L = 1.9; side, top = hull(L, .44, .2, .2)
-    rod((L * .92, 0, .07), (L * 1.2, 0, .03), .05, rs.wood(0), .022, 8)
+    rod((L * .92, 0, .07), (L * 1.2, 0, .03), .05, rs.wood(0) if not strong else rs.iron(), .022, 8)
     for x in (L * 1.1, L * 1.19): rod((x, 0, .05), (x + .035, 0, .045), .042, rs.iron(), .03, 8)
     for i in range(7): x = -.95 + i * .32; box(x, 0, .09, .09, float(side(x / L)) * 1.86, .024, rs.wood(i % 3), jit=.004)
     box(0, 0, .13, 2.1, .13, .02, rs.wood(1), jit=.003)                                      # la corsia fra i banchi
@@ -1141,7 +1140,7 @@ def m_galea():
     # l'albero e l'antenna con la vela serrata a festoni
     rod((.12, 0, 0), (.16, 0, 1.62), .042, rs.wood(1), .026, 10); ring(V(.16, 0, 1.6), (0, 0, 1), .04, .016, 8, rs.iron())
     a, b = V(.92, .04, .92), V(-.86, .04, 1.86); rod(a, b, .028, rs.wood(2), .016, 8); d = b - a
-    cloth = rs.cloth('vela', (196, 180, 142))
+    cloth = rs.cloth('vela', (196, 180, 142) if not strong else (142, 52, 40))
     for i in range(12):
         p, q = a + d * (.05 + i * .075), a + d * (.05 + (i + 1) * .075); k = .062 * math.sin(math.pi * (i + 1.2) / 14) + .022
         rod(p - V(0, 0, k * .7), q - V(0, 0, k * .7 + .008 * (i % 2)), k, cloth, k * .9, 9)
@@ -1157,6 +1156,26 @@ def m_galea():
     N = np.broadcast_to(np.stack([np.zeros(9), t * .7, np.ones(9)], 1) / np.sqrt(1 + (t * .7)[:, None] ** 2), (5, 9, 3))
     ed.push(tris(G), tris(N), tris(G[..., :2] * ti['repeat']), ti['sheet'] | int(ti['contrast'] * 100) << 8, np.array(ti['tint']))
     beam((-L * .9, .14, .2), (-L * 1.06, .22, -.22), .035, rs.wood(1)); box(-L * 1.07, .22, -.28, .15, .022, .2, rs.wood(1), jit=.003)
+    if strong:                                       # cinte di ferro, borchie, parapetto più alto, balista doppia
+        k = lambda u: -.13 + (.2 + .2 * .8 + .13) * abs(u) ** 7
+        us = np.linspace(-.96, .96, 25)
+        for e in (-1, 1):
+            for q, w in ((.92, .05), (.8, .036)):
+                p = [V(u * L, e * (float(side(u)) * q ** .62 + .022), float(k(u) + (float(top(u)) - k(u)) * q ** 2.4)) for u in us]
+                for c, d in zip(p, p[1:]): beam(c, d, w, rs.iron())
+                for c in p[1::2]: rs.prim('ico_sphere', rs.steel(), tuple(c + V(0, e * .03, 0)), (.02, .012, .02), subdivisions=1, radius=1)
+            for i in range(9): x = -.95 + i * .2; y = e * (float(side(x / L)) + .008); z = float(top(x / L)); box(x, y, z + .02, .19, .024, .15, rs.wood(i % 3), jit=.004)
+            beam((-1.05, e * float(side(-.55)), .4), (.75, e * float(side(.4)), .4), .035, rs.wood(0))
+            for x in (1.0, 1.4): beam((x, e * .27, .4), (x, e * .27, .66), .05, rs.iron())
+        rod((1.0, 0, .67), (1.66, 0, .72), .02, rs.iron()); rod((1.5, 0, .7), (1.32, .36, .69), .026, rs.steel(), .014); rod((1.5, 0, .7), (1.32, -.36, .69), .026, rs.steel(), .014)
+@crosswise
+def m_galea():
+    """Galea leggera."""
+    galley()
+@crosswise
+def m_galeaF():
+    """Galea col doppio scafo, ferrata, che esce dal cantiere."""
+    galley(True)
 @crosswise
 def m_brulotto():
     """Barca vecchia piena di fascine, botti di pece e stracci: basta una torcia."""
@@ -1240,6 +1259,72 @@ def m_porto():
     table(CX + .72, CY + .5, .3, .5, .24)
     for i in range(5): rod((CX + .64, CY + .32 + i * .09, .285), (CX + .8, CY + .33 + i * .09, .285), .022, fish, .008, 7)
     barrel(CX + .5, CY + .66); barrel(CX + .66, CY + .14); crate(CX + .1, CY - .3); crate(CX + .24, CY - .16, 0, .19); crate(CX + .11, CY - .3, .15, .13)
+
+@real
+def m_cantiere():
+    """Cantiere navale: sullo scalo una galea in costruzione, chiglia, ordinate e metà del fasciame; dietro la tettoia dei maestri d'ascia, la gru a ruota, la pece che bolle."""
+    X, Y = 1.0, -1.0
+    # la tettoia in fondo, aperta davanti
+    x0, x1, y0, y1 = X - 1.3, X + .62, Y + .52, Y + 1.32
+    for x in np.linspace(x0 + .06, x1 - .06, 5):
+        beam((x, y0 + .05, 0), (x, y0 + .05, .84), .085, rs.wood(1)); beam((x, y1 - .05, 0), (x, y1 - .05, .84), .08, rs.wood(0))
+        for e in (-1, 1): beam((x, y0 + .05, .58), (x + e * .2, y0 + .05, .84), .04, rs.wood(2))
+        box(x, y0 + .05, 0, .17, .17, .07, rs.stone(2), jit=.006)
+    for y in (y0 + .05, y1 - .05): beam((x0 - .04, y, .87), (x1 + .04, y, .87), .085, rs.wood(0))
+    for i in range(int((x1 - x0) / .1)): box(x0 + .05 + i * .1, y1 - .02, .02, .094, .03, .8 + rnd(-.02, .02), rs.wood(i % 3), jit=.004)
+    gable(x0, y0, x1, y1, .92, .5, rs.SLATE, 0, .15, body='assi')
+    # sotto: tavole in pila, banco, remi appoggiati
+    for k in range(5):
+        for i in range(4): box(X - .82, Y + .78 + i * .1, k * .05, .72, .09, .042, rs.wood((i + k) % 3), (0, 0, rnd(-.02, .02)), jit=.004)
+    table(X + .02, Y + .92, .56, .28, .3); box(X + .06, Y + .92, .33, .3, .07, .05, rs.wood(2), (0, 0, .3), jit=.004)
+    for i in range(5): x = X + .4 + i * .06; rod((x, Y + 1.0, 0), (x + .03, Y + 1.24, 1.02), .014, rs.wood(2)); box(x, Y + .99, .02, .06, .014, .2, rs.wood(1), (-.23, 0, 0), jit=.003)
+    # lo scalo: travi in pendenza verso l'acqua e la galea sui puntelli
+    for e in (-1, 1): beam((X - 1.34, Y - .38 + e * .24, .1), (X + 1.42, Y - .38 + e * .24, .02), .1, rs.wood(0))
+    for i in range(12): x = X - 1.3 + i * .24; box(x, Y - .38, .02, .1, .8, .06, rs.wood(i % 3), (0, 0, rnd(-.03, .03)), jit=.006)
+    L, W, H, up, z0 = 1.26, .36, .3, .2, .3; side = lambda u: W * max(0, 1 - abs(u) ** 2.7) ** .72 + .012; top = lambda u: H + up * abs(u) ** 2.6; keel = lambda u: -.13 + (H + up * .8 + .13) * abs(u) ** 7
+    P = lambda u, q, e, k=1: V(X + u * L, Y - .38 + e * side(u) * k * q ** .62, z0 + keel(u) + (top(u) - keel(u)) * q ** 2.4)
+    new, old = rs.mat('wood nuovo', (138, 108, 74), rough=.8, noise=.4, scale=26), rs.wood(2)
+    us = np.linspace(-.985, .985, 21)
+    for a, b in zip(us, us[1:]): beam(V(X + a * L, Y - .38, z0 + keel(a) - .02), V(X + b * L, Y - .38, z0 + keel(b) - .02), .055, rs.wood(0))
+    for e in (-1, 1): beam((X + e * L * .97, Y - .38, z0 + .02), (X + e * L * 1.03, Y - .38, z0 + H + up + .1), .055, rs.wood(0))
+    for u in np.linspace(-.86, .86, 15):
+        for e in (-1, 1):
+            pts = [P(u, q, e, .94) for q in (.0001, .08, .25, .5, .78, 1)]; pts.append(pts[-1] + V(0, 0, .05 + rnd(0, .03)))
+            for a, b in zip(pts, pts[1:]): rod(a, b, .02, new, verts=6)
+    qs = np.linspace(.06, .96, 10)
+    for e in (-1, 1):
+        for i, q in enumerate(qs):
+            if e < 0 and i > 5 and i != 9: continue                 # davanti il fasciame arriva a metà
+            end = .985 if i < 5 or e > 0 else .985
+            seg = [u for u in us if u <= end] if not (e < 0 and i == 5) else [u for u in us if u < .2]
+            for a, b in zip(seg, seg[1:]): beam(P(a, q, e), P(b, q, e), .036, new if (i + e) % 3 else old)
+    for x in (-.9, -.3, .3, .9):                                     # puntelli
+        for e in (-1, 1): beam((X + x, Y - .38 + e * .62, .03), P(x / L, .55, e), .038, rs.wood(1))
+        box(X + x, Y - .38, .06, .16, .2, .12, rs.wood(0), jit=.006)
+    for i in range(4): x = X - .62 + i * .4; box(x, Y - .38, z0 + .2, .05, side((x - X) / L) * 1.8, .03, new, jit=.004)
+    # ponteggio dal lato di chi guarda
+    for x in (X - .95, X - .1, X + .75): beam((x, Y - .98, 0), (x, Y - .98, .52), .036, rs.wood(1)); beam((x, Y - .98, .32), (x, Y - .74, .32), .03, rs.wood(1)); beam((x, Y - .76, 0), (x, Y - .76, .36), .034, rs.wood(1))
+    for k in range(2): box(X - .1, Y - .92 + k * .11, .335, 1.86, .1, .022, rs.wood(k), jit=.004)
+    # la gru a ruota, con la trave appesa
+    g = V(X + 1.12, Y + .56, 0); beam(g, g + V(0, 0, 1.72), .1, rs.wood(1))
+    for a in range(4): beam(g + V(math.cos(a * 1.571) * .28, math.sin(a * 1.571) * .28, 0), g + V(0, 0, .46), .05, rs.wood(0))
+    tip = g + V(-.42, -.8, 1.92); beam(g + V(.12, .22, 1.56), tip, .07, rs.wood(2)); beam(g + V(0, 0, 1.12), g + (tip - g) * .55 + V(0, 0, .72), .045, rs.wood(0))
+    w = g + V(.06, .4, .42)
+    with moving('gira', w, (1, 0, 0), rate=1.1): treadwheel(w, (1, 0, 0), .36, .2)
+    rope(w + V(0, 0, .05), g + V(.05, .12, 1.6)); rope(g + V(.05, .12, 1.62), tip + V(0, 0, .02)); ring(tip + V(0, 0, -.05), (1, 0, 0), .05, .016, 9, rs.iron()); rope(tip, tip - V(0, 0, .72))
+    with moving('sale', tip, (0, 0, 1), .22, .6):
+        c = tip - V(0, 0, .96); rod(c - V(.34, .05, 0), c + V(.34, .05, 0), .05, new, .042, 8)
+        for e in (-1, 1): rope(c + V(e * .2, e * .03, .04), tip - V(0, 0, .7), .007)
+    # la pece che bolle, tronchi, ancora, cordame, botti
+    k = V(X + 1.12, Y - 1.1, 0)
+    for i in range(7): rock(k[0] + math.cos(i * .9) * .19, k[1] + math.sin(i * .9) * .19, .06, 0)
+    rod(k + V(0, 0, .09), k + V(0, 0, .3), .15, rs.iron(), .19, 14); rod(k + V(0, 0, .285), k + V(0, 0, .306), .172, rs.mat('pece', (22, 18, 15), rough=.35), verts=14)
+    for i in range(3): rod(k + V(-.1 + i * .1, -.2, .03), k + V(-.06 + i * .07, .12, .06), .022, rs.wood(0), verts=6)
+    logs(X - 1.02, Y - 1.2, 4, .72, 0); barrel(X + .78, Y - 1.22); barrel(X + 1.3, Y - .74); crate(X + 1.26, Y - .1, 0, .19)
+    for r in (.13, .1, .07): ring(V(X - .3, Y - 1.24, .03 + (.13 - r) * .5), (0, 0, 1), r, .022, 14, ROPE())
+    a = V(X + .3, Y - 1.2, .03); rod(a, a + V(.02, .3, .03), .018, rs.iron()); rod(a + V(-.13, .05, .02), a, .018, rs.iron(), .01); rod(a + V(.13, .05, .02), a, .018, rs.iron(), .01); ring(a + V(.02, .33, .03), (0, 0, 1), .035, .01, 9, rs.iron())
+    chips = rs.mat('cut', (196, 158, 104), scale=25)
+    for _ in range(60): box(X + rnd(-1.3, .9), Y + rnd(-1.2, .5), .006, .05, .014, .006, chips, (0, 0, rnd(0, 6)), jit=.002)
 
 @real
 def m_rudere(kind=0):

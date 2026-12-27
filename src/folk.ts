@@ -16,6 +16,8 @@ export interface Folk {
   back?: number
   /** Il secchio è pieno; quando ha gettato l'acqua l'ultima volta; prima di quando non riprova a spegnere. */
   full?: boolean; toss?: number; tired?: number
+  /** Corre alla rocca, o ci sta dentro: suona la campana. */
+  keep?: boolean
 }
 
 export const FOLK_HP = 20
@@ -166,7 +168,7 @@ export function tickFolk(g: Game, dt: number) {
 
   // al fuoco: i più vicini corrono coi secchi
   const water = new Map<number, number | null>()
-  for (const b of s.buildings) if (b.fire) {
+  for (const b of s.buildings) if (b.fire && s.players[b.owner]?.bell === undefined) {
     const at = source(g, b)
     water.set(b.id, at)
     if (at === null) continue
@@ -176,6 +178,8 @@ export function tickFolk(g: Game, dt: number) {
     if (next) { relieve(next); next.mode = 'secchi'; next.job = b.id; next.chat = 0; next.rest = 0 }
   }
 
+  // dove suona la campana si corre tutti alla rocca
+  const keeps = new Map(s.buildings.filter(b => b.kind === 'rocca' && s.players[b.owner]?.bell !== undefined).map(b => [b.owner, b]))
   let planned = 0
   const out = (p: Folk) => p.back === undefined && p.mode !== 'riparo'
   for (const p of all) {
@@ -195,6 +199,11 @@ export function tickFolk(g: Game, dt: number) {
       danger = Math.min(danger, dist)
       if (dist < 1.2 && !UNITS[u.kind].machine) hurt += UNITS[u.kind].dmg
     }
+    const keep = keeps.get(p.owner)
+    if (p.mode === 'riparo' && p.keep) {
+      if (keep) continue
+      delete p.keep; p.mode = 'giro'; p.path = []; p.rest = g.random() * 2; p.hp = FOLK_HP
+    }
     if (p.mode === 'riparo') {
       if (danger > 9) { p.mode = 'giro'; p.rest = 1 }
       continue
@@ -208,7 +217,12 @@ export function tickFolk(g: Game, dt: number) {
       p.chat = 0
       continue
     }
-    if (danger < 7) {
+    if (keep) {
+      if (!p.keep) { relieve(p); p.keep = true; p.mode = 'fuga'; p.chat = 0; p.rest = 0 }
+      if (Math.max(Math.abs(p.x - keep.x - 1), Math.abs(p.y - keep.y - 1)) < 3.6 && p.path.length < 2) { p.mode = 'riparo'; p.path = []; continue }
+      if (!p.path.length && (p.rest -= dt) <= 0 && planned < 6) { planned++; p.rest = 2; const at = doorstep(g, keep); if (at !== null) go(g, p, at) }
+    } else if (p.keep) { delete p.keep; p.mode = 'giro'; p.path = []; p.rest = g.random() * 2 }
+    if (danger < 7 && !p.keep) {
       if (p.mode !== 'fuga') {
         const door = doorstep(g, home)
         p.mode = 'fuga'
@@ -258,6 +272,6 @@ export function tickFolk(g: Game, dt: number) {
       planned++
       p.rest = 1
       errand(g, p, home)
-    } else if (p.mode === 'fuga' && danger >= 9) p.mode = 'giro'
+    } else if (p.mode === 'fuga' && danger >= 9 && !p.keep) p.mode = 'giro'
   }
 }

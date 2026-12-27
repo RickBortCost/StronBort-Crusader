@@ -1,6 +1,6 @@
 import { drawn, FAME, fameOf, renown } from './fame'
 import { BASE, boon, capped, ration, ruleOf, saving, temperOf, toil } from './bylaws'
-import { HELP, RUIN, FLEET, People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, DITCH, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res, PORT, WHEEL } from './data'
+import { BELL, TILES, HELP, RUIN, FLEET, People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, DITCH, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res, PORT, WHEEL } from './data'
 import { basins } from './fiumi'
 import { quaySite } from './porti'
 import type { Game } from './game'
@@ -678,13 +678,15 @@ export class Realm {
 
   /** Il giro di mura a cui appartiene un pezzo: muri, porte e torri che si toccano, dal più vicino. */
   circuit(b: Building): Building[] {
+    // i tetti: tutte le case del regno, dalla più vicina
+    if (b.kind === 'casa') return this.owned(b.owner).filter(o => o.kind === 'casa').sort((o, w) => Math.hypot(o.x - b.x, o.y - b.y) - Math.hypot(w.x - b.x, w.y - b.y))
     const out = [b], met = new Set(out)
     for (let n = 0; n < out.length; n++) {
       const w = out[n], size = BUILDINGS[w.kind].size
       for (let j = -1; j <= size; j++) for (let i = -1; i <= size; i++) {
         const o = inside(w.x + i, w.y + j) ? this.occ.get(idx(w.x + i, w.y + j)) : undefined
         // le rive non c'entrano con le mura; il canale prosegue sotto i ponti
-        if (o && !met.has(o) && o.owner === b.owner && (b.kind === 'fossato' ? o.kind === 'fossato' || o.kind === 'ponte' : WORKS[o.kind] && o.kind !== 'fossato')) { met.add(o); out.push(o) }
+        if (o && !met.has(o) && o.owner === b.owner && (b.kind === 'fossato' ? o.kind === 'fossato' || o.kind === 'ponte' : WORKS[o.kind] && o.kind !== 'fossato' && o.kind !== 'casa')) { met.add(o); out.push(o) }
       }
     }
     return out
@@ -706,7 +708,7 @@ export class Realm {
   improveError(x: number, y: number, p = 0, all = false): string | null {
     const b = this.occ.get(idx(x, y))
     if (this.s.over) return 'Partita finita'
-    if (!b || b.owner !== p || !WORKS[b.kind]) return 'Serve un tuo muro, una porta, una torre o un fossato'
+    if (!b || b.owner !== p || !WORKS[b.kind]) return 'Serve un tuo muro, una porta, una torre, un fossato o una casa'
     const works = this.worksFor(b, all)
     if (!works) return b.dig !== undefined ? 'Prima va finito lo scavo' : 'Già al massimo'
     // con tutto il giro si arriva fin dove bastano le scorte
@@ -778,7 +780,10 @@ export class Realm {
 
   ignite(b: Building) {
     // sotto la pioggia non prende
-    if (FLAMMABLE.includes(b.kind) && !b.fire && this.sky.rain < .4) b.fire = FIRE.time
+    if (!FLAMMABLE.includes(b.kind) || b.fire || this.sky.rain >= .4) return
+    // sulle tegole le scintille si spengono, quasi sempre
+    if (b.kind === 'casa' && b.up && this.random() < TILES.safe) return
+    b.fire = FIRE.time
   }
 
   /** Le fiamme consumano l'edificio; le scintille saltano ai vicini, lontano solo sottovento. */
@@ -863,6 +868,7 @@ export class Realm {
     for (const k of Object.keys(MOOD) as (keyof typeof MOOD)[])
       if (this.counted(p, k)) list.push([BUILDINGS[k].name, this.counted(p, k) * MOOD[k].each])
     if (siege !== undefined) list.push(['Assedio', SIEGE.mood + this.granaries(p) * SIEGE.granary])
+    if (this.s.players[p].bell !== undefined) list.push(['Campana a martello', BELL.mood])
     for (const m of moods ?? []) list.push([m.name, m.v])
     list.push(...temperOf(this, p))
     const known = Math.round(fameOf(this, p) / FAME.mood)
@@ -891,7 +897,8 @@ export class Realm {
     for (const b of this.owned(p)) {
       const d = BUILDINGS[b.kind]
       if (!d.workers) continue
-      b.active = free >= d.workers && (b.kind !== 'taverna' || (s.res.pane > 0 && !thrift)) && !(s.caps && capped(s, b))
+      // con la campana che suona sono tutti nella rocca
+      b.active = s.bell === undefined && free >= d.workers && (b.kind !== 'taverna' || (s.res.pane > 0 && !thrift)) && !(s.caps && capped(s, b))
       if (!b.active) continue
       free -= d.workers
       if (d.produces) {

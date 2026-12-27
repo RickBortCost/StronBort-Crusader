@@ -867,6 +867,58 @@ async function main() {
         assert.equal((await read(plain)).ease, undefined)
         return page
       },
+      'campana, tetti di tegole, frecce incendiarie e cantiere': async () => {
+        const first = await open()
+        await press(first, /^Gioca/); await press(first, /^Partite rapide/); await press(first, /^Colpo di mano/)
+        await first.waitForTimeout(1500)
+        const s = await read(first), M = s.size ?? 128, keep = s.buildings.find(b => b.kind === 'rocca' && b.owner === 0), X = keep.x + 7
+        let map = ''
+        for (let i = 0; i < M * M; i++) map += i % M >= X && i % M < X + 7 ? '~' : '.'
+        const foe = s.buildings.find(b => b.kind === 'rocca' && b.owner === 1)
+        Object.assign(s, { map, sites: [], folk: [], units: s.units.filter(u => u.kind === 'signore' && u.owner), timer: 9999, time: 100, sky: 'variabile' })
+        s.rules = { ...s.rules, tactics: true, world: true, war: true }; delete s.mission; delete s.quick
+        s.buildings = [keep, foe]; s.bots = s.bots.map(b => ({ ...b, think: 9e9, attack: 9e9 }))
+        const put = (kind, x, y) => s.buildings.push({ id: s.nextId++, kind, x, y, hp: 150, active: true, owner: 0 })
+        put('casa', keep.x, keep.y + 5); put('casa', keep.x - 4, keep.y + 5); put('cantiere', X - 3, keep.y + 3)
+        Object.assign(s.players[0], { pop: 40, eventAt: 1e9 }); Object.assign(s.players[0].res, { legno: 500, pietra: 500, oro: 900, pane: 500, ferro: 200 })
+        const ax = keep.x + 1, ay = keep.y + 9, tile = ay * M + ax
+        s.units.push({ id: s.nextId++, kind: 'arciere', x: ax, y: ay, hp: 40, cd: 0, goal: null, owner: 0, tile, post: tile, wait: 0 })
+        const page = await open({}, JSON.stringify(s))
+        await press(page, /^Continua/)
+        const popup = page.locator('#popup'), z = 1.2, at = (x, y) => [640 + (x - y) * 32 * z, 400 + ((x + y - 2) * 16 - 16) * z]
+        const until = async (test, what) => { for (let i = 0; i < 60; i++) { if (test(await read(page))) return; await page.waitForTimeout(250) } assert.fail(what) }
+        await page.waitForTimeout(800)
+        // i tetti: a tutte le case insieme
+        await page.mouse.click(...at(0.5, 5.5))
+        await popup.getByRole('heading', { name: 'Casa' }).waitFor()
+        await popup.getByRole('button', { name: /^Tetto di tegole a tutte/i }).click()
+        await until(v => v.buildings.filter(b => b.kind === 'casa' && b.up === 1).length === 2, 'tetti non rifatti')
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-tegole.png` })
+        // il cantiere ferra gli scafi
+        assert.equal(await popup.locator('.grid button:visible').filter({ hasNotText: /\S/ }).count(), 0, 'riquadri vuoti')
+        await page.keyboard.press('Escape'); await popup.waitFor({ state: 'hidden' })
+        await page.mouse.click(...at(5.4, 4.4))
+        await popup.getByRole('heading', { name: 'Cantiere navale' }).waitFor()
+        await popup.getByRole('button', { name: /^Scafo ferrato/ }).click()
+        await until(v => v.players[0].refit?.v === 'scafo', 'lavoro non cominciato')
+        await popup.getByText(/ancora \d+ s di lavoro/).waitFor()
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-cantiere.png` })
+        // la campana, dal tasto e poi dal pulsante in alto
+        await page.keyboard.press('k')
+        await until(v => v.players[0].bell !== undefined, 'la campana non suona')
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-campana.png` })
+        await page.locator('[data-bell="0"]').click()
+        await until(v => v.players[0].bell === undefined, 'la campana non tace')
+        // l'arciere accende le frecce
+        await page.keyboard.press('Escape')
+        await page.keyboard.press('q')
+        if (!await page.locator('[data-arrows]').count()) await page.mouse.click(at(1, 9)[0], at(1, 9)[1] - 6)
+        await page.locator('[data-arrows="fuoco"]').click()
+        await until(v => v.units.find(u => u.kind === 'arciere').ammo === 'fuoco', 'frecce non accese')
+        await page.locator('[data-arrows="pietra"]').waitFor()
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-incendiarie.png` })
+        return page
+      },
       'galee, catena, vassalli e filmato della cronaca': async () => {
         const first = await open()
         await press(first, /^Gioca/); await press(first, /^Partite rapide/); await press(first, /^Colpo di mano/)

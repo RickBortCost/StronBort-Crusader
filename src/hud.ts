@@ -48,9 +48,13 @@ export function goToAlarm() {
 }
 /** La guarnigione ai suoi posti, con un solo comando. */
 export function drillNow() { play('horn'); act({ k: 'drill', ids: [...selected] }) }
+/** Campana a martello, o cessato allarme. */
+export function ringBell(on: boolean) { play(on ? 'bell' : 'click'); act({ k: 'bell', on }) }
 export function toPosts() { play('horn'); act({ k: 'posts' }); app.postsAt = performance.now() }
 $('alarm').onclick = e => {
   if ((e.target as HTMLElement).dataset.posts !== undefined) return toPosts()
+  const pull = (e.target as HTMLElement).dataset.bell
+  if (pull !== undefined) return ringBell(pull === '1')
   const id = (e.target as HTMLElement).dataset.alert, at = recent().find(a => a.id === id)
   if (at) [cam.x, cam.y] = toWorld(at.x, at.y)
 }

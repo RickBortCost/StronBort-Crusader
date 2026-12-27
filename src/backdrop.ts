@@ -34,7 +34,7 @@ function village(): Game {
     if (!g.command(0, { k: 'build', kind, x, y })) { turn += 3; break }
   }
   mine.pop = 40
-  for (const b of g.s.buildings) if (WORKS[b.kind] && b.kind !== 'fossato') { b.up = b.kind === 'muro' ? 1 : 2; b.hp = fullHp(b) }
+  for (const b of g.s.buildings) if (WORKS[b.kind] && b.kind !== 'fossato') { b.up = b.kind === 'muro' || b.kind === 'casa' ? 1 : 2; b.hp = fullHp(b) }
   for (const kind of ['spadaccino', 'arciere', 'arciere', 'picchiere', 'lanciere', 'cavaliere', 'arciere', 'picchiere'] as const) { wealth(); g.command(0, { k: 'recruit', kind }) }
   return g
 }

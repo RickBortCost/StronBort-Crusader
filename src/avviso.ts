@@ -44,6 +44,8 @@ export function openNotice() {
     document.body.append(box)
     // i tasti del gioco non devono sentire quelli premuti qui
     for (const k of ['keydown', 'keyup'] as const) box.addEventListener(k, e => e.stopPropagation())
+    // subito, senza aspettare `close`, che arriva dopo: chi ricarica la pagina in fretta non perde la scelta
+    box.querySelector('form')!.addEventListener('submit', () => remember(box!.querySelector('input')!.checked))
     box.addEventListener('close', () => {
       remember(box!.querySelector('input')!.checked)
       if (document.activeElement === document.body) document.querySelector<HTMLElement>('#card button')?.focus({ preventScroll: true })

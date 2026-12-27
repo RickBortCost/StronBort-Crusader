@@ -1,6 +1,6 @@
 /** L'avversario comandato dal computer: usa gli stessi comandi di un giocatore. */
 import { rivalOf } from './intrigue'
-import { BUILDINGS, EASE, LORDS, MAP, SEASON_TIME, SIEGE, UNITS, WORKS, BKind, UKind } from './data'
+import { BOWS, BUILDINGS, EASE, LORDS, MAP, SEASON_TIME, SIEGE, UNITS, WORKS, BKind, UKind } from './data'
 import type { Bot, Building, Game } from './game'
 import { fullHp } from './state'
 import type { Spot, Unit } from './state'
@@ -59,6 +59,9 @@ function craft(g: Game, bot: Bot, own: Building[], keep: Building, gates: { x: n
   }
   // i trabucchi alternano pietre e fuoco, ma non mentre si apre la breccia
   if (!bot.camp) for (const u of s.units) if (u.owner === p && LOBS.includes(u.kind)) { if (!s.rubble?.length && way === 'assedio' && u.id % 2 && me.res.legno > 80) u.ammo = 'fuoco'; else delete u.ammo }
+  // e agli arcieri si danno stoppa e pece, se il legno avanza
+  const pitch = (way === 'assedio' || LORDS[bot.lord].level === 'difficile') && me.res.legno > (s.units.some(u => u.owner === p && u.ammo === 'fuoco' && BOWS.includes(u.kind)) ? 90 : 170) && me.res.oro > 40 && g.sky.rain < .4
+  for (const u of s.units) if (u.owner === p && BOWS.includes(u.kind)) { if (pitch) u.ammo = 'fuoco'; else delete u.ammo }
 }
 
 /** Finito il fossato: la chiusa e il catino dal lato del nemico, e a chi ha pietra d'avanzo il barbacane. */
@@ -235,6 +238,14 @@ function quay(g: Game, bot: Bot, own: Building[], keep: Building, reserved: Set<
   const best = quaySite(g, keep, bot.p, reserved)
   if (best) g.build('porto', best[0], best[1], bot.p); else bot.quay = g.s.time + 400
 }
+/** Con una galea in mare e le casse piene, il cantiere accanto al porto. */
+function yard(g: Game, bot: Bot, own: Building[], reserved: Set<number>) {
+  const port = own.find(b => b.kind === 'porto'), me = g.s.players[bot.p]
+  if ((bot.quay ?? 0) > g.s.time || !port || me.res.legno < 220 || me.res.pietra < 60 || own.some(b => b.kind === 'cantiere') || !g.s.boats?.some(b => b.owner === bot.p && b.kind === 'guerra')) return
+  bot.quay = g.s.time + 60
+  const best = quaySite(g, port, bot.p, reserved, 'cantiere')
+  if (best && Math.hypot(best[0] - port.x, best[1] - port.y) < 16) g.build('cantiere', best[0], best[1], bot.p); else bot.quay = g.s.time + 400
+}
 
 /** Il pane che avanza diventa oro: un esercito fermo a contare i silos non vince. */
 function sell(g: Game, p: number, own: Building[]) {
@@ -312,6 +323,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   }
   if (next) place(g, p, keep, next[0], reserved)
   quay(g, bot, own, keep, reserved)
+  if (s.rules?.tactics) yard(g, bot, own, reserved)
   sell(g, p, own)
   // le mura salgono quando c'è già la caserma, poche pietre alla volta
   // a guerra logora non c'è più chi muri
@@ -410,7 +422,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   for (const b of own) if (b.hp < fullHp(b) * .6 || b.fire) g.repair(Math.floor(b.x), Math.floor(b.y), p)
   // con la pietra che avanza si abbelliscono e si rinforzano le mura, a partire dalle porte
   if (s.rules?.tactics && wallet.pietra > 160) {
-    const next = own.filter(b => WORKS[b.kind] && b.kind !== 'fossato' && (b.up ?? 0) < 2).sort((a, b) => (a.up ?? 0) - (b.up ?? 0) || +(b.kind === 'porta') - +(a.kind === 'porta'))[0]
+    const next = own.filter(b => WORKS[b.kind] && b.kind !== 'fossato' && (b.up ?? 0) < WORKS[b.kind]!.length).sort((a, b) => (a.up ?? 0) - (b.up ?? 0) || +(b.kind === 'porta') - +(a.kind === 'porta'))[0]
     if (next) g.improve(next.x, next.y, p)
   }
 

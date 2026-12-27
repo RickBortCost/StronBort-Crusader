@@ -2,7 +2,7 @@
 import { eye } from './tre/eye'
 import { Command } from './game'
 import { recallGroup, Army, saveGroup } from './army'
-import { Ammo } from './data'
+import { Ammo, BOWS } from './data'
 import { unlock, play } from './audio'
 import { $, toast } from './ui'
 import { app, me, selected, army } from './app'
@@ -39,7 +39,8 @@ $('army').onclick = e => {
   } else if (group !== undefined) recallGroup(army, +group)
   else if (form) {
     army.formation = form as Army['formation']
-  } else if (b.dataset.ammo) act({ k: 'ammo', ids: [...selected], v: b.dataset.ammo as Ammo })
+  } else if (b.dataset.ammo) act({ k: 'ammo', ids: app.game.soldiers(me()).filter(u => selected.has(u.id) && !BOWS.includes(u.kind)).map(u => u.id), v: b.dataset.ammo as Ammo })
+  else if (b.dataset.arrows) act({ k: 'ammo', ids: app.game.soldiers(me()).filter(u => selected.has(u.id) && BOWS.includes(u.kind)).map(u => u.id), v: b.dataset.arrows as Ammo })
   else if (todo === 'mina') army.mining = !army.mining
   else if (todo === 'sbarco') { army.landing = !army.landing; if (army.landing) toast('Toccate la riva dove sbarcare') }
   else if (todo === 'none') { selected.clear(); army.stance = null; army.mining = false; army.landing = false; army.course = false }

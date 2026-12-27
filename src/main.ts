@@ -10,7 +10,7 @@ import { Line, tale, tellerName } from './story'
 import { figure, marked } from './mark'
 import { ambienceAt } from './ambience'
 import { PRESETS, presetTerrain, encode, sideOf, customMaps, storeMaps, clearKeeps, isMap, decode as decodeMap } from './maps'
-import { THIRD_ARMY, startTutorial, stopTutorial, tutorial, tutorialMoved } from './tutorial'
+import { FOURTH_ARMY, furnish, THIRD_ARMY, startTutorial, stopTutorial, tutorial, tutorialMoved } from './tutorial'
 import { SLOTS, readSlot, writeSlot, restore, download, upload, keepPortrait, lastPortrait, safe } from './saves'
 import type { FromSim, ToSim } from './sim.worker'
 import { idx, inside } from './path'
@@ -850,6 +850,13 @@ function startThird() {
   launch(new Game(undefined, 'facilissimo', 'conquista', { lord: 'fango', training: true, walled: true, rules: { war: true, world: true, tactics: true, supply: true }, army: men(THIRD_ARMY) }))
   startTutorial(game)
 }
+/** Quarta lezione: ordini agli edifici, feste, fama, manovre e duelli. */
+function startFourth() {
+  const g = new Game(undefined, 'facilissimo', 'conquista', { lord: 'fango', training: true, rules: { war: true, world: true, tactics: true }, army: men(FOURTH_ARMY) })
+  furnish(g)
+  launch(g)
+  startTutorial(game)
+}
 /** Seconda lezione: assedio, luoghi contesi e trattative, con un esercito già pronto. */
 function startLesson() {
   launch(new Game(undefined, 'facilissimo', 'conquista', { lord: 'fango', training: true, rules: { war: true, world: true }, army: men({ spadaccino: 8, picchiere: 8, arciere: 8 }) }))
@@ -1303,6 +1310,7 @@ function renderMenu() {
     menuButton('Addestramento', startTraining, 'guida completa, senza attacchi nemici')
     menuButton('Seconda lezione', startLesson, 'il signore, i luoghi contesi, le trattative e l’assedio')
     menuButton('Terza lezione', startThird, 'dottrine, boschi e colline, viveri, spie e mine')
+    menuButton('Quarta lezione', startFourth, 'governo, feste, prigionieri, fama, manovre e duelli')
     heading('Avventura')
     menuButton('Campagna', () => show('campagna'), `${Math.min(unlocked(), MISSIONS.length)}/${MISSIONS.length} missioni · ${bonusCount()} obiettivi secondari`)
     menuButton('Le dodici province', () => show('province'), `conquista a mappa · ${readMarch().own.length}/${PROVINCES.length}`)
@@ -1636,7 +1644,7 @@ $('again').onclick = () => {
     for (const seat of net.seats.keys()) welcome(seat)
   } else if (!net && game.s.mission !== undefined) { startMission(game.s.mission)
   } else if (!net && game.s.other !== undefined) { startOther(game.s.other)
-  } else if (!net && game.s.training) { if (game.s.rules?.tactics) startThird(); else if (game.s.rules?.war) startLesson(); else if (game.s.mode === 'solo') startFirst(); else startTraining()
+  } else if (!net && game.s.training) { if (game.s.lesson === 4) startFourth(); else if (game.s.rules?.tactics) startThird(); else if (game.s.rules?.war) startLesson(); else if (game.s.mode === 'solo') startFirst(); else startTraining()
   } else if (!net && game.s.quick) { startQuick(game.s.quick.id)
   } else if (!net && game.s.week !== undefined) { hasGame = false; game = new Game(); show('sfida')
   } else if (!net && game.s.province) { hasGame = false; game = new Game(); show('province')

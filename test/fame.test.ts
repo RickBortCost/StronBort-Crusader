@@ -5,6 +5,7 @@ import { Game } from '../src/game'
 import { epithet, FAME, fameOf, renown } from '../src/fame'
 import { remark } from '../src/remarks'
 import { feint } from '../src/bot'
+import { FOURTH_ARMY, furnish, startTutorial, tutorial } from '../src/tutorial'
 import { keepOf, talk, truce } from '../src/world'
 
 const war = () => {
@@ -39,6 +40,25 @@ describe('fama', () => {
     expect(remark(g, 0)).toBe('crudele')
     g.s.players[0].fame = 50
     expect(remark(g, 0)).toBe('giusto')
+  })
+})
+describe('quarta lezione', () => {
+  it('ha il borgo pronto e si completa passo per passo', () => {
+    const g = new Game(undefined, 'facilissimo', 'conquista', { lord: 'fango', training: true, rules: { war: true, world: true, tactics: true }, army: Object.entries(FOURTH_ARMY).flatMap(([kind, n]) => Array.from({ length: n }, () => ({ kind: kind as 'cavaliere', kills: 0 }))) })
+    furnish(g); startTutorial(g)
+    const at = () => Number(/^\d+/.exec(tutorial(g, 0)?.text ?? '99')![0]), of = (kind: string) => g.s.buildings.find(b => b.kind === kind && b.owner === 0)!
+    for (const kind of ['granaio', 'taverna', 'prigione', 'cappella']) expect(of(kind), kind).toBeTruthy()
+    run(g, 12)
+    expect(at()).toBe(1); g.command(0, { k: 'rule', id: 'razioni', v: 3 })
+    expect(at()).toBe(2); g.command(0, { k: 'rule', id: 'scorta', v: 2 })
+    expect(at()).toBe(3); expect(g.command(0, { k: 'feast', v: 'banchetto' })).toBeNull(); expect(g.s.players[0].feast!.spot).toBeTruthy()
+    expect(at()).toBe(4); g.s.players[0].prisoners = 1
+    expect(at()).toBe(5); run(g, 10)
+    const horse = g.soldiers(0).find(u => u.kind === 'cavaliere')!
+    g.spawn('lanciere', Math.round(horse.x) + 6, Math.round(horse.y), 1); g.tick(.05)
+    expect(at()).toBe(6); expect(g.command(0, { k: 'drill', ids: g.soldiers(0).filter(u => u.kind === 'cavaliere').map(u => u.id) })).toBeNull()
+    expect(at()).toBe(7); g.s.players[0].duelBack = 1
+    expect(at()).toBe(8)
   })
 })
 describe('finto attacco', () => {

@@ -1,12 +1,24 @@
 /** Vita del castello: banchetti, processioni, tornei e il mercato settimanale. */
-import { BKind, Cost, RANKS, UNITS } from './data'
-import type { Game } from './game'
+import { BKind, BUILDINGS, Cost, RANKS, UNITS } from './data'
+import { idx, inside } from './path'
+import type { Spot } from './state'
+import type { Building, Game } from './game'
 import { mood, note } from './world'
 import { renown } from './fame'
 import { BASE, ruleOf } from './bylaws'
 
 export type FeastId = 'banchetto' | 'processione' | 'torneo'
-export interface Feast { v: FeastId | 'fiera' | 'piazza'; until: number; /** Edificio attorno a cui ci si raduna. */ at: number }
+export interface Feast { v: FeastId | 'fiera' | 'piazza'; until: number; /** Edificio attorno a cui ci si raduna. */ at: number; /** Lo spiazzo di due caselle per due con il palco o la tavolata. */ spot?: Spot }
+/** Uno spiazzo libero lì accanto, dove tutti possano guardare. */
+export function clearing(g: Game, b: Building): Spot | undefined {
+  const n = BUILDINGS[b.kind].size, free = (x: number, y: number) => inside(x, y) && g.walkCost(idx(x, y)) === 1 && !g.occ.has(idx(x, y))
+  for (let r = 1; r < 8; r++) for (let dy = n + r - 1; dy >= -r - 1; dy--) for (let dx = n + r - 1; dx >= -r - 1; dx--) {
+    if (dx !== n + r - 1 && dy !== n + r - 1 && dx !== -r - 1 && dy !== -r - 1) continue
+    let ok = true
+    for (let i = -1; ok && i < 3; i++) for (let j = -1; ok && j < 3; j++) ok = free(b.x + dx + i, b.y + dy + j)
+    if (ok) return [b.x + dx, b.y + dy]
+  }
+}
 export const FEASTS: Record<FeastId, { name: string; about: string; at: BKind; cost: Cost; mood: number; /** Quanto dura l'effetto. */ lasts: number }> = {
   banchetto: { name: 'Banchetto', about: 'animo +12', at: 'taverna', cost: { pane: 45, oro: 15 }, mood: 12, lasts: 110 },
   processione: { name: 'Processione', about: 'animo +8, via paura e febbre', at: 'cappella', cost: { oro: 25 }, mood: 8, lasts: 110 },
@@ -44,7 +56,8 @@ export function celebrate(g: Game, p: number, v: FeastId): string | null {
   return null
 }
 function gather(g: Game, p: number, v: Feast['v'], at: number) {
-  g.s.players[p].feast = { v, until: g.s.time + HOLIDAY.time, at }
+  const place = g.s.buildings.find(b => b.id === at)
+  g.s.players[p].feast = { v, until: g.s.time + HOLIDAY.time, at, spot: place && v !== 'torneo' ? clearing(g, place) : undefined }
   // si lascia quel che si stava facendo
   for (const f of g.s.folk ?? []) if (f.owner === p && f.mode !== 'riparo' && f.mode !== 'fuga') { f.path = []; f.mode = 'giro'; f.rest = Math.min(f.rest, g.random() * 4); delete f.job }
 }

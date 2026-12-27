@@ -134,6 +134,8 @@ export interface State {
   keeps?: Spot[]
   /** Partita di addestramento: l'avversario non attacca. */
   training?: boolean
+  /** La lezione di governo, che ha il borgo già pronto. */
+  lesson?: number
   /** Macerie delle mura: casella e scadenza. */
   rubble?: { i: number; t: number }[]
   rules?: Rules

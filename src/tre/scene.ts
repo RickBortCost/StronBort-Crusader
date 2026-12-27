@@ -515,6 +515,25 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       }
     }
   }
+  /** L'arredo della festa: palco col boia e i tamburi, tavolata, altarino. Tutto si muove da sé, la partita non ne sa nulla. */
+  function stageplay(g: Game, me: number, t: number) {
+    const f = g.s.players[me].feast!, [sx, sy] = f.spot!, x = sx + .5, y = sy + .5, left = f.until - g.s.time, small = settings.quality === 'bassa'
+    const beat = (rate: number, off = 0) => { const v = ((t * rate + off) % 1) * 4, i = Math.min(3, Math.floor(v)); return [17 + i, 18 + i, v - i] as const }
+    if (f.v === 'processione') { add('sacello', x, y); return }
+    if (f.v !== 'piazza') {
+      add('tavolata', x, y)
+      // il tamburino batte il tempo, due ballano
+      stand('geniere', x - .95, y - .42, 0, Math.PI / 2, ...beat(2.4), MAN, 0, 1, 0, me, 3)
+      if (!small) for (const s of [-1, 1]) { const a = t * 1.7 + (s > 0 ? Math.PI : 0), step = t * 14 % 16; stand(s > 0 ? 'popolo_uomo' : 'popolo_donna', x + 1.75 + Math.cos(a) * .28, y + .2 + Math.sin(a) * .28, Math.abs(Math.sin(t * 7)) * 2.4, a + Math.PI / 2, 1 + Math.floor(step), 1 + (Math.floor(step) + 1) % 16, step % 1, MAN * FOLK / 1.2, 0, 1, 0, -1, 40 + s) }
+      return
+    }
+    add('palco', x, y)
+    const H = .3 * LIFT, blow = left < 5.2 && left > 4.4, done = left <= 4.7, k = Math.max(0, Math.min(1, (5.2 - left) / .5)) * 4, i = Math.min(3, Math.floor(k))
+    stand('bruto', x - .28, y - .02, H, 0, blow ? 17 + i : 0, blow ? 18 + i : 0, blow ? k - i : 0, MAN, 0, 1, 0, me, 11)
+    const fall = done ? Math.min(1, (4.7 - left) / .7) : 0
+    stand('popolo_uomo', x + .2, y - .16, H, Math.PI / 2, 0, 17, fall, MAN * FOLK / 1.2, done ? 0 : .1, done ? Math.max(0, Math.min(1, left - .6)) : 1, 0, -1, 23)
+    for (const s of [-1, 1]) stand('geniere', x + s * .86, y + .22, 0, Math.PI / 2, ...(left > 5.2 ? beat(3.2, s * .25) : [0, 0, 0] as const), MAN, 0, 1, 0, me, 30 + s)
+  }
   let own = false
   function draw(g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghosts: Ghost[], t: number, focus: Building | null = null, viewer = 0) {
     setMap(g.s.size); viewerOf = viewer
@@ -698,7 +717,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       flag(s.x + 1.35, y0(s.x + 1.35, s.y - .35) + 1.3, s.y - .35, s.owner >= 0 && !unseen(s.x, s.y) ? colorOf(s.owner) : '#b9b2a0', 1.3)
     }
 
-    for (const me of g.s.players) { const at = me.feast && g.s.buildings.find(b => b.id === me.feast!.at); if (!at || !shown(at.x, at.y, 4) || unseen(at.x, at.y)) continue; if (me.feast!.v !== 'piazza') { garland(at, t); continue }
+    for (const me of g.s.players) { const at = me.feast && g.s.buildings.find(b => b.id === me.feast!.at); if (!at || !shown(at.x, at.y, 4) || unseen(at.x, at.y)) continue; if (me.feast!.spot) stageplay(g, g.s.players.indexOf(me), t); if (me.feast!.v !== 'piazza') { garland(at, t); continue }
       // in piazza niente festoni: otto torce in cerchio
       const n = BUILDINGS[at.kind].size, mx = at.x + (n - 1) / 2, mz = at.y + (n - 1) / 2
       for (let i = 0; i < 8; i++) { const w = i / 8 * Math.PI * 2 + .4, x = mx + Math.cos(w) * (n / 2 + 1), z = mz + Math.sin(w) * (n / 2 + 1), Y = y0(x, z); ribbon([x, Y, z], [x, Y + .8, z], .02, '#3a2a1a'); fire(x, Y + .8, z, t, i, .28) } }
@@ -738,9 +757,11 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const parade = new Set(g.s.players.flatMap((o, i) => o.feast?.v === 'processione' ? [i] : []))
     for (const p of people) {
       if (!shown(p.gx, p.gy) || unseen(p.gx, p.gy)) continue
-      const v = p.step === undefined ? -1 : p.step % 1 * 16, name = p.name.split('_').slice(0, 2).join('_')
+      const v = p.step === undefined ? -1 : p.step % 1 * 16, show = v < 0 && p.owner !== undefined ? g.s.players[p.owner]?.feast : undefined, watch = show?.spot && Math.hypot(show.spot[0] + .5 - p.gx, show.spot[1] + .5 - p.gy) < 4.5 ? show.spot : null, name = p.name.split('_').slice(0, 2).join('_')
       if (parade.has(p.owner ?? -1)) { const cx = p.gx + Math.cos(p.face) * .13, cz = p.gy + Math.sin(p.face) * .13, Y = y0(cx, cz) + .42; ribbon([cx, Y - .12, cz], [cx, Y, cz], .011, '#f0e6cc'); ball(cx, Y + .03, cz, .03 + Math.sin(t * 11 + p.luck * 9) * .004, [1, .7, .28], -.9) }
-      stand(name, p.gx, p.gy, 0, p.face, v < 0 ? 0 : 1 + Math.floor(v), v < 0 ? 0 : 1 + (Math.floor(v) + 1) % 16, v < 0 ? 0 : v % 1, MAN * FOLK / 1.2 * (.94 + .1 * p.luck), 0, 1, 0, -1, p.luck * 97)
+      // chi è alla festa guarda il palco; se è allegra, saltella
+      const face = watch ? Math.atan2(watch[1] + .5 - p.gy, watch[0] + .5 - p.gx) : p.face, hop = watch && show!.v !== 'processione' && (show!.v !== 'piazza' || show!.until - g.s.time < 4.7) ? Math.max(0, Math.sin(t * (5 + p.luck * 3) + p.luck * 20)) * 2.6 : 0
+      stand(name, p.gx, p.gy, hop, face, v < 0 ? 0 : 1 + Math.floor(v), v < 0 ? 0 : 1 + (Math.floor(v) + 1) % 16, v < 0 ? 0 : v % 1, MAN * FOLK / 1.2 * (.94 + .1 * p.luck), 0, 1, 0, -1, p.luck * 97)
     }
     for (const k of state.corpses) if (!unseen(k.x, k.y) && shown(k.x, k.y)) {
       const folk = k.kind.startsWith('popolo'), horse = UNITS[k.kind as keyof typeof UNITS]?.mounted, base = folk ? 17 : 25 + (horse ? 0 : k.way * 3), f = Math.min(1, k.age / .5) ** 1.6 * 3

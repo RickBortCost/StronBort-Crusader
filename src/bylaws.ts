@@ -1,7 +1,7 @@
 /** Ordini agli edifici: regole che restano finché non si cambiano, e azioni che costano e poi si aspettano. */
 import { BKind, BUILDINGS, Cost, LOT, MAP, PRICES, RANKS, Res, UNITS } from './data'
 import type { Building, Game } from './game'
-import { celebrate } from './feasts'
+import { celebrate, clearing } from './feasts'
 import { resent } from './tactics'
 import { DEEDS_OF, renown, tickFame } from './fame'
 import { mood, note } from './world'
@@ -146,7 +146,7 @@ export function perform(g: Game, p: number, v: DeedId, b?: Building): string | n
     me.prisoners!--
     bless(g, p, 'odio', BOON.odio)
     mood(g, p, 'Odio per il nemico', 4, BOON.odio)
-    me.feast = { v: 'piazza', until: now + 14, at: b.id }
+    me.feast = { v: 'piazza', until: now + 18, at: b.id, spot: clearing(g, b) }
     for (const f of g.s.folk ?? []) if (f.owner === p && f.mode !== 'riparo' && f.mode !== 'fuga') { f.path = []; f.mode = 'giro'; f.rest = g.random(); delete f.job }
     // dall'altra parte si trema, ma non si dimentica
     if (foe === undefined) return null

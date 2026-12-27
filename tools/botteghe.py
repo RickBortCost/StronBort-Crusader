@@ -705,6 +705,68 @@ def m_braciere():
     logs(-.32, -.24, 3, .3); bucket((.32, -.2, 0), .9)
     for i in range(5): rod((.32 + rnd(-.02, .02), -.2 + rnd(-.02, .02), .02), (.32 + rnd(-.05, .05), -.2 + rnd(-.05, .05), .38), .006, rs.wood(2))
 
+# ---------------------------------------------------------------- feste e piazza
+RED = lambda: rs.cloth('rosso', (124, 48, 40))
+CREAM = lambda: rs.cloth('cream', (186, 172, 140))
+def tabor(x, y, z, r=.11, h=.17):
+    """Tamburo di legno: cerchi, pelle e tiranti di corda."""
+    rod((x, y, z), (x, y, z + h), r, rs.wood(2), verts=18); rod((x, y, z + h), (x, y, z + h + .006), r * .97, CREAM(), verts=18)
+    for q in (.012, h - .012): ring(V(x, y, z + q), (0, 0, 1), r + .006, .022, 16, rs.wood(1))
+    for k in range(12):
+        a, b = k * math.tau / 12, (k + 1) * math.tau / 12
+        rod((x + math.cos(a) * (r + .012), y + math.sin(a) * (r + .012), z + .02), (x + math.cos(b) * (r + .012), y + math.sin(b) * (r + .012), z + h - .02), .004, ROPE())
+
+@real
+def m_palco():
+    """Il palco della piazza: tavolato alto, scaletta, ceppo, stendardi neri e due tamburi."""
+    H = .3; black = rs.cloth('lutto', (34, 30, 32))
+    for i in range(10): box(0, -.54 + i * .12, H - .035, 1.3, .115, .035, rs.wood(i % 3), jit=.004)
+    for y in (-.5, 0, .5): beam((-.62, y, H - .06), (.62, y, H - .06), .06, rs.wood(1))
+    for x in (-.6, 0, .6):
+        for y in (-.54, .54): beam((x, y, 0), (x, y, H - .03), .07, rs.wood(1))
+    for x, w in ((-.6, 0), (0, .6)):
+        for y in (-.55, .55): beam((x, y, .03), (w, y, H - .08), .035, rs.wood(0))
+    for i in range(4): box(.12, -.66 - i * .1, 0, .4, .1, H - .02 - (i + 1) * .06, rs.wood((i + 1) % 3), jit=.004)
+    for x in (-.61, .61):                                  # il parapetto dietro, coi drappi neri
+        beam((x, .55, H), (x, .55, H + 1.05), .055, rs.wood(1)); drape(x, .52, H + .98, .24, .62, black)
+    beam((-.61, .55, H + .28), (.61, .55, H + .28), .035, rs.wood(0)); beam((-.75, .55, H + 1.0), (-.47, .55, H + 1.0), .025, rs.wood(0)); beam((.47, .55, H + 1.0), (.75, .55, H + 1.0), .025, rs.wood(0))
+    rod((0, .02, H), (0, .02, H + .16), .12, BARK(0), .11, 14); rod((0, .02, H + .16), (0, .02, H + .165), .108, PALE(), verts=14)
+    ring(V(.02, .24, H + .05), (0, 0, 1), .09, .05, 12, rs.wood(2)); rod((.02, .24, H), (.02, .24, H + .06), .09, DARK(), verts=12)
+    for i in range(14): a = rnd(0, math.tau); r = rnd(.12, .3); box(math.cos(a) * r, .02 + math.sin(a) * r, H, rnd(.05, .1), .008, .006, rs.mat('grain', (142, 118, 76), noise=.3, scale=30), (0, 0, rnd(0, 3)), jit=.003)
+    tabor(-.86, -.5, 0); tabor(.86, -.5, 0)
+
+@real
+def m_tavolata():
+    """La tavola della festa: tovaglia, panche, pane, brocche, il maiale arrosto."""
+    T = .36
+    for x in (-.62, 0, .62):
+        for y in (-.13, .13): beam((x, -y, 0), (x, y, T - .03), .035, rs.wood(1))
+    for i in range(3): box(0, -.13 + i * .13, T - .03, 1.5, .125, .03, rs.wood(i), jit=.003)
+    box(0, 0, T, 1.36, .3, .008, CREAM(), jit=.006)
+    for e in (-1, 1):
+        for i in range(8): box(-.6 + i * .17, e * .2, T - .13 + rnd(-.01, .01), .165, .008, .14, CREAM() if i % 2 else RED(), (e * rnd(-.05, .05), 0, 0), jit=.004)
+        box(0, e * .42, .17, 1.4, .14, .03, rs.wood(1), jit=.004)
+        for x in (-.55, .55): box(x, e * .42, 0, .05, .12, .17, rs.wood(0), jit=.003)
+    crust = rs.mat('pane', (152, 104, 54), noise=.5, scale=30); roast = rs.mat('arrosto', (112, 56, 30), noise=.5, scale=26); clay = rs.mat('coccio', (132, 82, 56), noise=.3, scale=20)
+    rod((-.2, 0, T + .06), (.12, 0, T + .06), .062, roast, .05, 12); rod((.12, 0, T + .06), (.2, 0, T + .075), .045, roast, .022, 10); box(-.04, 0, T + .006, .5, .2, .012, rs.wood(2), jit=.004)
+    for x in (-.14, .08):
+        for y in (-.05, .05): rod((x, y, T + .04), (x + .05, y * 1.5, T + .02), .014, roast, .01, 6)
+    for x, y in ((-.5, .06), (-.42, -.07), (.42, .08), (.56, -.02)): rod((x - .05, y, T + .03), (x + .05, y + .01, T + .03), .032, crust, .026, 8)
+    for x, y in ((-.62, -.05), (.34, -.08), (.64, .09)): rod((x, y, T), (x, y, T + .07), .032, clay, .042, 10); rod((x, y, T + .07), (x, y, T + .12), .042, clay, .02, 10)
+    for i in range(10): x = -.62 + i * .137; y = .1 * (-1) ** i; rod((x, y, T + .006), (x, y, T + .014), .036, rs.wood(2), verts=10); rod((x + .05, y * .7, T), (x + .05, y * .7, T + .04), .013, clay, .016, 8)
+    barrel(.95, .25); barrel(.98, -.05); tabor(-.95, .1, 0, .12, .19)
+
+@real
+def m_sacello():
+    """L'altarino della processione: la croce fiorita tra i ceri."""
+    box(0, 0, 0, .62, .44, .07, rs.stone(0), jit=.006); box(0, 0, .07, .46, .3, .24, rs.stone(2), jit=.006); box(0, 0, .31, .54, .36, .03, rs.stone(0), jit=.004); box(0, -.01, .34, .4, .38, .006, CREAM(), jit=.004)
+    beam((0, .06, .34), (0, .06, 1.02), .05, rs.wood(1)); beam((-.2, .06, .82), (.2, .06, .82), .045, rs.wood(1))
+    wax = rs.mat('cera', (222, 208, 170), noise=.1); flame = rs.mat('brace viva', (255, 110, 30), emit=(255, 96, 24), noise=.6, scale=30)
+    for x, h in ((-.17, .13), (-.1, .09), (.1, .1), (.17, .14)): rod((x, -.08, .345), (x, -.08, .345 + h), .013, wax, verts=8); rod((x, -.08, .345 + h), (x, -.08, .385 + h), .008, flame, .002, 6)
+    for k in range(34):
+        a = rnd(0, math.tau); r = rnd(.26, .36); c = rs.mat(f'petalo{k % 4}', ((168, 60, 56), (190, 166, 84), (186, 180, 170), (116, 88, 140))[k % 4], noise=.2); x, y = math.cos(a) * r, math.sin(a) * r * .75
+        rod((x, y, .07), (x, y, .1), .02, c, .012, 6)
+
 # ---------------------------------------------------------------- difese di legno
 BARK = lambda i=0: rs.mat(f'wood corteccia{i}', ((92, 72, 52), (112, 92, 68), (78, 64, 50))[i % 3], noise=.5, scale=16)
 PALE = lambda: rs.mat('wood fresco', (176, 142, 96), noise=.35, scale=20)

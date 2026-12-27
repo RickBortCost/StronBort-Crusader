@@ -52,6 +52,11 @@ function errand(g: Game, p: Folk, home: Building) {
   if (place) {
     p.mode = 'giro'
     delete p.job
+    // attorno al palco o alla tavolata: chi può, in cerchio
+    if (feast.spot && !(feast.v === 'processione' && g.random() < .4)) for (let i = 0; i < 6; i++) {
+      const a = g.random() * Math.PI * 2, r = 1.8 + g.random() * 1.3, x = Math.round(feast.spot[0] + .5 + Math.cos(a) * r), y = Math.round(feast.spot[1] + .5 + Math.sin(a) * r)
+      if (inside(x, y) && passable(g, idx(x, y))) return go(g, p, idx(x, y))
+    }
     const goal = feast.v === 'processione' && g.random() < .5 ? own.find(b => b.kind === 'rocca') ?? place : place, n = BUILDINGS[goal.kind].size
     for (let i = 0; i < 6; i++) {
       const x = Math.floor(goal.x) - 2 + Math.floor(g.random() * (n + 4)), y = Math.floor(goal.y) - 2 + Math.floor(g.random() * (n + 4))

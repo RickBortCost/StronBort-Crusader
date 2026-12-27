@@ -149,6 +149,12 @@ def beat(b, kind, at, q, beats, bar, bars):
     elif kind == 'marcia':
         for d, v in ((0, 1.1), (2, .85)) + (((3, .6), (3.25, .5), (3.5, .7), (3.75, .8)) if fill else ()): h(d, 62, .8, vol=v)
         for d in (1, 1.5, 1.75, 3, 3.5): tick(d, .32, .3, 330)
+    elif kind == 'condanna':                            # il rullo che cresce, poi il colpo
+        for k in range(beats * 4): h(k / 4, 118, .16, vol=.16 + .34 * k / (beats * 4) * (1.4 if fill else 1), pan=.2 * (-1) ** k, snap=1.6, tone=.35)
+        h(0, 42, 1.7, vol=1.25, room=.5); h(2, 46, 1.4, vol=.7, room=.45)
+        if fill: b.put(b.metal(2.6, 900, 176), at, .5, 0, .6)
+    elif kind == 'campane':
+        for d, f in ((0, 330), (2, 247)) if bar % 2 == 0 else ((1, 294),): b.put(b.metal(3.2, 1600, f), at + d * q, .42, .3 * (-1) ** bar, .6)
     else:
         for d, v in ((0, 1.2), (.5, .55)): h(d, 44, 1.6, vol=v, room=.45)
         if fill: h(3, 52, 1.2, vol=.6, room=.45)
@@ -187,6 +193,8 @@ def compose(name, cfg, war=True, bars=None):
     b.save(name, .19 if war else .13)
 
 CALM = {'ottomani': dict(WAR['pascia'], bpm=92, lead='flute'), 'nord': dict(WAR['jarl'], bpm=84, lead='viella'), 'steppa': dict(WAR['khan'], bpm=96)}
+# banchetti e fiere, processioni, esecuzioni: brani brevi, quanto la festa
+FEASTS = {'festa-banchetto': dict(mode='misolidio', root=48, bpm=144, beats=3, lead='flute', pluck='liuto', drums='villano'), 'festa-processione': dict(mode='dorico', root=45, bpm=76, beats=4, lead='viella', pluck='lira', drums='campane'), 'festa-piazza': dict(mode='frigio', root=38, bpm=70, beats=4, lead='horn', pluck='liuto', drums='condanna')}
 if __name__ == '__main__':
     todo = {f'tema-{k}': (v, True) for k, v in WAR.items()} | {f'quiete-{k}': (v, False) for k, v in CALM.items()}
-    for n in sys.argv[1:] or todo: compose(n, *todo[n])
+    for n in sys.argv[1:] or [*todo, *FEASTS]: compose(n, FEASTS[n], True, {'festa-banchetto': 24, 'festa-piazza': 8}.get(n, 16)) if n in FEASTS else compose(n, *todo[n])

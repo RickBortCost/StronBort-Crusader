@@ -276,6 +276,7 @@ if __name__ == '__main__':
         jobs[k] = jobs[k + 'Rotto'] = f; rs.RUINED[k] = rs.RUINED[re.match('rocca|caserma|casa', k)[0]]
     for k, (common, f) in mura.jobs().items():        # e le loro mura
         jobs[k] = jobs[k + 'Rotto'] = f; rs.RUINED[k] = rs.RUINED.get(common, (1, 1.35))
+    for k in ('palco', 'tavolata', 'sacello'): jobs[k] = getattr(rs, 'm_' + k)      # l'arredo delle feste, che non si costruisce
     for k in (5, 10):                                  # e tratti di muro che non si ripetono
         for q in rs.GRADES:
             for i in (1, 2): jobs[f'muro{k}{q}v{i}'] = jobs[f'muro{k}{q}']

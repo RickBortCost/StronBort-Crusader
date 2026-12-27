@@ -371,7 +371,7 @@ function moat(c: C, g: Game, b: Building, frost: number) {
     poly(c, [at(x0, y0), at(x0 + 1, y0), at(x0 + 1, y0 + 1), at(x0, y0 + 1)], '#6b5238')
     poly(c, [at(x0 + side(0), y0 + side(1)), at(x0 + 1 - side(2), y0 + side(1)), at(x0 + 1 - side(2), y0 + 1 - side(3)), at(x0 + side(0), y0 + 1 - side(3))], '#3d2e20')
     poly(c, [at(x0 + side(0) * 3, y0 + side(1) * 3), at(x0 + 1 - side(2) * 2, y0 + side(1) * 3), at(x0 + 1 - side(2) * 2, y0 + 1 - side(3) * 2), at(x0 + side(0) * 3, y0 + 1 - side(3) * 2)], '#4d3b28')
-    if (b.kind === 'fossato') for (let i = 0; i < 6; i++) { const [px, py] = at(x0 + .24 + (i % 3) * .26 + hash(b.x, b.y, i) * .1, y0 + .3 + (i > 2 ? .38 : 0) + hash(b.y, b.x, i) * .1), l = (hash(i, b.x, b.y) - .5) * 5; line(c, [px, py + 3], [px + l, py - 7], '#8d6f4a', 2.4); line(c, [px + l, py - 7], [px + l * 1.25, py - 11], '#d9bd8a', 1.4) }
+    if (b.kind === 'fossato') sprite(c, 'fondoY', wx0, wy0 + 5)
     if (b.up) for (let i = 0; i < 4; i++) if (!(k & (1 << i))) sprite(c, 'argine' + i, wx0, wy0)
     return crossing(c, g, b)
   }
@@ -396,24 +396,11 @@ function moat(c: C, g: Game, b: Building, frost: number) {
     poly(c, pts.map(([x, y]) => [x, y + 1.6] as [number, number]), '#5d7c8c'); poly(c, pts, '#cfdee6')
   }
   // le fascine già gettate
-  if (b.kind === 'fossato' && b.hp < fullHp(b)) for (let i = 0, n = Math.ceil((1 - b.hp / fullHp(b)) * 8); i < n; i++) fagot(c, ...at(b.x + (hash(b.id, i, 1) - .5) * .4, b.y + (hash(b.id, i, 2) - .5) * .5), hash(b.id, i, 3) * 3.1, 13)
+  if (b.kind === 'fossato' && b.hp < fullHp(b)) for (let i = 0, n = Math.ceil((1 - b.hp / fullHp(b)) * 8); i < n; i++) { const [fx, fy] = toWorld(b.x + (hash(b.id, i, 1) - .5) * .3, b.y + (hash(b.id, i, 2) - .5) * .4); sprite(c, hash(b.id, i, 3) > .5 ? 'fascina' : 'fascinaY', fx, fy + 6 - i) }
   crossing(c, g, b)
 }
-/** Un fascio di verghe legato. */
-function fagot(c: C, x: number, y: number, turn: number, l: number) {
-  const dx = Math.cos(turn) * l, dy = Math.sin(turn) * l * .6
-  for (let i = -2; i < 3; i++) line(c, [x - dx, y - dy + i * 1.5], [x + dx, y + dy + i * 1.5], ['#7c6040', '#5f4830', '#947450'][(i + 3) % 3], 1.7)
-  for (const e of [-.45, .45]) line(c, [x + dx * e, y + dy * e - 4], [x + dx * e, y + dy * e + 4], '#cbb07c', 1.3)
-}
 /** La passerella del nemico: assi da una riva all'altra. */
-function crossing(c: C, g: Game, b: Building) {
-  if (!b.ramp) return
-  const along = canal(g, b) & 5
-  for (let i = 0; i < 9; i++) {
-    const t = -.6 + i * .15, q = (e: number) => along ? at(b.x + e, b.y + t) : at(b.x + t, b.y + e)
-    poly(c, [q(-.24), q(.24), along ? at(b.x + .24, b.y + t + .12) : at(b.x + t + .12, b.y + .24), along ? at(b.x - .24, b.y + t + .12) : at(b.x + t + .12, b.y - .24)], ['#8a6c48', '#775b3b', '#9a7b54'][i % 3])
-  }
-}
+const crossing = (c: C, g: Game, b: Building) => { if (b.ramp) sprite(c, canal(g, b) & 5 ? 'passerellaY' : 'passerella', ...toWorld(b.x, b.y)) }
 
 /** Ponte levatoio: di traverso al canale; alzato sta tra le cose alte. */
 /** Il tavolato: l'acqua o il ghiaccio sotto li disegna il fossato. Montato sulla porta ha le catene e il cardine da quel lato. */
@@ -486,7 +473,7 @@ function unit(c: C, g: Game, u: Unit, t: number, selected: boolean, mine: boolea
     sprite(c, `${look(u.kind)}_${dir}_${frame}`, 0, 0, UNIT_SCALE, colorOf(u.owner))
     c.restore()
   } else sprite(c, `${look(u.kind)}_${dir}_${frame}`, x, y, UNIT_SCALE, colorOf(u.owner))
-  if (u.bundle) fagot(c, x, y - 24, .5, 13)
+  if (u.bundle) sprite(c, 'fascina', x, y - 20, .62)
   if (mine && selected) vantage(c, g, u, x + 15, y - barHeight(u.kind, d) - 3)
   if (u.hp < d.hp) bar(c, x, y - barHeight(u.kind, d), u.hp / d.hp)
   if (u.kind === 'signore') {

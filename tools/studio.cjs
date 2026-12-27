@@ -18,7 +18,7 @@ function shot(name, res) {
   if (/^(pino|quercia|palma|roccia|cesp|canna)/.test(name)) return null
   if (/@/.test(name)) { const [m, t] = name.split('@'); return { ...shot(m, res), name, time: +t } }      // taverna@1.5: gli organi mobili dopo un secondo e mezzo
   if (!name.includes('_')) return models.has(name) && { name, model: name, res: res * 2, seed: name.startsWith('casa') ? 3 + (+name[4] || 0) * 4 : 0,
-    wide: name.startsWith('porta') ? 170 : /^(muro|palizzata|scala|rampa|pino|quercia|palma|roccia|cesp|canna|braciere|stendardo|trappola|pali|ponte|montato|argine|sterro|colmata|pozzo|macerie|gogna|giardino)/.test(name) ? 120 : name.startsWith('rocca') || name === 'campo' ? 260 : 190,
+    wide: name.startsWith('porta') ? 170 : /^(muro|palizzata|scala|rampa|pino|quercia|palma|roccia|cesp|canna|braciere|stendardo|trappola|pali|ponte|montato|argine|sterro|colmata|fascina|passerella|fondo|pozzo|macerie|gogna|giardino)/.test(name) ? 120 : name.startsWith('rocca') || name === 'campo' ? 260 : 190,
     high: /^(rocca|torre|mulino|cappella)/.test(name) ? 210 : /^porta/.test(name) ? 200 : 165, deep: name.startsWith('rocca') || name === 'campo' ? 190 : name.startsWith('porta') ? 150 : 130 }
   const bits = name.split('_'), folk = bits[0] === 'popolo', figure = folk ? bits.slice(0, 2).join('_') : bits[0], rest = bits.slice(folk ? 2 : 1), code = rest.at(-1), engine = MACHINE.includes(figure)
   if (!men.has(figure)) return null

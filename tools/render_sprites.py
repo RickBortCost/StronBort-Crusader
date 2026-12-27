@@ -1302,10 +1302,10 @@ def m_pontile(*_): pass
 def m_sponda(*_): pass
 def m_argine(*_): pass
 def m_sterro(): pass
-def m_fascina(): pass
+def m_fascina(*_): pass
 def m_colmata(): pass
-def m_passerella(): pass
-def m_fondo(): pass
+def m_passerella(*_): pass
+def m_fondo(*_): pass
 def m_pozzo(): pass
 
 def m_campo():
@@ -2052,7 +2052,7 @@ def jobs():
         add(f'sponda{k}', 150, 100, 75, 60, lambda k=k: m_sponda(k), margin=20)
         add(f'argine{k}', 150, 100, 75, 60, lambda k=k: m_argine(k), margin=20)
     add('sterro', 150, 110, 75, 75, m_sterro, margin=20)
-    for n, f in (('fascina', m_fascina), ('passerella', m_passerella), ('fondo', m_fondo)): add(n, 150, 110, 75, 75, f, margin=20)    # solo per la vista 3D
+    for n, f in (('fascina', m_fascina), ('passerella', m_passerella), ('fondo', m_fondo), ('fondoY', lambda: m_fondo(.56)), ('fascinaY', lambda: m_fascina(1)), ('passerellaY', lambda: m_passerella(1))): add(n, 150, 110, 75, 75, f, margin=20)    # le `Y`, di traverso, solo per la vista piatta
     add('colmata', 150, 110, 75, 65, m_colmata, margin=20)
     add('pozzo', 220, 190, 90, 130, m_pozzo, margin=60)
     for k in range(4):                          # montato sulla porta; `pontile` è la forma mobile della vista 3D
@@ -2315,7 +2315,7 @@ def main():
     tmp = os.environ.get('SPRITE_DIR') or tempfile.mkdtemp()
     os.makedirs(tmp, exist_ok=True)
     todo = jobs()
-    todo = [j for j in todo if not j[0].startswith(('pontile', 'sponda', 'fascina', 'passerella', 'fondo'))]        # solo per la vista 3D
+    todo = [j for j in todo if not j[0].startswith(('pontile', 'sponda')) and j[0] != 'fondo']        # solo per la vista 3D
     if '--elenco' in sys.argv:              # per tools/studio.cjs, che ritrae i modelli della vista 3D
         return json.dump([[*j[:5], j[6]] for j in todo], open(option('--elenco'), 'w'))
     if '--pack' in sys.argv:

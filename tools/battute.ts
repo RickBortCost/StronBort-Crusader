@@ -1,4 +1,4 @@
-// Tutte le battute, comprese quelle ancora da incidere: src/boasts.ts si ricava da qui con node tools/battute.mjs
+// Tutte le battute, comprese quelle ancora da incidere: src/boasts.ts si ricava da qui con node tools/incise.mjs
 /** Che cosa dicono i signori, ciascuno a modo suo: fatti e detti vengono da cronache e trattati veri. La prima battuta di ogni gruppo è quella che si legge nell'enciclopedia. */
 import type { LordId } from '../src/data'
 

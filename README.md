@@ -47,7 +47,7 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Governo e fama:** *Rapporto → Governo* riunisce razioni, scorte, limiti, dazi, feste e azioni di tutti gli edifici (`src/govern.ts`). Ogni scelta muove la **fama** (`src/fame.ts`): il giusto ha più abitanti e tregue più facili, il crudele tributi e nemici impauriti. Banchetti, processioni ed esecuzioni hanno palco, tamburi, folla e musica propri. Si impara nella **quarta lezione**.
 
-**Codice dell'interfaccia:** lo stato sta in `src/app.ts`; `launch`, `menu`, `panel`, `input`, `hud`, `session` e gli altri moduli lo leggono, `src/main.ts` tiene solo il giro dei fotogrammi. Le battute si scrivono in `tools/battute.ts`; `node tools/battute.mjs` porta nel gioco quelle già incise.
+**Codice dell'interfaccia:** lo stato sta in `src/app.ts`; `launch`, `menu`, `panel`, `input`, `hud`, `session` e gli altri moduli lo leggono, `src/main.ts` tiene solo il giro dei fotogrammi. Le battute si scrivono in `tools/battute.ts`; `node tools/incise.mjs` porta nel gioco quelle già incise.
 
 **Mondo:** villaggi, dogane e scavi rendono a chi li tiene. Ogni pochi minuti un **evento** chiede una scelta. Dal menu di pausa si **tratta**: tregue, tributi, aiuto di un signore contro un altro, tradimenti. Dalla rocca si assoldano **mercenari**, pagati in oro e subito pronti. La **nebbia di guerra** è facoltativa; l'esploratore vede lontano.
 

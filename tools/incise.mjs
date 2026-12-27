@@ -1,5 +1,5 @@
 // Dalle battute scritte (tools/battute.ts) a quelle che si possono già sentire (src/boasts.ts): restano fuori quelle senza incisione.
-//   node tools/battute.mjs [vecchie.ts]    con un secondo file, dove manca la nuova resta la vecchia
+//   node tools/incise.mjs [vecchie.ts]    con un secondo file, dove manca la nuova resta la vecchia
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'

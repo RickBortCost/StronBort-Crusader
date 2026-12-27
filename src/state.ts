@@ -72,7 +72,7 @@ export type Formation = 'blocco' | 'linea' | 'largo'
 export type Mode = 'solo' | 'conquista' | 'coop' | 'sfida'
 export interface Stats { recruited: number; lost: number; razed: number; /** Macchine catturate e prigionieri presi. */ seized?: number; jailed?: number; /** Mine riuscite. */ mines?: number }
 /** Un avversario comandato dal computer: `said` è l'ultima battuta. */
-export interface Bot { /** Quanto è forte rispetto al solito; se sta in un campo senza mura. */ force?: number; open?: boolean; p: number; lord: LordId; think: number; attack: number; /** Assedi falliti: la volta dopo si parte in più. */ beaten?: number; said?: string; /** Quando può partire la prossima razzia. */ raid?: number; /** Quando l'accerchiamento diventa assalto, e quanti erano a partire. */ ring?: number; sent?: number; /** L'ultima battuta di ogni gruppo, e quando fa due chiacchiere. */ told?: Record<string, number>; chat?: number; prey?: number; /** Assedio in corso: campo, muro da aprire, momento (0 raduno, 1 breccia, 2 assalto) e scadenza. */ camp?: Camp }
+export interface Bot { /** Dove gli assedi sono falliti. */ lost?: Spot[]; /** Quanto è forte rispetto al solito; se sta in un campo senza mura. */ force?: number; open?: boolean; p: number; lord: LordId; think: number; attack: number; /** Assedi falliti: la volta dopo si parte in più. */ beaten?: number; said?: string; /** Quando può partire la prossima razzia. */ raid?: number; /** Quando l'accerchiamento diventa assalto, e quanti erano a partire. */ ring?: number; sent?: number; /** L'ultima battuta di ogni gruppo, e quando fa due chiacchiere. */ told?: Record<string, number>; chat?: number; prey?: number; /** Assedio in corso: campo, muro da aprire, momento (0 raduno, 1 breccia, 2 assalto) e scadenza. */ camp?: Camp }
 export interface Camp { x: number; y: number; wall?: number; at: Spot; step: 0 | 1 | 2; until: number; /** Uomini al via. */ men: number; /** Assalti già respinti. */ tries?: number }
 export type Spot = [number, number]
 /** `done` su `n`; `t`: secondi alla prossima; `wait`: cosa manca. */
@@ -86,6 +86,7 @@ export interface Player { /** Il popolo che si è scelto di guidare. */ people?:
   drillBack?: number; duelBack?: number; feastBack?: number; fair?: number; feast?: Feast
   /** Ordini agli edifici: regole, tetti di magazzino e vendite del di più, attese delle azioni, effetti in corso. */
   rules?: Partial<Record<RuleId, number>>; caps?: Partial<Record<Res, number>>; sells?: Partial<Record<Res, boolean>>
+  /** Da crudele (−100) a giusto (100). */ fame?: number
   acts?: Record<string, number>; boons?: Partial<Record<Boon, number>>
   /** Quando torna il signore caduto. */
   lordBack?: number

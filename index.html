@@ -241,6 +241,12 @@
   canvas.page { display: block; width: min(100%, 620px); margin: 0 auto 12px; border-radius: 3px; box-shadow: 0 6px 24px #000a; }
   .journey .when { margin: 0; color: #d8b56a; font-variant: small-caps; letter-spacing: .04em; } .journey .truth { font-size: 14px; line-height: 1.45; border-left: 2px solid #b8863a; padding-left: 10px; }
   #card .journey h2 { font-size: 19px; color: #f0cd7a; margin: 0; }
+  .govern { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px 18px; text-align: left; margin-bottom: 10px; }
+  .govern section { border-top: 1px solid #8b724366; padding-top: 6px; min-width: 0; } .govern h3 { display: flex; align-items: center; gap: 8px; font: 17px Georgia, serif; color: #f0cd7a; margin: 0 0 4px; } .govern h3 .art { width: 40px; height: 40px; }
+  .govern p { margin: 0 0 5px; font-size: 14px; } .govern .many button { min-width: 62px; padding: 4px 6px; font-size: 13.5px; } .govern .missing { grid-column: 1 / -1; opacity: .7; }
+  .govern .deedgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: 6px; } .govern .deedgrid button { min-height: 52px; padding: 4px 6px; } .govern .deedgrid small { display: block; }
+  .govern .fame { display: block; height: 8px; margin: 2px 0 8px; border-radius: 4px; background: linear-gradient(90deg, #7a1f14, #3b2f22 50%, #c9992f); position: relative; } .govern .fame::after { content: ''; position: absolute; left: var(--at, 50%); top: -4px; width: 4px; height: 16px; margin-left: -2px; background: #fff3cf; border-radius: 2px; box-shadow: 0 0 4px #000; }
+  #popup .duo { display: none; }
   .go.turn { background: linear-gradient(#23406ea0, #16284680), url(/src/menu/corteccia.webp) 0 0 / 120px; font-size: 15px; } .go.turn[disabled] { opacity: .55; }
   .go { background: linear-gradient(#8a4a18b0, #c4561480), url(/src/menu/corteccia.webp) 0 0 / 120px; font-size: 16px; }
   /* avversari a carte */
@@ -338,6 +344,8 @@
   @keyframes spark { from { transform: none; opacity: 1; } to { transform: translate(var(--dx), var(--dy)) scale(.2); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { #fan.open #fanup::after, .spark { animation: none; } .spark { display: none; } #fan .petal, #fan .limbs path, #fan::before { transition: none !important; } }
   @media (max-width: 700px) {
+    body:has(#popup:not([hidden])) #fan { opacity: 0; pointer-events: none; }
+    #popup .duo { display: flex; } #popup[data-tab=Regole] > .grid, #popup[data-tab=Azioni] > .rules { display: none; }
     .panel, #stats { --w: 18px; }
     #popup, #tutorial, #council, #placing, #lord { --w: 24px; }
     #card.panel { --w: 38px; }
@@ -376,6 +384,7 @@
   }
   /* telefono di traverso: poca altezza */
   @media (max-height: 500px) {
+    #popup .duo { display: flex; } #popup[data-tab=Regole] > .grid, #popup[data-tab=Azioni] > .rules { display: none; }
     .panel, #stats { --w: 15px; } #card.panel { --w: 26px; }
     #top { padding: 4px 8px; } #stats { font-size: 12px; padding: 1px 6px; }
     #hud { padding: 4px 8px; gap: 8px; flex-wrap: nowrap; } #minimap { width: 128px; height: 64px; }

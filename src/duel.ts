@@ -1,4 +1,5 @@
 /** Il duello: due signori davanti alle mura, e gli eserciti a guardare. */
+import { renown } from './fame'
 import { LordId, MAP, UNITS } from './data'
 import type { Bot, Game, Unit } from './game'
 import { idx } from './path'
@@ -47,6 +48,7 @@ export function challenge(g: Game, p: number, to: number): string | null {
 /** Chi si nasconde ci rimette la faccia. */
 export function refused(g: Game, who: number, by: number) {
   mood(g, who, 'Sfida rifiutata', -6, 90)
+  renown(g, who, 'rifiuto')
   mood(g, by, 'Hanno avuto paura', 5, 90)
   note(g, by, `${realmName(g, who)} non scende in campo: i suoi mormorano`)
 }
@@ -81,6 +83,7 @@ export function tickDuel(g: Game) {
   const winner = loser === A ? B : A, lost = loser.owner, won = winner.owner
   loser.hp = Math.max(loser.hp, low * .8)
   winner.kills = (winner.kills ?? 0) + 1
+  for (const p of [lost, won]) renown(g, p, 'duello')
   d.step = 2; d.won = won; d.until = s.time + DUEL.rest
   mood(g, lost, 'Duello perso', DUEL.shame, 120)
   mood(g, won, 'Duello vinto', DUEL.pride, 120)

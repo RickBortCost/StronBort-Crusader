@@ -8,7 +8,7 @@ export type Mood =
   /** Chiacchiere quando non succede niente, e l'arrivo dell'inverno. */
   | 'idle' | 'winter'
   /** Come giocate: un lato senza mura, oro fermo, pane finito, breccia tenuta, tregua tradita. */
-  | 'nudo' | 'forziere' | 'fame' | 'tenuta' | 'tradito' | 'piazza'
+  | 'nudo' | 'forziere' | 'fame' | 'tenuta' | 'tradito' | 'piazza' | 'giusto' | 'crudele'
   /** Duelli: sfida lanciata o accolta, rifiutata da loro o da voi, com'è finita per loro. */
   | 'sfida' | 'rifiuto' | 'codardo' | 'vinto' | 'perso'
 
@@ -64,6 +64,8 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
     vinto: ['Ho vinto io? Scrivano, presto, prima che qualcuno mi contraddica!'],
     perso: ['Sono inciampato nel mantello. Mettete agli atti il mantello.'],
     piazza: ['Quell’uomo aveva sei figli e un mulo. Al mulo penserò io, ai figli pure. A voi penseranno i miei fanti.'],
+    giusto: ['I miei contadini chiedono di trasferirsi da voi. Ho detto di no. Hanno chiesto due volte.'],
+    crudele: ['Vi chiamano crudele, e io che mi preoccupavo dei debiti! Dormite con la porta chiusa, spero.'],
   },
   ferro: {
     start: [
@@ -116,6 +118,8 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
     vinto: ['Guardia troppo alta, ginocchio rigido. Curatevi, e tornate ad allenarvi.'],
     perso: ['Avete aspettato il mio terzo colpo. Era quello giusto da aspettare. Ben fatto.'],
     piazza: ['Un prigioniero ucciso non insegna nulla, e irrita chi resta. Lo vedrete dal prossimo assalto.'],
+    giusto: ['Trattate bene la vostra gente. È la muraglia più difficile da scavare, e la meno costosa.'],
+    crudele: ['Governate con la paura. Regge finché siete in piedi: poi crolla tutto insieme, senza preavviso.'],
   },
   corvo: {
     start: [
@@ -168,6 +172,8 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
     vinto: ['Vi lascio la vita e mi tengo il cavallo. So distinguere le cose utili.'],
     perso: ['Bel colpo. Ricordatevi questa faccia: la prossima volta non la vedrete arrivare.'],
     piazza: ['In piazza, a mezzogiorno. Io almeno ho il buon gusto di farlo senza tamburi.'],
+    giusto: ['Vi amano. È scomodo: di notte, nessuno mi apre più le porte.'],
+    crudele: ['Dicono di voi quello che dicevano di me. Mi sento quasi derubato.'],
   },
   visir: {
     start: [
@@ -220,6 +226,8 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
     vinto: ['Avevate la forza, e l’avete spesa tutta all’inizio. È successo a imperi interi.'],
     perso: ['Il mio maestro di scherma aveva ragione. Dovrò anche pagarlo, che è peggio.'],
     piazza: ['Saladino offrì acqua fresca al re che aveva vinto. Voi avete offerto uno spettacolo. La storia prende appunti.'],
+    giusto: ['Si dice che il vostro sigillo valga anche senza cera. È raro. Ne terrò conto.'],
+    crudele: ['Il timore è un vino forte: sostiene a cena, e tradisce al mattino.'],
   },
   cenere: {
     start: [
@@ -272,6 +280,8 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
     vinto: ['I superbi li ha rovesciati, dice il cantico. Io ho dato una mano.'],
     perso: ['Sono caduta. Sette volte cade il giusto, e si rialza. Contate voi: io perdo il conto.'],
     piazza: ['Ho fatto suonare la campana per lui. La prossima volta che suona, chiedetevi per chi.'],
+    giusto: ['I poveri fanno il vostro nome nelle preghiere. Combattervi mi imbarazza, ma l’obbedienza è obbedienza.'],
+    crudele: ['Ho acceso una candela per la vostra anima. Poi una seconda: la prima non bastava.'],
   },
   volpe: {
     start: [
@@ -324,6 +334,8 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
     vinto: ['Non era un trucco. La sabbia negli occhi è solo una spezia.'],
     perso: ['Avete vinto lealmente. Non ci avevo pensato, lo confesso.'],
     piazza: ['Dodici monete valeva, quell’uomo, di riscatto. Siete crudeli e, peggio ancora, sprecate.'],
+    giusto: ['Siete onesto! In affari è un vantaggio enorme, se gli altri ci credono.'],
+    crudele: ['Con la vostra reputazione i miei interessi raddoppiano. Con i crudeli ci si fa pagare prima.'],
   },
   pascia: {
     start: [
@@ -376,6 +388,8 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
     vinto: ['Alzatevi. Chi si è battuto così torna a casa con la sua spada.'],
     perso: ['La giornata è vostra. Il soldo, domani, lo pago comunque: per questo mi seguono.'],
     piazza: ['Ho letto il suo nome davanti alle truppe. Non serve altro: adesso hanno fretta loro.'],
+    giusto: ['I vostri contadini restano al loro posto quando passa l’esercito. Ho visto poche province così.'],
+    crudele: ['Chi comanda col bastone deve portarlo sempre lui. Vi vedo già stanco.'],
   },
   jarl: {
     start: [
@@ -428,6 +442,8 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
     vinto: ['In piedi, in piedi! Avete perso bene. Raccontatelo voi, che io esagero.'],
     perso: ['Che botta! Da oggi zoppico, e nella saga zoppicherò con molta dignità.'],
     piazza: ['Era mio cugino! O il cugino di un cugino. Da noi, comunque, si paga lo stesso.'],
+    giusto: ['Di voi si canta bene, giù al porto! Canzoni noiose, con pochi morti, ma si canta.'],
+    crudele: ['Per voi non useranno un tumulo: useranno un sasso, e bello pesante.'],
   },
   khan: {
     start: [
@@ -480,5 +496,7 @@ export const BOASTS: Record<LordId, Record<Mood, string[]>> = {
     vinto: ['Siete caduti, e avete guardato in alto. Pochi lo fanno. Vi lascio andare.'],
     perso: ['Il cavallo più veloce, un giorno, inciampa. Riconosco la buca, e chi l’ha scavata.'],
     piazza: ['Un uomo legato non è un nemico, è un ospite. Avete ucciso un ospite. Il vento porta queste cose lontano.'],
+    giusto: ['Un capo giusto trova l’acqua anche in agosto: gliela indicano gli altri.'],
+    crudele: ['I cavalli abbassano le orecchie quando si dice il vostro nome. I cavalli capiscono prima di noi.'],
   },
 }

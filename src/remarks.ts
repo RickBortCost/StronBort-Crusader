@@ -2,6 +2,7 @@
 import { LORDS, UNITS } from './data'
 import type { Mood } from './boasts'
 import type { Bot, Game } from './game'
+import { FAME, fameOf } from './fame'
 import { keepOf } from './world'
 
 const STONE = ['muro', 'porta', 'torre']
@@ -19,6 +20,8 @@ export function remark(g: Game, p: number): Mood | null {
   if (me.res.pane <= 0 && me.pop > 12) return 'fame'
   if (g.s.time > 300 && bareSide(g, p)) return 'nudo'
   if (me.res.oro > 900 && men < 15) return 'forziere'
+  if (fameOf(g, p) >= FAME.kind) return 'giusto'
+  if (fameOf(g, p) <= FAME.crude - 10) return 'crudele'
   return null
 }
 export function tickRemarks(g: Game, bot: Bot) {

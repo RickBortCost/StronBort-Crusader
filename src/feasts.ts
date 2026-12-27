@@ -2,6 +2,7 @@
 import { BKind, Cost, RANKS, UNITS } from './data'
 import type { Game } from './game'
 import { mood, note } from './world'
+import { renown } from './fame'
 import { BASE, ruleOf } from './bylaws'
 
 export type FeastId = 'banchetto' | 'processione' | 'torneo'
@@ -34,6 +35,7 @@ export function celebrate(g: Game, p: number, v: FeastId): string | null {
   gather(g, p, v, g.owned(p).find(b => b.kind === f.at)!.id)
   me.feastBack = g.s.time + HOLIDAY.again
   mood(g, p, f.name, f.mood, f.lasts)
+  renown(g, p, v)
   if (v === 'processione') {
     for (const u of g.soldiers(p)) delete u.fear
     me.moods = me.moods?.filter(m => m.name !== 'Peste' && m.name !== 'Febbre nel borgo')

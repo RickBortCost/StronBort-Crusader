@@ -1,7 +1,9 @@
 /** Ordini agli edifici: regole che restano finché non si cambiano, e azioni che costano e poi si aspettano. */
 import { BKind, BUILDINGS, Cost, LOT, MAP, PRICES, RANKS, Res, UNITS } from './data'
 import type { Building, Game } from './game'
+import { celebrate } from './feasts'
 import { resent } from './tactics'
+import { DEEDS_OF, renown, tickFame } from './fame'
 import { mood, note } from './world'
 
 export type RuleId = 'razioni' | 'scorta' | 'farina' | 'mescita' | 'dazio' | 'lavori' | 'scuola'
@@ -58,6 +60,8 @@ export function decree(g: Game, p: number, id: RuleId, v: number): string | null
   if (!RULES[id].options[v]) return 'Ordine non valido'
   if (!has(g, p, RULES[id].at)) return `Serve: ${BUILDINGS[RULES[id].at].name}`
   const me = g.s.players[p]
+  // le regole più dure si sanno in giro, una volta ogni tanto
+  if (((id === 'lavori' && v === 2) || (id === 'razioni' && v === 0)) && ruleOf(me, id) !== v && (me.acts?.voce ?? 0) <= g.s.time) { renown(g, p, id === 'lavori' ? 'cave' : 'fame'); me.acts = { ...me.acts, voce: g.s.time + 60 } }
   me.rules = { ...me.rules, [id]: v }
   return null
 }
@@ -132,6 +136,7 @@ export function perform(g: Game, p: number, v: DeedId, b?: Building): string | n
   const a = ACTS[v], me = g.s.players[p], foe = rival(g, p), now = g.s.time
   g.spend(a.cost, p)
   me.acts = { ...me.acts, [actKey(v, b)]: now + a.again }
+  if (v in DEEDS_OF) renown(g, p, v as keyof typeof DEEDS_OF)
   if (v === 'granai') mood(g, p, 'Granai aperti', 12, 100)
   else if (v === 'dicerie') { mood(g, foe!, 'Dicerie', -8, 110); note(g, foe!, 'Nelle taverne girano brutte voci: animo −8') }
   else if (v === 'reclutatore') me.pop = Math.min(g.housing(p), me.pop + 3)
@@ -166,6 +171,7 @@ export function perform(g: Game, p: number, v: DeedId, b?: Building): string | n
 /** Ogni tanto: vendite del di più, prigionieri che scappano, ordini dei signori del computer. */
 export function tickBylaws(g: Game, dt: number) {
   const every = (n: number, p: number) => Math.floor((g.s.time + p) / n) !== Math.floor((g.s.time + p - dt) / n)
+  tickFame(g, dt)
   g.s.players.forEach((me, p) => {
     if (me.out) return
     for (const [k, until] of Object.entries(me.boons ?? {})) if (until <= g.s.time) delete me.boons![k as Boon]
@@ -178,6 +184,8 @@ export function tickBylaws(g: Game, dt: number) {
     const bot = g.s.bots?.find(b => b.p === p)
     if (!bot || g.s.training || !every(5, p)) return
     // anche loro stringono la cinghia, o fanno festa quando il pane avanza
+    if (has(g, p, 'mercato')) decree(g, p, 'dazio', me.morale < 45 ? 0 : me.morale > 70 && me.res.oro < 200 ? 2 : 1)
+    if (me.morale < 48 && !me.feast) for (const v of ['banchetto', 'processione'] as const) if (!celebrate(g, p, v)) break
     if (has(g, p, 'granaio')) decree(g, p, 'razioni', me.res.pane < 30 ? 1 : me.res.pane > 350 ? 3 : 2)
     if (g.s.difficulty === 'facilissimo' || g.s.time < 300 || g.random() > .05) return
     const at = (k: BKind) => g.s.buildings.find(b => b.owner === p && b.kind === k)

@@ -9,6 +9,7 @@ import { idx, inside } from './path'
 import { tickDrills, inDrill } from './manoeuvres'
 import { begin, dare, refused, tickDuel } from './duel'
 import { tickFeasts } from './feasts'
+import { dread, FAME, fameOf, renown } from './fame'
 import { boon, tickBylaws } from './bylaws'
 import { tickRemarks } from './remarks'
 
@@ -214,14 +215,14 @@ function nerve(g: Game) {
       u.post = u.tile
     }
     if (u.kind === 'bruto') continue
-    let foes = 0, mates = 1, sides = 0
+    let foes = 0, mates = 1, sides = 0, terror = 0
     for (const o of s.units) {
       if (o === u || o.hp <= 0 || o.kind === 'carovana' || Math.abs(o.x - u.x) > NERVE.near || Math.abs(o.y - u.y) > NERVE.near) continue
       if (!g.hostile(u.owner, o.owner)) mates++
-      else { foes++; sides |= 1 << ((o.x > u.x ? 1 : 0) + (o.y > u.y ? 2 : 0)) }
+      else { foes++; terror = Math.max(terror, dread(g, o.owner)); sides |= 1 << ((o.x > u.x ? 1 : 0) + (o.y > u.y ? 2 : 0)) }
     }
     const threat = foes - mates * NERVE.odds, all = sides.toString(2).replace(/0/g, '').length > 2
-    let step = threat > 0 ? Math.min(NERVE.most, threat * NERVE.each) + (all ? NERVE.flank : 0) + (u.hp < d.hp * .4 ? NERVE.hurt : 0) : -NERVE.calm
+    let step = threat > 0 ? Math.min(NERVE.most, threat * NERVE.each) + (all ? NERVE.flank : 0) + (u.hp < d.hp * .4 ? NERVE.hurt : 0) + terror : -NERVE.calm
     if (step > 0) step -= (g.inspired.has(u.id) ? NERVE.lord : 0) + g.rank(u) * NERVE.vet + (g.wallAt(u.tile, u.owner) ? NERVE.wall : 0) +
       (banners.some(b => !g.foes(b.owner, u.owner) && Math.hypot(b.x - u.x, b.y - u.y) < GEAR.banner) ? GEAR.nerve : 0)
     if (step > 0 && skilled(s.players[u.owner], 'tempra')) step *= SKILL.fear
@@ -288,6 +289,9 @@ export function decide(g: Game, p: number, v: number): string | null {
   if (o.cost && !g.canAfford(o.cost, p)) return 'Risorse insufficienti'
   for (const [r, n] of Object.entries(o.cost ?? {}) as [Res, number][]) me.res[r] -= n
   for (const [r, n] of Object.entries(o.gain ?? {}) as [Res, number][]) me.res[r] += n
+  if (id === 'profughi') renown(g, p, v ? 'porte' : 'profughi')
+  if (id === 'peste' && !v) renown(g, p, 'cura')
+  if (id === 'festa' && !v) renown(g, p, 'festa')
   if (o.pop) me.pop = Math.max(g.crewUsed(p) + 1, me.pop + (o.pop < 0 && o.pop > -1 ? me.pop * o.pop : o.pop))
   if (o.mood) mood(g, p, CHOICES[id].title, o.mood, 100)
   const keep = keepOf(g, p)!
@@ -333,6 +337,7 @@ export function talk(g: Game, p: number, to: number, v: Talk): string | null {
     if (!pact) return 'Nessuna tregua da rompere'
     s.pacts = s.pacts!.filter(t => t !== pact)
     mood(g, p, 'Parola tradita', PACT.shame, 90)
+    renown(g, p, 'tradimento')
     resent(g, to, p)
     if (bot) g.say(bot, 'tradito')
     note(g, to, 'La tregua è stata rotta')
@@ -364,7 +369,7 @@ export function talk(g: Game, p: number, to: number, v: Talk): string | null {
   if (you.grudge?.includes(p)) { answer('Con chi tradisce non si parla.'); return null }
   const mine = might(g, p), theirs = might(g, to)
   if (v === 'pretendi') {
-    if (mine < theirs * PACT.fear + 5) { answer('Pretendete? Con quell’esercito?'); return null }
+    if (mine < theirs * PACT.fear * Math.max(.6, 1 + fameOf(g, p) / FAME.tribute) + 5) { answer('Pretendete? Con quell’esercito?'); return null }
     const pay = Math.min(150, Math.floor(you.res.oro * .7))
     you.res.oro -= pay
     me.res.oro += pay
@@ -374,7 +379,7 @@ export function talk(g: Game, p: number, to: number, v: Talk): string | null {
     answer(`Eccovi ${pay} monete. Ora lasciatemi in pace.`)
     return null
   }
-  if (!gold && mine < theirs * PACT.respect && g.random() > .2) { answer('Una tregua? Prima datemi una ragione per temervi.'); return null }
+  if (!gold && mine < theirs * PACT.respect * (1 - fameOf(g, p) / FAME.truce) && g.random() > .2) { answer('Una tregua? Prima datemi una ragione per temervi.'); return null }
   me.res.oro -= gold
   you.res.oro += gold
   agree(g, p, to, PACT.time)
@@ -414,7 +419,7 @@ export function reply(g: Game, p: number, id: number, yes: boolean): string | nu
 
 function treaties(g: Game) {
   const s = g.s
-  for (const t of s.pacts ?? []) if (t.until <= s.time) for (const p of [t.a, t.b]) note(g, p, 'La tregua è finita')
+  for (const t of s.pacts ?? []) if (t.until <= s.time) for (const p of [t.a, t.b]) { note(g, p, 'La tregua è finita'); renown(g, p, 'parola') }
   if (s.pacts) s.pacts = s.pacts.filter(t => t.until > s.time && !s.players[t.a].out && !s.players[t.b].out)
   if (s.offers) s.offers = s.offers.filter(o => o.until > s.time && !s.players[o.from].out)
   for (const [p, side] of Object.entries(s.sides ?? {})) {

@@ -650,6 +650,27 @@ async function main() {
         await pick(5.5, .5, 'Prigione')
         await popup.getByRole('button', { name: /^Esecuzione in piazza/ }).click()
         assert.ok(await until(p => p.prisoners === 1 && p.boons?.odio), 'piazza')
+        assert.ok((await rules()).fame < 0, 'la fama non se ne accorge')
+        // tutto il regno in una schermata sola
+        await press(page, /^Rapporto/); await page.locator('#card').getByRole('button', { name: /^Governo/ }).click()
+        await page.locator('.govern').getByRole('button', { name: 'Razioni: Doppie' }).click()
+        assert.ok(await until(p => p.rules.razioni === 3), 'governo')
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/governo.png` })
+        // sul telefono il riquadro ha due schede
+        const phone = await open({ viewport: { width: 430, height: 900 }, hasTouch: true, isMobile: true }, JSON.stringify(s))
+        await press(phone, /^Continua/)
+        await phone.waitForTimeout(700)
+        const box = phone.locator('#popup')
+        for (const lift of [0, 16, 32, -16]) {
+          await phone.touchscreen.tap(...await phone.evaluate(up => { const z = window.innerWidth < 700 ? .9 : 1.2; return [innerWidth / 2 + -4 * 32 * z, innerHeight / 2 + (-5 * 16 - up) * z] }, lift))
+          await phone.waitForTimeout(500)
+          if (await box.isVisible()) break
+        }
+        await box.getByRole('heading', { name: 'Granaio' }).waitFor()
+        await box.getByRole('button', { name: 'Azioni', exact: true }).tap()
+        await box.getByRole('button', { name: /^Aprite i granai/ }).waitFor()
+        assert.equal(await box.getByRole('button', { name: 'Razioni: Mezze' }).isVisible(), false)
+        if (process.env.SHOTS) await phone.screenshot({ path: `${process.env.SHOTS}/ordini-telefono.png` })
         return page
       },
       'altro dispositivo: il codice porta i progressi': async () => {

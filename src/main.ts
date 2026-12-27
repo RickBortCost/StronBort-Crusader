@@ -51,6 +51,7 @@ import { apply as applyBundle, blend, fromCode, fromLink, gather, toCode, toLink
 import { closeTip, tip } from './tips'
 import { illuminate, tell } from './manuscript'
 import { OTHERS } from './otherside'
+import { renderGovern } from './govern'
 import { chronicle, memoir, taught, hasChronicle, renderReplay, stopReplay } from './chronicle'
 import { Draft, hook, isLine, nearest, preview } from './placing'
 import { truce, might, realmName, Talk } from './world'
@@ -106,7 +107,7 @@ let hasGame = !!saved && !saved.s.over
 let speed = 1
 /** Menu aperto: il gioco è fermo. */
 type Screen = 'titolo' | 'campagna' | 'salvataggi' | 'difficolta' | 'pausa' | 'aiuto' | 'opzioni' | 'rapporto' |
-  'trattative' | 'piante' | 'province' | 'gioca' | 'crea' | 'rapide' | 'sfida' | 'rivedi' | 'pagina' | 'dispositivi' |
+  'trattative' | 'piante' | 'province' | 'gioca' | 'crea' | 'rapide' | 'sfida' | 'rivedi' | 'pagina' | 'governo' | 'dispositivi' |
   'enciclopedia' | 'imprese' | 'multi' | 'ospita' | 'partecipa' | 'attesa' | 'persa' | null
 let screen = 'titolo' as Screen
 /** Si è nei menu iniziali: dietro c'è il castello di prima, non la partita. */
@@ -694,6 +695,7 @@ const popupHost: Host = {
   about: k => { focus = null; lookUp(k) },
   rally: () => { rallying = true },
   plans: () => show('piante'),
+  govern: () => show('governo'),
 }
 
 // --- menu ---
@@ -1287,7 +1289,7 @@ function renderMenu() {
   title.textContent = {
     titolo: 'Regni di Brace', campagna: 'Campagna', salvataggi: 'Salvataggi', difficolta: newMode === 'solo' ? 'Scegli il grado' : 'Scegli l’avversario', pausa: 'Pausa',
     enciclopedia: 'Enciclopedia', imprese: 'Imprese', aiuto: 'Come si gioca', opzioni: 'Opzioni', rapporto: 'Rapporto del regno',
-    pagina: 'La cronaca', trattative: 'Trattative', piante: 'Piante di castello', province: 'Le dodici province',
+    pagina: 'La cronaca', governo: 'Governo del regno', trattative: 'Trattative', piante: 'Piante di castello', province: 'Le dodici province',
     gioca: 'Gioca', crea: 'Crea', rapide: 'Partite rapide', sfida: 'Sfida della settimana', rivedi: 'Com’è andata', dispositivi: 'Altro dispositivo',
     multi: 'Multigiocatore', ospita: 'Nuova stanza', partecipa: 'Partecipa', attesa: 'In attesa', persa: 'Collegamento perso',
   }[screen]
@@ -1323,6 +1325,10 @@ function renderMenu() {
     renderWeekly()
   } else if (screen === 'dispositivi') {
     renderDevices()
+  } else if (screen === 'governo') {
+    card.classList.add('wide')
+    renderGovern(card, popupHost)
+    menuButton('Chiudi', () => show(null))
   } else if (screen === 'pagina') {
     card.classList.add('wide')
     openPage(card)
@@ -1474,6 +1480,7 @@ function renderMenu() {
     paragraph(`Produzione ×${game.zeal(me()).toFixed(2)} (gogne e giardini).`)
     paragraph(target >= 50 ? (s.pop < game.housing(me()) ? 'Arrivano nuovi abitanti.' : 'Case piene.') : 'La popolazione non cresce.')
     paragraph(`Abitanti ${Math.floor(s.pop)}/${game.housing(me())} · al lavoro ${game.workers(me())} · soldati ${game.soldiers(me()).length}`)
+    menuButton('Governo', () => show('governo'), 'razioni, limiti, dazi, feste')
     menuButton('Tasse', () => { const v = (s.tax + 1) % 4; act({ k: 'tax', v }); s.tax = v; renderMenu() }, TAXES[s.tax])
     menuButton('Chiudi', () => show(null))
   }

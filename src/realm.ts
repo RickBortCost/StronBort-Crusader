@@ -1,3 +1,4 @@
+import { drawn, FAME, fameOf, renown } from './fame'
 import { BASE, boon, capped, ration, ruleOf, saving, temperOf, toil } from './bylaws'
 import { People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
 import { DIRS, idx, inside } from './path'
@@ -514,6 +515,7 @@ export class Realm {
     const take = Math.min(n, Math.floor(this.housing(p) - me.pop), Math.floor(me.res.pane / JAIL.bread))
     if (take < 1) return me.res.pane < JAIL.bread ? 'Serve pane' : 'Mancano case'
     me.pop += take
+    renown(this, p, 'accolti')
     me.prisoners = n - take
     me.res.pane -= take * JAIL.bread
     return null
@@ -752,6 +754,8 @@ export class Realm {
     if (siege !== undefined) list.push(['Assedio', SIEGE.mood + this.granaries(p) * SIEGE.granary])
     for (const m of moods ?? []) list.push([m.name, m.v])
     list.push(...temperOf(this, p))
+    const known = Math.round(fameOf(this, p) / FAME.mood)
+    if (known) list.push(['Fama', known])
     return list
   }
 
@@ -797,7 +801,7 @@ export class Realm {
     s.res.oro = Math.max(0, s.res.oro + (s.pop * s.tax * 0.06 * (skilled(s, 'esattore') ? SKILL.tax : 1) - this.crewUsed(p) * 0.04) * dt)
     const target = this.moraleTarget(p)
     s.morale += Math.sign(target - s.morale) * Math.min(Math.abs(target - s.morale), 2 * dt)
-    if (s.morale >= 50 && s.pop < this.housing(p) && !shut) s.pop = Math.min(this.housing(p), s.pop + 0.25 * this.weary() * dt)
+    if (s.morale >= 50 && s.pop < this.housing(p) && !shut) s.pop = Math.min(this.housing(p), s.pop + 0.25 * this.weary() * drawn(this, p) * dt)
     else if (s.morale < 30) s.pop = Math.max(this.crewUsed(p), s.pop - 0.2 * dt)
   }
 

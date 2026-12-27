@@ -7,6 +7,7 @@ import { art } from './miniature'
 import { doctrineError, rocksError } from './tactics'
 import { SKILLS } from './skills'
 import { ACTS, actError, actWait, capped, DeedId, LIMITS, RuleId, RULES, ruleOf, saving, BASE } from './bylaws'
+import { epithet, fameNote, fameOf } from './fame'
 import { FEASTS, FeastId, feastError } from './feasts'
 
 export const TAXES = ['nessuna', 'basse', 'medie', 'alte']
@@ -23,6 +24,8 @@ export interface Host {
   rally(): void
   selectArmy(): void
   plans(): void
+  /** Regole, limiti e feste di tutto il regno. */
+  govern(): void
   canRecruit(kind: UKind): boolean
   /** Recluta quanti ne prevede la scelta ×1, ×5, ×10. */
   enlist(kind: UKind): void
@@ -32,7 +35,7 @@ export interface Host {
   about(kind: string): void
 }
 
-let popupKey = ''
+let popupKey = '', popupTab = 'Regole'
 let popupLive: (() => void)[] = []
 function fillPopup(popup: HTMLElement, b: Building, h: Host) {
   const { act, me, toast, selected } = h, close = h.close
@@ -82,13 +85,18 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     add(grid, `${f.name}<small>${price(f.cost)} · ${f.about}</small>`, () => act({ k: 'feast', v }), () => !feastError(G(), me(), v))
     text(() => { const now = G().s.players[me()].feast; return now ? 'Festa in corso' : feastError(G(), me(), v)?.match(/Ancora/) ? feastError(G(), me(), v)! : '' })
   }
+  const rules = document.createElement('div')
+  rules.className = 'rules'
   /** Una regola: le scelte in fila, quella in vigore accesa. */
   const row = (title: string, names: string[], now: () => number, pick: (i: number) => void, about: () => string) => {
-    text(() => `<b>${title}</b> · ${about()}`)
+    const p = document.createElement('p')
+    rules.append(p)
+    let was = ''
+    popupLive.push(() => { const now = `<b>${title}</b> · ${about()}`; if (now !== was) p.innerHTML = was = now })
     const many = document.createElement('div')
     many.className = 'many'
     names.forEach((n, i) => { const btn = add(many, n, () => pick(i)); btn.setAttribute('aria-label', `${title}: ${n}`); popupLive.push(() => { btn.classList.toggle('on', now() === i); btn.setAttribute('aria-pressed', String(now() === i)) }) })
-    popup.append(many)
+    rules.append(many)
   }
   const orders = () => {
     const mine = () => G().s.players[me()]
@@ -123,6 +131,8 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       add(grid, 'Seleziona<small>tutto l’esercito</small>', () => { h.selectArmy(); close() })
       break
     case 'rocca':
+      text(() => { const v = Math.round(fameOf(G(), me())); return `Fama ${v > 0 ? '+' : ''}${v}${epithet(v) ? ` · vi chiamano ${epithet(v)}` : ''}: ${fameNote(v)}` })
+      add(grid, 'Governo<small>tutte le regole del regno</small>', () => { close(); h.govern() })
       text(() => `Abitanti ${Math.floor(G().s.players[me()].pop)}/${G().housing(me())} · animo ${Math.floor(G().s.players[me()].morale)}`)
       add(grid, `Tasse<small>${TAXES[G().s.players[me()].tax]}</small>`, () => {
         const v = (G().s.players[me()].tax + 1) % 4
@@ -261,6 +271,18 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     text(() => cur().fire ? 'In fiamme! Ripara per spegnere.' : cur().hp < fullHp(cur()) ? `Riparazione: ${price(G().repairCost(cur())) || 'gratis'}` : '')
   }
   if (b.kind !== 'rocca') add(grid, 'Demolisci', () => { act({ k: 'demolish', x: bx, y: by }); close() })
+  // sul telefono regole e azioni stanno in due schede
+  delete popup.dataset.tab
+  if (rules.childElementCount) {
+    const tabs = document.createElement('div')
+    tabs.className = 'many duo'
+    for (const name of ['Regole', 'Azioni']) {
+      const btn = add(tabs, name, () => { popupTab = name; popup.dataset.tab = name })
+      popupLive.push(() => btn.classList.toggle('on', popupTab === name))
+    }
+    popup.dataset.tab = popupTab
+    popup.append(tabs, rules)
+  }
   popup.append(grid)
 }
 

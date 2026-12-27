@@ -1,5 +1,5 @@
 import { Folk } from './folk'
-import { BUILDINGS, WORKS, RANKS, MAP, SMALL, onMap, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind, Ammo, Doctrine, Aim } from './data'
+import { People, BUILDINGS, WORKS, RANKS, MAP, SMALL, onMap, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind, Ammo, Doctrine, Aim } from './data'
 import type { PlanItem } from './plan'
 import type { Talk } from './world'
 import type { SkillId } from './skills'
@@ -69,7 +69,7 @@ export interface Camp { x: number; y: number; wall?: number; at: Spot; step: 0 |
 export type Spot = [number, number]
 /** `done` su `n`; `t`: secondi alla prossima; `wait`: cosa manca. */
 export interface Order { kind: UKind; n: number; done: number; t: number; wait?: string }
-export interface Player { res: Record<Res, number>; pop: number; morale: number; tax: number; /** Rocca caduta: è fuori dalla partita. */ out?: boolean; prisoners?: number; /** Dove vanno le reclute; altrimenti al campo di Marte. */ rally?: [number, number]
+export interface Player { /** Il popolo che si è scelto di guidare. */ people?: People; res: Record<Res, number>; pop: number; morale: number; tax: number; /** Rocca caduta: è fuori dalla partita. */ out?: boolean; prisoners?: number; /** Dove vanno le reclute; altrimenti al campo di Marte. */ rally?: [number, number]
   /** Secondi di accerchiamento, fine dell'ultima sortita. */
   siege?: number; sortie?: number
   /** Il siniscalco costruisce da sé: quando guarda la prossima volta. */
@@ -123,6 +123,8 @@ export interface State {
   /** Macerie delle mura: casella e scadenza. */
   rubble?: { i: number; t: number }[]
   rules?: Rules
+  /** L'episodio storico della missione, dopo che è accaduto: quando e dove. */
+  episode?: { at: number; x: number; y: number }
   sites?: Site[]
   /** Tregue, offerte e signori passati per un po' dall'altra parte. */
   pacts?: { a: number; b: number; until: number }[]

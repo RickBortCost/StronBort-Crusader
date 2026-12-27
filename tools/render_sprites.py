@@ -2102,6 +2102,11 @@ def jobs():
     for n, f in popoli.jobs().items():
         add(n, *((700, 500, 220, 260) if n.startswith('rocca') else (480, 360, 116, 220)), f, margin=140)
         RUINED[n] = RUINED[re.match('rocca|caserma|casa', n)[0]]
+    import mura                                         # e le loro mura, con le misure di quelle comuni
+    size = {j[0]: j[1:5] for j in out}
+    for n, (common, f) in mura.jobs().items():
+        add(n, *size[common], f, margin=90)
+        if common in ('muro5', 'muro10', 'muro5m', 'muro10m', 'muro5b', 'muro10b') or common[:5] in ('torre', 'porta') and common[-1] != 'A': RUINED[n] = RUINED[common]
     for j in [j for j in out if j[0] in RUINED]:
         out.append((j[0] + 'Rotto', *j[1:]))
     # unità: 8 direzioni. d = angolo nel piano di gioco, 0 = +gx, 2 = +gy

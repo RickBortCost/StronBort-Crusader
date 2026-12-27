@@ -1,4 +1,4 @@
-import { BIG, SMALL, setMap, BUILDINGS, PACT, SITES, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, AIMS, Aim, Ammo, SPY, LORDS, LordId, MISSIONS, RESOURCES, BKind, UKind } from './data'
+import { People, PEOPLES, trains, BIG, SMALL, setMap, BUILDINGS, PACT, SITES, UNITS, MAP, WAVES, DIFFICULTY, Difficulty, AIMS, Aim, Ammo, SPY, LORDS, LordId, MISSIONS, RESOURCES, BKind, UKind } from './data'
 import { Building, Command, Game, Unit, MAX_REALMS, Mode, State, Terrain, keepsOf, onGrid } from './game'
 import { createGL } from './glcanvas'
 import { settings, saveSettings } from './settings'
@@ -43,6 +43,7 @@ import { council, foes as enemies } from './council'
 import { decodePlan, encodePlan, savedPlans, storePlans } from './plan'
 import { art, MENU_ART } from './miniature'
 import { rootFrame } from './frame'
+import { EPISODES } from './episodes'
 import { QUICK, QUICK_IDS, QuickId, quickAim, quickSetup } from './quick'
 import { SKILLS, SkillId, levelOf, nextStep } from './skills'
 import { daysLeft, decodeResult, encodeResult, keepResult, results, weekNow, weekly } from './weekly'
@@ -132,6 +133,8 @@ let newMode: Mode = 'conquista'
 let desert = false
 /** I signori della prossima conquista, e l'aiuto per chi comincia. */
 let foes: LordId[] = ['fango']
+/** Il popolo che si guida; senza, il borgo di sempre. */
+let people: People | undefined
 let easy = false
 /** Regole delle partite: la prima missione e l'addestramento restano semplici. */
 const rules = (level: Difficulty = 'normale') => ({ war: true, world: true, fog: settings.fog, tactics: true, supply: settings.supply && level !== 'facilissimo' && level !== 'facile' })
@@ -543,12 +546,14 @@ CATEGORIES.forEach((cat, i) => {
     }
   }
 })
+const recruits: [UKind, HTMLButtonElement][] = []
 const ranks = { esercito: group('cat-esercito', 'Reclute'), macchine: group('cat-macchine', 'Macchine e genieri') }
 for (const [k, d] of Object.entries(UNITS)) {
   if (!d.from) continue
-  if (d.enemy || d.people) continue
+  if (d.enemy) continue
   const b = button(d.from === 'officina' ? ranks.macchine : ranks.esercito, '+ ' + d.name, price(d.cost), () => enlist(k as UKind), k)
   tally(b, k)
+  recruits.push([k as UKind, b])
   priced.push({ b, ok: () => canRecruit(k as UKind) })
 }
 const adviceMark = document.createElement('u')
@@ -723,7 +728,7 @@ function picture() {
   keepPortrait(eye.on && scene ? portrait(ctx, $('tre') as HTMLCanvasElement, game, me(), innerWidth, innerHeight, clock,
     cam => scene!.draw(game, cam, innerWidth, innerHeight, pixelRatio(), new Set(), [], clock, null, me())) : portrait(ctx, canvas, game, me(), innerWidth, innerHeight, clock))
 }
-interface Setup { small?: boolean; mode: 'conquista' | 'solo'; difficulty: Difficulty; lords: LordId[]; desert: boolean; map: string; aim: Aim }
+interface Setup { small?: boolean; mode: 'conquista' | 'solo'; difficulty: Difficulty; lords: LordId[]; desert: boolean; map: string; aim: Aim; people?: People }
 function lastSetup(): Setup {
   const base: Setup = { mode: 'conquista', difficulty: 'facile', lords: ['fango'], desert: false, map: 'pianura', aim: 'rocche' }
   try {
@@ -731,19 +736,19 @@ function lastSetup(): Setup {
     if (!v || (v.mode !== 'conquista' && v.mode !== 'solo') || !Object.hasOwn(DIFFICULTY, v.difficulty!) || !Object.hasOwn(AIMS, v.aim!)) return base
     const lords = (Array.isArray(v.lords) ? v.lords : []).filter(l => ALL_LORDS.includes(l)).slice(0, 3)
     if (v.mode === 'conquista' && !lords.length) return base
-    return { mode: v.mode, difficulty: v.difficulty!, lords, desert: !!v.desert, map: mapList().some(m => m.id === v.map) ? v.map! : 'pianura', aim: v.aim!, small: !!v.small }
+    return { mode: v.mode, difficulty: v.difficulty!, lords, desert: !!v.desert, map: mapList().some(m => m.id === v.map) ? v.map! : 'pianura', aim: v.aim!, small: !!v.small, people: Object.hasOwn(PEOPLES, v.people ?? '') ? v.people : undefined }
   } catch { return base }
 }
 /** Un tocco e si gioca, con le ultime scelte. */
 function playNow() {
   const l = lastSetup()
-  newMode = l.mode; desert = l.desert; mapChoice = l.map; aim = l.aim; wide = !l.small
+  newMode = l.mode; desert = l.desert; mapChoice = l.map; aim = l.aim; wide = !l.small; people = l.people
   if (l.mode === 'conquista') { foes = [...l.lords]; easy = l.difficulty === 'facilissimo' }
   start(l.difficulty, l.lords)
 }
 function start(difficulty: Difficulty, lords: LordId[] = []) {
-  try { localStorage.setItem(LAST, JSON.stringify({ mode: newMode === 'solo' ? 'solo' : 'conquista', difficulty, lords, desert, map: mapChoice, aim, small: !wide || undefined } satisfies Setup)) } catch { /* archivio non disponibile */ }
-  launch(new Game(undefined, difficulty, newMode, { lords, desert, ...ground(1 + lords.length), rules: rules(difficulty), aim: newMode === 'solo' ? undefined : aim }))
+  try { localStorage.setItem(LAST, JSON.stringify({ mode: newMode === 'solo' ? 'solo' : 'conquista', difficulty, lords, desert, map: mapChoice, aim, small: !wide || undefined, people } satisfies Setup)) } catch { /* archivio non disponibile */ }
+  launch(new Game(undefined, difficulty, newMode, { lords, desert, people, ...ground(1 + lords.length), rules: rules(difficulty), aim: newMode === 'solo' ? undefined : aim }))
 }
 
 function startMission(n: number) {
@@ -901,6 +906,10 @@ function lordChoices(list: LordId[], max: number) {
 function aimChoice() {
   const all = Object.keys(AIMS) as Aim[]
   choice('Vittoria', `${AIMS[aim].name.toLowerCase()}: ${AIMS[aim].about}`, () => aim = all[(all.indexOf(aim) + 1) % all.length])
+}
+function peopleChoice() {
+  const all = [undefined, ...Object.keys(PEOPLES) as People[]], now = people && PEOPLES[people]
+  choice('Il vostro popolo', now ? `${now.name}: ${now.gift}` : 'il borgo di sempre: tutte le truppe comuni', () => people = all[(all.indexOf(people) + 1) % all.length])
 }
 function supplyChoice() {
   choice('Viveri e stanchezza', settings.supply ? 'sì, dalle difficoltà medie in su' : 'no', () => { settings.supply = !settings.supply; saveSettings() })
@@ -1347,6 +1356,7 @@ function renderMenu() {
       choice('Difficoltà', easy ? 'molto facile: avversari lenti, scorte abbondanti' : 'quella del signore', () => easy = !easy)
       aimChoice()
     }
+    peopleChoice()
     choice('Terreno', terrainName(), () => desert = !desert)
     choice('Mappa', now.name, () => mapChoice = all[(all.indexOf(now) + 1) % all.length].id)
     if (!mapChoice.startsWith('tua:')) choice('Dimensioni', wide ? 'grande: 256 × 256 caselle, regni lontani e più luoghi da contendere' : 'piccola: 128 × 128, partite più brevi', () => wide = !wide)
@@ -1952,7 +1962,7 @@ function choicesAt(e: PointerEvent): [string, Choice[]] {
   }
   if (b && mine) {
     const x = Math.floor(b.x), y = Math.floor(b.y), out: Choice[] = []
-    const troops = (Object.keys(UNITS) as UKind[]).filter(k => UNITS[k].from === b.kind && !UNITS[k].enemy && !UNITS[k].people)
+    const troops = (Object.keys(UNITS) as UKind[]).filter(k => UNITS[k].from === b.kind && trains(k, game.s.players[me()].people))
     // prima chi si può reclutare adesso
     for (const k of troops.sort((p, q) => +canRecruit(q) - +canRecruit(p)).slice(0, 5)) out.push({ name: `${UNITS[k].name}${batch > 1 ? ` ×${batch}` : ''}`, picture: k, ok: canRecruit(k), run: () => enlist(k) })
     if (b.kind === 'torre' && !b.ballista) out.push({ name: 'Balista', picture: 'balista', ok: !game.armError(x, y, me()), run: () => act({ k: 'arm', x, y }) })
@@ -2310,6 +2320,12 @@ function hud() {
   }
   if (won && !ended) tellStory(tale(s.mission, 'after'), () => {})
   ended = !!s.over
+  const deed = s.episode, story = deed && s.mission !== undefined ? EPISODES[s.mission] : undefined
+  if (story && deed!.at !== episodeSeen) {
+    // caricando una partita l'episodio già passato non si ripete
+    if (s.time - deed!.at < 3) showEpisode(story.title, story.text, deed!.x, deed!.y)
+    episodeSeen = deed!.at
+  } else if (!deed) { episodeSeen = -1; $('episode').hidden = true }
   const word = mine.note
   if (word && word.n !== noted) { if (noted >= 0) toast(word.text, 3500); noted = word.n } else if (!word) noted = 0
   const guide = screen || editor || net ? null : tutorial(game, selected.size, s.units.some(u => u.kind === 'signore' && u.owner === me() && selected.has(u.id)),
@@ -2337,6 +2353,19 @@ function hud() {
 }
 
 let noted = -1
+let episodeSeen = -1, episodeTimer = 0
+/** Il cartiglio dell'episodio storico; toccandolo la vista va dove accade. */
+function showEpisode(title: string, text: string, x: number, y: number) {
+  const box = $('episode'), fact = HISTORY[game.s.mission!]
+  box.querySelector('small')!.textContent = `${fact.place} · ${fact.year}`
+  box.querySelector('b')!.textContent = title
+  box.querySelector('span')!.textContent = text
+  box.onclick = () => { ;[cam.x, cam.y] = [(x - y) * 32, (x + y) * 16]; box.hidden = true }
+  box.hidden = false
+  play('horn')
+  clearTimeout(episodeTimer)
+  episodeTimer = window.setTimeout(() => box.hidden = true, 11000)
+}
 /** Il riquadro della guida mostra un suggerimento. */
 let tipping = false
 let heard = 0, lordTimer = 0, waveSeen = -1, ended = true
@@ -2361,7 +2390,7 @@ function simulate() {
     return
   }
   // in rete i menu non fermano la partita
-  const running = net ? net.started && (net.go || present()) && !paused : !paused && !telling && !screen && !editor && !waiting3d()
+  const running = net ? net.started && (net.go || present()) && !paused : !paused && !document.hidden && !telling && !screen && !editor && !waiting3d()
   const local = !net && !!sim
   if (local) { syncSim(); toSim({ t: 'run', running, speed }) }
   else toSim({ t: 'run', running: false, speed })
@@ -2502,6 +2531,7 @@ function panels(now: number) {
     if ($('undo').textContent !== text) $('undo').textContent = text
   }
   $('army').classList.toggle('away', !!screen || !!editor)
+  for (const [k, b] of recruits) b.hidden = !trains(k, game.s.players[me()].people)
   for (const { b, ok } of priced) b.classList.toggle('poor', !ok())
   updatePopup($('popup'), popupHost, !!screen || !!game.s.over)
 }
@@ -2517,7 +2547,12 @@ centre()
 renderMenu()
 addEventListener('pagehide', save)
 received()
-document.addEventListener('visibilitychange', () => { if (document.hidden && !screen) picture() })
+// a scheda nascosta o telefono bloccato la partita in solitaria si ferma, e riprende da lì
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && !screen) picture()
+  if (document.hidden && hasGame) save()
+  if (!net) simulate()
+})
 requestAnimationFrame(frame)
 
 // installabile e giocabile senza rete (solo nella versione pubblicata)

@@ -61,7 +61,8 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 const GRADES = ['', 'm', 'b']
 export function buildingName(b: Building, links: boolean[], way?: { dx: number; dy: number; tower: boolean }, folk?: People) {
   if (folk && (b.kind === 'rocca' || b.kind === 'casa' || b.kind === 'caserma')) return b.kind + FOLK[folk]
-  const grade = GRADES[b.up ?? 0]
+  // mura, porte e torri dei popoli lontani: tools/mura.py
+  const grade = GRADES[b.up ?? 0] + (folk ? FOLK[folk] : '')
   if (b.kind === 'muro') return 'muro' + links.reduce((m, on, i) => m | (on ? 1 << i : 0), 0) + grade
   if (b.kind === 'porta') return 'porta' + (links[0] || links[2] || !(links[1] || links[3]) ? 0 : 1) + grade
   if (b.kind === 'torre') return 'torre' + grade
@@ -69,6 +70,8 @@ export function buildingName(b: Building, links: boolean[], way?: { dx: number; 
   if (b.kind === 'scala') return stairName(way)
   return b.kind
 }
+/** Il disegno comune al posto di quello di un popolo, finché il suo non è arrivato. */
+export const common = (name: string) => name.replace(/^(muro\d+[mb]?|porta\d[mb]?|torre[mb]?)(Ottomani|Nord|Steppa)/, '$1')
 /** Case e tratti di mura diversi, scelti dal posto: `has` dice quali disegni esistono. */
 export function variant(b: Building, name: string, hurt: boolean, has: (n: string) => boolean) {
   const v = Math.floor(hash(b.x, b.y, 61) * 3), other = b.kind === 'casa' ? name + v : hurt ? '' : name + 'v' + v
@@ -79,7 +82,7 @@ export const stairName = (way?: { dx: number; dy: number; tower: boolean } | nul
 
 /** Rocche, case e caserme dei popoli lontani hanno forme loro (tools/popoli.py). */
 const FOLK: Record<People, string> = { ottomani: 'Ottomani', nord: 'Nord', steppa: 'Steppa' }
-export const folkOf = (g: Game, owner: number) => { const lord = g.s.bots?.find(b => b.p === owner)?.lord; return lord && LORDS[lord].people }
+export const folkOf = (g: Game, owner: number) => { const lord = g.s.bots?.find(b => b.p === owner)?.lord; return lord ? LORDS[lord].people : g.s.players[owner]?.people }
 /** Dove sventola la bandiera: da ovest a est, da nord a sud, quota. */
 export const MAST: Record<'rocca' | 'caserma', Record<People | 'noi', [number, number, number]>> = {
   rocca: { noi: [1, 1, 3.78], ottomani: [1, 1, 3.3], nord: [1, 1, 3.8], steppa: [1, .84, 2.86] },

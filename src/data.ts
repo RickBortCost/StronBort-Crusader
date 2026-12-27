@@ -17,12 +17,16 @@ export type UKind =
   | 'predone' | 'fromboliere' | 'incursore' | 'bruto' | 'ariete' | 'torreassedio' | 'mangano' | 'geniere' | 'minatore' | 'scalatore' | 'carovana' | 'signore' | 'esploratore'
   | 'pavese' | 'medico' | 'arcierecavallo' | 'sabotatore' | 'salmeria'
   | 'giannizzero' | 'azap' | 'deli' | 'sipahi' | 'huscarlo' | 'berserker' | 'keshik' | 'nomade'
-/** Popoli lontani: le loro truppe le arruolano solo i loro signori. */
+/** Popoli lontani: le loro truppe le arruolano solo i loro signori, o chi gioca con quel popolo. */
 export type People = 'ottomani' | 'nord' | 'steppa'
-export const PEOPLES: Record<People, { name: string; about: string }> = {
-  ottomani: { name: 'Ottomani', about: 'arcieri di mestiere, sciabole veloci, cavalieri corazzati e tende a perdita d’occhio' },
-  nord: { name: 'Uomini del Nord', about: 'pochi, grandi e corazzati; quando corrono, è tardi' },
-  steppa: { name: 'Popolo della steppa', about: 'tutti a cavallo: colpiscono, spariscono, tornano' },
+/** `gift`: il vantaggio di chi li guida. `instead`: chi non sanno addestrare, e chi ne fa le veci. */
+export const PEOPLES: Record<People, { name: string; about: string; gift: string; instead: Partial<Record<UKind, UKind>> }> = {
+  ottomani: { name: 'Ottomani', about: 'arcieri di mestiere, sciabole veloci, cavalieri corazzati e tende a perdita d’occhio',
+    gift: 'reclute quasi due volte più svelte', instead: { spadaccino: 'deli', lanciere: 'azap', cavaliere: 'sipahi', balestriere: 'giannizzero' } },
+  nord: { name: 'Uomini del Nord', about: 'pochi, grandi e corazzati; quando corrono, è tardi',
+    gift: 'boscaioli più produttivi di un terzo, e campi che rendono anche d’inverno', instead: { spadaccino: 'huscarlo', cavaliere: 'berserker', balestriere: 'arciere', arcierecavallo: 'esploratore' } },
+  steppa: { name: 'Popolo della steppa', about: 'tutti a cavallo: colpiscono, spariscono, tornano',
+    gift: 'la gente mangia un terzo di pane in meno', instead: { cavaliere: 'keshik', spadaccino: 'keshik', arcierecavallo: 'nomade', balestriere: 'nomade', picchiere: 'lanciere' } },
 }
 
 export interface BDef {
@@ -210,6 +214,14 @@ export const UNITS: Record<UKind, UDef> = {
   minatore: { ...foe, name: 'Minatore', hp: 70, dmg: 6, range: 1.1, speed: 1.2, cooldown: 1.4, siege: 9, structures: true, digger: true },
   mangano: { ...foe, name: 'Mangano', hp: 130, dmg: 40, range: 8, speed: 0.6, cooldown: 4.5, siege: 2, machine: true, structures: true },
 }
+
+/** Se chi guida quel popolo (o nessuno in particolare) può addestrare questa truppa. */
+export const trains = (kind: UKind, people?: People) => {
+  const u = UNITS[kind]
+  return !u.enemy && !!u.from && (u.people ? u.people === people : !people || !(kind in PEOPLES[people].instead))
+}
+/** I vantaggi dei popoli: tempo delle reclute, legna, pane mangiato. */
+export const GIFT = { drill: .55, wood: 1.33, bread: .67 }
 
 /** Nemici dell'ondata n (senza il moltiplicatore di difficoltà). */
 export const WAVE_PLAN: [UKind, (n: number) => number][] = [

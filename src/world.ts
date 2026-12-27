@@ -8,7 +8,7 @@ import { resent, tickTactics } from './tactics'
 import { idx, inside } from './path'
 
 const STEP = .5
-const keepOf = (g: Game, p: number) => g.s.buildings.find(b => b.kind === 'rocca' && b.owner === p)
+export const keepOf = (g: Game, p: number) => g.s.buildings.find(b => b.kind === 'rocca' && b.owner === p)
 const fighters = (g: Game, p: number) => g.soldiers(p).filter(u => u.kind !== 'signore' && u.hp > 0)
 /** Quanto pesa un esercito. */
 export const realmName = (g: Game, p: number) => {

@@ -1,5 +1,5 @@
 /** Riquadro dell'edificio scelto: stato, reclute, commercio, difese. */
-import { THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
+import { trains, THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
 import type { Building, Command, Game } from './game'
 import { fullHp } from './state'
 import { icon, price } from './icons'
@@ -70,7 +70,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     }
     popup.append(many)
     for (const [k, u] of Object.entries(UNITS))
-      if (!u.enemy && !u.people && u.from === from)
+      if (u.from === from && trains(k as UKind, G().s.players[me()].people))
         add(grid, `${art(k)}${u.name}<small>${price(u.cost)}${u.crew ? ` · ${icon('abitanti')}${u.crew}` : ''}</small>`,
           () => h.enlist(k as UKind), () => h.canRecruit(k as UKind))
   }

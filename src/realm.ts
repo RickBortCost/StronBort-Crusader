@@ -1,4 +1,4 @@
-import { THAW, WORKS, PRESSED, STONY, WEARY, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
+import { People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
 import { DIRS, idx, inside } from './path'
 import { decode } from './maps'
 import { BOASTS, Mood } from './boasts'
@@ -14,6 +14,8 @@ export interface Options {
   lord?: LordId; lords?: LordId[]
   /** Giocatori umani (di norma due in cooperativa e sfida). */
   humans?: number
+  /** Popolo di chi gioca da solo. */
+  people?: People
   desert?: boolean; mission?: number; map?: string; training?: boolean
   /** Obiettivi secondari già raggiunti nella campagna. */
   treasure?: number
@@ -80,6 +82,7 @@ export class Realm {
       rules: opts.rules, aim: opts.aim, province: opts.province, waves: opts.waves, quick: opts.quick && structuredClone(opts.quick), week: opts.week, seed: opts.seed,
       arrivals: opts.army?.length ? opts.army : undefined, fort: lords.length ? opts.fort : undefined,
     }
+    if (!state && opts.people && Object.hasOwn(PEOPLES, opts.people)) this.s.players[0].people = opts.people
     if (!state && opts.gold) this.s.players[0].res.oro += opts.gold
     if (!state && opts.skills?.length) {
       const me = this.s.players[0]
@@ -200,7 +203,7 @@ export class Realm {
     this.s.say = { n: (this.s.say?.n ?? 0) + 1, text: `${LORDS[bot.lord].name}: «${text}»`, lord: bot.lord }
   }
 
-  protected reindex() {
+  reindex() {
     this.landmarks = new Set(this.s.sites?.flatMap(w => [idx(w.x, w.y), idx(w.x + 1, w.y), idx(w.x, w.y + 1), idx(w.x + 1, w.y + 1)]))
     this.debris = new Set(this.s.rubble?.map(r => r.i))
     this.occ.clear()
@@ -758,7 +761,7 @@ export class Realm {
     }
     let free = s.pop - this.crewUsed(p)
     const zeal = this.zeal(p)
-    const harvest = this.season()[1] * ((this.s.famine ?? 0) > this.s.time ? .5 : 1)
+    const harvest = (s.people === 'nord' ? Math.max(1, this.season()[1]) : this.season()[1]) * ((this.s.famine ?? 0) > this.s.time ? .5 : 1)
     const shut = s.siege !== undefined, reach = this.reach[p]
     for (const b of this.owned(p)) {
       const d = BUILDINGS[b.kind]
@@ -768,7 +771,7 @@ export class Realm {
       free -= d.workers
       if (d.produces) {
         // senza materia prima si produce solo quanto ce n'è
-        let out = d.rate! * zeal * dt * (b.kind === 'orto' || b.kind === 'fattoria' ? harvest * (shut ? SIEGE.harvest : 1) : 1)
+        let out = d.rate! * zeal * dt * (b.kind === 'orto' || b.kind === 'fattoria' ? harvest * (shut ? SIEGE.harvest : 1) : b.kind === 'boscaiolo' && s.people === 'nord' ? GIFT.wood : 1)
         // fuori dal cerchio non si lavora
         if (shut && reach && !reach[idx(Math.floor(b.x), Math.floor(b.y))]) out = 0
         if (d.needs) {
@@ -778,7 +781,7 @@ export class Realm {
         s.res[d.produces] += out
       } else if (b.kind === 'taverna') s.res.pane -= 0.2 * dt
     }
-    s.res.pane = Math.max(0, s.res.pane - s.pop * 0.08 * (shut ? 1 - this.granaries(p) * SIEGE.ration : 1) * dt)
+    s.res.pane = Math.max(0, s.res.pane - s.pop * 0.08 * (s.people === 'steppa' ? GIFT.bread : 1) * (shut ? 1 - this.granaries(p) * SIEGE.ration : 1) * dt)
     s.res.oro = Math.max(0, s.res.oro + (s.pop * s.tax * 0.06 * (skilled(s, 'esattore') ? SKILL.tax : 1) - this.crewUsed(p) * 0.04) * dt)
     const target = this.moraleTarget(p)
     s.morale += Math.sign(target - s.morale) * Math.min(Math.abs(target - s.morale), 2 * dt)

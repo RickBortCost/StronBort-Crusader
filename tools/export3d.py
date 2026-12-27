@@ -11,6 +11,7 @@ import render_sprites as rs
 import edifici as ed
 import botteghe
 import popoli
+import mura
 
 RAYS = 28
 INFO = {}                          # materiale -> tinta, lastra, ripetizioni, contrasto…
@@ -273,6 +274,8 @@ if __name__ == '__main__':
         jobs[f'casa{i}'] = jobs[f'casa{i}Rotto'] = lambda i=i: ed.m_casa(i); rs.RUINED[f'casa{i}'] = rs.RUINED['casa']
     for k, f in popoli.jobs().items():                # le rocche, le case e le caserme dei popoli lontani
         jobs[k] = jobs[k + 'Rotto'] = f; rs.RUINED[k] = rs.RUINED[re.match('rocca|caserma|casa', k)[0]]
+    for k, (common, f) in mura.jobs().items():        # e le loro mura
+        jobs[k] = jobs[k + 'Rotto'] = f; rs.RUINED[k] = rs.RUINED.get(common, (1, 1.35))
     for k in (5, 10):                                  # e tratti di muro che non si ripetono
         for q in rs.GRADES:
             for i in (1, 2): jobs[f'muro{k}{q}v{i}'] = jobs[f'muro{k}{q}']

@@ -69,6 +69,10 @@
   #box[hidden] { display: none; }
   #lord { position: fixed; top: calc(var(--stats, 64px) + 4px); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 12px); padding: 8px 14px; font: 16px Georgia, serif; color: #f0cd7a; pointer-events: none; }
   #lord[hidden] { display: none; }
+  #episode { position: fixed; z-index: 3; top: calc(var(--stats, 64px) + 52px); left: 50%; transform: translateX(-50%); width: min(420px, calc(100% - 24px)); padding: 12px 18px; display: grid; gap: 3px; text-align: center; color: #eadfc4; font: 15px/1.35 Georgia, serif; cursor: pointer; animation: unroll .5s ease-out; }
+  #episode[hidden], body:is(.photo, .editing, .home) #episode { display: none; }
+  #episode small { color: #b9a67c; letter-spacing: .06em; } #episode b { color: #f0cd7a; font-size: 19px; }
+  @keyframes unroll { from { opacity: 0; clip-path: inset(0 50%); } to { opacity: 1; clip-path: inset(0 -20px); } }
   #next[hidden], #review[hidden], #undo[hidden] { display: none; }
   #endstats { font-size: 14px; padding: 0 12px; text-align: center; }
   #lessons { width: min(560px, calc(100% - 28px)); margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 14px; line-height: 1.4; }
@@ -403,6 +407,7 @@
 <div id="compass" hidden><button id="left" aria-label="Gira a sinistra" title="Gira a sinistra (Q)">↺</button><button id="needle" aria-label="Raddrizza la vista" title="Raddrizza la vista (N)"></button><button id="right" aria-label="Gira a destra" title="Gira a destra (E)">↻</button><button id="steep" aria-label="Inclina la vista" title="Inclina la vista (R, F)">⤒</button><button id="lower" aria-label="Abbassa le mura" title="Abbassa le mura (H)">▂</button></div>
 <button id="boxmode" hidden>Riquadro</button>
 <div id="lord" class="panel" hidden></div>
+<button id="episode" class="panel" aria-live="polite" hidden><small></small><b></b><span></span></button>
 <div id="hud">
   <canvas id="minimap" width="400" height="200"></canvas>
   <div id="build" class="panel"><div id="tabs"></div><div id="rows"></div></div>

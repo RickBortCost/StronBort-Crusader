@@ -2,7 +2,7 @@
 import { settings } from '../settings'
 import { bubble } from '../bubble'
 import { NOD, orders, SPEECH, standing, TINT, wall } from '../orders'
-import { BKind, BUILDINGS, FIELD, MAP, MINE, setMap, SIEGE, UNITS } from '../data'
+import { trains, People, BKind, BUILDINGS, FIELD, MAP, MINE, setMap, SIEGE, UNITS } from '../data'
 import type { Building, Game, Unit } from '../game'
 import { isFlat, onGrid, rankOf, SHOT_TIME } from '../game'
 import { fullHp } from '../state'
@@ -16,7 +16,7 @@ import { torchOn } from '../weather'
 import { unknown, unseen, veilBits } from '../fog'
 import { ahead, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
 import { form, shape } from '../land'
-import { advance, buildingName, canal, Camera, colorOf, DUST, effects, FLUE, folkOf, frostOf, Ghost, HEIGHT, look, MAST, OWNER_COLOR, seedOf, stairName, stage, stainSize, variant } from '../render'
+import { advance, buildingName, canal, Camera, colorOf, common, DUST, effects, FLUE, folkOf, frostOf, Ghost, HEIGHT, look, MAST, OWNER_COLOR, seedOf, stairName, stage, stainSize, variant } from '../render'
 import { aim, at, axes, eye, LIFT, lookFrom, M4, multiply, project, vp } from './eye'
 import { catalogue, Figure, GL, instanced, loadFigure, loadModel, Model, picture, Program, programs } from './gl'
 import { createSqueezer } from './squeeze'
@@ -139,8 +139,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   /** Finché il disegno voluto non è arrivato si mostra quello di base: mai un buco nelle mura. */
   const usable = (name: string) => {
     if (model(name)) return name
-    const whole = name.replace(/(Rotto|A)$/, ''), base = whole.replace(/v\d$/, '').replace(/^casa\d$/, 'casa'), plain = base.replace(/^(muro\d+|porta\d|torre)[mb]$/, '$1')
-    return [whole, base, plain].find(n => n !== name && model(n)) ?? name
+    const whole = name.replace(/(Rotto|A)$/, ''), base = whole.replace(/v\d$/, '').replace(/^casa\d$/, 'casa'), plain = base.replace(/^(muro\d+|porta\d|torre)[mb](?=$|O|N|S)/, '$1')
+    return [whole, base, common(whole), plain, common(plain)].find(n => n !== name && model(n)) ?? name
   }
   const man = (name: string) => actors.has(name) ? fetchOnce(men, name, () => loadFigure(gl, name, stream, side, squeeze)) : null
 
@@ -163,11 +163,13 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     }
   })()
 
+  const CHIEF: Record<People, string> = { ottomani: 'pascia', nord: 'jarl', steppa: 'khan' }
   /** Il modello di chi è in campo: i signori venuti da lontano hanno il loro. */
   function dress(g: Game, kind: string, owner: number) {
     if (kind !== 'signore') return look(kind)
     const lord = g.s.bots?.find(b => b.p === owner)?.lord
-    return lord && actors.has(lord) ? lord : kind
+    const chief = lord ?? CHIEF[folkOf(g, owner)!]
+    return chief && actors.has(chief) ? chief : kind
   }
   /** Chiede in anticipo ciò che la partita ha in campo; poi, a rete libera e uno per volta, chi vi si può reclutare. */
   function prepare(g: Game, me: number, more: boolean) {
@@ -176,7 +178,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     for (const k of actors) if (k.startsWith('popolo')) man(k)
     if (!more || pending || (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return
     const own = new Set(g.s.buildings.filter(b => b.owner === me && b.active).map(b => b.kind))
-    for (const k of Object.keys(UNITS) as (keyof typeof UNITS)[]) if (own.has(UNITS[k].from as BKind) && actors.has(look(k)) && !men.has(look(k))) return void man(look(k))
+    for (const k of Object.keys(UNITS) as (keyof typeof UNITS)[]) if (own.has(UNITS[k].from as BKind) && trains(k, g.s.players[me]?.people) && actors.has(look(k)) && !men.has(look(k))) return void man(look(k))
   }
 
   // --- il terreno ---

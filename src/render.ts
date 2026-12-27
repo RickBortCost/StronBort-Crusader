@@ -1,4 +1,4 @@
-import { BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, BKind, UKind, UDef } from './data'
+import { BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, LORDS, BKind, People, UKind, UDef } from './data'
 import { Game, Building, Unit, SHOT_TIME, isFlat, onGrid, rankOf } from './game'
 import { fullHp } from './state'
 import { idx, inside } from './path'
@@ -17,7 +17,7 @@ import { unknown, unseen } from './fog'
 import { ahead, GATE_TOP, glide, placeOf, TOWER_TOP, WALL_TOP } from './smooth'
 
 import { shape } from './land'
-import { eye, ground } from './tre/eye'
+import { eye, ground, LIFT } from './tre/eye'
 export { toWorld }
 export interface Camera { x: number; y: number; zoom: number }
 export interface Ghost { kind: BKind; x: number; y: number; ok: boolean; /** Un capo da afferrare. */ end?: boolean }
@@ -62,7 +62,8 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
 /** Parapetto liscio, merli, beccatelli. */
 const GRADES = ['', 'm', 'b']
-export function buildingName(b: Building, links: boolean[], way?: { dx: number; dy: number; tower: boolean }) {
+export function buildingName(b: Building, links: boolean[], way?: { dx: number; dy: number; tower: boolean }, folk?: People) {
+  if (folk && (b.kind === 'rocca' || b.kind === 'casa' || b.kind === 'caserma')) return b.kind + FOLK[folk]
   const grade = GRADES[b.up ?? 0]
   if (b.kind === 'muro') return 'muro' + links.reduce((m, on, i) => m | (on ? 1 << i : 0), 0) + grade
   if (b.kind === 'porta') return 'porta' + (links[0] || links[2] || !(links[1] || links[3]) ? 0 : 1) + grade
@@ -79,16 +80,29 @@ export function variant(b: Building, name: string, hurt: boolean, has: (n: strin
 /** Verso quale lato sale, e se porta a una torre. */
 export const stairName = (way?: { dx: number; dy: number; tower: boolean } | null) => way ? `scala${way.dx > 0 ? 0 : way.dx < 0 ? 1 : way.dy > 0 ? 2 : 3}${way.tower ? 't' : ''}` : 'scala2'
 
+/** Rocche, case e caserme dei popoli lontani hanno forme loro (tools/popoli.py). */
+const FOLK: Record<People, string> = { ottomani: 'Ottomani', nord: 'Nord', steppa: 'Steppa' }
+export const folkOf = (g: Game, owner: number) => { const lord = g.s.bots?.find(b => b.p === owner)?.lord; return lord && LORDS[lord].people }
+/** Dove sventola la bandiera: da ovest a est, da nord a sud, quota. */
+export const MAST: Record<'rocca' | 'caserma', Record<People | 'noi', [number, number, number]>> = {
+  rocca: { noi: [1, 1, 3.78], ottomani: [1, 1, 3.3], nord: [1, 1, 3.8], steppa: [1, .84, 2.86] },
+  caserma: { noi: [1.16, -.12, 1.66], ottomani: [-.4, .9, 1.2], nord: [-.26, .66, 1.5], steppa: [.66, .8, 1.5] },
+}
+/** La bocca del camino. */
+export const FLUE: Record<People | 'noi', [number, number, number]> = { noi: [.7, .3, 1.5], ottomani: [.2, .3, 1.75], nord: [.6, .4, 1.3], steppa: [.7, .22, 1.3] }
+
 /** Parti animate di un edificio. */
-function decorate(c: C, b: Building, t: number, duo: boolean) {
+function decorate(c: C, b: Building, t: number, duo: boolean, folk?: People) {
   const seed = hash(b.x, b.y)
   const team = duo ? OWNER_COLOR[b.owner] : null
   switch (b.kind) {
     case 'rocca':
-      flag(c, ...at(b.x + 1, b.y + 1, 148), t, team ?? '#8c3b22')
+      if (folk) { const [x, y, z] = MAST.rocca[folk]; flag(c, ...at(b.x + x, b.y + y, z * LIFT), t, team ?? '#8c3b22') }
+      else flag(c, ...at(b.x + 1, b.y + 1, 148), t, team ?? '#8c3b22')
       break
     case 'caserma':
-      flag(c, ...at(b.x + .5, b.y + .5, 90), t + seed * 9, team ?? '#5d3f66')
+      if (folk) { const [x, y, z] = MAST.caserma[folk]; flag(c, ...at(b.x + x, b.y + y, z * LIFT), t + seed * 9, team ?? '#5d3f66') }
+      else flag(c, ...at(b.x + .5, b.y + .5, 90), t + seed * 9, team ?? '#5d3f66')
       break
     case 'torre':
       flag(c, ...at(b.x - .2, b.y - .2, 116), t + seed * 9, team ?? '#8c3b22')
@@ -254,7 +268,7 @@ function update(g: Game, dt: number) {
     burst(cx, cy, 14 * n, 1.6, HEIGHT[b.kind], '#8d877b')
     burst(cx, cy, 10 * n, 1, 10, DUST)
     if (!unseen(cx, cy)) play('crumble')
-    if (!isFlat(b.kind)) ruins.push({ x: b.x, y: b.y, n, age: 0, name: b.kind === 'scala' ? 'scala2' : b.kind === 'muro' ? 'muro0' : b.kind === 'palizzata' ? 'palizzata5' : b.kind === 'porta' ? 'porta0' : b.kind })
+    if (!isFlat(b.kind)) ruins.push({ x: b.x, y: b.y, n, age: 0, name: b.kind === 'scala' ? 'scala2' : b.kind === 'muro' ? 'muro0' : b.kind === 'palizzata' ? 'palizzata5' : b.kind === 'porta' ? 'porta0' : buildingName(b, [], undefined, folkOf(g, b.owner)) })
   }
   for (const r of ruins) r.age += dt
   ruins = ruins.filter(r => r.age < 1.2 || !g.occ.has(idx(Math.floor(r.x), Math.floor(r.y)))).slice(-60)
@@ -592,7 +606,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
         for (const [px, py] of [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)]) c.lineTo(px, py)
         c.closePath(); c.stroke()
       }
-      const top = fullHp(b), name = variant(b, buildingName(b, links, b.kind === 'scala' ? g.stairs.get(idx(b.x, b.y)) : undefined), b.hp < top * .55, has), broken = b.hp < top * .55 && has(name + 'Rotto')
+      const top = fullHp(b), name = variant(b, buildingName(b, links, b.kind === 'scala' ? g.stairs.get(idx(b.x, b.y)) : undefined, folkOf(g, b.owner)), b.hp < top * .55, has), broken = b.hp < top * .55 && has(name + 'Rotto')
       sprite(c, broken ? name + 'Rotto' : b.kind === 'porta' && ajar(b) ? name + 'A' : name, ox, oy)
       if (dusk > .12 && torchOn(b)) torch(c, ...at(b.x + (b.kind === 'porta' ? .42 : .2), b.y + (b.kind === 'porta' ? .42 : .2), b.kind === 'porta' ? 44 : 60), t, seedOf(b))
       if (b.oil) {
@@ -601,7 +615,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
         ellipse(c, px, py, 9, 6, '#2a2622'); ellipse(c, px, py - 3, 7, 3, '#c9781f')
         if (b.burn !== undefined) { fire(c, ox - 12, oy + 4, t, hash(b.x, b.y)); fire(c, ox + 12, oy + 6, t, hash(b.y, b.x)) }
       }
-      decorate(c, b, t, duo)
+      decorate(c, b, t, duo, folkOf(g, b.owner))
       if (b.rocks) for (let i = 0; i < Math.min(4, b.rocks.left); i++) {
         const [px, py] = at(b.x + (n - 1) / 2 + (i - 1.5) * .17, b.y + (n - 1) / 2 + .1, b.kind === 'torre' ? TOWER_TOP : b.kind === 'porta' ? GATE_TOP : WALL_TOP)
         ellipse(c, px, py - 3, 5, 4.2, '#6d675c'); ellipse(c, px - 1.4, py - 4.6, 2.4, 1.6, '#a39b8b')

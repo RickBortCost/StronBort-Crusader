@@ -16,7 +16,7 @@ import { torchOn } from '../weather'
 import { unknown, unseen, veilBits } from '../fog'
 import { ahead, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
 import { form, shape } from '../land'
-import { advance, buildingName, canal, Camera, colorOf, DUST, effects, frostOf, Ghost, HEIGHT, look, OWNER_COLOR, seedOf, stairName, stage, stainSize, variant } from '../render'
+import { advance, buildingName, canal, Camera, colorOf, DUST, effects, FLUE, folkOf, frostOf, Ghost, HEIGHT, look, MAST, OWNER_COLOR, seedOf, stairName, stage, stainSize, variant } from '../render'
 import { aim, at, axes, eye, LIFT, lookFrom, M4, multiply, project, vp } from './eye'
 import { catalogue, Figure, GL, instanced, loadFigure, loadModel, Model, picture, Program, programs } from './gl'
 import { createSqueezer } from './squeeze'
@@ -171,7 +171,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   }
   /** Chiede in anticipo ciò che la partita ha in campo; poi, a rete libera e uno per volta, chi vi si può reclutare. */
   function prepare(g: Game, me: number, more: boolean) {
-    for (const b of g.s.buildings) if (!['fossato', 'pece', 'ponte', 'muro', 'palizzata', 'scala'].includes(b.kind)) usable(buildingName(b, [false, false, false, false]))
+    for (const b of g.s.buildings) if (!['fossato', 'pece', 'ponte', 'muro', 'palizzata', 'scala'].includes(b.kind)) usable(buildingName(b, [false, false, false, false], undefined, folkOf(g, b.owner)))
     for (const u of g.s.units) man(dress(g, u.kind, u.owner))
     for (const k of actors) if (k.startsWith('popolo')) man(k)
     if (!more || pending || (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return
@@ -579,7 +579,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
           continue
       }
       const links = [wallish(b.x - 1, b.y), wallish(b.x, b.y - 1), wallish(b.x + 1, b.y), wallish(b.x, b.y + 1)], top = fullHp(b)
-      let name = buildingName(b, links, b.kind === 'scala' ? g.stairs.get(idx(b.x, b.y)) : undefined)
+      const folk = folkOf(g, b.owner)
+      let name = buildingName(b, links, b.kind === 'scala' ? g.stairs.get(idx(b.x, b.y)) : undefined, folk)
       const hurt = b.hp < top * .55
       name = variant(b, name, hurt, n => known.has(n))
       if (hurt && known.has(name + 'Rotto')) name += 'Rotto'
@@ -597,13 +598,12 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       add(name, b.x, b.y, { turn: gear ? working(b, gear.door ? through : b.active && !b.fire, dt, gear.door) : 0, sway: b.hp < top * .85 ? -Math.min(1, 1 - b.hp / top) : 0 })
       if (team && !['muro', 'porta', 'torre', 'scala', 'palizzata'].includes(b.kind) && b.owner !== viewer) mark(0, mx, mz, n / 2, n / 2, team, .28)
       const Y = y0(mx, mz)
-      if (b.kind === 'rocca') flag(mx, Y + 3.78, mz, team ?? '#8c3b22', .7)
-      else if (b.kind === 'caserma') flag(b.x + 1.16, Y + 1.66, b.y - .12, team ?? '#5d3f66', .55)
+      if (b.kind === 'rocca' || b.kind === 'caserma') { const [x, z, h] = MAST[b.kind][folk ?? 'noi']; flag(b.x + x, Y + h, b.y + z, team ?? (b.kind === 'rocca' ? '#8c3b22' : '#5d3f66'), b.kind === 'rocca' ? .7 : .55) }
       else if (b.kind === 'torre') flag(b.x - .2, Y + 2.95, b.y - .2, team ?? '#8c3b22', .8)
       else if (b.kind === 'porta' && team) flag(b.x, Y + (GATE_TOP + 30) / LIFT, b.y, team, .75)
       else if (b.kind === 'stendardo') flag(b.x, Y + 1.7, b.y, colorOf(b.owner))
       else if (b.kind === 'tenda') flag(mx, Y + 1.45, mz, colorOf(b.owner), .4)
-      else if (b.kind === 'casa' && effects.ambience) smoke(b.x + .7, Y + 1.5, b.y + .3, t, seed, .7)
+      else if (b.kind === 'casa' && effects.ambience) { const [x, z, h] = FLUE[folk ?? 'noi']; smoke(b.x + x, Y + h, b.y + z, t, seed, .7) }
       else if (b.active && !b.fire && effects.ambience && b.kind === 'fabbro') { smoke(b.x - .06, Y + 1.55, b.y + .34, t, seed); fire(b.x - .06, Y + .3, b.y + .6, t, seed, .3) }
       else if (b.active && !b.fire && effects.ambience && b.kind === 'forno') smoke(b.x + .89, Y + 1.4, b.y + .56, t, seed, .8)
       else if (b.active && !b.fire && effects.ambience && b.kind === 'taverna') { smoke(b.x - .06, Y + 2.15, b.y, t, seed, .8); fire(b.x + 1.06, Y + .04, b.y + 1.08, t, seed, .3) }
@@ -628,7 +628,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const mx = r.x + (r.n - 1) / 2, mz = r.y + (r.n - 1) / 2
       if (!shown(mx, mz)) continue
       if (r.age < 1.2) add(r.name, r.x, r.y, { sink: (r.age / 1.2) ** 2, alpha: 1 - (r.age / 1.2) ** 3 })
-      const high = Math.max(.5, (HEIGHT[r.name.replace(/\d+$/, '') as BKind] ?? 40) / LIFT), y = y0(mx, mz)
+      const high = Math.max(.5, (HEIGHT[r.name.replace(/(Ottomani|Nord|Steppa)?\d*$/, '') as BKind] ?? 40) / LIFT), y = y0(mx, mz)
       // massi e travi che volano, rimbalzano e si fermano; poi il polverone, che resta più a lungo
       if (r.age < 2.2) for (let i = 0; i < 7 * r.n; i++) {
         const at = r.age - hash(i, r.x, 11) * .5

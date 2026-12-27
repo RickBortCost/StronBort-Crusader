@@ -3,13 +3,14 @@
     PHOTO_DIR=… python tools/export3d.py CARTELLA [nome …]
 Ogni modello è un file .bin (vedi `write`); `materiali.json` elenca le lastre da caricare.
 """
-import json, math, os, random, struct, sys
+import json, math, os, random, re, struct, sys
 import bpy
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import render_sprites as rs
 import edifici as ed
 import botteghe
+import popoli
 
 RAYS = 28
 INFO = {}                          # materiale -> tinta, lastra, ripetizioni, contrasto…
@@ -246,7 +247,7 @@ def export(name, build, out, limit=0):
     parts = gather(limit)
     if name != whole:
         ed.MOVES.clear(); parts[4][:, 3] = 1
-        ed.ruin(rs.RUINED[whole][0], rs.RUINED[whole][1] * (1.5 if whole in HIGHER or whole in ('casa', 'casa1', 'casa2', 'rocca', 'mulino') else 1), parts)
+        ed.ruin(rs.RUINED[whole][0], rs.RUINED[whole][1] * (1.5 if whole.startswith(tuple(HIGHER)) or whole.startswith(('casa', 'rocca')) or whole in ('casa', 'casa1', 'casa2', 'rocca', 'mulino') else 1), parts)
         for o in rs.OBJS: bpy.data.objects.remove(o)
         rs.OBJS.clear()
         parts = gather(limit)
@@ -270,6 +271,8 @@ if __name__ == '__main__':
     jobs = {j[0]: j[5] for j in rs.jobs()}
     for i in (1, 2):                                   # altri disegni della casa, scelti dal gioco secondo il posto
         jobs[f'casa{i}'] = jobs[f'casa{i}Rotto'] = lambda i=i: ed.m_casa(i); rs.RUINED[f'casa{i}'] = rs.RUINED['casa']
+    for k, f in popoli.jobs().items():                # le rocche, le case e le caserme dei popoli lontani
+        jobs[k] = jobs[k + 'Rotto'] = f; rs.RUINED[k] = rs.RUINED[re.match('rocca|caserma|casa', k)[0]]
     for k in (5, 10):                                  # e tratti di muro che non si ripetono
         for q in rs.GRADES:
             for i in (1, 2): jobs[f'muro{k}{q}v{i}'] = jobs[f'muro{k}{q}']

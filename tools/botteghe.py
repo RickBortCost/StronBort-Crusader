@@ -705,6 +705,91 @@ def m_braciere():
     logs(-.32, -.24, 3, .3); bucket((.32, -.2, 0), .9)
     for i in range(5): rod((.32 + rnd(-.02, .02), -.2 + rnd(-.02, .02), .02), (.32 + rnd(-.05, .05), -.2 + rnd(-.05, .05), .38), .006, rs.wood(2))
 
+# ---------------------------------------------------------------- difese di legno
+BARK = lambda i=0: rs.mat(f'wood corteccia{i}', ((92, 72, 52), (112, 92, 68), (78, 64, 50))[i % 3], noise=.5, scale=16)
+PALE = lambda: rs.mat('wood fresco', (176, 142, 96), noise=.35, scale=20)
+def trunk(x, y, h, r, lean=(0, 0), z=0, tip=2.4, turn=0):
+    """Tronco mezzo scortecciato: storto, più grosso al piede, con la punta squadrata a colpi d'ascia."""
+    n = 9; k = random.randrange(3); m = BARK(k); bow = (rnd(-.014, .014), rnd(-.014, .014)); f = np.linspace(0, math.tau, n + 1)[:-1] + rnd(0, 1); lump = np.array([rnd(.9, 1.1) for _ in range(n)])
+    rows = []
+    for v in (0, .3, .68, 1): c = np.array((x + lean[0] * v + bow[0] * math.sin(v * math.pi), y + lean[1] * v + bow[1] * math.sin(v * math.pi), z + (h - z) * v)); q = r * (1.12 - .2 * v); rows.append(np.stack([c[0] + np.cos(f) * q * lump, c[1] + np.sin(f) * q * lump, np.full(n, c[2])], 1))
+    G = np.stack(rows); G = np.concatenate([G, G[:, :1]], 1); mid = G[:, :n].mean(1, keepdims=True); N = G - mid; N[..., 2] = 0; N /= np.linalg.norm(N, axis=2, keepdims=True)
+    i = ed.info(m); u, v = np.meshgrid(np.linspace(0, r * 6, n + 1), G[:, 0, 2]); ed.push(ed.tris(G), ed.tris(N), ed.tris(np.stack([u + rnd(0, 3), v], 2) * i.get('repeat', 1)), i['sheet'] | int(min(1.2, i['contrast']) * 100) << 8, np.array(i['tint']) * rnd(.82, 1.14))
+    w = PALE(); i = ed.info(w); top = np.array((x + lean[0] + rnd(-.01, .01), y + lean[1] + rnd(-.01, .01), h + r * tip * rnd(.85, 1.2)))
+    for a in range(0, n, 2):                               # tre-quattro facce piane: i colpi d'ascia
+        b = (a + 2) % n if a + 2 <= n else 0; A, B = G[-1, a] + (0, 0, rnd(-.015, .01)), G[-1, b] + (0, 0, rnd(-.015, .01)); C2 = G[-1, a + 1 if a + 1 < n else 0]
+        for P in ((A, C2, top), (C2, B, top)):
+            P = np.array(P); q = np.cross(P[1] - P[0], P[2] - P[0]); L = np.linalg.norm(q)
+            if L < 1e-7: continue
+            q /= L; o = P.mean(0) - np.array((x + lean[0], y + lean[1], h)); 
+            if q @ o < 0: P = P[[1, 0, 2]]; q = -q
+            ed.push(P, np.tile(q, (3, 1)), np.stack([P[:, 0] + P[:, 1], P[:, 2]], 1) * i.get('repeat', 1), i['sheet'] | int(min(1.2, i['contrast']) * 100) << 8, np.array(i['tint']) * rnd(.72, 1))
+    if random.random() < .5: a = rnd(0, 6.3); q = z + (h - z) * rnd(.35, .8); rod((x + lean[0] * q / h + math.cos(a) * r * .8, y + lean[1] * q / h + math.sin(a) * r * .8, q), (x + math.cos(a) * r * 1.5, y + math.sin(a) * r * 1.5, q + .015), r * .34, PALE(), r * .3, 6)      # un nodo mozzato
+
+def lash(x, y, z, r, axis):
+    """Legatura di corda: tre giri e un capo che pende."""
+    for k in (-1, 1): ring((x, y, z + k * .014), axis, r, .022, 6, ROPE())
+    rod((x + r * .8, y - r * .5, z), (x + r * .9, y - r * .7, z - .09), .006, ROPE(), verts=4)
+
+def berm(on, wide=.17, high=.1):
+    """Terra battuta ai piedi, zolle ed erba."""
+    m = rs.mat('dirt', (96, 78, 58), rough=1); g = [rs.mat(f'erba{i}', c, noise=.4) for i, c in enumerate(((84, 92, 46), (108, 104, 58)))]
+    for dx, dy in on:
+        for i in range(5):
+            f = .05 + i * .1
+            for s in (-1, 1): rs.prim('ico_sphere', m, (dx * f + (s * .1 if dy else 0) + rnd(-.015, .015), dy * f + (s * .1 if dx else 0) + rnd(-.015, .015), .0), (rnd(.08, .11), rnd(.08, .11), high * rnd(.6, 1)), subdivisions=1, radius=1)
+        for i in range(5):
+            f = rnd(.02, .48); s = random.choice((-1, 1)) * rnd(.14, .24); x, y = dx * f + (s if dy else 0), dy * f + (s if dx else 0)
+            for _ in range(4): rod((x, y, 0), (x + rnd(-.03, .03), y + rnd(-.03, .03), rnd(.06, .12)), .006, g[i % 2], .001, 4)
+        for i in range(2): s = random.choice((-1, 1)) * rnd(.15, .22); f = rnd(.05, .45); ed.rock(dx * f + (s if dy else 0), dy * f + (s if dx else 0), rnd(.02, .04))
+
+def m_palizzata(mask):
+    dirs = [(-1, 0), (0, 1), (1, 0), (0, -1)]; on = [d for i, d in enumerate(dirs) if mask & (1 << i)] or [(1, 0), (-1, 0)]
+    trunk(0, 0, .92, .064)
+    for dx, dy in on:
+        for i in range(1, 5): f = i * .112 + .003; trunk(dx * f + (rnd(-.012, .012) if dy else 0), dy * f + (rnd(-.012, .012) if dx else 0), rnd(.74, .9), rnd(.053, .062))
+        ox, oy = (.075 if dy else 0), (-.075 if dx else 0)
+        for z in (.24, .6):                                 # traverse di mezzo tronco, legate
+            beam((dx * -.02 + ox, dy * -.02 + oy, z), (dx * .5 + ox, dy * .5 + oy, z), .045, rs.wood(1))
+            for f in (.115, .34): lash(dx * f + ox * .5, dy * f + oy * .5, z, .098, (1, 0, 0) if dx else (0, 1, 0))
+        if dx > 0 or dy > 0: beam((dx * .3 - ox * .4 + (ox * 3.4), dy * .3 + oy * 3.4 - oy * .4, .0), (dx * .3 + ox, dy * .3 + oy, .58), .04, rs.wood(0))       # il puntello
+    berm(on)
+
+def m_pali():
+    """Cavallo di Frisia: un tronco traversato da pali aguzzi legati a croce."""
+    beam((-.5, 0, .25), (.5, .0, .26), .075, BARK(1))
+    for i in range(6):
+        x = -.42 + i * .168
+        for s in (-1, 1):
+            a = np.array((x + s * .028, -s * .25, 0.)); b = np.array((x + s * .028 + rnd(-.02, .02), s * .25, .5 + rnd(-.03, .04))); m = BARK(i + (s > 0)); d = (b - a) / np.linalg.norm(b - a)
+            rod(a, b, .031, m, .026, 7); rod(b, b + d * .12, .027, PALE(), .002, 5)
+        if i % 2: lash(x, 0, .255, .062, (1, 0, 0))
+    g = [rs.mat(f'erba{i}', c, noise=.4) for i, c in enumerate(((84, 92, 46), (108, 104, 58)))]
+    for i in range(6): ed.rock(rnd(-.42, .42), rnd(-.32, .32), rnd(.018, .036))
+    for i in range(9):
+        x, y = rnd(-.45, .45), rnd(-.34, .34)
+        for _ in range(3): rod((x, y, 0), (x + rnd(-.03, .03), y + rnd(-.03, .03), rnd(.06, .12)), .006, g[i % 2], .001, 4)
+
+def m_trappola():
+    """Fossa coi pali sul fondo, orlo di terra smossa, frasche che la nascondono a metà."""
+    earth = rs.mat('dirt', (96, 78, 58), rough=1); g = [rs.mat(f'erba{i}', c, noise=.4) for i, c in enumerate(((84, 92, 46), (108, 104, 58)))]
+    n = 18; f = np.linspace(0, math.tau, n + 1); wob = np.array([rnd(.92, 1.08) for _ in range(n)]); wob = np.append(wob, wob[0]); i0 = ed.info(rs.mat('terra scura', (30, 23, 17), rough=1))
+    P = np.stack([np.cos(f) * .37 * wob, np.sin(f) * .37 * wob, np.full(n + 1, .004)], 1)
+    for a, b in zip(P, P[1:]): ed.push(np.array([a, b, (0, 0, .004)]), np.tile((0, 0, 1.), (3, 1)), np.zeros((3, 2)), i0['sheet'], np.array(i0['tint']))
+    for i in range(26): a = i * math.tau / 26 + rnd(-.1, .1); r = rnd(.37, .43); rs.prim('ico_sphere', earth, (math.cos(a) * r, math.sin(a) * r, .0), (rnd(.05, .085), rnd(.05, .085), rnd(.025, .055)), subdivisions=1, radius=1)
+    for x, y in ((-.17, -.15), (.15, -.18), (0, .02), (-.18, .16), (.19, .14)): rod((x, y, .004), (x + rnd(-.02, .02), y + rnd(-.02, .02), .1), .026, BARK(1), .02, 6); rod((x, y, .1), (x, y, .17), .02, PALE(), .001, 5)
+    for i in range(8):                                      # il graticcio di rami, già ceduto da un lato
+        q = -.36 + i * .1; a, b = ((q, -.44, .045), (q + rnd(-.06, .06), rnd(.1, .44), .05)) if i % 2 else ((-.44, q, .055), (rnd(0, .44), q + rnd(-.06, .06), .05)); rod(a, b, .012, rs.wood(i % 3), .007, 5)
+    leaf = [rs.mat(f'foglia{i}', c, noise=.4) for i, c in enumerate(((78, 96, 44), (112, 108, 54), (104, 78, 44)))]
+    for i in range(70):
+        a, r = rnd(0, math.tau), .44 * math.sqrt(rnd(.1, 1)); x, y = math.cos(a) * r, math.sin(a) * r
+        if x > .02 and y < .1 and r < .34: continue
+        box(x, y, rnd(.06, .09), rnd(.05, .09), rnd(.03, .05), .005, leaf[i % 3], (rnd(-.35, .35), rnd(-.35, .35), rnd(0, 3)), jit=.012)
+    for i in range(14):
+        a = rnd(0, math.tau); x, y = math.cos(a) * .44, math.sin(a) * .44
+        for _ in range(3): rod((x, y, 0), (x + rnd(-.03, .03), y + rnd(-.03, .03), rnd(.06, .11)), .006, g[i % 2], .001, 4)
+NEW |= {f.__name__: (lambda f: lambda *a: (setattr(ed, 'TALL', 1.0), f(*a))[1])(f) for f in (m_palizzata, m_pali, m_trappola)}
+
 NEW['m_tenda'] = (lambda f: lambda: (setattr(ed, 'TALL', 1.0), f()))(rs.m_tenda)
 
 def apply():

@@ -17,6 +17,10 @@ import { manPosts } from './posts'
 import { STEWARD, tickSteward } from './steward'
 import { dig } from './moat'
 import { wallIn } from './cinta'
+import { RIVER } from './fiumi'
+import { sail, tickBoats } from './porti'
+import { withdraw } from './mastio'
+import { summon } from './leghe'
 import { breach, cut, foul, openSluice, splashed, torch, wade } from './acque'
 import { counter } from './gallerie'
 import { raiseOutwork, snare } from './barbacane'
@@ -198,8 +202,17 @@ export class Game extends Realm {
         if (!Number.isInteger(c.v)) break
         return decide(this, p, c.v)
       case 'talk':
-        if (!Number.isInteger(c.to) || !(['tregua', 'tributo', 'pretendi', 'aiuto', 'rompi', 'resa', 'zizzania'] as Talk[]).includes(c.v)) break
+        if (!Number.isInteger(c.to) || !(['tregua', 'tributo', 'pretendi', 'aiuto', 'rompi', 'resa', 'zizzania', 'lega', 'omaggio', 'protezione'] as Talk[]).includes(c.v)) break
         return talk(this, p, c.to, c.v)
+      case 'joint':
+        if (!Number.isInteger(c.on)) break
+        return summon(this, p, c.on)
+      case 'sail':
+        if (!Array.isArray(c.ids) || c.ids.length > 500 || !tile(c.x, c.y)) break
+        return sail(this, c.ids, c.x, c.y, p)
+      case 'fallback':
+        if (typeof c.auto === 'boolean') { if (c.auto) this.s.players[p].fall = true; else delete this.s.players[p].fall; return null }
+        return withdraw(this, p)
       case 'reply':
         return reply(this, p, c.id, !!c.yes)
       case 'sortie':
@@ -400,6 +413,9 @@ export class Game extends Realm {
         if (b?.seen?.includes(this.team(u.owner))) return 6
         // nelle fascine che bruciano non ci si butta
         if (b?.kind === 'fossato' && b.burn !== undefined) return 9
+        const ground = this.terrain[to]
+        if (ground === 'guado') return 1.8
+        if (ground === 'arcata' && this.barred(u.owner, to)) return 2
         return this.debris.has(to) ? 1.6 : 1
       }
       if (u.kind === 'sabotatore' && to !== goal && ['muro', 'palizzata', 'fossato'].includes(b.kind)) return 5
@@ -631,6 +647,7 @@ export class Game extends Realm {
       if (b.rocks) topple(this, b, dt)
     }
     tickFolk(this, dt)
+    if (s.boats) tickBoats(this, dt)
     for (const u of s.units) if (u.hp > 0) this.act(u, dt)
     for (const u of s.units) if (u.hp <= 0) {
       if (s.stats[u.owner]) s.stats[u.owner].lost++
@@ -763,12 +780,18 @@ export class Game extends Realm {
   /** Ha l'ordine di abbattere un edificio nemico. */
   private assaults(u: Unit) { const b = u.goal === null ? undefined : this.occ.get(u.goal); return !!b && !isFlat(b.kind) && this.hostile(u.owner, b.owner) }
 
+  /** Sul ponte tenuto da un nemico le stanghe sono abbassate. */
+  private barred(p: number, i: number) { const o = this.toll(i); return o >= 0 && this.hostile(o, p) }
+
   /** Velocità, contando terreno, pioggia, stanchezza e dottrina. */
   private pace(u: Unit) {
     const d = UNITS[u.kind], heavy = d.machine || d.mounted
     let v = d.speed * (1 - SUPPLY.tired * (u.tired ?? 0) / 100) * stride(this, u)
     if (d.mounted && this.s.players[u.owner]?.doctrine === 'cavalleria') v *= DOCTRINE.ride
     if (heavy && this.relief) v *= this.relief[u.tile] === MUD && !this.sky.ice ? FIELD.mud : this.sky.rain > .4 ? FIELD.wet : 1
+    const ground = this.terrain[u.tile]
+    if (ground === 'guado' && this.s.sky !== 'inverno' && !this.sky.ice) v *= RIVER.wade
+    else if (ground === 'arcata' && this.barred(u.owner, u.tile)) v *= RIVER.toll
     const wet = this.flooded.get(u.tile)
     if (wet) v *= wade(u, wet)
     return Math.min(v, u.march ?? 9)

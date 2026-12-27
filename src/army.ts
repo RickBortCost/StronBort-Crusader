@@ -4,6 +4,7 @@ import { AMMO, Ammo, SIEGE, UNITS, UKind } from './data'
 import { ENOUGH, odds, realmName, times } from './world'
 import { LOBS } from './tactics'
 import { able, DRILLS, drillError, drillOf } from './manoeuvres'
+import { canBoard } from './porti'
 import { duelError } from './duel'
 import { HILL, MUD } from './climate'
 import { art } from './miniature'
@@ -18,6 +19,8 @@ export interface Army {
   formation: Formation
   /** Il prossimo tocco indica il muro da minare. */
   mining?: boolean
+  /** Il prossimo tocco indica la riva dove sbarcare. */
+  landing?: boolean
 }
 
 const FORMS: [Formation, string][] = [['blocco', 'Blocco'], ['linea', 'Linea'], ['largo', 'Larga']]
@@ -63,6 +66,7 @@ export function armyPanel(el: HTMLElement, a: Army, g: Game, me: number, touch =
   const special = (guns.length ? `<button data-ammo="${then}">${AMMO[now].name}<small>${AMMO[now].about}</small></button>` : '') +
     (g.s.mode !== 'solo' && picked.some(u => u.kind === 'geniere') ? `<button data-do="mina"${on(!!a.mining)}>Mina<small>poi tocca il muro, o l’argine di un fossato</small></button>`
       : g.s.rules?.tactics && picked.some(wrecker) && g.s.buildings.some(b => b.kind === 'fossato' && g.hostile(picked[0].owner, b.owner)) ? `<button data-do="mina"${on(!!a.mining)}>Argine<small>poi tocca il fossato da svuotare</small></button>` : '')
+  const quay = g.s.buildings.some(b => b.kind === 'porto' && b.owner === me) && picked.some(canBoard) ? `<button data-do="sbarco"${on(!!a.landing)}>Sbarco<small>poi tocca la riva d’arrivo</small></button>` : ''
   const weak = picked.filter(u => u.hungry).length, tired = picked.filter(u => (u.tired ?? 0) > 60).length
   // dove stanno conta: colline, boschi e fango
   const rival = g.s.players.findIndex((o, p) => !o.out && g.foes(me, p)), rules = g.s.rules?.tactics
@@ -78,14 +82,14 @@ export function armyPanel(el: HTMLElement, a: Army, g: Game, me: number, touch =
     const next = FORMS[(FORMS.findIndex(([f]) => f === a.formation) + 1) % FORMS.length][0]
     html = `${state}<div class="chips"><b>${picked.length}</b>${[...kinds].map(([k, v]) => `<button data-kind="${k}">${art(k)}${UNITS[k].name} ×${v.n}<i style="width:${Math.max(4, Math.round(v.hp / v.n * 100))}%"></i></button>`).join('')}` +
       a.groups.map((s, i) => s.size ? `<button data-group="${i}">Gruppo ${i + 1}</button>` : '').join('') + `</div><div class="orders">` +
-      `<button data-do="attacca"${on(a.stance === 'attacca')}>Attacca</button><button data-do="stop">Ferma</button><button data-do="pattuglia"${on(a.stance === 'pattuglia')}>Pattuglia</button>${feats}${circle}${special}` +
+      `<button data-do="attacca"${on(a.stance === 'attacca')}>Attacca</button><button data-do="stop">Ferma</button><button data-do="pattuglia"${on(a.stance === 'pattuglia')}>Pattuglia</button>${feats}${circle}${special}${quay}` +
       `<button data-form="${next}">${FORMS.find(([f]) => f === a.formation)![1]}<small>formazione</small></button><button data-do="save">Gruppo<small>crea</small></button><button data-do="none">✕<small>lascia</small></button></div>`
   } else html = (picked.length
     ? `<header>Selezionati <b>${picked.length}</b><button data-do="none" aria-label="Deseleziona">✕</button></header>` +
       state + list(false, 'Guerrieri') + list(true, 'Macchine') +
       `<div class="pair"><button data-do="attacca"${on(a.stance === 'attacca')}>Attacca</button>` +
       `<button data-do="pattuglia"${on(a.stance === 'pattuglia')}>Pattuglia</button>` +
-      `<button data-do="stop">Ferma</button></div>` + feats + circle + special +
+      `<button data-do="stop">Ferma</button></div>` + feats + circle + special + quay +
       `<div class="pair">${FORMS.map(([f, n]) => `<button data-form="${f}"${on(a.formation === f)}>${n}</button>`).join('')}</div>` +
       `<button data-do="save">Crea gruppo</button>`
     : '') + `<div class="groups">${touch ? a.groups.map((s, i) => s.size ? `<button data-group="${i}">${i + 1}<small>${s.size}</small></button>` : '').join('') : groups}</div>`

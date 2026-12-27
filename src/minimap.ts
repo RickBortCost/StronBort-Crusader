@@ -7,11 +7,11 @@ import { Camera, colorOf } from './render'
 import { eye, ground } from './tre/eye'
 import { unknown, unseen, veilMap } from './fog'
 
-const COLOR = { erba: '#5d7f3a', oasi: '#5d7f3a', acqua: '#2f6690', bosco: '#2c5222', roccia: '#8a867c' }
+const COLOR = { erba: '#5d7f3a', oasi: '#5d7f3a', acqua: '#2f6690', guado: '#8fb4c4', arcata: '#d9c48c', bosco: '#2c5222', roccia: '#8a867c' }
 
 /** Il terreno non cambia: si disegna una volta sola. */
 const layers = new WeakMap<Terrain[], HTMLCanvasElement>()
-const WINTER = { erba: '#dfe3e6', oasi: '#dfe3e6', acqua: '#8fb0c0', bosco: '#5f7466', roccia: '#9a9a98' }
+const WINTER = { erba: '#dfe3e6', oasi: '#dfe3e6', acqua: '#8fb0c0', guado: '#b4c8d2', arcata: '#d9c48c', bosco: '#5f7466', roccia: '#9a9a98' }
 export function terrainLayer(terrain: Terrain[], desert?: boolean, winter?: boolean) {
   let cv = layers.get(terrain)
   if (cv) return cv
@@ -44,7 +44,8 @@ export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: nu
     c.fillStyle = g.s.mode !== 'solo' ? colorOf(b.owner) : b.kind === 'muro' || b.kind === 'torre' || b.kind === 'porta' ? '#eee6d0' : '#e8a04c'
     c.fillRect(b.x, b.y, n, n)
   }
-  for (const w of g.s.sites ?? []) {
+  for (const o of g.s.sites ?? []) {
+    const w = o.kind === 'passo' ? { ...o, x: o.x - .5, y: o.y - .5 } : o
     c.fillStyle = '#17130f'; c.fillRect(w.x + 1 - 2.5 * k, w.y + 1 - 2.5 * k, 5 * k, 5 * k)
     c.fillStyle = w.owner >= 0 && !unseen(w.x, w.y) ? colorOf(w.owner) : '#f4efe2'; c.fillRect(w.x + 1 - 1.7 * k, w.y + 1 - 1.7 * k, 3.4 * k, 3.4 * k)
   }

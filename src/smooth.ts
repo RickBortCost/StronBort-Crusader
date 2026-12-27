@@ -5,10 +5,12 @@
 import { UNITS, MAP } from './data'
 import type { Game, Unit } from './game'
 import { idx } from './path'
+import { deckAt, wading } from './rive'
+import { LIFT } from './tre/eye'
 
 export const WALL_TOP = 47, GATE_TOP = 64, TOWER_TOP = 83
 export interface Place { x: number; y: number; /** Di quanto è sollevato, in pixel. */ lift: number }
-interface Trail extends Place { t: number[]; xs: number[]; ys: number[] }
+interface Trail extends Place { /** Dove punta la prua. */ face?: number; t: number[]; xs: number[]; ys: number[] }
 
 /** Quanto si arrotondano svolte e partenze, in secondi; e quanto in fretta si cambia quota, in pixel al secondo. */
 const EASE = .07, RISE = 150
@@ -19,6 +21,8 @@ const trails = new Map<number | string, Trail>()
 
 /** A che altezza stanno i piedi di chi è lì: scale, mura, torri, e le porte scavalcate in quota. */
 export function liftOf(g: Game, u: Unit, x: number, y: number) {
+  const deck = deckAt(g.terrain, x, y)
+  if (deck) return deck * LIFT
   if (UNITS[u.kind].machine || UNITS[u.kind].mounted) return 0
   const i = idx(Math.round(x), Math.round(y)), b = g.occ.get(i)
   if (!b || g.foes(u.owner, b.owner)) return 0
@@ -52,6 +56,7 @@ export function glide(g: Game, now: number) {
     }
     for (const u of g.s.units) see(u.id, u.x, u.y)
     for (const f of g.s.folk ?? []) see(f.key, f.x, f.y)
+    for (const b of g.s.boats ?? []) see('b' + b.id, b.x, b.y)
     for (const key of trails.keys()) if (!here.has(key)) trails.delete(key)
   }
   const [r0, t0] = arrivals[0], [r1, t1] = arrivals.at(-1)!, quiet = now - r1
@@ -70,6 +75,16 @@ export function glide(g: Game, now: number) {
     p.x += (x - p.x) * k; p.y += (y - p.y) * k
   }
   for (const f of g.s.folk ?? []) { const p = trails.get(f.key); if (p) move(p) }
+  for (const b of g.s.boats ?? []) {
+    const p = trails.get('b' + b.id)
+    if (!p) continue
+    const x = p.x, y = p.y, next = b.path[2] ?? b.path[0]
+    move(p)
+    // la prua segue la rotta, ma una barca vira piano
+    const way = Math.hypot(p.x - x, p.y - y) > .0005 ? Math.atan2(p.y - y, p.x - x) : p.face === undefined && next !== undefined ? Math.atan2(((next / MAP) | 0) - y, next % MAP - x) : p.face ?? 0
+    p.face ??= way
+    p.face += Math.atan2(Math.sin(way - p.face), Math.cos(way - p.face)) * Math.min(1, dt * 2.2)
+  }
   for (const u of g.s.units) {
     const p = trails.get(u.id)
     if (!p) continue
@@ -84,6 +99,10 @@ export function placeOf(g: Game, u: Unit): Place {
   const p = game === g ? trails.get(u.id) : undefined
   return p && p.lift >= 0 ? p : { x: u.x, y: u.y, lift: liftOf(g, u, u.x, u.y) }
 }
+/** Dove si vede una barca, e dove punta. */
+export const boatOf = (g: Game, b: { id: number; x: number; y: number }) => { const p = game === g ? trails.get('b' + b.id) : undefined; return p ? { x: p.x, y: p.y, face: p.face ?? 0 } : { x: b.x, y: b.y, face: 0 } }
+/** Sul ponte si cammina in alto, nel guado coi piedi a mollo: in pixel. */
+export const footing = (g: Game, x: number, y: number) => deckAt(g.terrain, x, y) * LIFT - (g.s.sky === 'inverno' ? 0 : wading(g.terrain, x, y) * .13 * LIFT)
 /** Dove si vede un popolano. */
 export const spotOf = (g: Game, p: { key: string; x: number; y: number }): { x: number; y: number } => (game === g && trails.get(p.key)) || p
 /** Quanto tempo di gioco è passato dall'ultimo stato: serve a chi vola. */

@@ -2,8 +2,9 @@
 import { BIG, HUGE, MAP, SMALL } from './data'
 import { KEEPS, makeTerrain, Mode, Spot, Terrain } from './game'
 import { idx, inside } from './path'
+import { rivers, sea } from './fiumi'
 
-const CODE: Record<Terrain, string> = { erba: '.', oasi: 'o', acqua: '~', bosco: 'b', roccia: 'r' }
+const CODE: Record<Terrain, string> = { erba: '.', oasi: 'o', acqua: '~', bosco: 'b', roccia: 'r', guado: 'g', arcata: 'p' }
 const KIND = Object.fromEntries(Object.entries(CODE).map(([k, v]) => [v, k as Terrain]))
 
 /** Le mappe grandi si scrivono contando le caselle uguali di fila: "12.3b". */
@@ -15,9 +16,9 @@ const unroll = (s: string) => /\d/.test(s) ? s.replace(/(\d+)(.)/g, (_, n, c) =>
 export const decode = (s: string): Terrain[] => Array.from(unroll(s), c => KIND[c] ?? 'erba')
 /** Il lato di una mappa scritta, o zero se non è valida. */
 export function sideOf(s: unknown): number {
-  if (typeof s !== 'string' || s.length > BIG * BIG || !/^(\d{0,6}[.o~br])+$/.test(s)) return 0
+  if (typeof s !== 'string' || s.length > BIG * BIG || !/^(\d{0,6}[.o~brgp])+$/.test(s)) return 0
   let n = 0
-  for (const [, run] of s.matchAll(/(\d*)[.o~br]/g)) n += run ? +run : 1
+  for (const [, run] of s.matchAll(/(\d*)[.o~brgp]/g)) n += run ? +run : 1
   return [SMALL, BIG, HUGE].find(k => k * k === n) ?? 0
 }
 export const isMap = (s: unknown): s is string => sideOf(s) > 0
@@ -47,8 +48,8 @@ const wobble = (v: number) => Math.sin(v / 7) * 3 + Math.sin(v / 3) * 1.2
 
 export const PRESETS: { id: string; name: string; about: string; shape?: (t: Terrain[], mode: Where) => void }[] = [
   { id: 'pianura', name: 'Pianura', about: 'boschi e laghi sparsi' },
-  { id: 'fiume', name: 'Il fiume', about: 'un corso d’acqua con due guadi', shape: (t, mode) =>
-    scatter(t, mode, 'acqua', (x, y) => Math.abs(x - 63 - wobble(y)) < 2.5 && Math.abs(y - 46) > 4 && Math.abs(y - 80) > 4) },
+  { id: 'fiume', name: 'Il fiume', about: 'l’acqua divide i regni: guadi, ponti di pietra, barche', shape: (t, mode) => rivers(t, spots(mode)) },
+  { id: 'coste', name: 'Le coste', about: 'mare tutto attorno: porti, commerci e sbarchi', shape: (t, mode) => sea(t, spots(mode)) },
   { id: 'lago', name: 'Lago centrale', about: 'si passa da nord o da sud', shape: (t, mode) =>
     scatter(t, mode, 'acqua', (x, y) => Math.hypot((x - 63) * 1.3, y - 63) < 19 + wobble(x + y)) },
   { id: 'gole', name: 'Le gole', about: 'due creste di roccia con pochi passi', shape: (t, mode) =>
@@ -56,6 +57,13 @@ export const PRESETS: { id: string; name: string; about: string; shape?: (t: Ter
   { id: 'selva', name: 'La selva', about: 'foreste fitte tra i due regni', shape: (t, mode) =>
     scatter(t, mode, 'bosco', (x, y) => x > 44 && x < 82 && Math.sin(x / 4) + Math.cos(y / 5) > .5) },
 ]
+
+/** Il vecchio fiume con due varchi asciutti: serve alla partita rapida del guado. */
+export function strait(mode: Where) {
+  const t = makeTerrain(mode, false)
+  scatter(t, mode, 'acqua', (x, y) => Math.abs(x - 63 - wobble(y)) < 2.5 && Math.abs(y - 46) > 4 && Math.abs(y - 80) > 4)
+  return t
+}
 
 export function presetTerrain(id: string, mode: Where, desert: boolean) {
   const t = makeTerrain(mode, desert)

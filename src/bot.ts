@@ -1,6 +1,6 @@
 /** L'avversario comandato dal computer: usa gli stessi comandi di un giocatore. */
 import { rivalOf } from './intrigue'
-import { BUILDINGS, EASE, LORDS, MAP, SEASON_TIME, SIEGE, UNITS, WORKS, BKind, UKind } from './data'
+import { BUILDINGS, EASE, LORDS, MAP, PORT, SEASON_TIME, SIEGE, UNITS, WORKS, BKind, UKind } from './data'
 import type { Bot, Building, Game } from './game'
 import { fullHp } from './state'
 import type { Spot, Unit } from './state'
@@ -9,12 +9,15 @@ import { callRelief, follow, LOBS, mine, rocksError, stack, sendSpy } from './ta
 import { snowOn } from './climate'
 import { besieger, encircled, hire, might, scheme, sortie } from './world'
 import { manPosts } from './posts'
-import { castle } from './castle'
+import { castle, core } from './castle'
 import { idx, inside } from './path'
 import { around } from './moat'
 import { basin, breach, sluiceError, openSluice, torch, torchError, wrecker } from './acque'
 import { outworkError, raiseOutwork, snare } from './barbacane'
 import { counter, heard } from './gallerie'
+import { called } from './leghe'
+import { basins } from './fiumi'
+import { landing } from './porti'
 export { castle }
 
 /** Ordine di costruzione: quanti edifici di ogni tipo, un passo alla volta. */
@@ -98,7 +101,9 @@ function pitch(g: Game, bot: Bot, keep: Building, prey: Building, free: Unit[]) 
   const towers = walls.filter(b => b.kind === 'torre')
   // dove è già andata male non si ritenta: si cambia lato
   const burnt = (b: Building) => bot.lost?.some(([x, y]) => far(b, { x, y }) < 12) ? 40 : 0
-  const score = (b: Building) => burnt(b) + far(b, keep) - Math.min(6, ...towers.map(t => far(t, b))) * 1.5 + (b.kind === 'torre' ? 12 : 0)
+  // chi assedia insieme si divide i lati
+  const taken = (b: Building) => g.s.bots!.some(o => o !== bot && o.camp && o.prey === prey.owner && !g.foes(o.p, p) && far(b, { x: o.camp.at[0], y: o.camp.at[1] }) < 14) ? 30 : 0
+  const score = (b: Building) => burnt(b) + taken(b) + far(b, keep) - Math.min(6, ...towers.map(t => far(t, b))) * 1.5 + (b.kind === 'torre' ? 12 : 0)
   const wall = walls.sort((a, b) => score(a) - score(b))[0]
   if (!wall) return false
   const c = { x: prey.x + 1, y: prey.y + 1 }, len = far(wall, c) || 1
@@ -162,7 +167,7 @@ function besiege(g: Game, bot: Bot, prey: Building, free: Unit[], open: boolean,
     if (camp.tries && free.length < size * .6) return false
     camp.step = 1; camp.until = s.time + CAMP.breach
     if (camp.wall !== undefined) g.say(bot, 'camp')
-    feint(g, bot, prey, free)
+    if (!landing(g, p, prey, free.filter(u => !breaker(u)))) feint(g, bot, prey, free)
   }
   let wall = s.buildings.find(b => b.id === camp.wall)
   if (!wall) {
@@ -217,12 +222,27 @@ function besiege(g: Game, bot: Bot, prey: Building, free: Unit[], open: boolean,
   return true
 }
 
+/** Se l'acqua è vicina, un porto: pesce sicuro, navi, e una via per arrivare alle spalle. */
+function quay(g: Game, bot: Bot, own: Building[], keep: Building, reserved: Set<number>) {
+  if ((bot.quay ?? 90) > g.s.time || own.some(b => b.kind === 'porto') || !own.some(b => b.kind === 'caserma') || !g.canAfford(BUILDINGS.porto.cost, bot.p)) return
+  bot.quay = g.s.time + 45
+  const { of, size } = basins(g.terrain), reach = 34
+  let best: Spot | null = null, near = reach
+  for (let y = Math.max(0, keep.y - reach); y < Math.min(MAP - 1, keep.y + reach); y++) for (let x = Math.max(0, keep.x - reach); x < Math.min(MAP - 1, keep.x + reach); x++) {
+    const d = Math.hypot(x - keep.x, y - keep.y)
+    if (d >= near || of[idx(x, y)] || ![[2, 0], [-1, 0], [0, 2], [0, -1]].some(([i, j]) => inside(x + i, y + j) && size[of[idx(x + i, y + j)]] >= PORT.least)) continue
+    if ([[0, 0], [1, 0], [0, 1], [1, 1]].some(([i, j]) => reserved.has(idx(x + i, y + j))) || g.buildError('porto', x, y, bot.p)) continue
+    near = d; best = [x, y]
+  }
+  if (best) g.build('porto', best[0], best[1], bot.p); else bot.quay = g.s.time + 400
+}
+
 /** Il pane che avanza diventa oro: un esercito fermo a contare i silos non vince. */
 function sell(g: Game, p: number, own: Building[]) {
   if (own.some(b => b.kind === 'mercato') && g.s.players[p].res.pane > 450) g.trade('pane', true, p)
 }
 
-const FARMS: BKind[] = ['orto', 'fattoria', 'mulino', 'forno', 'granaio']
+const FARMS: BKind[] = ['porto', 'orto', 'fattoria', 'mulino', 'forno', 'granaio']
 /** Pochi uomini veloci sui campi più lontani dalla rocca: chi li perde ha fame. */
 function raid(g: Game, bot: Bot, keep: Building, free: Unit[], every: number) {
   const s = g.s, p = bot.p
@@ -273,11 +293,16 @@ export function think(g: Game, bot: Bot, dt: number) {
   const walls = planned ?? (bot.open ? [] : castle(bot.lord, keep))
   const reserved = new Set(walls.flatMap(w => w.kind === 'torre'
     ? [idx(w.x, w.y), idx(w.x + 1, w.y), idx(w.x, w.y + 1), idx(w.x + 1, w.y + 1)] : [idx(w.x, w.y)]))
+  /** Il tracciato delle mura: il fossato non ci passa mai, nemmeno dove manca ancora un pezzo. */
+  const line = new Set(reserved)
   // fuori dalle mura si lascia il posto al fossato
+  // chi sa difendersi tiene il posto anche per una seconda cerchia, attorno alla rocca
+  const field = own.find(b => b.kind === 'campo'), ward = s.rules?.tactics && !planned && walls.length > 20 && level.level === 'difficile' && !easy && field ? core(keep, field) : []
   if (s.rules?.tactics) for (const i of [...reserved]) for (let j = -1; j < 2; j++) for (let k = -1; k < 2; k++) {
     const x = i % MAP + k, y = Math.floor(i / MAP) + j
     if (inside(x, y) && Math.hypot(x - keep.x - 1, y - keep.y - 1) > Math.hypot(i % MAP - keep.x - 1, Math.floor(i / MAP) - keep.y - 1)) reserved.add(idx(x, y))
   }
+  for (const w of ward) for (const [i, j] of w.kind === 'torre' ? [[0, 0], [1, 0], [0, 1], [1, 1]] : [[0, 0]]) reserved.add(idx(w.x + i, w.y + j))
   // a borgo finito, con le scorte che traboccano, boscaioli e cavatori prendono le armi; se le scorte calano si riapre
   const lazy = easy || level.level === 'facile'
   const glut = (k: BKind) => !lazy && (k === 'boscaiolo' ? wallet.legno > GLUT.low : k === 'cava' && wallet.pietra > GLUT.low)
@@ -287,6 +312,7 @@ export function think(g: Game, bot: Bot, dt: number) {
     if (idle) { g.demolish(Math.floor(idle.x), Math.floor(idle.y), p); own.splice(own.indexOf(idle), 1); break }
   }
   if (next) place(g, p, keep, next[0], reserved)
+  quay(g, bot, own, keep, reserved)
   sell(g, p, own)
   // le mura salgono quando c'è già la caserma, poche pietre alla volta
   // a guerra logora non c'è più chi muri
@@ -294,10 +320,18 @@ export function think(g: Game, bot: Bot, dt: number) {
     let laid = 0
     for (const w of walls) {
       if (laid >= 3) break
+      // un fosso scavato sul tracciato lascerebbe la cinta aperta
+      for (const [i, j] of w.kind === 'torre' ? [[0, 0], [1, 0], [0, 1], [1, 1]] : [[0, 0]]) {
+        const b = g.occ.get(idx(w.x + i, w.y + j))
+        if (b?.kind === 'fossato' && b.owner === p) g.demolish(w.x + i, w.y + j, p)
+      }
       if (!g.occ.has(idx(w.x, w.y)) && g.build(w.kind, w.x, w.y, p)) laid++
     }
     // finito il giro, le scale per chi lo difende
     if (!laid) g.addStair(p)
+    // finita la prima, la seconda; se in mezzo c'è già una casa non si comincia nemmeno
+    if (!laid && ward.length && wallet.pietra > 90 && ward.every(w => { const b = g.occ.get(idx(w.x, w.y)); return !b || STONES.includes(b.kind) || b.kind === 'scala' }))
+      for (const w of ward) { if (laid >= 3) break; if (!g.occ.has(idx(w.x, w.y)) && g.build(w.kind, w.x, w.y, p)) laid++ }
     if (count('pece') < level.pits) {
       const gate = walls.find(w => w.kind === 'porta' && (w.x < keep.x) === (keep.x > MAP / 2))
       const step = keep.x > MAP / 2 ? -1 : 1
@@ -356,7 +390,7 @@ export function think(g: Game, bot: Bot, dt: number) {
       if (level.level !== 'facile' && !easy && wallet.legno > 100 && (bot.moat ?? 0) <= s.time && walls.length && walls.filter(w => g.occ.has(idx(w.x, w.y))).length > walls.length * .85) {
         const works = around(g, p)
         let laid = 0
-        for (const w of works) if (laid < 8 && wallet.legno > 70 && g.build(w.kind, w.x, w.y, p)) laid++
+        for (const w of works) if (laid < 8 && wallet.legno > 70 && !line.has(idx(w.x, w.y)) && g.build(w.kind, w.x, w.y, p)) laid++
         bot.moat = s.time + (works.length ? 4 : 45)
         if (!works.length) outworks(g, bot, own, keep)
       }
@@ -402,11 +436,11 @@ export function think(g: Game, bot: Bot, dt: number) {
   if (idleHome.length >= 5 && bot.attack > 40) {
     const site = s.sites?.filter(w => !(w.owner >= 0 && !g.hostile(p, w.owner)) && !free.some(u => Math.hypot(u.x - w.x, u.y - w.y) < 6 || (u.goal !== null && Math.hypot(u.goal % MAP - w.x, Math.floor(u.goal / MAP) - w.y) < 6)))
       .sort((a, b) => Math.hypot(a.x - keep.x, a.y - keep.y) - Math.hypot(b.x - keep.x, b.y - keep.y))[0]
-    if (site) g.order(idleHome.slice(0, 3).map(u => u.id), site.x, site.y + 2, p, 'attacca')
+    if (site) g.order(idleHome.slice(0, 3).map(u => u.id), site.x, site.y + (site.kind === 'passo' ? 0 : 2), p, 'attacca')
   }
   // la preda: vicina, ma anche debole; finché cade non si cambia idea
-  const rival = rivalOf(g, bot)
-  const ease = (b: Building) => Math.hypot(b.x - keep.x, b.y - keep.y) + Math.min(60, might(g, b.owner) * 1.5) - (b.owner === bot.prey ? 25 : 0) - (b.owner === rival ? 90 : 0)
+  const rival = rivalOf(g, bot), call = called(g, bot)
+  const ease = (b: Building) => Math.hypot(b.x - keep.x, b.y - keep.y) + Math.min(60, might(g, b.owner) * 1.5) - (b.owner === bot.prey ? 25 : 0) - (b.owner === rival ? 90 : 0) - (b.owner === call ? 400 : 0)
   const prey = s.buildings.filter(b => b.kind === 'rocca' && g.hostile(p, b.owner)).sort((a, b) => ease(a) - ease(b))[0]
   if (!prey) return
   if (prey.hp < BUILDINGS.rocca.hp / 2 && bot.said !== 'winning') g.say(bot, 'winning')
@@ -467,7 +501,7 @@ export function think(g: Game, bot: Bot, dt: number) {
     return
   }
   // chi non può più crescere non aspetta oltre
-  if (bot.attack <= 0 && (free.length >= size || (spare < 1 && free.length >= (bot.beaten && bot.attack > -240 ? size : level.army)) || (allIn && free.length >= level.army * .8))) {
+  if (bot.attack <= 0 && (free.length >= size || (call !== undefined && s.time < s.joint!.at + 60 && free.length >= Math.max(8, size * .5)) || (spare < 1 && free.length >= (bot.beaten && bot.attack > -240 ? size : level.army)) || (allIn && free.length >= level.army * .8))) {
     // castello murato e chiuso: prima il campo, poi la breccia, poi tutti insieme
     if (walled && walls2 >= 12 && !open && free.some(breaker) && pitch(g, bot, keep, prey, free)) {
       bot.attack = level.gap

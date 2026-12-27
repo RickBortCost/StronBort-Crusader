@@ -35,3 +35,16 @@ export function castle(lord: LordId, keep: Pick<Building, 'x' | 'y'>): { kind: B
     }
   return finish()
 }
+
+/** La seconda cerchia: un cortile chiuso attorno alla rocca e al campo di Marte, con la porta dalla parte sicura. */
+export function core(keep: Pick<Building, 'x' | 'y'>, field: Pick<Building, 'x' | 'y'>): { kind: BKind; x: number; y: number }[] {
+  const x0 = Math.floor(Math.min(keep.x, field.x)) - 2, x1 = Math.ceil(Math.max(keep.x + 2, field.x + 4)) + 1, y0 = Math.floor(Math.min(keep.y, field.y)) - 2, y1 = Math.ceil(Math.max(keep.y + 2, field.y + 4)) + 1
+  const back = field.x > keep.x ? x0 : x1, mid = keep.y + 1, out: { kind: BKind; x: number; y: number }[] = []
+  // le due torri stanno agli angoli verso il nemico
+  const fx = field.x > keep.x ? x1 - 1 : x0
+  for (const y of [y0, y1 - 1]) out.push({ kind: 'torre', x: fx, y })
+  const under = (x: number, y: number) => out.some(t => t.kind === 'torre' && x >= t.x && x <= t.x + 1 && y >= t.y && y <= t.y + 1)
+  out.push({ kind: 'porta', x: back, y: mid })
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if ((x === x0 || x === x1 || y === y0 || y === y1) && !(x === back && y === mid) && !under(x, y)) out.push({ kind: 'muro', x, y })
+  return out
+}

@@ -1,6 +1,6 @@
 import { depth } from './acque'
 import { JOUST, riders } from './joust'
-import { DRENCH, BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, LORDS, BKind, People, UKind, UDef } from './data'
+import { DRENCH, BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, LORDS, BKind, People, UKind, UDef, PORT } from './data'
 import { Game, Building, Unit, SHOT_TIME, isFlat, onGrid, rankOf } from './game'
 import { fullHp } from './state'
 import { idx, inside } from './path'
@@ -16,7 +16,9 @@ import { HILL, MUD } from './climate'
 import { lights, night, precipitation, torch, torchOn } from './weather'
 import { play } from './audio'
 import { unknown, unseen } from './fog'
-import { ahead, GATE_TOP, glide, placeOf, TOWER_TOP, WALL_TOP } from './smooth'
+import { afloat, bridgesOf } from './fiumi'
+import { fisher, quayOf, seats, wheelOf } from './rive'
+import { ahead, boatOf, GATE_TOP, glide, placeOf, TOWER_TOP, WALL_TOP } from './smooth'
 
 import { shape } from './land'
 import { eye, ground, LIFT } from './tre/eye'
@@ -46,7 +48,7 @@ export const HEIGHT: Record<BKind, number> = {
   campo: 6, taverna: 62, cappella: 96, giardino: 16, gogna: 40, pece: 4,
   fattoria: 40, mulino: 98, forno: 52, miniera: 48, arcaio: 56, lanciaio: 56, fabbro: 60, mercato: 46,
   rocca: 135, casa: 76, boscaiolo: 48, cava: 46, orto: 16, caserma: 74, officina: 62, muro: 54, porta: 72, torre: 100, fossato: 2, ponte: 6, prigione: 44, granaio: 66,
-  scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50, pozzo: 44, chiusa: 50, catino: 24,
+  scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50, pozzo: 44, chiusa: 50, catino: 24, porto: 58,
 }
 /** I disegni sono ritratti dei modelli 3D, già nella loro misura (tools/studio.cjs). */
 const UNIT_SCALE = 1
@@ -613,7 +615,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   const frost = frostOf(g, t)
   if (g.s.sky === 'inverno' && frost > 0) {      // i laghi gelati
     c.beginPath()
-    for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) if (g.terrain[idx(x, y)] === 'acqua') {
+    for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) if (g.terrain[idx(x, y)] !== 'arcata' && afloat(g.terrain[idx(x, y)])) {
       const [px, py] = toWorld(x, y)
       if (Math.abs(px - cam.x) > w / 2 / cam.zoom + TW || Math.abs(py - cam.y) > h / 2 / cam.zoom + TH) continue
       c.moveTo(px, py - TH / 2); c.lineTo(px + TW / 2, py); c.lineTo(px, py + TH / 2); c.lineTo(px - TW / 2, py); c.closePath()
@@ -678,6 +680,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
         items.push([gx + gy, () => sprite(c, (shore ? 'canna' : 'cespuglio') + Math.floor(hash(x, y, 24) * 3), ...toWorld(gx, gy), .8 + hash(x, y, 25) * .4)])
         continue
       }
+      if (k === 'arcata') continue
       if (k === 'bosco') items.push([x + y, () => tree(c, x, y, t, g.s.desert)])
       else if (k === 'roccia') items.push([x + y, () => {
         const [wx, wy] = toWorld(x + (hash(x, y, 5) - .5) * .3, y + (hash(x, y, 6) - .5) * .3)
@@ -784,9 +787,34 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     if (p.say) items.push([1e6, () => bubble(c, p.x, p.y - 46, p.say!)])
   }
 
+  // ponti di pietra, barche, pontili e ruote
+  for (const b of bridgesOf(g.terrain)) if (visible(b.x, b.y)) items.push([b.x + b.y - 4.6, () => sprite(c, b.way === 'x' ? 'arcata' : 'arcataY', ...toWorld(b.x, b.y))])
+  const craft = (name: string, x: number, y: number, face: number, depth = 0) => items.push([x + y + depth, () => sprite(c, name + (Math.abs(Math.cos(face)) >= Math.abs(Math.sin(face)) ? '' : 'Y'), ...toWorld(x, y))])
+  for (const b of g.s.buildings) if ((b.kind === 'porto' || b.kind === 'mulino') && visible(b.x, b.y) && !hiddenBuilding(b)) {
+    const wheel = b.kind === 'mulino' ? wheelOf(g, b) : null
+    if (wheel) craft('ruota', wheel.x, wheel.y, wheel.turn)
+    if (b.kind !== 'porto') continue
+    for (const p of quayOf(g, b)?.pier ?? []) craft('molo', p.x, p.y, p.turn, -.6)
+    const boat = g.s.sky === 'inverno' || unseen(b.x, b.y) ? null : fisher(g, b, t)
+    if (boat) craft('barchino', boat.x, boat.y, boat.face)
+  }
+  for (const b of g.s.boats ?? []) {
+    const p = boatOf(g, b)
+    if (!visible(p.x, p.y) || (g.foes(viewer, b.owner) && unseen(p.x, p.y))) continue
+    const under = g.terrain[idx(Math.round(p.x), Math.round(p.y))] === 'arcata' ? -9 : 0, dir = Math.round(p.face / (Math.PI / 4)) & 7
+    craft(b.kind === 'mercante' ? 'nave' : 'barca', p.x, p.y, p.face, under)
+    items.push([p.x + p.y + under + .1, () => {
+      seats(b.men?.length ?? 0).map(([a, o], i) => [p.x + Math.cos(p.face) * a - Math.sin(p.face) * o, p.y + Math.sin(p.face) * a + Math.cos(p.face) * o, i]).sort((q, r) => q[0] + q[1] - r[0] - r[1]).forEach(([x, y, i]) => sprite(c, `${look(b.men![i].kind)}_${dir}_i`, ...toWorld(x, y), UNIT_SCALE))
+      const [px, py] = toWorld(p.x, p.y)
+      flag(c, px, py - 40, t, colorOf(b.owner))
+      if (b.hp < PORT.hp) bar(c, px, py - 50, b.hp / PORT.hp)
+    }])
+  }
+
   for (const w of g.s.sites ?? []) if (visible(w.x, w.y)) items.push([w.x + w.y + 1, () => {
-    sprite(c, w.kind, ...toWorld(w.x, w.y))
-    const [px, py] = at(w.x + 1.35, w.y - .35)
+    const span = w.kind === 'passo' && bridgesOf(g.terrain).find(b => b.x === w.x && b.y === w.y)
+    if (!span) sprite(c, w.kind, ...toWorld(w.x, w.y))
+    const [px, py] = span ? at(w.x + (span.way === 'x' ? 4.37 : -1.34), w.y + (span.way === 'x' ? -1.34 : 4.37), 16) : at(w.x + 1.35, w.y - .35)
     line(c, [px, py], [px, py - 46], '#3e2f20', 2.5)
     flag(c, px, py - 46, t, w.owner >= 0 && !unseen(w.x, w.y) ? colorOf(w.owner) : '#b9b2a0')
     // presa in corso

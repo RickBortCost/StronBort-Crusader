@@ -3,7 +3,7 @@ import { MAP, UKind } from './data'
 import type { Game, Options } from './game'
 import type { Mode, Terrain } from './state'
 import { RAIDERS } from './state'
-import { encode, presetTerrain } from './maps'
+import { encode, presetTerrain, strait } from './maps'
 import { idx } from './path'
 import { note } from './world'
 import { castle } from './castle'
@@ -33,7 +33,7 @@ export function quickSetup(id: QuickId): { mode: Mode; opts: Options } {
   const rules = { war: true }
   switch (id) {
     case 'guado': return { mode: 'conquista', opts: { lord: 'ferro', quick: { ...quick, held: {} }, rules: { war: true, world: true }, treasure: 25,
-      map: encode(presetTerrain('fiume', 'conquista', false)), army: men([['lanciere', 6], ['arciere', 4]]) } }
+      map: encode(strait('conquista')), army: men([['lanciere', 6], ['arciere', 4]]) } }
     case 'scorta': {
       const t: Terrain[] = presetTerrain('selva', 'solo', false)
       for (let x = 0; x < MAP; x++) for (let y = ROAD.y - 3; y <= ROAD.y + 3; y++) t[idx(x, y)] = 'erba'

@@ -3,7 +3,7 @@ import { BOND, bondText, closest, sowError } from './intrigue'
 import { lastPortrait } from './saves'
 import { provinceOf, readMarch, marchMap, PROVINCES, CARRY, spare, storeMarch, conquered, reachable, RECRUITS, newMarch, HOME, TOWN, abandon, appease, faithOf, faithText, handle, welcome } from './province'
 import { FAME, epithet } from './fame'
-import { MISSIONS, LORDS, SMALL, sideFor, setMap, LordId, AIMS, Aim, People, PEOPLES, SPY, PACT, UNITS, UKind } from './data'
+import { MISSIONS, LORDS, SMALL, sideFor, setMap, LordId, AIMS, Aim, People, PEOPLES, SPY, PACT, LEAGUE, UNITS, UKind } from './data'
 import { OTHERS } from './otherside'
 import { QUICK } from './quick'
 import { art } from './miniature'
@@ -14,6 +14,7 @@ import { settings, saveSettings } from './settings'
 import { truce, might, realmName, Talk } from './world'
 import { colorOf } from './render'
 import { spyError } from './tactics'
+import { allies, allyError, foesOf, homageError, shieldError } from './leghe'
 import { savedPlans, encodePlan, decodePlan, storePlans } from './plan'
 import { keepsOf } from './game'
 import { levelOf, nextStep, SKILLS, SkillId } from './skills'
@@ -88,6 +89,13 @@ export function renderTalks() {
   const s = app.game.s, mine = s.players[me()]
   const rows = s.players.map((_, p) => p).filter(p => p !== me() && !s.players[p].out)
   if (!rows.length || !s.players.some((_, p) => app.game.foes(me(), p))) paragraph('Non c’è nessuno con cui trattare.')
+  // con un alleato si va in due, o in tre, alla stessa rocca
+  if (allies(app.game, me()).length) {
+    const j = s.joint && s.joint.team === app.game.team(me()) && s.joint.until > s.time ? s.joint : null
+    const h = document.createElement('h3'); h.textContent = 'Assedio congiunto'; $('card').append(h)
+    paragraph(j ? `Contro ${realmName(app.game, j.on)}: ${j.at > s.time ? `si parte tra ${Math.ceil(j.at - s.time)} s` : 'gli alleati sono in marcia'}.` : `Scegliete una rocca: gli alleati si preparano e tra ${LEAGUE.joint} s marciano tutti, ognuno dal suo lato.`)
+    for (const p of foesOf(app.game, me())) if (j?.on !== p) menuButton(realmName(app.game, p), () => { act({ k: 'joint', on: p }); show(null) }, 'tutti contro questa rocca')
+  }
   for (const p of rows) {
     const pact = truce(app.game, me(), p), bot = app.game.isBot(p), side = s.sides?.[p]
     const strength = might(app.game, p) / Math.max(.1, might(app.game, me()))
@@ -96,7 +104,11 @@ export function renderTalks() {
     h.textContent = realmName(app.game, p)
     h.style.color = colorOf(p)
     $('card').append(h)
-    if (!app.game.foes(me(), p)) { paragraph(side ? `Combatte con voi, ${until(side.until)}.` : 'Alleato.'); continue }
+    if (!app.game.foes(me(), p)) {
+      paragraph(side ? `Combatte con voi, ${until(side.until)}.` : 'Alleato.')
+      if (side && bot) menuButton('Rinnovate il patto', () => { act({ k: 'talk', to: p, v: 'lega' }); show(null) }, `${LEAGUE.renew} oro: altri ${LEAGUE.time / 120} minuti`)
+      continue
+    }
     paragraph((pact ? `In tregua, ${until(pact.until)}.` : 'In guerra.') + ` Esercito ${strength > 1.3 ? 'più forte del vostro' : strength < .7 ? 'più debole del vostro' : 'pari al vostro'}.` +
       (s.players[p].grudge?.includes(me()) ? ' Non si fida più di voi.' : ''))
     for (const b of s.bonds ?? []) if (b.a === p || b.b === p) { const o = b.a === p ? b.b : b.a; if (!s.players[o].out) paragraph(`Con ${realmName(app.game, o)}: ${bondText(b)}${b.state ? `, ${until(b.until!)}` : ''}.`) }
@@ -112,6 +124,11 @@ export function renderTalks() {
       menuButton(v === 'spia' ? 'Mandate una spia' : 'Fate sabotare', () => { act({ k: 'spy', to: p, v }); show(null) }, `${SPY[v]} oro: ${v === 'spia' ? 'vedete il suo regno per un minuto' : 'incendia o guasta il pane'}${err ? ` · ${err.toLowerCase()}` : ''}`)
     }
     const ask = (v: Talk, text: string, sub: string) => menuButton(text, () => { act({ k: 'talk', to: p, v }); show(null) }, sub)
+    for (const d of s.dues ?? []) if ((d.from === p && d.to === me()) || (d.from === me() && d.to === p)) paragraph(`${d.from === p ? 'Vi paga' : 'Gli pagate'} ${d.oro} oro ogni ${LEAGUE.every} s, ${until(d.until)}. ${d.from === p ? '' : 'Se la rata manca, la tregua è rotta.'}`)
+    if (bot && s.bots!.length > 1 && !s.quick && !s.training) {
+      const err = allyError(app.game, me(), p)
+      menuButton('Alleatevi', () => { act({ k: 'talk', to: p, v: 'lega' }); show(null) }, `${LEAGUE.gift} oro: combatte con voi per ${LEAGUE.time / 60} minuti${err ? ` · ${err.toLowerCase()}` : ''}`)
+    }
     if (pact) {
       if (bot && s.bots!.length > 1) ask('aiuto', 'Chiedete aiuto', `${PACT.help} oro: combatte con voi per 5 minuti`)
       ask('rompi', 'Rompete la tregua', 'l’animo cala e non si fiderà più')
@@ -119,6 +136,8 @@ export function renderTalks() {
     else {
       ask('tregua', 'Proponete una tregua', bot ? 'accetta se vi teme' : 'l’altro giocatore può rifiutare')
       ask('tributo', 'Offrite un tributo', `${PACT.gift} oro per una tregua`)
+      if (bot && !homageError(app.game, me(), p)) ask('omaggio', 'Pretendete un tributo a rate', `${LEAGUE.due} oro ogni ${LEAGUE.every} s per ${LEAGUE.years / 60} minuti: serve un esercito molto più forte`)
+      if (bot && !shieldError(app.game, me(), p)) ask('protezione', 'Pagate la protezione', `${LEAGUE.due} oro ogni ${LEAGUE.every} s: tregua finché pagate`)
       if (bot) ask('pretendi', 'Pretendete un tributo', 'serve un esercito molto più forte')
     }
   }

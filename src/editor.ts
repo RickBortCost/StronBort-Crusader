@@ -14,7 +14,7 @@ import { mapList } from './screens'
 import { tileAt } from './input'
 
 // --- editor di mappe ---
-const BRUSHES: [Terrain, string][] = [['erba', 'Erba'], ['acqua', 'Acqua'], ['bosco', 'Bosco'], ['roccia', 'Roccia'], ['oasi', 'Oasi']]
+const BRUSHES: [Terrain, string][] = [['erba', 'Erba'], ['acqua', 'Acqua'], ['guado', 'Guado'], ['bosco', 'Bosco'], ['roccia', 'Roccia'], ['oasi', 'Oasi']]
 export let editor: { paint: Terrain; size: number; changed: boolean } | null = null
 /** Partita da ritrovare uscendo dall'editor. */
 export function openEditor(terrain?: Terrain[]) {

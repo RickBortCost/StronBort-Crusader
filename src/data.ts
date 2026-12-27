@@ -10,7 +10,7 @@ export type Cost = Partial<Record<Res, number>>
 export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'scala' | 'fossato' | 'ponte' | 'officina' | 'campo'
   | 'taverna' | 'cappella' | 'giardino' | 'gogna' | 'pece' | 'prigione' | 'granaio'
   | 'fattoria' | 'mulino' | 'forno' | 'miniera' | 'arcaio' | 'lanciaio' | 'fabbro' | 'mercato'
-  | 'palizzata' | 'pali' | 'trappola' | 'braciere' | 'stendardo' | 'tenda' | 'pozzo' | 'chiusa' | 'catino'
+  | 'palizzata' | 'pali' | 'trappola' | 'braciere' | 'stendardo' | 'tenda' | 'pozzo' | 'chiusa' | 'catino' | 'porto'
 export type UKind =
   | 'arciere' | 'balestriere' | 'lanciere' | 'picchiere' | 'spadaccino' | 'cavaliere'
   | 'balista' | 'catapulta' | 'trabucco'
@@ -34,7 +34,7 @@ export interface BDef {
   workers?: number; produces?: Res; rate?: number
   /** Materia prima: `per` unità per ogni unità prodotta. */
   needs?: { res: Res; per: number }
-  near?: 'bosco' | 'roccia'
+  near?: 'bosco' | 'roccia' | 'acqua'
 }
 
 export const BUILDINGS: Record<BKind, BDef> = {
@@ -76,6 +76,7 @@ export const BUILDINGS: Record<BKind, BDef> = {
   pozzo: { name: 'Pozzo', size: 1, hp: 160, cost: { pietra: 10, legno: 8 } },
   chiusa: { name: 'Chiusa', size: 1, hp: 450, cost: { legno: 15, pietra: 12 } },
   catino: { name: 'Catino d’ascolto', size: 1, hp: 60, cost: { legno: 4, pietra: 4 } },
+  porto: { name: 'Porto', size: 2, hp: 240, cost: { legno: 45, pietra: 5 }, workers: 3, produces: 'pane', rate: 1.6, near: 'acqua' },
 }
 
 export interface UDef {
@@ -118,6 +119,15 @@ export const SEASONS = [['Primavera', 1], ['Estate', 1.1], ['Autunno', 1.25], ['
 
 /** Carovane: ogni tanto, a chi ha un mercato. */
 export const CARAVAN = { every: 150, gold: 80 }
+
+/** Porto e barche: quant'acqua serve, quanta ne basta per la pesca piena, velocità, uomini per barca, attesa a terra. */
+export const PORT = { least: 60, full: 420, ice: .4, speed: 2.4, hp: 260, room: 10, fleet: 3, boat: { legno: 15 } as Cost, near: 26, wait: 45, reach: 4, base: 40, mile: .4, most: 120, ally: 40, soak: .5 }
+/** Il mulino in riva a un fiume o a un lago gira con l'acqua, e macina il doppio. */
+export const WHEEL = { rate: 2 }
+/** Alleanze: dono per stringerle, durata, rinnovo; tributi a rate; assedio congiunto: raduno e durata. */
+export const LEAGUE = { gift: 120, time: 480, renew: 80, due: 20, every: 30, years: 300, fear: 1.35, joint: 70, hold: 260, offer: 60 }
+/** Cerchie interne: quante se ne contano, quanto può essere grande un cortile, per quanto si ricorda la caduta. */
+export const WARDS = { most: 4, room: 2600, near: 26, note: 40 }
 
 /** Uccisioni per salire di grado, e danno in più per grado. */
 export const RANKS = [3, 7]
@@ -374,11 +384,13 @@ export const HIRE = { most: 12, wage: .1, patience: 8,
 export const PACT = { gift: 100, help: 150, time: 200, ally: 300, respect: .7, fear: 1.8, shame: -12 }
 
 /** Luoghi contesi: chi li tiene ne riceve i frutti ogni secondo. */
-export type SiteKind = 'villaggio' | 'dogana' | 'scavo'
+export type SiteKind = 'villaggio' | 'dogana' | 'scavo' | 'passo'
 export const SITES: Record<SiteKind, { name: string; gives: Cost }> = {
   villaggio: { name: 'Villaggio', gives: { pane: .6, oro: .25 } },
   dogana: { name: 'Dogana', gives: { oro: .7 } },
   scavo: { name: 'Scavo', gives: { ferro: .12, pietra: .5 } },
+  /** Un ponte di pietra: chi lo tiene riscuote il pedaggio, e i nemici lo passano a rilento fra le stanghe. */
+  passo: { name: 'Ponte di pietra', gives: { oro: .4 } },
 }
 
 export type ChoiceId = 'peste' | 'incendio' | 'festa' | 'banditi' | 'mercante' | 'profughi' | 'disertori' | 'raccolto'

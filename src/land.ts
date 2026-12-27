@@ -3,6 +3,7 @@ import { BUILDINGS, MAP } from './data'
 import { height } from './climate'
 import { PEAK, setLand } from './draw'
 import type { Game } from './game'
+import { afloat } from './fiumi'
 import { idx, inside } from './path'
 
 const natural = new WeakMap<object, Float32Array>()
@@ -16,7 +17,7 @@ function raw(g: Game) {
     if (!h) continue
     let shore = 4
     for (let j = -4; j <= 4; j++) for (let k = -4; k <= 4; k++)
-      if (inside(x + k, y + j) && g.terrain[idx(x + k, y + j)] === 'acqua') shore = Math.min(shore, Math.hypot(j, k))
+      if (inside(x + k, y + j) && afloat(g.terrain[idx(x + k, y + j)])) shore = Math.min(shore, Math.hypot(j, k))
     out[idx(x, y)] = h * PEAK * (shore / 4)
   }
   return out

@@ -1,4 +1,5 @@
 /** Consigli per costruire: quel che serve adesso, visto quel che c'è, le scorte e quanto è cresciuto il castello. */
+import { shoreNear } from './porti'
 import { heard } from './gallerie'
 import { BASE, capped, ration, ruleOf } from './bylaws'
 import { idx } from './path'
@@ -175,6 +176,7 @@ export function advise(g: Game, p: number, most = 6): Advice[] {
   if (g.s.rules?.tactics && at.n >= 2 && n('muro') >= 8 && !n('catino') && g.s.units.some(u => UNITS[u.kind].digger && g.hostile(p, u.owner))) say('catino', 47, 'Il nemico ha genieri: il catino sente dove scavano')
   if (n('muro') >= 8 && !n('fossato')) say('fossato', 30, 'Davanti alle mura rallenta l’assalto')
   if (n('porta') && !n('pece')) say('pece', 28, 'Davanti alla porta: brucia chi ci passa sopra')
+  if (at.n >= 1 && !n('porto') && g.s.sky !== 'inverno' && shoreNear(g, p)) say('porto', 26, 'C’è acqua vicina: pesce sicuro, navi mercantili e sbarchi')
   if (at.n >= 2 && !n('taverna')) say('taverna', 27, 'Alza l’animo, e da qui partono le spie')
   // a parità di bisogno, prima quel che ci si può permettere
   return out.sort((a, b) => (b.score - (b.lacks.length && b.score < 80 ? 6 : 0)) - (a.score - (a.lacks.length && a.score < 80 ? 6 : 0)))

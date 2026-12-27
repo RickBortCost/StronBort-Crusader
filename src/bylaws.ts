@@ -54,6 +54,8 @@ export const ACTS: Record<DeedId, Act> = {
   remi: { name: REFITS.remi.name, about: 'le galee vanno un quarto più veloci', at: ['cantiere'], cost: { legno: 50, oro: 40 }, again: 0 },
   balistone: { name: REFITS.balistone.name, about: 'colpisce un terzo più forte, e più lontano', at: ['cantiere'], cost: { legno: 40, ferro: 25 }, again: 0 },
   pelli: { name: REFITS.pelli.name, about: 'brulotti e frecce incendiarie fanno molto meno', at: ['cantiere'], cost: { pane: 40, oro: 30 }, again: 0 },
+  mangano: { name: REFITS.mangano.name, about: 'le galee ferme battono mura, torri e porti in riva', at: ['cantiere'], cost: { legno: 60, ferro: 15 }, again: 0 },
+  scale: { name: REFITS.scale.name, about: 'chi sbarca sotto un muro ci appoggia le scale e sale', at: ['cantiere'], cost: { legno: 50 }, again: 0 },
   rientro: { name: 'Galee in cantiere', about: 'quelle malconce rientrano e si rifanno, poi tornano al loro posto', at: ['cantiere'], cost: {}, again: 10 },
 }
 /** Effetti che passano da soli. */

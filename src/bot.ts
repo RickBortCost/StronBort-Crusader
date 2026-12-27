@@ -238,6 +238,14 @@ function quay(g: Game, bot: Bot, own: Building[], keep: Building, reserved: Set<
   const best = quaySite(g, keep, bot.p, reserved)
   if (best) g.build('porto', best[0], best[1], bot.p); else bot.quay = g.s.time + 400
 }
+/** Il faro, quando un nemico è venuto dal mare o le casse sono piene. */
+function lamp(g: Game, bot: Bot, own: Building[], reserved: Set<number>) {
+  const port = own.find(b => b.kind === 'porto'), me = g.s.players[bot.p]
+  if ((bot.quay ?? 0) > g.s.time || !port || own.some(b => b.kind === 'faro') || me.res.pietra < 110 || me.res.legno < 110 || !(me.res.pietra > 260 || g.s.boats?.some(b => g.hostile(bot.p, b.owner)))) return
+  bot.quay = g.s.time + 60
+  const best = quaySite(g, port, bot.p, reserved, 'faro')
+  if (best && Math.hypot(best[0] - port.x, best[1] - port.y) < 20) g.build('faro', best[0], best[1], bot.p); else bot.quay = g.s.time + 400
+}
 /** Con una galea in mare e le casse piene, il cantiere accanto al porto. */
 function yard(g: Game, bot: Bot, own: Building[], reserved: Set<number>) {
   const port = own.find(b => b.kind === 'porto'), me = g.s.players[bot.p]
@@ -323,7 +331,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   }
   if (next) place(g, p, keep, next[0], reserved)
   quay(g, bot, own, keep, reserved)
-  if (s.rules?.tactics) yard(g, bot, own, reserved)
+  if (s.rules?.tactics) { yard(g, bot, own, reserved); lamp(g, bot, own, reserved) }
   sell(g, p, own)
   // le mura salgono quando c'è già la caserma, poche pietre alla volta
   // a guerra logora non c'è più chi muri
@@ -422,7 +430,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   for (const b of own) if (b.hp < fullHp(b) * .6 || b.fire) g.repair(Math.floor(b.x), Math.floor(b.y), p)
   // con la pietra che avanza si abbelliscono e si rinforzano le mura, a partire dalle porte
   if (s.rules?.tactics && wallet.pietra > 160) {
-    const next = own.filter(b => WORKS[b.kind] && b.kind !== 'fossato' && (b.up ?? 0) < WORKS[b.kind]!.length).sort((a, b) => (a.up ?? 0) - (b.up ?? 0) || +(b.kind === 'porta') - +(a.kind === 'porta'))[0]
+    const next = own.filter(b => WORKS[b.kind] && b.kind !== 'fossato' && (b.kind !== 'pozzo' || (s.players[p].pop > 30 && !own.some(o => o.kind === 'pozzo' && o.up))) && (b.up ?? 0) < WORKS[b.kind]!.length).sort((a, b) => +(b.kind === 'pozzo') - +(a.kind === 'pozzo') || (a.up ?? 0) - (b.up ?? 0) || +(b.kind === 'porta') - +(a.kind === 'porta'))[0]
     if (next) g.improve(next.x, next.y, p)
   }
 

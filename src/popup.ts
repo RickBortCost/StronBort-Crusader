@@ -1,6 +1,7 @@
 /** Riquadro dell'edificio scelto: stato, reclute, commercio, difese. */
+import { boroughOf, gatherings, isHub } from './borghi'
 import { idx } from './path'
-import { FLEET, REFITS, YARD, PORT, DRENCH, MINE, TUNNEL, trains, THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
+import { type BoroughKind, BOROUGH, BOROUGHS, FARO, SQUAD, FLEET, REFITS, YARD, PORT, DRENCH, MINE, TUNNEL, trains, THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
 import type { Building, Command, Game } from './game'
 import { fullHp } from './state'
 import { icon, price } from './icons'
@@ -255,6 +256,10 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       text(() => { const sea = G().s.boats?.filter(o => o.owner === me() && o.kind === 'guerra') ?? []; return sea.map(o => `Galea: scafo ${Math.ceil(o.hp / hullOf(G(), o) * 100)}%, ${Math.floor(crewOf(o))} uomini${o.dock ? ', in cantiere' : ''}`).join('<br>') })
       break
     }
+    case 'faro':
+      text(() => cur().active ? `Acceso: vede fino a ${FARO.sight} caselle, tira pece accesa sulle navi nemiche entro ${FARO.range}.` : 'Spento: serve un abitante libero.')
+      text(() => `Le vostre navi mercantili rendono il ${Math.round((FARO.guide - 1) * 100)}% in più. Le torri con la balista entro ${FARO.near} caselle colpiscono le navi da più lontano.`)
+      break
     case 'mulino':
       text(() => G().wheel(cur()) ? 'La ruota gira con l’acqua: macina il doppio.' : 'Gira col vento. In riva a un fiume o a un lago grande macinerebbe il doppio.')
       break
@@ -286,6 +291,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       break
     case 'casa':
       text(() => cur().up ? 'Tetto di tegole: le scintille quasi sempre si spengono.' : 'Tetto di paglia o di scandole: una scintilla basta.')
+      text(() => { const k = boroughOf(G(), cur()); return k ? `${BOROUGHS[k].name}: ${BOROUGHS[k].about}.` : `Vicino a una taverna, una cappella o un mercato, ${BOROUGH.homes} case fanno un borgo.` })
       text(() => `+6 abitanti · ${(G().s.folk ?? []).filter(p => p.home === cur().id && p.back === undefined).length} popolani`)
       break
     case 'mercato':
@@ -306,6 +312,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       break
     case 'pozzo':
       text(() => (cur().foul ?? 0) > G().s.time ? `Avvelenato: niente acqua per il fossato ancora per ${Math.ceil(cur().foul! - G().s.time)} s.` : '')
+      text(() => cur().up ? `Squadra antincendio: ${SQUAD.men} uomini accorrono per primi, entro ${SQUAD.near} caselle, anche mentre suona la campana.` : `La squadra antincendio occupa ${SQUAD.crew} abitanti: accorre prima dei popolani e spegne il doppio.`)
       text(() => 'Riempie il fossato entro due caselle, fino a sessanta caselle. Qui attorno gli incendi durano la metà.')
       break
     case 'fossato':
@@ -337,6 +344,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       }, () => selected.size > 0)
       break
   }
+  if (isHub(b.kind)) text(() => { const o = gatherings(G(), b.owner).find(o => o.hub.id === b.id), k = b.kind as BoroughKind; return !o ? '' : o.homes.length >= BOROUGH.homes ? `${BOROUGHS[k].name}, ${o.homes.length} case: ${BOROUGHS[k].about}.` : `Borgo: ${o.homes.length} case su ${BOROUGH.homes} entro ${BOROUGH.near} caselle. Poi ${BOROUGHS[k].about}.` })
   if (mine) {
     orders()
     // gallerie sentite sotto questo muro, o attorno al catino
@@ -352,7 +360,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       popupLive.push(() => {
         const w = G().worksFor(cur(), all), hp = w && WORKS[b.kind]!.find(o => o.name === w.name)!.hp
         btn.hidden = !w || (all && w.list.length < 2)
-        const now = w ? `${art(b.kind === 'casa' ? 'tegole' : b.kind === 'fossato' ? 'fossato' : w.name === 'Merli' ? 'merli' : 'beccatelli')}${all ? `${w.name} a tutte` : w.name}<small>${price(w.cost)} · ${all ? `${w.list.length} ${b.kind === 'casa' ? 'case' : 'pezzi'}` : `resistenza ×${String(hp).replace('.', ',')}${b.kind === 'casa' ? ', brucia di rado' : ''}`}</small>` : ''
+        const now = w ? `${art(b.kind === 'casa' ? 'tegole' : b.kind === 'pozzo' ? 'pozzoP' : b.kind === 'fossato' ? 'fossato' : w.name === 'Merli' ? 'merli' : 'beccatelli')}${all ? `${w.name} a tutte` : w.name}<small>${price(w.cost)} · ${all ? `${w.list.length} ${b.kind === 'casa' ? 'case' : b.kind === 'pozzo' ? 'pozzi' : 'pezzi'}` : b.kind === 'pozzo' ? `${SQUAD.men} uomini coi secchi, e ${SQUAD.crew} abitanti occupati` : `resistenza ×${String(hp).replace('.', ',')}${b.kind === 'casa' ? ', brucia di rado' : ''}`}</small>` : ''
         if (btn.dataset.now !== now) btn.innerHTML = btn.dataset.now = now
       })
     }

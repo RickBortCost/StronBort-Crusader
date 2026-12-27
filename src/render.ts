@@ -1,3 +1,6 @@
+import { fitted } from './cantiere'
+import { boroughOf } from './borghi'
+import { BOROUGHS } from './data'
 import { depth } from './acque'
 import { JOUST, riders } from './joust'
 import { RUIN, DRENCH, BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, LORDS, BKind, People, UKind, UDef } from './data'
@@ -49,7 +52,7 @@ export const HEIGHT: Record<BKind, number> = {
   campo: 6, taverna: 62, cappella: 96, giardino: 16, gogna: 40, pece: 4,
   fattoria: 40, mulino: 98, forno: 52, miniera: 48, arcaio: 56, lanciaio: 56, fabbro: 60, mercato: 46,
   rocca: 135, casa: 76, boscaiolo: 48, cava: 46, orto: 16, caserma: 74, officina: 62, muro: 54, porta: 72, torre: 100, fossato: 2, ponte: 6, prigione: 44, granaio: 66,
-  scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50, pozzo: 44, chiusa: 50, catino: 24, porto: 58, cantiere: 72,
+  scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50, pozzo: 44, chiusa: 50, catino: 24, porto: 58, cantiere: 72, faro: 122,
 }
 /** I disegni sono ritratti dei modelli 3D, già nella loro misura (tools/studio.cjs). */
 const UNIT_SCALE = 1
@@ -68,6 +71,7 @@ export function buildingName(b: Building, links: boolean[], way?: { dx: number; 
   if (folk && (b.kind === 'rocca' || b.kind === 'casa' || b.kind === 'caserma')) return b.kind + FOLK[folk]
   // mura, porte e torri dei popoli lontani: tools/mura.py
   if (b.kind === 'casa') return b.up ? 'casaT' : 'casa'
+  if (b.kind === 'pozzo') return b.up ? 'pozzoP' : 'pozzo'
   const grade = GRADES[b.up ?? 0] + (folk ? FOLK[folk] : '')
   if (b.kind === 'muro') return 'muro' + links.reduce((m, on, i) => m | (on ? 1 << i : 0), 0) + grade
   if (b.kind === 'porta') return 'porta' + (links[0] || links[2] || !(links[1] || links[3]) ? 0 : 1) + grade
@@ -745,6 +749,9 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
         if (b.burn !== undefined) { fire(c, ox - 12, oy + 4, t, hash(b.x, b.y)); fire(c, ox + 12, oy + 6, t, hash(b.y, b.x)) }
       }
       decorate(c, b, t, duo, folkOf(g, b.owner))
+      if (b.kind === 'faro' && b.active && !b.fire) { const [fx, fy] = at(b.x + .56, b.y + .44, 95); c.save(); c.translate(fx, fy); c.scale(.6, .6); fire(c, 0, 0, t, seedOf(b)); c.restore() }
+      const quarter = b.kind === 'casa' ? boroughOf(g, b) : null
+      if (quarter) { const [qx, qy] = at(b.x + .1, b.y + 1.1, 34); line(c, [qx, qy], [qx, qy - 22], '#3e2f20', 1.6); flag(c, qx, qy - 22, t + seedOf(b) * 9, BOROUGHS[quarter].color) }
       if (b.rocks) for (let i = 0; i < Math.min(4, b.rocks.left); i++) {
         const [px, py] = at(b.x + (n - 1) / 2 + (i - 1.5) * .17, b.y + (n - 1) / 2 + .1, b.kind === 'torre' ? TOWER_TOP : b.kind === 'porta' ? GATE_TOP : WALL_TOP)
         ellipse(c, px, py - 3, 5, 4.2, '#6d675c'); ellipse(c, px - 1.4, py - 4.6, 2.4, 1.6, '#a39b8b')
@@ -816,6 +823,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     items.push([p.x + p.y + under + .1, () => {
       seats(b.men?.length ?? 0).map(([a, o], i) => [p.x + Math.cos(p.face) * a - Math.sin(p.face) * o, p.y + Math.sin(p.face) * a + Math.cos(p.face) * o, i]).sort((q, r) => q[0] + q[1] - r[0] - r[1]).forEach(([x, y, i]) => sprite(c, `${look(b.men![i].kind)}_${dir}_i`, ...toWorld(x, y), UNIT_SCALE))
       const [px, py] = toWorld(p.x, p.y)
+      if (b.kind === 'guerra' && fitted(g, b.owner, 'mangano')) sprite(c, `catapulta_${dir}_w0`, ...((q: [number, number]): [number, number] => [q[0], q[1] - 12])(toWorld(p.x + Math.cos(p.face) * .5, p.y + Math.sin(p.face) * .5)), UNIT_SCALE * .8)
       flag(c, px, py - 40, t, colorOf(b.owner))
       if (b.hp < hullOf(g, b)) bar(c, px, py - 50, b.hp / hullOf(g, b))
       if (b.burn !== undefined) { fire(c, px - 14, py - 10, t, b.id); fire(c, px + 12, py - 8, t, b.id + .5) }

@@ -1,5 +1,5 @@
 /** Nebbia di guerra: si vede attorno ai propri uomini, edifici e alleati. Solo per gli occhi: la simulazione non ne sa nulla. */
-import { BUILDINGS, FIELD, MAP, onMap, UNITS } from './data'
+import { BUILDINGS, FARO, FIELD, MAP, onMap, UNITS } from './data'
 import { HILL } from './climate'
 import { form } from './land'
 import type { Game } from './game'
@@ -49,7 +49,7 @@ export function updateFog(g: Game, me: number) {
   for (const b of g.s.buildings) {
     if (g.foes(me, b.owner) && news?.to !== b.owner) continue
     const c = (BUILDINGS[b.kind].size - 1) / 2
-    reveal(b.x + c, b.y + c, (b.kind === 'torre' ? 14 : b.kind === 'rocca' ? 15 : 7) * (b.kind === 'braciere' ? 1 : dim))
+    reveal(b.x + c, b.y + c, (b.kind === 'faro' && b.active ? FARO.sight : b.kind === 'torre' ? 14 : b.kind === 'rocca' ? 15 : 7) * (b.kind === 'braciere' || b.kind === 'faro' ? 1 : dim))
   }
   for (const w of g.s.sites ?? []) if (w.owner >= 0 && !g.foes(me, w.owner)) reveal(w.x + .5, w.y + .5, 9)
   for (let i = 0; i < seen.length; i++) image.data[i * 4 + 3] = seen[i] ? 0 : explored[i] ? 105 : 225

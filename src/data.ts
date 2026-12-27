@@ -10,7 +10,7 @@ export type Cost = Partial<Record<Res, number>>
 export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'scala' | 'fossato' | 'ponte' | 'officina' | 'campo'
   | 'taverna' | 'cappella' | 'giardino' | 'gogna' | 'pece' | 'prigione' | 'granaio'
   | 'fattoria' | 'mulino' | 'forno' | 'miniera' | 'arcaio' | 'lanciaio' | 'fabbro' | 'mercato'
-  | 'palizzata' | 'pali' | 'trappola' | 'braciere' | 'stendardo' | 'tenda' | 'pozzo' | 'chiusa' | 'catino' | 'porto' | 'cantiere'
+  | 'palizzata' | 'pali' | 'trappola' | 'braciere' | 'stendardo' | 'tenda' | 'pozzo' | 'chiusa' | 'catino' | 'porto' | 'cantiere' | 'faro'
 export type UKind =
   | 'arciere' | 'balestriere' | 'lanciere' | 'picchiere' | 'spadaccino' | 'cavaliere'
   | 'balista' | 'catapulta' | 'trabucco'
@@ -78,6 +78,7 @@ export const BUILDINGS: Record<BKind, BDef> = {
   catino: { name: 'Catino d’ascolto', size: 1, hp: 60, cost: { legno: 4, pietra: 4 } },
   porto: { name: 'Porto', size: 2, hp: 240, cost: { legno: 45, pietra: 5 }, workers: 3, produces: 'pane', rate: 1.6, near: 'acqua' },
   cantiere: { name: 'Cantiere navale', size: 3, hp: 320, cost: { legno: 70, pietra: 20 }, workers: 4, near: 'acqua' },
+  faro: { name: 'Faro', size: 2, hp: 460, cost: { pietra: 30, legno: 25 }, workers: 1, near: 'acqua' },
 }
 
 export interface UDef {
@@ -136,10 +137,25 @@ export const BOARD = { crew: 10, sailors: 3, soldier: 1.2, blow: .1, grip: 1.8, 
 export const FLEET = { hp: 560, range: 7, near: 5, dmg: 15, men: 7, sack: 7, most: 3, hunt: 26, blast: 360, spread: 2.8, burn: 9, chain: 420, reach: 7, saw: 14, speed: 3 }
 /** Cantiere: galee in più, quanto più in fretta si rifanno scafo e uomini, sotto quale parte dello scafo rientrano da sole; quanto valgono le migliorie. */
 export const YARD = { more: 2, mend: 4, limp: .35, near: 6, hull: 1.4, oars: 1.25, shot: 1.35, reach: 1, wet: .35, soak: .6 }
-export type RefitId = 'scafo' | 'remi' | 'balistone' | 'pelli'
+export type RefitId = 'scafo' | 'remi' | 'balistone' | 'pelli' | 'mangano' | 'scale'
 /** Migliorie per tutte le galee del regno: secondi di lavoro. */
 export const REFITS: Record<RefitId, { name: string; time: number }> = {
   scafo: { name: 'Scafo ferrato', time: 60 }, remi: { name: 'Remi e vele nuove', time: 45 }, balistone: { name: 'Balista doppia', time: 50 }, pelli: { name: 'Pelli bagnate', time: 35 },
+  mangano: { name: 'Catapulta di prora', time: 55 }, scale: { name: 'Scale d’assedio', time: 40 },
+}
+/** Assedio dal mare: gittata, danno e ricarica della catapulta di prora; fin dove arrivano le scale di chi sbarca, e quante ne porta una barca. */
+export const SEASIEGE = { range: 9, dmg: 46, every: 5, scale: 3.2, ladders: 2 }
+/** Faro: fin dove vede, tiro sulle navi (danno, ricarica), quanto allunga il tiro delle balestre da torre vicine, quanto rendono di più i mercanti guidati. */
+export const FARO = { sight: 30, range: 12, dmg: 42, every: 4, near: 18, reach: 4, guide: 1.25 }
+/** Squadra antincendio al pozzo: uomini, abitanti che occupa, da quanto lontano accorre, quanto spegne una secchiata, passo. */
+export const SQUAD = { men: 3, crew: 2, near: 36, bucket: 6, speed: 2.3, idle: 3 }
+/** Borghi: quante case, quanto vicine, quanti al massimo per tipo contano; che cosa danno. */
+export const BOROUGH = { homes: 3, near: 8, most: 2, grow: .4, mood: 4, gold: .035 }
+export type BoroughKind = 'taverna' | 'cappella' | 'mercato'
+export const BOROUGHS: Record<BoroughKind, { name: string; about: string; color: string }> = {
+  taverna: { name: 'Borgo dell’oste', about: 'la gente arriva più in fretta', color: '#b5462c' },
+  cappella: { name: 'Borgo del campanile', about: `animo +${BOROUGH.mood}`, color: '#e2d3a4' },
+  mercato: { name: 'Borgo dei mercanti', about: 'ogni casa porta oro', color: '#3f8a5a' },
 }
 /** Vassalli: sotto quale parte della rocca giurano, quanto dev'essere più forte chi li assedia, quanto si rimette la rocca; fedeltà di partenza, ogni quanto si paga, decime e umore che danno; leva, doni, soglie. */
 export const VASSAL = { /** A guerra logora: quanto più forte dev'essere l'altro perché ci si inchini. */ tired: 1.7, hp: .4, fear: 2.5, mend: .45, faith: 55, ever: 1e9, every: 30, tithe: [0, 12, 26], mood: [3, 0, -5], men: 5, levy: 14, again: 180, gift: 60, glad: 18, thanks: 60, low: 25, revolt: 12 }
@@ -285,6 +301,7 @@ export const WORKS: Partial<Record<BKind, { name: string; cost: Cost; hp: number
   porta: [{ name: 'Merli', cost: { pietra: 6 }, hp: 1.35 }, { name: 'Beccatelli', cost: { pietra: 10, ferro: 2 }, hp: 1.8 }],
   torre: [{ name: 'Merli', cost: { pietra: 10 }, hp: 1.35 }, { name: 'Beccatelli', cost: { pietra: 18, legno: 6 }, hp: 1.8 }],
   casa: [{ name: 'Tetto di tegole', cost: { pietra: 6, oro: 6 }, hp: 1.3 }],
+  pozzo: [{ name: 'Squadra antincendio', cost: { legno: 20, oro: 25 }, hp: 1.2 }],
   fossato: [{ name: 'Sponde di pietra', cost: { pietra: 3 }, hp: 2 }],
 }
 /** Assalto ai fossati: quanto riempie una fascina e quanto la pala a ogni colpo (a piedi, e chi è a cavallo o alla macchina), ogni quanti secondi;

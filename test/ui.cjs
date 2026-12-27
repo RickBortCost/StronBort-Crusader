@@ -867,6 +867,55 @@ async function main() {
         assert.equal((await read(plain)).ease, undefined)
         return page
       },
+      'squadra al pozzo, faro, borghi e classifica della sfida': async () => {
+        const first = await open()
+        await press(first, /^Gioca/); await press(first, /^Partite rapide/); await press(first, /^Colpo di mano/)
+        await first.waitForTimeout(1500)
+        const s = await read(first), M = s.size ?? 128, keep = s.buildings.find(b => b.kind === 'rocca' && b.owner === 0), X = keep.x + 8
+        let map = ''
+        for (let i = 0; i < M * M; i++) map += i % M >= X && i % M < X + 9 ? '~' : '.'
+        const foe = s.buildings.find(b => b.kind === 'rocca' && b.owner === 1)
+        Object.assign(s, { map, sites: [], folk: [], units: s.units.filter(u => u.kind === 'signore' && u.owner), timer: 9999, time: 100, sky: 'variabile' })
+        s.rules = { ...s.rules, tactics: true, world: true, war: true }; delete s.mission; delete s.quick
+        s.buildings = [keep, foe]; s.bots = s.bots.map(b => ({ ...b, think: 9e9, attack: 9e9 }))
+        const put = (kind, x, y) => s.buildings.push({ id: s.nextId++, kind, x, y, hp: 150, active: true, owner: 0 })
+        put('casa', keep.x, keep.y + 5); put('casa', keep.x - 4, keep.y + 5); put('casa', keep.x - 4, keep.y + 9); put('taverna', keep.x, keep.y + 9); put('pozzo', keep.x + 5, keep.y + 5); put('faro', keep.x + 6, keep.y)
+        Object.assign(s.players[0], { pop: 60, eventAt: 1e9 }); Object.assign(s.players[0].res, { legno: 500, pietra: 500, oro: 900, pane: 500, ferro: 200 })
+        const page = await open({}, JSON.stringify(s))
+        await press(page, /^Continua/)
+        const popup = page.locator('#popup'), z = 1.2, at = (x, y) => [640 + (x - y) * 32 * z, 400 + ((x + y - 2) * 16 - 16) * z]
+        const until = async (test, what) => { for (let i = 0; i < 60; i++) { if (test(await read(page))) return; await page.waitForTimeout(250) } assert.fail(what) }
+        await page.waitForTimeout(800)
+        await page.mouse.click(...at(5, 5))
+        await popup.getByRole('heading', { name: 'Pozzo' }).waitFor()
+        await popup.getByRole('button', { name: /^Squadra antincendio/ }).first().click()
+        await until(v => v.folk.filter(p => p.squad).length === 3, 'squadra non arrivata')
+        await popup.getByText(/3 uomini accorrono/).waitFor()
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-pozzo.png` })
+        await page.keyboard.press('Escape'); await popup.waitFor({ state: 'hidden' })
+        await page.mouse.click(...at(6.5, .5))
+        await popup.getByRole('heading', { name: 'Faro' }).waitFor(); await popup.getByText(/Acceso/).waitFor()
+        await page.keyboard.press('Escape'); await popup.waitFor({ state: 'hidden' })
+        await page.mouse.click(...at(0.5, 5.5))
+        await popup.getByText(/Borgo dell’oste/).waitFor(); await page.waitForTimeout(700); assert.ok(await popup.getByText(/Borgo dell’oste/).isVisible())
+        assert.equal((await read(page)).players[0].boroughs.length, 1)
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-borgo.png` })
+        // la classifica: i signori, un amico che arriva da un collegamento, il collegamento per gli altri
+        const menu = await open()
+        const board = async p => { const t = p.getByRole('table', { name: 'Classifica della settimana' }); await t.waitFor(); return t.locator('tr').allInnerTexts() }
+        await press(menu, /^Gioca/); await press(menu, /^Sfida della settimana/)
+        assert.equal((await board(menu)).length, 6)
+        await menu.evaluate(() => { const week = Math.floor((Date.now() - Date.UTC(2026, 0, 5)) / 6048e5); localStorage.setItem('regni-di-brace-sfide', JSON.stringify([{ week, name: 'Ada', time: 300 }])); localStorage.setItem('regni-di-brace-nome', '"Ada"'); window.sent = ''; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async t => { window.sent = t } } }) })
+        await press(menu, /^Indietro/); await press(menu, /^Sfida della settimana/)
+        const rows = await board(menu); assert.equal(rows.length, 7); assert.match(rows[0], /Ada/)
+        if (process.env.SHOTS) await menu.screenshot({ path: `${process.env.SHOTS}/ui-classifica.png` })
+        await press(menu, /^Mandate la classifica/)
+        const url = await menu.evaluate(() => window.sent); assert.match(url, /#sfida=RDBS/)
+        const pal = await open(); assert.equal((await pal.evaluate(() => localStorage.getItem('regni-di-brace-sfide'))) ?? '[]', '[]')
+        await pal.evaluate(h => { location.hash = h }, url.split('#')[1])
+        assert.match((await board(pal))[0], /Ada/); assert.equal(await pal.evaluate(() => location.hash), '')
+        return page
+      },
       'campana, tetti di tegole, frecce incendiarie e cantiere': async () => {
         const first = await open()
         await press(first, /^Gioca/); await press(first, /^Partite rapide/); await press(first, /^Colpo di mano/)

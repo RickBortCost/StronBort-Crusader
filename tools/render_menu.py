@@ -483,7 +483,7 @@ def figure():
     src, big, out = os.environ['SPRITE_DIR'], os.environ['RENDER_DIR'], os.path.join(ROOT, 'public', 'figure')
     os.makedirs(out, exist_ok=True)
     for k in [*PICK, *(m for m in MEN if os.path.exists(os.path.join(big, m + '.png')))]:
-        if k in ('demolisci', 'merli', 'beccatelli', 'tegole', 'galeaF'):
+        if k in ('demolisci', 'merli', 'beccatelli', 'tegole', 'galeaF', 'pozzoP'):
             continue
         im = portrait_of(src, big, k)
         im = trimmed(im)
@@ -519,8 +519,8 @@ def trimmed(im):
     im = Image.fromarray(px.astype('uint8'), 'RGBA')
     return im.crop(im.getchannel('A').point(lambda v: 255 if v > 225 else 0).getbbox())
 
-PICK = {k: k for k in 'rocca casa boscaiolo cava orto caserma officina campo taverna cappella giardino gogna prigione granaio fattoria mulino forno miniera arcaio lanciaio fabbro mercato torre pali trappola braciere stendardo tenda palco tavolata sacello porto nave galea brulotto catena pozzo chiusa catino cantiere'.split()}
-PICK |= {'muro': 'muro', 'tegole': 'casaT', 'galeaF': 'galeaF', 'porta': 'porta0', 'scala': 'scala3', 'merli': 'murom', 'beccatelli': 'murob', 'fossato': 'fossato0', 'ponte': 'ponte10', 'pece': 'fossato0', 'palizzata': 'palizzata5', 'demolisci': 'macerie0'}
+PICK = {k: k for k in 'rocca casa boscaiolo cava orto caserma officina campo taverna cappella giardino gogna prigione granaio fattoria mulino forno miniera arcaio lanciaio fabbro mercato torre pali trappola braciere stendardo tenda palco tavolata sacello porto nave galea brulotto catena pozzo chiusa catino cantiere faro'.split()}
+PICK |= {'muro': 'muro', 'tegole': 'casaT', 'galeaF': 'galeaF', 'pozzoP': 'pozzoP', 'porta': 'porta0', 'scala': 'scala3', 'merli': 'murom', 'beccatelli': 'murob', 'fossato': 'fossato0', 'ponte': 'ponte10', 'pece': 'fossato0', 'palizzata': 'palizzata5', 'demolisci': 'macerie0'}
 
 def miniature():
     """Un foglio con edifici e truppe, senza l'ombra, per i pulsanti."""

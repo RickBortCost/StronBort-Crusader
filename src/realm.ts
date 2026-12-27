@@ -1,6 +1,7 @@
+import { boroughCount, boroughHomes } from './borghi'
 import { drawn, FAME, fameOf, renown } from './fame'
 import { BASE, boon, capped, ration, ruleOf, saving, temperOf, toil } from './bylaws'
-import { BELL, TILES, HELP, RUIN, FLEET, People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, DITCH, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res, PORT, WHEEL } from './data'
+import { BOROUGH, BOROUGHS, SQUAD, BELL, TILES, HELP, RUIN, FLEET, People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, DITCH, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res, PORT, WHEEL } from './data'
 import { basins } from './fiumi'
 import { quaySite } from './porti'
 import type { Game } from './game'
@@ -467,7 +468,7 @@ export class Realm {
     if (this.s.buildings.some(b => this.foes(p, b.owner) &&
       Math.max(Math.abs(b.x - x), Math.abs(b.y - y)) < 6)) return 'Troppo vicino al nemico'
     if (d.near && !this.touches(Math.floor(x), Math.floor(y), d.size, d.near)) return `Serve vicino a: ${d.near}`
-    if (kind === 'porto' && !this.basin(x, y)) return 'Serve un’acqua più grande: un fiume, un lago o il mare'
+    if ((kind === 'porto' || kind === 'cantiere' || kind === 'faro') && !this.basin(x, y)) return 'Serve un’acqua più grande: un fiume, un lago o il mare'
     if (kind === 'chiusa' && !swap.length) return 'Va messa su un tratto di fossato'
     if (kind === 'scala' && !this.stairWay(x, y, p)) return 'Serve accanto a un muro, con posto ai piedi'
     if (!isFlat(kind) && kind !== 'ponte') for (let j = 0; j < d.size; j++) for (let i = 0; i < d.size; i++) {
@@ -586,7 +587,8 @@ export class Realm {
   soldiers(p = 0) { return this.s.units.filter(u => u.owner === p && u.kind !== 'carovana') }
   crewUsed(p = 0) {
     return this.soldiers(p).concat(this.s.boats?.flatMap(b => b.owner === p ? b.men ?? [] : []) ?? []).reduce((n, u) => n + (u.hired ? 0 : UNITS[u.kind].crew ?? 1), 0) +
-      this.owned(p).filter(b => b.ballista).length * (UNITS.balista.crew ?? 1)
+      this.owned(p).filter(b => b.ballista).length * (UNITS.balista.crew ?? 1) +
+      this.owned(p).filter(b => b.kind === 'pozzo' && b.up).length * SQUAD.crew
   }
 
   /** null se la torre alla casella può montare la balista, altrimenti il motivo. */
@@ -679,14 +681,14 @@ export class Realm {
   /** Il giro di mura a cui appartiene un pezzo: muri, porte e torri che si toccano, dal più vicino. */
   circuit(b: Building): Building[] {
     // i tetti: tutte le case del regno, dalla più vicina
-    if (b.kind === 'casa') return this.owned(b.owner).filter(o => o.kind === 'casa').sort((o, w) => Math.hypot(o.x - b.x, o.y - b.y) - Math.hypot(w.x - b.x, w.y - b.y))
+    if (b.kind === 'casa' || b.kind === 'pozzo') return this.owned(b.owner).filter(o => o.kind === b.kind).sort((o, w) => Math.hypot(o.x - b.x, o.y - b.y) - Math.hypot(w.x - b.x, w.y - b.y))
     const out = [b], met = new Set(out)
     for (let n = 0; n < out.length; n++) {
       const w = out[n], size = BUILDINGS[w.kind].size
       for (let j = -1; j <= size; j++) for (let i = -1; i <= size; i++) {
         const o = inside(w.x + i, w.y + j) ? this.occ.get(idx(w.x + i, w.y + j)) : undefined
         // le rive non c'entrano con le mura; il canale prosegue sotto i ponti
-        if (o && !met.has(o) && o.owner === b.owner && (b.kind === 'fossato' ? o.kind === 'fossato' || o.kind === 'ponte' : WORKS[o.kind] && o.kind !== 'fossato' && o.kind !== 'casa')) { met.add(o); out.push(o) }
+        if (o && !met.has(o) && o.owner === b.owner && (b.kind === 'fossato' ? o.kind === 'fossato' || o.kind === 'ponte' : WORKS[o.kind] && o.kind !== 'fossato' && o.kind !== 'casa' && o.kind !== 'pozzo')) { met.add(o); out.push(o) }
       }
     }
     return out
@@ -708,7 +710,7 @@ export class Realm {
   improveError(x: number, y: number, p = 0, all = false): string | null {
     const b = this.occ.get(idx(x, y))
     if (this.s.over) return 'Partita finita'
-    if (!b || b.owner !== p || !WORKS[b.kind]) return 'Serve un tuo muro, una porta, una torre, un fossato o una casa'
+    if (!b || b.owner !== p || !WORKS[b.kind]) return 'Serve un tuo muro, una porta, una torre, un fossato, una casa o un pozzo'
     const works = this.worksFor(b, all)
     if (!works) return b.dig !== undefined ? 'Prima va finito lo scavo' : 'Già al massimo'
     // con tutto il giro si arriva fin dove bastano le scorte
@@ -870,6 +872,8 @@ export class Realm {
     if (siege !== undefined) list.push(['Assedio', SIEGE.mood + this.granaries(p) * SIEGE.granary])
     if (this.s.players[p].bell !== undefined) list.push(['Campana a martello', BELL.mood])
     for (const m of moods ?? []) list.push([m.name, m.v])
+    const bells = boroughCount(this, p, 'cappella')
+    if (bells) list.push([BOROUGHS.cappella.name, bells * BOROUGH.mood])
     list.push(...temperOf(this, p))
     const known = Math.round(fameOf(this, p) / FAME.mood)
     if (known) list.push(['Fama', known])
@@ -919,9 +923,10 @@ export class Realm {
     }
     s.res.pane = Math.max(0, s.res.pane - s.pop * 0.08 * BASE.eat[s.rules ? ration(this, p) : 2] * (s.people === 'steppa' ? GIFT.bread : 1) * (shut ? 1 - this.granaries(p) * SIEGE.ration : 1) * dt)
     s.res.oro = Math.max(0, s.res.oro + (s.pop * s.tax * 0.06 * (skilled(s, 'esattore') ? SKILL.tax : 1) - this.crewUsed(p) * 0.04) * dt)
+    if (!shut) s.res.oro += boroughHomes(this, p, 'mercato') * BOROUGH.gold * dt
     const target = this.moraleTarget(p)
     s.morale += Math.sign(target - s.morale) * Math.min(Math.abs(target - s.morale), 2 * dt)
-    if (s.morale >= 50 && s.pop < this.housing(p) && !shut) s.pop = Math.min(this.housing(p), s.pop + 0.25 * this.weary() * drawn(this, p) * dt)
+    if (s.morale >= 50 && s.pop < this.housing(p) && !shut) s.pop = Math.min(this.housing(p), s.pop + 0.25 * (1 + boroughCount(this, p, 'taverna') * BOROUGH.grow) * this.weary() * drawn(this, p) * dt)
     else if (s.morale < 30) s.pop = Math.max(this.crewUsed(p), s.pop - 0.2 * dt)
   }
 

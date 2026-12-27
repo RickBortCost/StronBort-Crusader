@@ -1,5 +1,5 @@
 /** Sfida della settimana, imprese, foto, passaggio ad altri dispositivi, stanza di rete. */
-import { weekNow, weekly, results, daysLeft, encodeResult, decodeResult, keepResult } from './weekly'
+import { weekNow, weekly, results, daysLeft, encodeResult, decodeResult, keepResult, renameResults, standings, season, toTable, fromTable, type Result } from './weekly'
 import { LORDS, MISSIONS } from './data'
 import { clockText } from './records'
 import { apply as applyBundle, blend, toLink, toCode, gather, fromLink, fromCode, valid } from './transfer'
@@ -26,31 +26,61 @@ import { clock } from './main'
 const NAME = 'regni-di-brace-nome'
 export const myName = () => { try { return String(JSON.parse(localStorage.getItem(NAME) ?? '""')) || 'Anonimo' } catch { return 'Anonimo' } }
 let friend = ''
+/** Una classifica: posto, nome, valore; i signori del gioco in corsivo. */
+function board(title: string, rows: [string, string, string | undefined, boolean][]) {
+  heading(title)
+  const table = document.createElement('table')
+  table.className = 'board'
+  table.setAttribute('aria-label', title)
+  rows.forEach(([name, value, lord, me], i) => {
+    const row = table.insertRow()
+    if (me) row.className = 'me'
+    row.append(Object.assign(document.createElement('th'), { scope: 'row', textContent: `${i + 1}` }))
+    row.insertCell().append(Object.assign(document.createElement(lord ? 'i' : 'span'), { textContent: name }))
+    row.insertCell().textContent = value
+  })
+  $('card').append(table)
+}
+async function sendTable() {
+  if (myName() === 'Anonimo') return toast('Scrivete prima il vostro nome')
+  const url = toTable(results(weekNow()), location.href)
+  if (coarse && await share({ title: 'Regni di Brace: sfida della settimana', url })) return
+  try { await navigator.clipboard.writeText(url); toast('Collegamento copiato: mandatelo agli amici') } catch { friend = url; renderMenu() }
+}
+/** Una classifica arrivata da un amico: di ogni nome resta il tempo migliore. */
+function addTable(list: Result[]) {
+  const week = weekNow(), fresh = list.filter(r => r.week <= week && r.week > week - 8)
+  for (const r of fresh) keepResult(r)
+  show('sfida')
+  toast(fresh.length ? fresh.length === 1 ? 'Un tempo in classifica' : `${fresh.length} tempi in classifica` : 'Nessun tempo valido, o troppo vecchio')
+}
 export function renderWeekly() {
   const week = weekNow(), w = weekly(week), list = results(week), mine = list.find(r => r.name === myName())
   paragraph(`Settimana ${week + 1}, ancora ${daysLeft()} giorni. ${LORDS[w.lord].name}, mappa “${w.map.name}”${w.desert ? ', deserto' : ''}. Mappa, castello e caso sono uguali per tutti: vince chi abbatte la rocca prima.`)
   menuButton('Iniziate la sfida', startWeekly, mine ? `il vostro tempo: ${clockText(mine.time)}` : '')
-  if (list.length) {
-    heading('Tempi')
-    paragraph(list.map((r, i) => `${i + 1}. ${r.name} ${clockText(r.time)}`).join('   '))
-  }
+  board('Classifica della settimana', standings(week).map(r => [r.name, clockText(r.time), r.lord, r.name === myName() && !r.lord]))
+  const year = season(week)
+  if (year.length && new Set(year.map(r => r.played)).size + year[0].played > 2) board('Stagione, ultime otto settimane', year.slice(0, 10).map(r => [r.name, `${r.points} punti`, r.lord, r.name === myName() && !r.lord]))
   const name = document.createElement('input')
   name.maxLength = 16
   name.value = myName() === 'Anonimo' ? '' : myName()
   name.placeholder = 'Il vostro nome'
   name.setAttribute('aria-label', 'Il vostro nome')
   name.className = 'plain'
-  name.onchange = () => { try { localStorage.setItem(NAME, JSON.stringify(name.value.replace(/[^\p{L}\p{N} _.]/gu, '').trim())) } catch { /* archivio non disponibile */ } }
+  name.onchange = () => { const was = myName(); try { localStorage.setItem(NAME, JSON.stringify(name.value.replace(/[^\p{L}\p{N} _.]/gu, '').trim())) } catch { /* archivio non disponibile */ } renameResults(was, myName()); renderMenu() }
   $('card').append(name)
+  if (list.length) menuButton('Mandate la classifica', () => void sendTable(), 'un collegamento: chi lo apre unisce i tempi ai suoi')
   if (mine) field('Il vostro codice, da mandare agli amici:', encodeResult(mine), true)
-  field('Il codice di un amico:', friend, false, v => friend = v)
+  field('Il codice o il collegamento di un amico:', friend, false, v => friend = v)
   menuButton('Aggiungete il tempo', () => {
+    const at = friend.indexOf('#sfida='), table = at < 0 ? null : fromTable(friend.slice(at).trim())
+    if (table) { friend = ''; return addTable(table) }
     const r = decodeResult(friend)
     if (!r) return toast('Codice non valido')
     if (r.week !== week) return toast('È di un’altra settimana')
     keepResult(r); friend = ''; renderMenu()
   })
-  paragraph('I codici si basano sulla fiducia: non impediscono di barare.')
+  paragraph('I signori del gioco corrono con tempi fissi. Per gli amici ci si basa sulla fiducia: i codici non impediscono di barare.')
   menuButton('Indietro', () => show('gioca'))
 }
 
@@ -148,6 +178,8 @@ async function sendAll() {
 }
 /** Aperto da un collegamento con dei progressi: si propone di unirli, e l'indirizzo torna pulito. */
 export function received() {
+  const table = fromTable(location.hash)
+  if (table) { history.replaceState(null, '', location.pathname + location.search); return addTable(table) }
   const code = fromLink(location.hash)
   if (code === null) return
   history.replaceState(null, '', location.pathname + location.search)

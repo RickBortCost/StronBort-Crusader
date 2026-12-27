@@ -12,7 +12,7 @@ import { play, speak } from './audio'
 import { icon, Icon } from './icons'
 import { siegePhase, aimProgress, PHASES } from './tactics'
 import { hasChronicle, taught } from './chronicle'
-import { weekNow, keepResult } from './weekly'
+import { weekNow, keepResult, standings } from './weekly'
 import { HISTORY } from './history'
 import { reckon } from './deeds'
 import { tale } from './story'
@@ -99,7 +99,7 @@ export function hud() {
     if (s.mission !== undefined) { keepRecord(`m${s.mission}`, s.time); if (app.game.bonusMet()) keepBonus(s.mission); keepFame(fameOf(app.game, me())) }
     else if (s.other !== undefined) keepRecord(`o${s.other}`, s.time)
     else if (s.quick) keepRecord(`q-${s.quick.id}`, s.time)
-    else if (s.week !== undefined) { if (s.week === weekNow()) keepResult({ week: s.week, name: myName(), time: s.time }) }
+    else if (s.week !== undefined) { if (s.week === weekNow()) { keepResult({ week: s.week, name: myName(), time: s.time }); toast(`Sfida della settimana: siete al posto ${standings(s.week).findIndex(r => !r.lord && r.name === myName()) + 1}`, 6000) } }
     else if (s.lord && !s.province && !s.fort && s.bots?.length === 1 && !s.training && s.difficulty !== 'facilissimo' && !app.net) keepRecord(s.lord, s.time)
   }
   // l'esito passa alla mappa una volta sola

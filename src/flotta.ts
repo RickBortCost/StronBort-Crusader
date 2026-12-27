@@ -1,5 +1,5 @@
 /** La guerra sull'acqua: galee che danno la caccia, brulotti, e la catena che chiude l'imbocco del porto. */
-import { BOARD, FIRE, FLEET, MAP, PORT, UNITS, YARD } from './data'
+import { BKind, BUILDINGS, SEASIEGE, BOARD, FIRE, FLEET, MAP, PORT, UNITS, YARD } from './data'
 import { fitted, yardOf } from './cantiere'
 import type { Boat, Building, Game } from './game'
 import { SHOT_TIME } from './state'
@@ -193,12 +193,40 @@ export function cruise(g: Game, b: Boat, beat: boolean): boolean {
     b.hp = Math.min(hullOf(g, b), b.hp + BOARD.mend * hands)
     if (far(b, at) > 1.2) steer(g, b, idx(Math.round(at.x), Math.round(at.y)))
   } else if (far(b, at) > 1.2) steer(g, b, idx(Math.round(at.x), Math.round(at.y)))
+  bombard(g, b)
   // senza barche a tiro si tira su chi sta a riva, poi sul porto
   const men = g.s.units.filter(u => u.hp > 0 && !u.under && g.hostile(b.owner, u.owner) && far(u, b) < reach && !g.hidden(u, b.owner)).sort((a, c) => far(a, b) - far(c, b)).slice(0, 2)
   for (const u of men) { shoot(g, b, u); u.hp -= FLEET.men * might * (UNITS[u.kind].machine ? .4 : g.wallAt(u.tile, u.owner) ? .5 : 1) }
   const port = men.length ? undefined : g.s.buildings.find(o => o.kind === 'porto' && g.hostile(b.owner, o.owner) && far(o, b) < FLEET.near)
   if (port) { shoot(g, b, { x: port.x + .5, y: port.y + .5 }); port.hp -= FLEET.sack * might; if (port.hp <= 0) g.remove(port) }
   return false
+}
+const SHORE: BKind[] = ['muro', 'porta', 'torre', 'faro', 'porto', 'cantiere', 'palizzata']
+/** La catapulta di prora: batte le mura e le opere in riva, la più vicina per prima. */
+export function shoreWork(g: Game, b: Boat, reach = SEASIEGE.range) {
+  let best: Building | undefined, near = reach
+  for (const o of g.s.buildings) if (SHORE.includes(o.kind) && g.hostile(b.owner, o.owner)) { const d = far(o, b); if (d < near) { near = d; best = o } }
+  return best
+}
+function bombard(g: Game, b: Boat) {
+  if (!fitted(g, b.owner, 'mangano') || b.path.length || (b.sling ?? 0) > g.s.time) return
+  const o = shoreWork(g, b)
+  if (!o) return
+  const c = (BUILDINGS[o.kind].size - 1) / 2
+  b.sling = g.s.time + SEASIEGE.every
+  g.shots.push({ x1: b.x, y1: b.y, x2: o.x + c, y2: o.y + c, t: SHOT_TIME * 3, max: SHOT_TIME * 3, kind: 'catapulta' })
+  o.hp -= SEASIEGE.dmg
+  if (o.hp <= 0) g.remove(o)
+}
+/** Il punto d'acqua da cui battere le mura di un nemico. */
+export function siegePost(g: Game, p: number, n: number): number | null {
+  const { of } = basins(g.terrain)
+  let best: number | null = null, near = SEASIEGE.range - 1.5
+  for (const o of g.s.buildings) if ((o.kind === 'muro' || o.kind === 'torre' || o.kind === 'porta') && g.hostile(p, o.owner)) for (let j = -7; j <= 7; j += 2) for (let i = -7; i <= 7; i += 2) {
+    const x = o.x + i, y = o.y + j, d = Math.hypot(i, j)
+    if (d < near && d > 4 && x >= 0 && y >= 0 && x < MAP && y < MAP && of[idx(x, y)] === n) { near = d; best = idx(x, y) }
+  }
+  return best
 }
 /** Il brulotto prende fuoco e lo passa a chi ha intorno. */
 function flare(g: Game, b: Boat) {
@@ -220,6 +248,9 @@ export function admiral(g: Game, p: number, port: Building, hard: boolean): Craf
   if (fleet.length) boarding(g, p, hard || fleet.some(b => b.hp < hullOf(g, b) * .5))
   // con due galee si va a trovare il porto nemico
   if (fleet.length >= 2 && rivals.length && !threats.length) { const to = berth(g, rivals.sort((a, b) => far(a, port) - far(b, port))[0]); if (to !== null) for (const b of fleet) b.post = to } else for (const b of fleet) delete b.post
+  // con la catapulta a bordo si va a battere le mura in riva
+  const wall = fleet.length && !threats.length && !rivals.length && fitted(g, p, 'mangano') ? siegePost(g, p, n) : null
+  if (wall !== null) for (const b of fleet) b.post = wall
   if (!rivals.length && !threats.length) return null
   if (hard && threats.some(b => b.kind === 'guerra' && far(b, port) < 40) && me.res.oro > 90 && me.res.legno > 80 && !craftError(g, p, 'brulotto', port)) return 'brulotto'
   if (fleet.length < (hard ? 2 : 1) && me.res.legno > 140 && me.res.oro > 130 && !craftError(g, p, 'galea', port)) return 'galea'

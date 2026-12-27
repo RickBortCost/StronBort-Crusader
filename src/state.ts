@@ -77,7 +77,7 @@ export interface Rules { war?: boolean; world?: boolean; fog?: boolean; tactics?
 export interface Site { x: number; y: number; kind: SiteKind; /** -2: di nessuno. */ owner: number; by: number; grip: number }
 export interface Offer { id: number; from: number; to: number; kind: 'tregua' | 'resa' | 'duello' | 'lega' | 'vassallo'; oro: number; until: number }
 /** Una barca. mercante: va e torna con l'oro. sbarco: aspetta chi è chiamato a bordo, poi lo porta all'altra riva. guerra: caccia le barche nemiche attorno a `post`. brulotto: va contro la prima e brucia. */
-export interface Boat { id: number; owner: number; kind: 'mercante' | 'sbarco' | 'guerra' | 'brulotto'; /** Dove sta di guardia; fino a quando brucia. */ post?: number; burn?: number; /** Rientra in cantiere, finché non è rimessa a nuovo. */ dock?: boolean; /** Equipaggio di una galea; la barca a cui è agganciata. */ crew?: number; grip?: number; /** Verso delle due barche affiancate. */ bow?: number; x: number; y: number; hp: number; path: number[]; home: number; back?: boolean; gold?: number; /** Chi deve salire, fin quando si aspetta, chi è a bordo. */ call?: number[]; until?: number; men?: Unit[]; to?: number }
+export interface Boat { id: number; owner: number; kind: 'mercante' | 'sbarco' | 'guerra' | 'brulotto'; /** Dove sta di guardia; fino a quando brucia. */ post?: number; burn?: number; /** Quando può tirare di nuovo la catapulta di prora. */ sling?: number; /** Scale già appoggiate da chi sbarca. */ ladders?: number; /** Rientra in cantiere, finché non è rimessa a nuovo. */ dock?: boolean; /** Equipaggio di una galea; la barca a cui è agganciata. */ crew?: number; grip?: number; /** Verso delle due barche affiancate. */ bow?: number; x: number; y: number; hp: number; path: number[]; home: number; back?: boolean; gold?: number; /** Chi deve salire, fin quando si aspetta, chi è a bordo. */ call?: number[]; until?: number; men?: Unit[]; to?: number }
 /** Un tributo a rate: finché si paga vale la tregua. */
 export interface Due { from: number; to: number; oro: number; next: number; until: number }
 /** Assedio congiunto: contro chi, di quale squadra, quando si parte e fino a quando. */
@@ -106,6 +106,8 @@ export interface Player { /** Il popolo che si è scelto di guidare. */ people?:
   bell?: number; toll?: boolean; lull?: number
   /** Migliorie delle galee, e quella in corso. */
   refits?: RefitId[]; refit?: { v: RefitId; left: number }
+  /** Borghi nati attorno a taverne, cappelle e mercati; navi già avvistate dal faro. */
+  boroughs?: number[]; spied?: number[]
   /** Quando si potrà ripetere: manovra, sfida, festa; prossimo giorno di mercato; festa in corso. */
   drillBack?: number; duelBack?: number; feastBack?: number; fair?: number; feast?: Feast
   /** Ordini agli edifici: regole, tetti di magazzino e vendite del di più, attese delle azioni, effetti in corso. */

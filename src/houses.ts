@@ -17,6 +17,7 @@ export const HOUSES: Partial<Record<BKind, string>> = {
   catino: 'L’acqua trema quando qualcuno scava: scopre le gallerie nemiche entro undici passi, e i vostri possono scendere a fermarle.',
   porto: 'Va in riva a un fiume, a un lago grande o al mare. Pesca, e il pesce arriva anche sotto assedio; manda navi mercantili e sbarca i soldati sull’altra riva.',
   cantiere: 'In riva alla stessa acqua del porto. Rifà in fretta scafi e uomini delle galee, ne fa armare due in più e le migliora: ferro, remi, balista doppia, pelli bagnate.',
+  faro: 'In riva. Vede le navi da lontano, le brucia con la pece, guida i vostri mercanti e allunga il tiro delle torri vicine.',
   palizzata: 'Ferma il nemico con poco legno, ma brucia e non ci si sale.', pali: 'Fermano e feriscono la cavalleria; a piedi si passa.', trappola: 'Il nemico non la vede, se non la scopre un esploratore.',
   braciere: 'Gli arcieri vicini tirano frecce di fuoco, e la notte si vede meglio.', stendardo: 'Coraggio a chi è vicino. Sguarnito, il nemico lo prende.', tenda: 'Lontano da casa: chi è vicino mangia, riposa e guarisce.',
 }

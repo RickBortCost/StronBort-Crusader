@@ -27,9 +27,9 @@ export function dock(g: Game, p: number, yard: Building) {
 
 /** Che cosa migliora adesso un signore del computer. */
 export function refitNext(g: Game, p: number): [RefitId, Building] | null {
-  const me = g.s.players[p], yard = me.refit || (me.refits?.length ?? 0) > 3 ? undefined : yardOf(g, p)
+  const me = g.s.players[p], yard = me.refit || (me.refits?.length ?? 0) >= Object.keys(REFITS).length ? undefined : yardOf(g, p)
   if (!yard || me.res.legno < 160 || me.res.oro < 120 || !g.s.boats?.some(b => b.owner === p && b.kind === 'guerra')) return null
-  const v = (['scafo', 'balistone', 'pelli', 'remi'] as const).find(v => !fitted(g, p, v))
+  const v = (['scafo', 'balistone', 'pelli', 'mangano', 'remi', 'scale'] as const).find(v => !fitted(g, p, v))
   return v ? [v, yard] : null
 }
 

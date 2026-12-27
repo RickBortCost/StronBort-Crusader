@@ -167,6 +167,8 @@ export function renderDevices() {
   menuButton('Indietro', () => { bundle = incoming = ''; show('opzioni') })
 }
 
+/** Insieme contro il computer serve almeno un posto per lui. */
+const most = () => lobby.mode === 'coop' ? MAX_REALMS - 1 : MAX_REALMS
 export function renderLobby() {
   const via = () => choice('Collegamento', lobby.via === 'lan' ? 'LAN / Wi-Fi (server)' : 'WebRTC (codici)',
     () => lobby.via = lobby.via === 'lan' ? 'rtc' : 'lan')
@@ -175,19 +177,19 @@ export function renderLobby() {
       () => lobby.stun = !lobby.stun)
   }
   if (app.screen === 'multi') {
-    paragraph('Da due a quattro giocatori. L’host crea la partita, gli altri si collegano.')
+    paragraph('Da due a sei giocatori. L’host crea la partita, gli altri si collegano.')
     menuButton('Ospita', () => show('ospita'))
     menuButton('Partecipa', () => { lobby.status = lobby.offer = lobby.answer = ''; show('partecipa') })
     menuButton('Indietro', () => show('titolo'))
   } else if (app.screen === 'ospita') {
     choice('Modalità', lobby.mode === 'coop' ? 'cooperativa: insieme contro il computer' : 'sfida: tutti contro tutti',
-      () => lobby.mode = lobby.mode === 'coop' ? 'sfida' : 'coop')
+      () => { lobby.mode = lobby.mode === 'coop' ? 'sfida' : 'coop'; lobby.humans = Math.min(lobby.humans, most()) })
     choice('Giocatori', String(lobby.humans), () => {
-      lobby.humans = lobby.humans === 4 ? 2 : lobby.humans + 1
+      lobby.humans = lobby.humans >= most() ? 2 : lobby.humans + 1
       lobby.lords.length = Math.min(lobby.lords.length, MAX_REALMS - lobby.humans)
     })
     aimChoice()
-    if (lobby.mode === 'coop') lordChoices(lobby.lords, Math.min(3, MAX_REALMS - lobby.humans))
+    if (lobby.mode === 'coop') lordChoices(lobby.lords, MAX_REALMS - lobby.humans)
     choice('Terreno', terrainName(), () => app.desert = !app.desert)
     fogChoice()
     via(); stun()

@@ -83,7 +83,7 @@ export class Realm {
     })
     this.s = state ?? {
       v: 5, mode, players: keeps.map(player), humans, size: opts.size, keeps: usual && !opts.size ? undefined : keeps, training: opts.training,
-      bots: lords.length ? lords.map((lord, i) => ({ p: humans + i, lord, think: 0,
+      bots: lords.length ? lords.map((lord, i) => ({ p: humans + i, lord, think: i * .35,
         attack: opts.training ? 1e9 : LORDS[lord].firstAttack * (easy ? EASE.wait : 1) + i * 90 + (opts.wait?.[i] ?? 0), force: opts.force?.[i], open: opts.open })) : undefined,
       springs: opts.rules?.tactics || undefined, time: 0, lord: lords[0], desert: opts.desert, mission: opts.mission, tale: opts.mission === undefined ? undefined : TALE, map: opts.map, sky: opts.sky,
       stats: keeps.map(() => ({ recruited: 0, lost: 0, razed: 0 })),

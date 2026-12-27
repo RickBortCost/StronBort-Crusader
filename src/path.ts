@@ -1,4 +1,4 @@
-import { BIG, MAP } from './data'
+import { MAP, onMap } from './data'
 
 export const idx = (x: number, y: number) => y * MAP + x
 export const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < MAP && y < MAP
@@ -82,7 +82,13 @@ export function nextStep(dist: Float64Array, x: number, y: number, cost: (i: num
 }
 
 /** Memoria di lavoro di A*, riusata da una chiamata all'altra. */
-const HF = new Float64Array(BIG * BIG * 8), HI = new Int32Array(BIG * BIG * 8)
+let HF = new Float64Array(0), HI = new Int32Array(0), G = new Float64Array(0), PREV = new Int32Array(0), RUN = new Uint32Array(0)
+onMap(() => {
+  const n = MAP * MAP
+  if (G.length >= n) return
+  HF = new Float64Array(n * 8); HI = new Int32Array(n * 8)
+  G = new Float64Array(n); PREV = new Int32Array(n); RUN = new Uint32Array(n)
+})
 let hs = 0
 function put(f: number, i: number) {
   let n = hs++
@@ -108,7 +114,6 @@ function drop() {
   }
   HF[n] = f; HI[n] = i
 }
-const G = new Float64Array(BIG * BIG), PREV = new Int32Array(BIG * BIG), RUN = new Uint32Array(BIG * BIG)
 let run = 0
 
 /** Caselle esplorate dall'ultima ricerca: è il suo costo. */

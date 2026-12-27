@@ -16,9 +16,9 @@ let image: ImageData
 const draped = document.createElement('canvas')
 const drape = draped.getContext('2d')!
 let version = 0, clear = new Uint8ClampedArray(0)
-let folds: ImageData, from: Uint16Array, fold = -1
+let folds: ImageData, from: Uint32Array, fold = -1
 onMap(() => {
-  seen = new Uint8Array(MAP * MAP); explored = new Uint8Array(MAP * MAP); from = new Uint16Array(MAP * MAP)
+  seen = new Uint8Array(MAP * MAP); explored = new Uint8Array(MAP * MAP); from = new Uint32Array(MAP * MAP)
   veil.width = veil.height = draped.width = draped.height = MAP
   image = ink.createImageData(MAP, MAP); folds = drape.createImageData(MAP, MAP)
   fold = -1

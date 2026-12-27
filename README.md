@@ -12,7 +12,7 @@ npm run build   # dist/
 npm run test:ui # prove dell'interfaccia (dopo la build; serve `npx playwright install chromium`)
 ```
 
-**Obiettivo:** abbattere la rocca avversaria (*Conquista*, contro uno, due o tre signori, o in rete fino a quattro). *Assedio a ondate*: resistere a 8 ondate.
+**Obiettivo:** abbattere la rocca avversaria (*Conquista*, contro uno fino a cinque signori, o in rete fino a sei). *Assedio a ondate*: resistere a 8 ondate.
 
 | Azione | PC | Mobile |
 |---|---|---|

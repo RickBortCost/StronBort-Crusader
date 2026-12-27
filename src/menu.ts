@@ -1,6 +1,7 @@
 /** Il menù: una funzione che disegna la schermata aperta. */
 import { MENU_ART } from './miniature'
-import { MISSIONS, DIFFICULTY, LORDS, Difficulty, WAVES } from './data'
+import { MISSIONS, DIFFICULTY, LORDS, Difficulty, WAVES, sideFor } from './data'
+import { MAX_REALMS } from './state'
 import { bonusCount, carriedFame, records, clockText } from './records'
 import { epithet } from './fame'
 import { readMarch, PROVINCES, provinceOf } from './province'
@@ -137,7 +138,7 @@ export function renderMenu() {
       for (const [k, d] of Object.entries(DIFFICULTY)) menuButton(d.name, () => start(k as Difficulty), d.about)
     } else {
       card.classList.add('wide')
-      lordChoices(app.foes, 3)
+      lordChoices(app.foes, MAX_REALMS - 1)
       peopleChoice()
       menuButton('Inizia', () => start(app.easy ? 'facilissimo' : LORDS[app.foes[0]].level, [...app.foes]), `contro ${app.foes.map(l => LORDS[l].name).join(', ')}`, 'catapulta')
       card.lastElementChild!.classList.add('begin')
@@ -150,7 +151,7 @@ export function renderMenu() {
     }
     choice('Terreno', terrainName(), () => app.desert = !app.desert)
     choice('Mappa', now.name, () => app.mapChoice = all[(all.indexOf(now) + 1) % all.length].id)
-    if (!app.mapChoice.startsWith('tua:')) choice('Dimensioni', app.wide ? 'grande: 256 × 256 caselle, regni lontani e più luoghi da contendere' : 'piccola: 128 × 128, partite più brevi', () => app.wide = !app.wide)
+    if (!app.mapChoice.startsWith('tua:')) choice('Dimensioni', (n => app.wide ? `grande: ${n} × ${n} caselle, regni lontani e più luoghi da contendere` : `piccola: ${n} × ${n}, partite più brevi`)(sideFor(app.wide, app.newMode === 'solo' ? 1 : 1 + app.foes.length)), () => app.wide = !app.wide)
     fogChoice()
     supplyChoice()
     // le regole a due a due, sotto alle scelte che contano

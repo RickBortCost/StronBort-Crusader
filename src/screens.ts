@@ -3,7 +3,7 @@ import { BOND, bondText, closest, sowError } from './intrigue'
 import { lastPortrait } from './saves'
 import { provinceOf, readMarch, marchMap, PROVINCES, CARRY, spare, storeMarch, conquered, reachable, RECRUITS, newMarch, HOME, TOWN, abandon, appease, faithOf, faithText, handle, welcome } from './province'
 import { FAME, epithet } from './fame'
-import { MISSIONS, LORDS, BIG, SMALL, setMap, LordId, AIMS, Aim, People, PEOPLES, SPY, PACT, UNITS, UKind } from './data'
+import { MISSIONS, LORDS, SMALL, sideFor, setMap, LordId, AIMS, Aim, People, PEOPLES, SPY, PACT, UNITS, UKind } from './data'
 import { OTHERS } from './otherside'
 import { QUICK } from './quick'
 import { art } from './miniature'
@@ -42,7 +42,7 @@ export const mapList = () => [...PRESETS.map(p => ({ id: p.id, name: p.name })),
 /** La mappa scelta, in forma compatta, e il suo lato; la pianura è quella di sempre e non serve scriverla. */
 export function ground(realms: number): { map?: string; size?: number } {
   const own = app.mapChoice.startsWith('tua:') ? customMaps().find(m => 'tua:' + m.name === app.mapChoice) : undefined
-  const side = own ? sideOf(own.data) : app.wide ? BIG : SMALL, size = side > SMALL ? side : undefined
+  const side = own ? sideOf(own.data) : sideFor(app.wide, realms), size = side > SMALL ? side : undefined
   setMap(side)
   const where = layoutFor(app.newMode, realms)
   if (own) return { size, map: encode(clearKeeps(decodeMap(own.data), where)) }

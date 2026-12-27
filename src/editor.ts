@@ -1,7 +1,8 @@
 /** L'editor di mappe. */
 import { Terrain, Game } from './game'
+import { layoutFor } from './state'
 import { stopTutorial } from './tutorial'
-import { setMap, BIG, SMALL } from './data'
+import { setMap, BIG, HUGE, MAP, SMALL } from './data'
 import { presetTerrain, encode, customMaps, storeMaps, sideOf, decode as decodeMap, isMap, clearKeeps } from './maps'
 import { inside, idx } from './path'
 import { download, upload } from './saves'
@@ -22,7 +23,7 @@ export function openEditor(terrain?: Terrain[]) {
   stopTutorial()
   editor = { paint: 'acqua', size: 3, changed: false }
   setMap(app.wide ? BIG : SMALL)
-  showTerrain(terrain ?? presetTerrain('pianura', 'conquista', false))
+  showTerrain(terrain ?? presetTerrain('pianura', seats(), false))
   setPaused(false)
   forget()
   centre()
@@ -32,8 +33,10 @@ export function openEditor(terrain?: Terrain[]) {
   show(null)
 }
 function showTerrain(t: Terrain[]) {
-  app.game = new Game(undefined, 'normale', 'conquista', { map: encode(t), size: t.length > SMALL * SMALL ? BIG : undefined })
+  app.game = new Game(undefined, 'normale', 'conquista', { map: encode(t), size: t.length > SMALL * SMALL ? Math.sqrt(t.length) : undefined, lords: MAP > BIG ? ['fango', 'ferro', 'corvo', 'visir', 'cenere'] : undefined })
 }
+/** Chi ci giocherà: due regni, o sei nella mappa più grande. */
+const seats = () => layoutFor('conquista', MAP > BIG ? 6 : 2)
 export function brush(e: PointerEvent) {
   const [x, y] = tileAt(e), r = editor!.size >> 1
   for (let j = -r; j <= r; j++)
@@ -73,6 +76,13 @@ function renderEditor() {
   const paints = row()
   for (const [k, name] of BRUSHES) add(paints, name, () => { editor!.paint = k; renderEditor() }, editor!.paint === k)
   add(paints, `Pennello ${editor!.size}`, () => { editor!.size = editor!.size === 1 ? 3 : editor!.size === 3 ? 7 : 1; renderEditor() })
+  add(paints, `Lato ${MAP}`, () => {
+    app.mapChoice = 'pianura'
+    setMap(MAP === SMALL ? BIG : MAP === BIG ? HUGE : SMALL)
+    showTerrain(presetTerrain('pianura', seats(), false))
+    centre(); renderEditor()
+    toast(MAP === HUGE ? 'Mappa per cinque o sei regni' : MAP === BIG ? 'Mappa per due, tre o quattro regni' : 'Mappa piccola')
+  })
   const files = row()
   const name = document.createElement('input')
   name.placeholder = 'Nome della mappa'
@@ -93,7 +103,7 @@ function renderEditor() {
     app.mapChoice = next.id
     const own = customMaps().find(m => 'tua:' + m.name === next.id)
     setMap(own ? sideOf(own.data) : app.wide ? BIG : SMALL)
-    showTerrain(own ? decodeMap(own.data) : presetTerrain(next.id, 'conquista', false))
+    showTerrain(own ? decodeMap(own.data) : presetTerrain(next.id, seats(), false))
     renderEditor()
     toast(next.name)
   })
@@ -102,7 +112,7 @@ function renderEditor() {
     const data = (file as { data?: unknown } | null)?.data
     if (!editor || !isMap(data)) return toast('File non valido')
     setMap(sideOf(data))
-    showTerrain(clearKeeps(decodeMap(data), 'conquista'))
+    showTerrain(clearKeeps(decodeMap(data), seats()))
   }))
   add(files, 'Esci', closeEditor)
 }

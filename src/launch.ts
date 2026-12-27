@@ -8,7 +8,7 @@ import { eye } from './tre/eye'
 import { portrait } from './backdrop'
 import { Difficulty, LordId, Aim, People, DIFFICULTY, AIMS, PEOPLES, MISSIONS, LORDS, UKind } from './data'
 import { encode, presetTerrain } from './maps'
-import { layoutFor } from './state'
+import { layoutFor, MAX_REALMS } from './state'
 import { bonusCount, carriedFame } from './records'
 import { FAME, epithet } from './fame'
 import { settings } from './settings'
@@ -82,7 +82,7 @@ export function lastSetup(): Setup {
   try {
     const v = JSON.parse(localStorage.getItem(LAST) ?? 'null') as Partial<Setup> | null
     if (!v || (v.mode !== 'conquista' && v.mode !== 'solo') || !Object.hasOwn(DIFFICULTY, v.difficulty!) || !Object.hasOwn(AIMS, v.aim!)) return base
-    const lords = (Array.isArray(v.lords) ? v.lords : []).filter(l => ALL_LORDS.includes(l)).slice(0, 3)
+    const lords = (Array.isArray(v.lords) ? v.lords : []).filter(l => ALL_LORDS.includes(l)).slice(0, MAX_REALMS - 1)
     if (v.mode === 'conquista' && !lords.length) return base
     return { mode: v.mode, difficulty: v.difficulty!, lords, desert: !!v.desert, map: mapList().some(m => m.id === v.map) ? v.map! : 'pianura', aim: v.aim!, small: !!v.small, people: Object.hasOwn(PEOPLES, v.people ?? '') ? v.people : undefined }
   } catch { return base }

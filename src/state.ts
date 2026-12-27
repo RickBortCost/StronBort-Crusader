@@ -1,6 +1,6 @@
 import type { Boon, DeedId, RuleId } from './bylaws'
 import { Folk } from './folk'
-import { People, BUILDINGS, WORKS, RANKS, MAP, SMALL, onMap, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind, Ammo, Doctrine, Aim } from './data'
+import { People, BUILDINGS, WORKS, RANKS, MAP, SMALL, BIG, onMap, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind, Ammo, Doctrine, Aim } from './data'
 import type { PlanItem } from './plan'
 import type { Talk } from './world'
 import type { SkillId } from './skills'
@@ -256,16 +256,23 @@ const SEATS: Record<'small' | 'big', Record<Mode, Spot[]>> = {
   big: { solo: [[126, 126]], conquista: [[78, 126], [175, 126]], coop: [[76, 100], [76, 152], [175, 126]], sfida: [[78, 126], [175, 126]] },
 }
 export let KEEPS = SEATS.small
-onMap(() => { KEEPS = MAP > SMALL ? SEATS.big : SEATS.small })
+/** Nella mappa più grande chi è in pochi sta al centro, alle distanze di sempre. */
+const inward = (l: Spot[]) => l.map(([x, y]): Spot => [x + (MAP - BIG) / 2, y + (MAP - BIG) / 2])
+onMap(() => { KEEPS = MAP > BIG ? Object.fromEntries(Object.entries(SEATS.big).map(([k, l]) => [k, inward(l)])) as typeof SEATS.big : MAP > SMALL ? SEATS.big : SEATS.small })
 
 /** Quanti regni al massimo in una partita. */
 export const MAX_REALMS = 6
 /** Le rocche per `n` regni: gli alleati, che vengono prima, stanno a sinistra. */
 export function layout(mode: Mode, n: number): Spot[] {
   if (n === KEEPS[mode].length) return KEEPS[mode]
+  // in cinque o sei stanno in cerchio, alla distanza di chi gioca in quattro
+  if (MAP > BIG && n > 4) return (n === 5 ? [180, 108, 252, 36, 324] : [180, 120, 240, 60, 300, 0]).map((a): Spot => {
+    const r = n === 5 ? 112 : 122, at = (v: number) => Math.round((MAP - 3) / 2 + v * r)
+    return [at(Math.cos(a / 180 * Math.PI)), at(Math.sin(a / 180 * Math.PI))]
+  })
   const grid: Spot[] = MAP > SMALL ? n <= 4 ? [[66, 66], [66, 187], [187, 66], [187, 187]] : [[52, 66], [52, 187], [126, 66], [126, 187], [201, 66], [201, 187]]
     : n <= 4 ? [[32, 32], [32, 93], [93, 32], [93, 93]] : [[24, 32], [24, 93], [63, 32], [63, 93], [102, 32], [102, 93]]
-  return grid.slice(0, n)
+  return (MAP > BIG ? inward(grid) : grid).slice(0, n)
 }
 export const keepsOf = (s: State) => s.keeps ?? KEEPS[s.mode]
 
@@ -315,7 +322,8 @@ export function makeTerrain(where: Mode | Spot[] = 'solo', desert = false): Terr
   if (MAP > SMALL) {
     // la mappa grande si riempie a coppie speculari rispetto al centro: nessun regno è favorito
     const lots: [Terrain, number, number, number][] = [['bosco', 26, 5, 5], ['roccia', 11, 3, 2.5], ['acqua', 8, 3.5, 4]]
-    lots.forEach(([kind, n, least, more], k) => {
+    lots.forEach(([kind, few, least, more], k) => {
+      const n = Math.round(few * (MAP / BIG) ** 2)
       for (let i = 0; i < n; i++) {
         const x = 6 + dice(i, k, 1) * (MAP - 12), y = 6 + dice(i, k, 2) * (MAP - 12), r = least + dice(i, k, 3) * more
         for (const [cx, cy] of [[x, y], [MAP - 1 - x, MAP - 1 - y]])
@@ -355,6 +363,7 @@ export function makeTerrain(where: Mode | Spot[] = 'solo', desert = false): Terr
   const mid = MAP / 2
   oasis(mid, mid - 18, 9); oasis(mid, mid + 16, 9)
   if (MAP > SMALL) for (const [x, y] of [[60, 40], [40, 90], [100, 30]]) { oasis(x, y, 10); oasis(MAP - 1 - x, MAP - 1 - y, 10) }
+  if (MAP > BIG) for (const [x, y] of [[30, 30], [190, 36], [40, 290]]) { oasis(x, y, 10); oasis(MAP - 1 - x, MAP - 1 - y, 10) }
   return t
 }
 

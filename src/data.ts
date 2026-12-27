@@ -259,7 +259,9 @@ export const BRIDGE = { up: 9, down: 12, hold: 5 }
 /** Ghiaccio rotto a colpi di mazza: legno per casella e secondi prima che richiuda. */
 export const THAW = { cost: 1, time: 60 }
 /** Lato della mappa in uso: le partite nuove sono grandi, lezioni, missioni e partite vecchie restano piccole. */
-export const SMALL = 128, BIG = 256
+export const SMALL = 128, BIG = 256, HUGE = 384
+/** Il lato per tanti regni: oltre i quattro la mappa cresce, così ognuno conserva lo spazio di sempre. */
+export const sideFor = (wide: boolean, realms: number) => realms > 4 ? wide ? HUGE : BIG : wide ? BIG : SMALL
 export let MAP = SMALL
 const resized: (() => void)[] = []
 /** Chiama subito `f`, e di nuovo a ogni cambio di lato. */

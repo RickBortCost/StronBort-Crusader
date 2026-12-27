@@ -1,7 +1,7 @@
 /** La partita che gira: a parte in un worker, in rete, e i salvataggi automatici. */
 import type { Link } from './net'
 import { Mode, keepsOf, Game, Command, State } from './game'
-import { LordId, LORDS, BIG } from './data'
+import { LordId, LORDS, sideFor } from './data'
 import { toWorld } from './render'
 import type { FromSim, ToSim } from './sim.worker'
 import { play } from './audio'
@@ -149,7 +149,7 @@ function onMessage(msg: any, seat: number) {
 export function begin() {
   if (app.net?.role !== 'host' || !app.net.peers.size) return
   const humans = app.resume?.s.humans ?? app.net.peers.size + 1
-  app.game = app.resume ?? new Game(undefined, 'normale', lobby.mode, { humans, lords: lobby.mode === 'coop' ? lobby.lords : undefined, desert: app.desert, rules: rules(), aim: app.aim, size: BIG })
+  app.game = app.resume ?? new Game(undefined, 'normale', lobby.mode, { humans, lords: lobby.mode === 'coop' ? lobby.lords : undefined, desert: app.desert, rules: rules(), aim: app.aim, size: sideFor(true, humans + (lobby.mode === 'coop' ? lobby.lords.length : 0)) })
   app.resume = null
   app.net.seats.clear()
   ;[...app.net.peers].sort().slice(0, humans - 1).forEach((seat, i) => app.net!.seats.set(seat, i + 1))

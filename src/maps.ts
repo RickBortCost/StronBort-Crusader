@@ -1,5 +1,5 @@
 /** Mappe: quelle predefinite, quelle disegnate nell'editor e la loro forma compatta. */
-import { BIG, MAP, SMALL } from './data'
+import { BIG, HUGE, MAP, SMALL } from './data'
 import { KEEPS, makeTerrain, Mode, Spot, Terrain } from './game'
 import { idx, inside } from './path'
 
@@ -11,14 +11,14 @@ export const encode = (t: Terrain[]) => {
   const s = t.map(k => CODE[k]).join('')
   return t.length === SMALL * SMALL ? s : s.replace(/(.)\1*/g, (run, c) => (run.length > 1 ? run.length : '') + c)
 }
-const unroll = (s: string) => /\d/.test(s) ? s.replace(/(\d+)(.)/g, (_, n, c) => c.repeat(Math.min(+n, BIG * BIG))) : s
+const unroll = (s: string) => /\d/.test(s) ? s.replace(/(\d+)(.)/g, (_, n, c) => c.repeat(Math.min(+n, HUGE * HUGE))) : s
 export const decode = (s: string): Terrain[] => Array.from(unroll(s), c => KIND[c] ?? 'erba')
 /** Il lato di una mappa scritta, o zero se non è valida. */
 export function sideOf(s: unknown): number {
-  if (typeof s !== 'string' || s.length > BIG * BIG || !/^(\d{0,5}[.o~br])+$/.test(s)) return 0
+  if (typeof s !== 'string' || s.length > BIG * BIG || !/^(\d{0,6}[.o~br])+$/.test(s)) return 0
   let n = 0
   for (const [, run] of s.matchAll(/(\d*)[.o~br]/g)) n += run ? +run : 1
-  return n === SMALL * SMALL ? SMALL : n === BIG * BIG ? BIG : 0
+  return [SMALL, BIG, HUGE].find(k => k * k === n) ?? 0
 }
 export const isMap = (s: unknown): s is string => sideOf(s) > 0
 

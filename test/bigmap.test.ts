@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest'
-import { BIG, MAP, setMap, SMALL } from '../src/data'
+import { BIG, HUGE, MAP, setMap, sideFor, SMALL } from '../src/data'
 import { height } from '../src/climate'
 import { Game, KEEPS, layout } from '../src/game'
 import { setLand, toLand, toWorld } from '../src/draw'
@@ -69,4 +69,37 @@ describe('mappa grande', () => {
     expect(near).toBeLessThanOrEqual(30)
     expect((performance.now() - t) / g.s.time / 20).toBeLessThan(12)
   }, 60000)
+  it('in sei c’è posto: ognuno ha lo spazio di chi gioca in quattro', () => {
+    expect([1, 2, 4, 5, 6].map(n => sideFor(true, n))).toEqual([BIG, BIG, BIG, HUGE, HUGE])
+    expect([2, 4, 5, 6].map(n => sideFor(false, n))).toEqual([SMALL, SMALL, BIG, BIG])
+    const nearest = (l: [number, number][]) => l.map((a, i) => Math.min(...l.filter((_, j) => j !== i).map(b => Math.hypot(a[0] - b[0], a[1] - b[1]))))
+    const room = (l: [number, number][]) => Math.min(...l.flatMap(([x, y]) => [x, y, MAP - 1 - x, MAP - 1 - y]))
+    setMap(BIG)
+    const four = layout('conquista', 4), gap = Math.min(...nearest(four)), side = room(four)
+    setMap(HUGE)
+    for (const n of [5, 6]) for (const desert of [false, true]) {
+      const l = layout('conquista', n), t = makeTerrain(l, desert)
+      expect(l.length).toBe(n)
+      expect(Math.min(...nearest(l))).toBeGreaterThanOrEqual(gap)
+      expect(room(l)).toBeGreaterThanOrEqual(side)
+      for (const [kx, ky] of l) {
+        let busy = 0, wood = 0, stone = 0
+        for (let y = ky - 9; y < ky + 11; y++) for (let x = kx - 9; x < kx + 11; x++) if (t[idx(x, y)] !== 'erba' && t[idx(x, y)] !== 'oasi') busy++
+        for (let y = ky - 28; y < ky + 30; y++) for (let x = kx - 28; x < kx + 30; x++) { if (t[idx(x, y)] === 'bosco') wood++; if (t[idx(x, y)] === 'roccia') stone++ }
+        expect([busy, height(kx + 1, ky + 1), wood > 60, stone > 20], `${n} regni, ${kx},${ky}`).toEqual([0, 0, true, true])
+      }
+    }
+    for (const p of PRESETS) { const t = presetTerrain(p.id, layout('conquista', 6), false), s = encode(t); expect(sideOf(s)).toBe(HUGE); expect(decode(s)).toEqual(t) }
+  })
+  it('sei regni: tutti costruiscono, nessuno rallenta la partita, e il salvataggio ritrova la mappa', () => {
+    const g = new Game(undefined, 'normale', 'conquista', { lords: ['ferro', 'corvo', 'visir', 'cenere', 'volpe'], size: HUGE, rules: { war: true, world: true, tactics: true, supply: true } })
+    expect(g.s.players.length).toBe(6)
+    const t = performance.now()
+    run(g, 300)
+    expect((performance.now() - t) / 6000).toBeLessThan(14)
+    for (let p = 1; p < 6; p++) expect(g.owned(p).length, `regno ${p}`).toBeGreaterThan(20)
+    const back = new Game(structuredClone(g.s))
+    expect([MAP, back.s.players.length]).toEqual([HUGE, 6])
+    expect(back.terrain).toEqual(g.terrain)
+  }, 90000)
 })

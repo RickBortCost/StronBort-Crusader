@@ -994,7 +994,7 @@ async function main() {
         await press(other, /^Usate il codice/)
         await other.waitForFunction(() => !window.prima && document.querySelector('#card button'))
         await press(other, /^Gioca/)
-        await other.locator('#card').getByText('5/26 missioni').waitFor()
+        await other.locator('#card').getByText('5/29 missioni').waitFor()
         await press(other, /^Sfida della settimana/)
         await other.locator('#card').getByText('ancora').first().waitFor()
         return other

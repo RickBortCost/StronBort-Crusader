@@ -1,5 +1,6 @@
 /** Oltre le mura: accerchiamenti, signori in campo, coraggio, luoghi contesi, eventi, trattative, piante. */
 import { bridgesOf } from './fiumi'
+import { swear, tickVassals } from './vassalli'
 import { bind, join, plead, homage, shield, tickLeague } from './leghe'
 import { tickWards } from './mastio'
 import { BUILDINGS, HEIRS, CHOICES, ChoiceId, FLAMMABLE, GEAR, HIRE, LORD, LORDS, MAP, SMALL, NERVE, PACT, SIEGE, SITES, UNITS, Res, SiteKind, UKind } from './data'
@@ -339,10 +340,11 @@ export function agree(g: Game, a: number, b: number, time: number) {
   }
 }
 
-export type Talk = 'tregua' | 'tributo' | 'pretendi' | 'aiuto' | 'rompi' | 'resa' | 'zizzania' | 'lega' | 'omaggio' | 'protezione'
+export type Talk = 'tregua' | 'tributo' | 'pretendi' | 'aiuto' | 'rompi' | 'resa' | 'zizzania' | 'lega' | 'omaggio' | 'protezione' | 'giura'
 export function talk(g: Game, p: number, to: number, v: Talk): string | null {
   const s = g.s, me = s.players[p], you = s.players[to]
   if (you && !you.out && v === 'lega') return bind(g, p, to)
+  if (you && !you.out && v === 'giura') return swear(g, p, to)
   if (!you || you.out || !g.foes(p, to)) return 'Nessuno con cui trattare'
   const bot = s.bots?.find(b => b.p === to), pact = truce(g, p, to)
   const answer = (text: string) => bot && g.speak(bot, text)
@@ -422,6 +424,7 @@ export function reply(g: Game, p: number, id: number, yes: boolean): string | nu
   if (pay < o.oro) return 'Non ha più l’oro promesso'
   from.res.oro -= pay
   me.res.oro += pay
+  if (o.kind === 'vassallo') return swear(g, p, o.from)
   if (o.kind === 'lega') { join(g, p, o.from); note(g, p, `${realmName(g, o.from)} combatte con voi`); return null }
   if (o.kind === 'tregua') {
     agree(g, p, o.from, PACT.time)
@@ -540,6 +543,7 @@ export function tickWorld(g: Game, dt: number) {
   }
   treaties(g)
   tickLeague(g)
+  if (g.beat === 0) tickVassals(g)
   if (rules?.war) { lords(g); nerve(g) }
   if (rules?.world) hold(g)
   g.beat = (g.beat + 1) % 4

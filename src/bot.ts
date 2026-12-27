@@ -1,6 +1,6 @@
 /** L'avversario comandato dal computer: usa gli stessi comandi di un giocatore. */
 import { rivalOf } from './intrigue'
-import { BUILDINGS, EASE, LORDS, MAP, PORT, SEASON_TIME, SIEGE, UNITS, WORKS, BKind, UKind } from './data'
+import { BUILDINGS, EASE, LORDS, MAP, SEASON_TIME, SIEGE, UNITS, WORKS, BKind, UKind } from './data'
 import type { Bot, Building, Game } from './game'
 import { fullHp } from './state'
 import type { Spot, Unit } from './state'
@@ -16,8 +16,7 @@ import { basin, breach, sluiceError, openSluice, torch, torchError, wrecker } fr
 import { outworkError, raiseOutwork, snare } from './barbacane'
 import { counter, heard } from './gallerie'
 import { called } from './leghe'
-import { basins } from './fiumi'
-import { landing } from './porti'
+import { landing, quaySite } from './porti'
 export { castle }
 
 /** Ordine di costruzione: quanti edifici di ogni tipo, un passo alla volta. */
@@ -101,9 +100,11 @@ function pitch(g: Game, bot: Bot, keep: Building, prey: Building, free: Unit[]) 
   const towers = walls.filter(b => b.kind === 'torre')
   // dove è già andata male non si ritenta: si cambia lato
   const burnt = (b: Building) => bot.lost?.some(([x, y]) => far(b, { x, y }) < 12) ? 40 : 0
+  // dove il muro ha già ceduto si insiste: là è più basso, e i difensori sono stanchi
+  const worn = (b: Building) => (bot.hole && bot.hole.of === prey.owner && far(b, { x: bot.hole.at[0], y: bot.hole.at[1] }) < 7 ? 45 : 0) + (1 - b.hp / fullHp(b)) * 12
   // chi assedia insieme si divide i lati
   const taken = (b: Building) => g.s.bots!.some(o => o !== bot && o.camp && o.prey === prey.owner && !g.foes(o.p, p) && far(b, { x: o.camp.at[0], y: o.camp.at[1] }) < 14) ? 30 : 0
-  const score = (b: Building) => burnt(b) + taken(b) + far(b, keep) - Math.min(6, ...towers.map(t => far(t, b))) * 1.5 + (b.kind === 'torre' ? 12 : 0)
+  const score = (b: Building) => burnt(b) - worn(b) + taken(b) + far(b, keep) - Math.min(6, ...towers.map(t => far(t, b))) * 1.5 + (b.kind === 'torre' ? 12 : 0)
   const wall = walls.sort((a, b) => score(a) - score(b))[0]
   if (!wall) return false
   const c = { x: prey.x + 1, y: prey.y + 1 }, len = far(wall, c) || 1
@@ -178,9 +179,12 @@ function besiege(g: Game, bot: Bot, prey: Building, free: Unit[], open: boolean,
   // un varco di una casella è una trappola: se ne vogliono tre
   const holes = s.rubble?.filter(r => far({ x: r.i % MAP, y: Math.floor(r.i / MAP) }, { x: camp.at[0], y: camp.at[1] }) < 6).length ?? 0
   const through = holes >= CAMP.holes
+  if (holes) bot.hole = { of: prey.owner, at: camp.at }
   if (camp.step === 1) {
     const guns = free.filter(u => UNITS[u.kind].machine && UNITS[u.kind].range > 2)
     const picks = free.filter(u => u.kind === 'geniere')
+    // finché le macchine tirano non si ha fretta: il tempo si allunga, una volta
+    if (guns.length >= 2 && !through && s.time >= camp.until && !camp.long) { camp.long = true; camp.until = s.time + CAMP.breach }
     if (!through && wall && s.time < camp.until && guns.length + picks.length) {
       // tutte le macchine sullo stesso tratto; uno su quattro lancia carogne, se i silos sono pieni
       const sick = s.rules?.tactics && g.temper(bot).way === 'assedio' && s.players[p].res.pane > 200 ? guns.filter(u => LOBS.includes(u.kind))[3] : undefined
@@ -210,6 +214,8 @@ function besiege(g: Game, bot: Bot, prey: Building, free: Unit[], open: boolean,
       send(away.filter(u => u.breach === undefined && !breaker(u) && u.kind !== 'pavese'), camp.x, camp.y)
       return true
     }
+    // mura intere e nessuno che le apra: mandarci gli uomini sarebbe buttarli
+    if (s.rules?.tactics && wall && !holes && !open && !guns.length && !picks.length && g.worn() < 1) return false
     camp.step = 2; camp.until = s.time + CAMP.breach; camp.men = free.length
     for (const u of free) { delete u.dig; if (u.ammo === 'carogne') delete u.ammo }
     send(free, prey.x + 1, prey.y + 1)
@@ -226,14 +232,7 @@ function besiege(g: Game, bot: Bot, prey: Building, free: Unit[], open: boolean,
 function quay(g: Game, bot: Bot, own: Building[], keep: Building, reserved: Set<number>) {
   if ((bot.quay ?? 90) > g.s.time || own.some(b => b.kind === 'porto') || !own.some(b => b.kind === 'caserma') || !g.canAfford(BUILDINGS.porto.cost, bot.p)) return
   bot.quay = g.s.time + 45
-  const { of, size } = basins(g.terrain), reach = 34
-  let best: Spot | null = null, near = reach
-  for (let y = Math.max(0, keep.y - reach); y < Math.min(MAP - 1, keep.y + reach); y++) for (let x = Math.max(0, keep.x - reach); x < Math.min(MAP - 1, keep.x + reach); x++) {
-    const d = Math.hypot(x - keep.x, y - keep.y)
-    if (d >= near || of[idx(x, y)] || ![[2, 0], [-1, 0], [0, 2], [0, -1]].some(([i, j]) => inside(x + i, y + j) && size[of[idx(x + i, y + j)]] >= PORT.least)) continue
-    if ([[0, 0], [1, 0], [0, 1], [1, 1]].some(([i, j]) => reserved.has(idx(x + i, y + j))) || g.buildError('porto', x, y, bot.p)) continue
-    near = d; best = [x, y]
-  }
+  const best = quaySite(g, keep, bot.p, reserved)
   if (best) g.build('porto', best[0], best[1], bot.p); else bot.quay = g.s.time + 400
 }
 
@@ -350,7 +349,11 @@ export function think(g: Game, bot: Bot, dt: number) {
   // contro le mura servono macchine e genieri, prima della prossima spada
   // chi affama tiene le macchine per ultime
   const patient = !!level.raids && s.time < 1500
-  const wanted = walled && !patient && army.length >= 5 && crews < 6 ? (['catapulta', 'geniere', 'trabucco'] as const)[crews % 3] : level.units[army.length % level.units.length]
+  // il treno d'assedio: tre trabucchi, che tirano da oltre le baliste, prima di altri spadaccini
+  const guns = army.filter(u => UNITS[u.kind].machine && UNITS[u.kind].range > 2).length
+  const train = walled && !patient && !easy && !level.raids && s.rules?.tactics && guns < 3 && army.length >= size * .5 && own.some(b => b.kind === 'officina')
+  // un trabucco vuole quattro uomini: finché manca, i nuovi arrivati non vanno ad altri
+  const wanted = train ? 'trabucco' : walled && !patient && army.length >= 5 && crews < 6 ? (['catapulta', 'geniere', 'trabucco'] as const)[crews % 3] : level.units[army.length % level.units.length]
   // se la voce di turno costa troppo si ripiega sulle altre
   // prima chi lavora: senza braccia nei campi l'esercito muore di fame
   const demand = own.reduce((n, b) => n + (BUILDINGS[b.kind].workers ?? 0), 0)
@@ -360,7 +363,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   const others = easy || level.level === 'facile' ? level.units : [...level.units].sort((a, b) => share(a) - share(b))
   // i mercenari non tolgono il posto alle reclute
   const sworn = lazy ? army.length : army.filter(u => !u.hired).length
-  if (sworn < size * (small ? 1.5 : 2) && (spare >= 1 || army.length < 6)) [wanted, ...others].some(k => (!helpers.includes(k) || share(k) < 3) && (k !== 'geniere' || share(k) < 4) && g.recruit(k, p) === null)
+  if (sworn < size * (small ? 1.5 : 2) && (spare >= 1 || army.length < 6)) [wanted, ...train && bot.attack > -150 ? [] : others].some(k => (!helpers.includes(k) || share(k) < 3) && (k !== 'geniere' || share(k) < 4) && g.recruit(k, p) === null)
 
   // oro fermo in cassa: mercenari, e macchine loro contro le mura
   if (!easy && level.level !== 'facile' && wallet.oro > (level.guile ? 220 : 450)) {
@@ -459,7 +462,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   if (bot.camp) {
     const gone = !s.buildings.some(b => b.id === prey.id && b.owner === bot.prey)
     if (!gone && besiege(g, bot, prey, free, !!s.rubble?.some(r => near2({ x: r.i % MAP, y: Math.floor(r.i / MAP) }, 16)), size)) return
-    if (!gone) { bot.beaten = (bot.beaten ?? 0) + 1; bot.lost = [...(bot.lost ?? []), bot.camp.at].slice(-3) }
+    if (!gone) { bot.beaten = (bot.beaten ?? 0) + 1; if (bot.hole?.at !== bot.camp.at) bot.lost = [...(bot.lost ?? []), bot.camp.at].slice(-3) }
     delete bot.camp
     bot.attack = Math.max(bot.attack, level.gap)
     if (!gone) {
@@ -501,7 +504,9 @@ export function think(g: Game, bot: Bot, dt: number) {
     return
   }
   // chi non può più crescere non aspetta oltre
-  if (bot.attack <= 0 && (free.length >= size || (call !== undefined && s.time < s.joint!.at + 60 && free.length >= Math.max(8, size * .5)) || (spare < 1 && free.length >= (bot.beaten && bot.attack > -240 ? size : level.army)) || (allIn && free.length >= level.army * .8))) {
+  // senza macchine contro le mura si aspetta, ma non per sempre
+  const shut = walled && walls2 >= 12 && !open && !free.some(breaker) && !!s.rules?.tactics && !easy
+  if (bot.attack <= 0 && !((train || shut) && bot.attack > (shut ? -400 : -150) && call === undefined) && (free.length >= size || (call !== undefined && s.time < s.joint!.at + 60 && free.length >= Math.max(8, size * .5)) || (spare < 1 && free.length >= (bot.beaten && bot.attack > -240 ? size : level.army)) || (allIn && free.length >= level.army * .8))) {
     // castello murato e chiuso: prima il campo, poi la breccia, poi tutti insieme
     if (walled && walls2 >= 12 && !open && free.some(breaker) && pitch(g, bot, keep, prey, free)) {
       bot.attack = level.gap

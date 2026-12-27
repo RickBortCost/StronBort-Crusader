@@ -1,6 +1,6 @@
 import { depth } from './acque'
 import { JOUST, riders } from './joust'
-import { DRENCH, BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, LORDS, BKind, People, UKind, UDef, PORT } from './data'
+import { DRENCH, BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, LORDS, BKind, People, UKind, UDef } from './data'
 import { Game, Building, Unit, SHOT_TIME, isFlat, onGrid, rankOf } from './game'
 import { fullHp } from './state'
 import { idx, inside } from './path'
@@ -18,6 +18,7 @@ import { play } from './audio'
 import { unknown, unseen } from './fog'
 import { afloat, bridgesOf } from './fiumi'
 import { fisher, quayOf, seats, wheelOf } from './rive'
+import { boom, hullOf, HULLS } from './flotta'
 import { ahead, boatOf, GATE_TOP, glide, placeOf, TOWER_TOP, WALL_TOP } from './smooth'
 
 import { shape } from './land'
@@ -736,7 +737,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
         const [px, py] = at(b.x + (n - 1) / 2 + (i - 1.5) * .17, b.y + (n - 1) / 2 + .1, b.kind === 'torre' ? TOWER_TOP : b.kind === 'porta' ? GATE_TOP : WALL_TOP)
         ellipse(c, px, py - 3, 5, 4.2, '#6d675c'); ellipse(c, px - 1.4, py - 4.6, 2.4, 1.6, '#a39b8b')
       }
-      if (b.kind === 'braciere') { fire(c, ox - 3, oy - 24, t, seedOf(b)); fire(c, ox + 4, oy - 23, t, seedOf(b) + .5) }
+      if (b.kind === 'braciere') fire(c, ox, oy - 23, t, seedOf(b))
       if (b.kind === 'stendardo') flag(c, ...at(b.x, b.y, 66), t, colorOf(b.owner))
       if (b.kind === 'tenda') flag(c, ...at(b.x + .5, b.y + .5, 54), t, colorOf(b.owner))
       if (b.ballista) {
@@ -802,14 +803,18 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     const p = boatOf(g, b)
     if (!visible(p.x, p.y) || (g.foes(viewer, b.owner) && unseen(p.x, p.y))) continue
     const under = g.terrain[idx(Math.round(p.x), Math.round(p.y))] === 'arcata' ? -9 : 0, dir = Math.round(p.face / (Math.PI / 4)) & 7
-    craft(b.kind === 'mercante' ? 'nave' : 'barca', p.x, p.y, p.face, under)
+    craft(HULLS[b.kind], p.x, p.y, p.face, under)
     items.push([p.x + p.y + under + .1, () => {
       seats(b.men?.length ?? 0).map(([a, o], i) => [p.x + Math.cos(p.face) * a - Math.sin(p.face) * o, p.y + Math.sin(p.face) * a + Math.cos(p.face) * o, i]).sort((q, r) => q[0] + q[1] - r[0] - r[1]).forEach(([x, y, i]) => sprite(c, `${look(b.men![i].kind)}_${dir}_i`, ...toWorld(x, y), UNIT_SCALE))
       const [px, py] = toWorld(p.x, p.y)
       flag(c, px, py - 40, t, colorOf(b.owner))
-      if (b.hp < PORT.hp) bar(c, px, py - 50, b.hp / PORT.hp)
+      if (b.hp < hullOf(b)) bar(c, px, py - 50, b.hp / hullOf(b))
+      if (b.burn !== undefined) { fire(c, px - 14, py - 10, t, b.id); fire(c, px + 12, py - 8, t, b.id + .5) }
     }])
   }
+
+  for (const p of g.s.pyres ?? []) if (p.until > g.s.time && visible(p.x, p.y)) items.push([p.x + p.y + 1, () => { const [px, py] = toWorld(p.x, p.y); for (let i = 0; i < 3; i++) fire(c, px - 14 + i * 14, py - 4 + (i % 2) * 6, t, p.x + i) }])
+  for (const b of g.s.buildings) if (b.chain && visible(b.x, b.y)) for (const [x, y, w] of boom(g, b)) if (!(g.foes(viewer, b.owner) && unseen(x, y))) craft('catena', x, y, w, -.3)
 
   for (const w of g.s.sites ?? []) if (visible(w.x, w.y)) items.push([w.x + w.y + 1, () => {
     const span = w.kind === 'passo' && bridgesOf(g.terrain).find(b => b.x === w.x && b.y === w.y)

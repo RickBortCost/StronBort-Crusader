@@ -9,6 +9,8 @@ const alive = (g: Game) => g.s.players.map((_, p) => p).filter(p => !g.s.players
 /** Chi combatte dalla stessa parte. */
 export const allies = (g: Game, p: number) => alive(g).filter(q => q !== p && !g.foes(p, q))
 export const foesOf = (g: Game, p: number) => alive(g).filter(q => g.hostile(p, q))
+/** Gli alleati di pari grado: i vassalli non contano. */
+const sworn = (g: Game, p: number) => allies(g, p).filter(q => !g.s.vassals?.some(v => v.p === q))
 /** In quanti si può stare dalla stessa parte: mai più della metà dei regni. */
 const room = (g: Game) => Math.max(1, Math.floor(g.s.players.length / 2) - 1)
 const strongest = (g: Game, not: number[]) => alive(g).filter(q => !not.includes(q)).sort((a, b) => might(g, b) - might(g, a))[0]
@@ -17,10 +19,11 @@ const strongest = (g: Game, not: number[]) => alive(g).filter(q => !not.includes
 export function allyError(g: Game, p: number, to: number): string | null {
   const s = g.s, bot = s.bots?.find(b => b.p === to), me = s.players[p]
   if (!bot || s.training || (s.bots?.length ?? 0) < 2 || s.quick || s.other !== undefined) return 'Nessuno con cui allearsi'
+  if (s.vassals?.some(v => v.p === to)) return 'Vi ha già giurato fedeltà'
   if (s.sides?.[to]?.team === g.team(p)) return me.res.oro < LEAGUE.renew ? 'Oro insufficiente' : null
   if (!g.foes(p, to)) return 'Siete già dalla stessa parte'
   if (s.players[to].grudge?.includes(p)) return 'Non si fida più di voi'
-  if (allies(g, p).length >= room(g)) return 'Più alleati di così non si può'
+  if (sworn(g, p).length >= room(g)) return 'Più alleati di così non si può'
   if (!alive(g).some(q => q !== p && q !== to && g.foes(p, q))) return 'Non resterebbe nessuno da combattere'
   if (me.res.oro < LEAGUE.gift) return 'Oro insufficiente'
   const big = strongest(g, [p, to])
@@ -135,7 +138,7 @@ export function tickLeague(g: Game) {
 export function plead(g: Game, bot: Bot, rival: number) {
   const s = g.s
   if (might(g, rival) < might(g, bot.p) * 1.15 || (s.players[bot.p].talk ?? 0) > s.time || s.players[bot.p].res.oro < LEAGUE.offer) return
-  const to = alive(g).find(p => !g.isBot(p) && g.foes(p, bot.p) && g.hostile(p, rival) && allies(g, p).length < room(g))
+  const to = alive(g).find(p => !g.isBot(p) && g.foes(p, bot.p) && g.hostile(p, rival) && sworn(g, p).length < room(g))
   if (to === undefined || s.players[bot.p].grudge?.includes(to) || s.offers?.some(o => o.from === bot.p)) return
   s.players[bot.p].talk = s.time + 150
   offer(g, { from: bot.p, to, kind: 'lega', oro: LEAGUE.offer })

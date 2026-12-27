@@ -430,10 +430,12 @@ void main() {
 // --- fumo, fuoco, scintille, frecce, bandiere ---
 export const PUFF_V = `uniform mat4 vp; uniform vec3 eye, rightWay, upWay; uniform float time;
 layout(location=0) in vec2 grid; layout(location=5) in vec4 from; layout(location=6) in vec4 to; layout(location=7) in vec4 tint;   // x y z larghezza | x y z forma | colore
-out vec2 vP; flat out vec4 vTint; flat out float vForm; out float vShade;
+out vec2 vP; flat out vec4 vTint; flat out float vForm; out float vShade; flat out vec3 vSeed;
 void main() {
-  vec2 q = grid * 2. - 1.; vP = q; vTint = tint; vForm = to.w; vShade = 1.; vec3 p;
-  if (to.w > 2.5) {            // bandiera: dall'asta verso il vento
+  vec2 q = grid * 2. - 1.; vP = q; vTint = tint; vForm = to.w; vShade = 1.; vSeed = to.xyz; vec3 p;
+  if (to.w > 4.5) p = from.xyz + (rightWay * q.x + upWay * q.y) * from.w;   // fumo: to = seme, età, chiarore dal basso
+  else if (to.w > 3.5) { p = from.xyz + rightWay * q.x * from.w + normalize(mix(vec3(0, 1, 0), upWay, .45)) * grid.y * from.w * to.y; p += normalize(eye - p) * tint.x; }   // fiamma: in piedi, to = seme, slancio, forza; tint.x: quanto viene avanti, per non restare sotto un tetto
+  else if (to.w > 2.5) {            // bandiera: dall'asta verso il vento
     float u = grid.x, a = time * 6. + from.x * 3. + from.z * 5., wave = sin(a - u * 6.6) * u * .07;
     p = from.xyz + vec3(to.x * u + to.z * wave * 1.4, (grid.y - .5) * from.w * (1. - .35 * u) + wave * .5 - u * u * .06, to.z * u - to.x * wave * 1.4);
     vShade = .82 + .3 * cos(a - u * 6.6);
@@ -442,8 +444,30 @@ void main() {
   } else p = from.xyz + (rightWay * q.x + upWay * q.y) * from.w;
   gl_Position = vp * vec4(p, 1);
 }`
-export const PUFF_F = `in vec2 vP; flat in vec4 vTint; flat in float vForm; in float vShade; out vec4 colour;
+export const PUFF_F = `in vec2 vP; flat in vec4 vTint; flat in float vForm; in float vShade; flat in vec3 vSeed; out vec4 colour; uniform float time;
+float dice(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float curl(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(dice(i), dice(i + vec2(1, 0)), f.x), mix(dice(i + vec2(0, 1)), dice(i + 1.), f.x), f.y); }
+/** Una lingua di fuoco: turbolenza che sale, strappi in cima, colori della combustione dal rosso cupo al giallo pallido. */
+vec4 flame() {
+  float v = vP.y * .5 + .5, s = vSeed.x * 37., t = time * 1.5 + s;
+  float u = vP.x - (curl(vec2(s, v * 1.3 - t)) - .5) * v * 1.1 - (curl(vec2(s + 9., v * 3.4 - t * 2.1)) - .5) * v * .5;
+  float n = curl(vec2(u * 2.3 + s, v * 2.1 - t * 1.8)) * .5 + curl(vec2(u * 5.5 - s, v * 4.6 - t * 3.2)) * .32 + curl(vec2(u * 12. + s, v * 9. - t * 5.)) * .18;
+  float h = 1.2 - abs(u) / mix(.62, .2, v) * .72 - v * .62 + (n - .5) * 2.1 * (.3 + v);
+  h *= smoothstep(0., .24, v - .2 * vP.x * vP.x) * smoothstep(1., .72, v) * smoothstep(1., .8, abs(vP.x)) * vSeed.z;
+  vec3 c = mix(vec3(.34, .035, .008), vec3(.95, .27, .03), smoothstep(.1, .4, h)); c = mix(c, vec3(1, .6, .17), smoothstep(.36, .66, h)); c = mix(c, vec3(1, .9, .64), smoothstep(.64, .98, h));
+  float a = smoothstep(.1, .62, h);
+  return vec4(c * a, a * .62);
+}
+/** Uno sbuffo di fumo: sfrangiato, non un disco; appena nato riflette le fiamme. */
+vec4 soot() {
+  float s = vSeed.x * 37., r = length(vP), n = curl(vP * 1.7 + s + vSeed.y * 1.4) * .6 + curl(vP * 4.1 - s + vSeed.y * 2.) * .28 + curl(vP * 9. + s) * .12;
+  float a = smoothstep(.1, .75, (1. - r) * 1.25 + (n - .5) * 1.5) * smoothstep(1., .7, r) * vTint.a;
+  vec3 c = vTint.rgb * (.72 + .5 * n + .16 * vP.y) + vec3(.3, .11, .03) * vSeed.z * pow(1. - vSeed.y, 3.) * (.6 - .4 * vP.y);
+  return vec4(c * a, a);
+}
 void main() {
+  if (vForm > 4.5) { colour = soot(); return; }
+  if (vForm > 3.5) { colour = flame(); return; }
   float a = 1.;
   if (vForm < 1.5) { float r = length(vP); if (r > 1.) discard; a = vForm < .5 ? (1. - r) * (1. - r) * (1. + 2. * r) : 1.; }
   float k = 1.; if (vForm > 2.5) { vec2 q = vP * vec2(46., 26.), f = fwidth(q); k = (.9 + .1 * mix(sin(q.x) * sin(q.y), 0., min(1., max(f.x, f.y)))) * (1. - .3 * smoothstep(.8, .98, abs(vP.y))); if (vP.x > .86 + .1 * sin(vP.y * 19.) * sin(vP.y * 7.)) discard; }   // tela grezza, orlo, sfilacciature

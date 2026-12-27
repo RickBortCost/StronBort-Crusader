@@ -1,6 +1,6 @@
 /** La cronaca della partita: serve ai grafici finali e a rivederla dall'alto. Resta nel browser finché la pagina è aperta. */
 import { DEEDS, forget, scenes, watch, type Deed, type Scene } from './fatti'
-import { BUILDINGS, MAP, SITES } from './data'
+import { BUILDINGS, MAP, MISSIONS, SITES } from './data'
 import type { Game } from './game'
 import { colorOf } from './render'
 import { terrainLayer } from './minimap'
@@ -16,6 +16,8 @@ let frames: Frame[] = [], marks: Mark[] = [], owner: Game | null = null, step = 
 /** I più valorosi, anche quelli che non ci sono più. */
 const fame = new Map<number, Hero>()
 let duelSeen: number | undefined
+/** Chi ha giurato fedeltà. */
+const oaths = new Set<number>()
 let before: { breach: boolean; siege: boolean; fallen: boolean[]; wave: number; sites: number[]; keep: number[]; rings: number[]; at: ({ x: number; y: number } | null)[] } | null = null
 
 const pack = (list: { x: number; y: number; owner: number }[]) => {
@@ -31,7 +33,7 @@ export function taught(g: Game, me: number, won: boolean): string[] {
 /** Si chiama a ogni fotogramma: annota solo quando è ora. */
 export function chronicle(g: Game, me: number) {
   const s = g.s, last = frames[frames.length - 1]
-  if (owner !== g || (last && s.time < last.t)) { owner = g; frames = []; marks = []; forget(); before = null; step = STEP; fame.clear(); duelSeen = undefined }
+  if (owner !== g || (last && s.time < last.t)) { owner = g; frames = []; marks = []; forget(); before = null; step = STEP; fame.clear(); oaths.clear(); duelSeen = undefined }
   const mark = (text: string, at?: { x: number; y: number }) => marks.push({ t: s.time, text, x: at?.x, y: at?.y })
   watch(g, me, !before, (text, x, y) => marks.push({ t: s.time, text, x, y }))
   const keep = s.buildings.find(b => b.kind === 'rocca' && b.owner === me)
@@ -44,6 +46,8 @@ export function chronicle(g: Game, me: number) {
     now.rings.forEach((n, p) => { if (n < before!.rings[p] && s.players[p].fell !== undefined && now.at[p]) { scenes.push({ t: s.time, until: s.time + 40, kind: 'cerchia', ...now.at[p]!, owner: p }); if (p === me) mark('Una cerchia è sfondata', now.at[p]!) } })
     if (now.breach && !before.breach) mark('Si apre una breccia nelle vostre mura', scenes.filter(e => e.kind === 'breccia').pop())
     if (s.duel?.won !== undefined && s.duel.until !== duelSeen) { duelSeen = s.duel.until; mark(s.duel.won === me ? 'Vincete il duello' : 'Perdete il duello') }
+    for (const v of s.vassals ?? []) if (!oaths.has(v.p)) { oaths.add(v.p); mark(`${realmName(g, v.p)} giura fedeltà a ${v.liege === me ? 'voi' : realmName(g, v.liege)}`, now.at[v.p] ?? undefined) }
+    for (const p of oaths) if (!s.vassals?.some(v => v.p === p)) { oaths.delete(p); if (!s.players[p].out) mark(`${realmName(g, p)} si ribella`, now.at[p] ?? undefined) }
     if (now.wave > before.wave) mark(`Ondata ${now.wave}`)
     now.sites.forEach((o, i) => {
       const w = s.sites![i]
@@ -114,8 +118,92 @@ function stage(c: CanvasRenderingContext2D, e: Scene, t: number, k: number, zoom
   c.restore()
 }
 
+const CLOSE = 56
+/** La mappa a un certo istante, su un quadrato di `size` punti. */
+function survey(c: CanvasRenderingContext2D, g: Game, f: (typeof frames)[number], size: number, zone: { x: number; y: number } | null, hush: Set<Deed>, base = new DOMMatrix()) {
+  const k = 480 / MAP, zoom = zone ? MAP / CLOSE : 1, whole = size / 480
+  c.save()
+  c.setTransform(base)
+  c.beginPath(); c.rect(0, 0, size, size); c.clip()
+  c.scale(whole, whole)
+  if (zone) { const p = (v: number) => -Math.max(0, Math.min(MAP - CLOSE, v - CLOSE / 2)) * k * zoom; c.transform(zoom, 0, 0, zoom, p(zone.x), p(zone.y)) }
+  c.imageSmoothingEnabled = false
+  c.drawImage(terrainLayer(g.terrain, g.s.desert, g.s.sky === 'inverno'), 0, 0, 480, 480)
+  c.fillStyle = '#0005'; c.fillRect(0, 0, 480, 480)
+  const dots = (list: Uint16Array, size: number, edge: boolean) => {
+    for (let n = 0; n < list.length; n += 3) {
+      const x = list[n] * k, y = list[n + 1] * k
+      if (edge) { c.fillStyle = '#17130f'; c.beginPath(); c.arc(x + 2, y + 2, size + 1.5 / zoom, 0, 7); c.fill() }
+      c.fillStyle = colorOf(list[n + 2] - 1)
+      if (edge) { c.beginPath(); c.arc(x + 2, y + 2, size, 0, 7); c.fill() } else c.fillRect(x, y, size, size)
+    }
+  }
+  c.globalAlpha = .7; dots(f.buildings, k + .5, false)
+  c.globalAlpha = 1; dots(f.boats, 5 / zoom, true); dots(f.units, zone ? 1.1 : 3, true)
+  for (const e of scenes) if (e.t <= f.t && !hush.has(e.kind)) stage(c, e, f.t, k, zoom)
+  c.restore()
+}
+
+// --- la cronaca in un filmato ---
+export const FILM = { wide: 720, tall: 960, play: 18, last: 3, fps: 25 }
+const KINDS = ['video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+/** Il formato che questo browser sa scrivere, o niente. */
+export const filmKind = () => typeof MediaRecorder === 'undefined' || !HTMLCanvasElement.prototype.captureStream ? undefined : KINDS.find(k => MediaRecorder.isTypeSupported(k))
+/** Un fotogramma: titolo, mappa, l'ultimo fatto, e chi ha quanti uomini. `n` da 0 a 1. */
+export function still(c: CanvasRenderingContext2D, g: Game, me: number, n: number, title: string, end: string) {
+  const { wide: W, tall: H } = FILM, i = Math.min(frames.length - 1, Math.round(n * (frames.length - 1))), f = frames[i], font = 'Georgia, serif'
+  c.setTransform(1, 0, 0, 1, 0, 0)
+  c.fillStyle = '#17120d'; c.fillRect(0, 0, W, H)
+  c.fillStyle = '#e8c98a'; c.textBaseline = 'middle'; c.textAlign = 'left'
+  c.font = `bold 34px ${font}`; c.fillText(title, 24, 36, W - 170)
+  c.textAlign = 'right'; c.font = `28px ${font}`; c.fillText(clockText(f.t), W - 24, 36)
+  survey(c, g, f, W, null, new Set(), new DOMMatrix([1, 0, 0, 1, 0, 72]))
+  const said = marks.filter(m => m.t <= f.t).pop()
+  if (n >= 1) { c.fillStyle = '#17120dcc'; c.fillRect(0, 72 + W / 2 - 60, W, 120); c.fillStyle = '#ffe2a8'; c.textAlign = 'center'; c.font = `bold 52px ${font}`; c.fillText(end, W / 2, 72 + W / 2, W - 40) } else if (said) {
+    c.fillStyle = '#17120dcc'; c.fillRect(0, 72 + W - 56, W, 56); c.fillStyle = '#f4e6c8'; c.textAlign = 'center'; c.font = `26px ${font}`; c.fillText(`${clockText(said.t)}  ${said.text}`, W / 2, 72 + W - 28, W - 40)
+  }
+  const realms = g.s.players.map((_, p) => p).slice(0, 6), top = Math.max(5, ...frames.flatMap(o => o.men)), col = (W - 48) / Math.min(3, realms.length)
+  realms.forEach((p, q) => {
+    const x = 24 + q % 3 * col, y = 72 + W + 26 + Math.floor(q / 3) * 70
+    c.textAlign = 'left'; c.fillStyle = '#f4e6c8'; c.font = `22px ${font}`; c.fillText(p === me ? 'Voi' : realmName(g, p), x, y, col - 60)
+    c.textAlign = 'right'; c.fillText(String(f.men[p]), x + col - 16, y)
+    c.fillStyle = '#3a2f22'; c.fillRect(x, y + 18, col - 16, 10); c.fillStyle = colorOf(p); c.fillRect(x, y + 18, (col - 16) * f.men[p] / top, 10)
+  })
+}
+let filming: (() => void) | null = null
+/** Registra la partita in un filmato di una ventina di secondi. `tell` riceve l'avanzamento, da 0 a 1. */
+export function film(g: Game, me: number, title: string, end: string, tell: (n: number) => void): Promise<File> {
+  const kind = filmKind()
+  if (!kind || frames.length < 2) return Promise.reject(new Error('Questo browser non sa scrivere filmati'))
+  return new Promise((done, fail) => {
+    const canvas = document.createElement('canvas'), parts: Blob[] = []
+    canvas.width = FILM.wide; canvas.height = FILM.tall
+    const c = canvas.getContext('2d')!, stream = canvas.captureStream(FILM.fps), tape = new MediaRecorder(stream, { mimeType: kind, videoBitsPerSecond: 3_500_000 })
+    let cut = false
+    const begun = performance.now(), draw = () => {
+      const s = (performance.now() - begun) / 1000
+      still(c, g, me, Math.min(1, s / FILM.play), title, end)
+      tell(Math.min(1, s / (FILM.play + FILM.last)))
+      if (s >= FILM.play + FILM.last) stop()
+    }
+    const stop = () => { clearInterval(clock); if (tape.state !== 'inactive') tape.stop() }
+    filming = () => { cut = true; stop() }
+    tape.ondataavailable = e => { if (e.data.size) parts.push(e.data) }
+    tape.onerror = () => { cut = true; stop() }
+    tape.onstop = () => {
+      filming = null
+      for (const t of stream.getTracks()) t.stop()
+      const type = kind.split(';')[0]
+      cut || !parts.length ? fail(new Error('Filmato interrotto')) : done(new File(parts, `regni-di-brace-cronaca.${type === 'video/mp4' ? 'mp4' : 'webm'}`, { type }))
+    }
+    still(c, g, me, 0, title, end)
+    tape.start(1000)
+    const clock = window.setInterval(draw, 1000 / FILM.fps)
+  })
+}
+
 let timer = 0
-export function stopReplay() { clearInterval(timer); timer = 0 }
+export function stopReplay() { filming?.(); clearInterval(timer); timer = 0 }
 /** Mappa animata, cursore del tempo, momenti chiave e grafici. */
 export function renderReplay(card: HTMLElement, g: Game, me: number) {
   stopReplay()
@@ -123,6 +211,7 @@ export function renderReplay(card: HTMLElement, g: Game, me: number) {
   box.className = 'replay'
   box.innerHTML = `<canvas width="480" height="480" aria-label="La partita vista dall’alto"></canvas>
     <div class="play"><button data-do="play">▶ Rivedi</button><input type="range" min="0" max="${frames.length - 1}" value="${frames.length - 1}" aria-label="Momento della partita"><output></output></div>
+    ${filmKind() && frames.length > 1 ? '<div class="reel"><button data-do="film">Fatene un filmato</button><span role="status"></span></div>' : ''}
     <div class="deeds">${(Object.keys(DEEDS) as Deed[]).filter(k => scenes.some(e => e.kind === k)).map(k => `<button data-deed="${k}" class="on" aria-pressed="true"><i style="background:${DEEDS[k].color}"></i>${DEEDS[k].many} ${scenes.filter(e => e.kind === k).length}</button>`).join('')}<button data-do="all" hidden>Tutta la mappa</button></div>
     <div class="now"></div><div class="marks">${marks.slice(-24).map((m, i) => `<button data-t="${m.t}" data-m="${Math.max(0, marks.length - 24) + i}">${clockText(m.t)} ${m.text}</button>`).join('')}</div>` +
     SERIES.map(([k, t]) => chart(g, me, k, t)).join('')
@@ -131,28 +220,13 @@ export function renderReplay(card: HTMLElement, g: Game, me: number) {
   const start = frames[0].t, end = frames[frames.length - 1].t
   // si può guardare un posto da vicino, e scegliere che cosa vedere
   let zone: { x: number; y: number } | null = null, at = frames.length - 1
-  const hush = new Set<Deed>(), wide = box.querySelector<HTMLButtonElement>('[data-do=all]')!, CLOSE = 56
+  const hush = new Set<Deed>(), wide = box.querySelector<HTMLButtonElement>('[data-do=all]')!
   const show = (i: number) => {
     at = i
-    const f = frames[i], k = 480 / MAP, zoom = zone ? MAP / CLOSE : 1
-    c.setTransform(1, 0, 0, 1, 0, 0)
-    if (zone) { const p = (v: number) => -Math.max(0, Math.min(MAP - CLOSE, v - CLOSE / 2)) * k * zoom; c.setTransform(zoom, 0, 0, zoom, p(zone.x), p(zone.y)) }
+    const f = frames[i]
     slider.value = String(i)
     out.textContent = clockText(f.t)
-    c.imageSmoothingEnabled = false
-    c.drawImage(terrainLayer(g.terrain, g.s.desert, g.s.sky === 'inverno'), 0, 0, 480, 480)
-    c.fillStyle = '#0005'; c.fillRect(0, 0, 480, 480)
-    const dots = (list: Uint16Array, size: number, edge: boolean) => {
-      for (let n = 0; n < list.length; n += 3) {
-        const x = list[n] * k, y = list[n + 1] * k
-        if (edge) { c.fillStyle = '#17130f'; c.beginPath(); c.arc(x + 2, y + 2, size + 1.5 / zoom, 0, 7); c.fill() }
-        c.fillStyle = colorOf(list[n + 2] - 1)
-        if (edge) { c.beginPath(); c.arc(x + 2, y + 2, size, 0, 7); c.fill() } else c.fillRect(x, y, size, size)
-      }
-    }
-    c.globalAlpha = .7; dots(f.buildings, k + .5, false)
-    c.globalAlpha = 1; dots(f.boats, 5 / zoom, true); dots(f.units, zone ? 1.1 : 3, true)
-    for (const e of scenes) if (e.t <= f.t && !hush.has(e.kind)) stage(c, e, f.t, k, zoom)
+    survey(c, g, f, 480, zone, hush)
     now.innerHTML = `<table><tr><th></th>${SERIES.map(([, t]) => `<th>${t}</th>`).join('')}</tr>` + g.s.players.map((_, p) =>
       `<tr><td><i style="background:${colorOf(p)}"></i>${p === me ? 'Voi' : realmName(g, p)}</td>${SERIES.map(([key]) => `<td>${f[key][p]}</td>`).join('')}</tr>`).join('') + '</table>'
     const x = LEFT + (f.t - start) / Math.max(1, end - start) * (W - LEFT - RIGHT)
@@ -167,6 +241,23 @@ export function renderReplay(card: HTMLElement, g: Game, me: number) {
     play.textContent = '❚❚ Pausa'
     // tutta la partita in mezzo minuto al massimo
     timer = window.setInterval(() => { if (!box.isConnected || i >= frames.length - 1) return pause(); show(++i) }, Math.max(33, Math.min(120, 30000 / frames.length)))
+  }
+  const reel = box.querySelector<HTMLButtonElement>('[data-do=film]')
+  if (reel) reel.onclick = async () => {
+    const said = box.querySelector<HTMLElement>('.reel span')!, s = g.s, won = s.over === 'vittoria' && (s.winner === undefined || s.winner === g.team(me))
+    pause()
+    reel.disabled = true
+    try {
+      let seen = -1
+      const file = await film(g, me, s.mission !== undefined ? MISSIONS[s.mission].name : 'Regni di Brace', s.over ? won ? 'Vittoria' : 'Sconfitta' : 'Continua…', n => { const now = Math.floor(n * 10) * 10; if (now !== seen) said.textContent = `Registro: ${seen = now}%. Tenete aperta la pagina.` })
+      // il foglio di condivisione vuole un gesto nuovo: il filmato è pronto, si sceglie che farne
+      const url = URL.createObjectURL(file), size = `${(file.size / 1e6).toFixed(1).replace('.', ',')} MB`
+      said.textContent = `Pronto, ${size}. `
+      const save = Object.assign(document.createElement('a'), { href: url, download: file.name, textContent: 'Scaricate', className: 'go' })
+      said.append(save)
+      if (navigator.canShare?.({ files: [file] })) { const b = Object.assign(document.createElement('button'), { textContent: 'Condividete' }); b.onclick = () => { navigator.share({ files: [file], title: 'Regni di Brace' }).catch(() => {}) }; said.append(' ', b) }
+    } catch (e) { said.textContent = (e as Error).message + '.' }
+    reel.disabled = false
   }
   const look = (p: { x: number; y: number } | null) => { zone = p; wide.hidden = !p }
   for (const b of box.querySelectorAll<HTMLElement>('[data-t]')) b.onclick = () => { const m = marks[Number(b.dataset.m)]; pause(); look(m.x === undefined ? null : { x: m.x, y: m.y! }); show(near(m.t)) }

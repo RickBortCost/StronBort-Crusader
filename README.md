@@ -57,7 +57,11 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Mastio a più cerchie:** due o più cinte di mura chiuse una dentro l'altra (*Tutto il giro* ha anche le misure *Mastio* ed *Esterna*). Se quella di fuori cade, **Ripiegate** porta tutti nel cortile che tiene ancora, a comando o da soli (`src/mastio.ts`).
 
-**Cronaca dell'assedio:** a fine partita la mappa animata ridisegna brecce, allagamenti, gallerie, sbarchi, ponti e cerchie cadute; si filtrano, si toccano per vederli da vicino (`src/fatti.ts`, `src/chronicle.ts`).
+**Guerra sull'acqua:** dal porto escono galee (caccia alle barche e tiro su chi sta a riva, con una rotta da sorvegliare), brulotti che vanno da soli contro la nave o il porto più vicino, e la catena che chiude l'imbocco finché non la si spezza (`src/flotta.ts`). La campagna ha tre battaglie d'acqua: Costantinopoli 1203, Damietta 1249, Stirling 1297.
+
+**Vassalli:** il signore con la rocca in pezzi, o accerchiato e senza uomini, può giurare fedeltà invece di cadere. Tiene il castello, paga la decima che scegliete e manda la leva; se lo spremete o lo lasciate solo sotto assedio, si ribella (`src/vassalli.ts`).
+
+**Cronaca dell'assedio:** a fine partita la mappa animata ridisegna brecce, allagamenti, gallerie, sbarchi, ponti e cerchie cadute; si filtrano, si toccano per vederli da vicino (`src/fatti.ts`, `src/chronicle.ts`). *Fatene un filmato* la registra in una ventina di secondi, sul dispositivo, da scaricare o condividere.
 
 **Mura e fossati:** *Tutto il giro* traccia in un gesto la cerchia di mura attorno alla rocca (stretta, media o larga) o il fossato attorno alle mura. Il fossato si riempie solo se tocca un fiume, un lago o un altro fossato pieno, o se ha un **pozzo** accanto: altrimenti resta asciutto, coi pali sul fondo. Chi assedia lo **colma di fascine** o ci getta una passerella, allo scoperto sotto il tiro delle mura. I **ponti levatoi** si alzano da soli quando arriva il nemico, o con un doppio tocco. La cerchia può essere **quadrata** o seguire il **terreno**: cerca creste e rive, mette le torri dove si è più esposti e taglia gli angoli. Anche i signori avversari scavano attorno al proprio castello.
 

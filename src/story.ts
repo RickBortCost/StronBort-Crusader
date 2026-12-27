@@ -59,6 +59,12 @@ export const STORY: Tale[] = [
     after: [['pascia', 'Il bosco aveva i cavalli. Prenderò nota, per la prossima tenda.']] },
   { before: [['pascia', 'Il Sultano in persona, stavolta. Ho dovuto portare i tappeti buoni.'], ['volpe', 'E io ho portato i doni. Una porta costa meno di una breccia.'], ['siniscalco', 'Vrana Conti ha rimandato indietro i regali. Tutti.']],
     after: [['volpe', 'Peccato. Eravate l’unico senza un prezzo.'], ['siniscalco', 'Qui finisce la mia cronaca. Il fuoco è ancora alto, mio signore: tenetelo voi.']] },
+  { before: [['siniscalco', 'Avevo chiuso la cronaca, ma ho ritrovato tre pagine bagnate. Parlano tutte d’acqua.'], ['volpe', 'Una catena, e siamo al sicuro. L’ha pagata il mio predecessore. Io ho pagato chi la guarda.'], ['siniscalco', 'Dandolo ha passato gli ottanta e quasi non ci vede. Eppure la catena l’ha vista per primo.']],
+    after: [['volpe', 'Mille libbre d’oro, una barca, e la notte. Le città si perdono, il resto pesa poco.'], ['siniscalco', 'L’imperatore è scappato davvero. Ha lasciato perfino la corona.']] },
+  { before: [['visir', 'Vengono dal mare, a cavallo. Il Nilo ha visto di tutto, ma questo gli mancava.'], ['siniscalco', 'Il re vuole scendere per primo. Trattenerlo è inutile: meglio corrergli dietro.']],
+    after: [['visir', 'Vi lascio la città. Il fiume, invece, resta con me: imparerete la differenza.'], ['siniscalco', 'Le porte erano aperte. Una vittoria così facile, mio signore, di solito ha il conto a parte.']] },
+  { before: [['ferro', 'Un ponte da due cavalli per volta. Passeremo in fila, come a messa.'], ['siniscalco', 'Moray dice di aspettare. Metà di loro di qua, metà di là, e il ponte in mezzo.']],
+    after: [['ferro', 'Il guado c’era. Un cavaliere me l’aveva detto. Costava tempo, gli ho risposto.'], ['siniscalco', 'Ora la cronaca è finita davvero. Asciugate le pagine, prima di chiuderla.']] },
 ]
 /** Come si presenta e si congeda una partita della campagna. */
 export const tale = (mission: number | undefined, when: keyof Tale): Line[] => mission === undefined ? [] : STORY[mission]?.[when] ?? []

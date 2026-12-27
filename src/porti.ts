@@ -1,11 +1,12 @@
 /** Porti e barche: la nave mercantile che va e torna, e gli uomini sbarcati sull'altra riva. */
-import { KEEP_BONUS, MAP, PORT, UNITS } from './data'
+import { FLEET, KEEP_BONUS, MAP, PORT, UNITS } from './data'
 import type { Boat, Building, Game, Unit } from './game'
 import { SHOT_TIME } from './state'
 import { afloat, basins } from './fiumi'
 import { findPath, idx, inside } from './path'
 import { allies } from './leghe'
 import { note } from './world'
+import { chained, cruise, warship } from './flotta'
 
 const FOUR = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 const far = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -38,9 +39,9 @@ export function shoreNear(g: Game, p: number, reach = 26) {
   }
   return all.get(key)!
 }
-const harbours = (g: Game, p: number) => g.s.buildings.filter(b => b.kind === 'porto' && b.owner === p)
-const row = (g: Game, from: number, to: number) => { const { of } = basins(g.terrain), n = of[from]; return findPath(from, to, (_, i) => of[i] === n ? 1 : Infinity) }
-const launch = (g: Game, b: Omit<Boat, 'id' | 'hp' | 'x' | 'y'>, at: number) => { const boat: Boat = { ...b, id: g.s.nextId++, hp: PORT.hp, x: at % MAP, y: (at / MAP) | 0 }; g.s.boats = [...(g.s.boats ?? []), boat]; return boat }
+export const harbours = (g: Game, p: number) => g.s.buildings.filter(b => b.kind === 'porto' && b.owner === p)
+export const row = (g: Game, from: number, to: number) => { const { of } = basins(g.terrain), n = of[from]; return findPath(from, to, (_, i) => of[i] === n ? 1 : Infinity) }
+export const launch = (g: Game, b: Omit<Boat, 'id' | 'hp' | 'x' | 'y'>, at: number, hp = PORT.hp) => { const boat: Boat = { ...b, id: g.s.nextId++, hp, x: at % MAP, y: (at / MAP) | 0 }; g.s.boats = [...(g.s.boats ?? []), boat]; return boat }
 
 // --- commercio ---
 
@@ -64,7 +65,7 @@ export function trade(g: Game, p: number, b: Building) {
 // --- sbarchi ---
 
 /** L'acqua navigabile più vicina al punto indicato. */
-function shore(g: Game, x: number, y: number) {
+export function shore(g: Game, x: number, y: number) {
   const { of, size } = basins(g.terrain)
   let best: number | null = null, near = Infinity
   for (let j = -PORT.reach; j <= PORT.reach; j++) for (let i = -PORT.reach; i <= PORT.reach; i++) {
@@ -127,7 +128,7 @@ function harass(g: Game, b: Boat) {
   let hurt = 0, shown = 0
   const hit = (x: number, y: number, range: number, dmg: number, every: number, kind: Unit['kind']) => {
     if (Math.hypot(x - b.x, y - b.y) > range) return
-    hurt += dmg / every * .5 * PORT.soak
+    hurt += dmg / every * .5 * (b.kind === 'guerra' ? PORT.soak * .6 : PORT.soak)
     if (shown++ < 3) g.shots.push({ x1: x, y1: y, x2: b.x, y2: b.y, t: SHOT_TIME, max: SHOT_TIME, kind })
   }
   for (const u of g.s.units) { const d = UNITS[u.kind]; if (d.range > 2 && u.hp > 0 && !u.under && u.goal === null && g.hostile(u.owner, b.owner)) hit(u.x, u.y, d.range + (g.wallAt(u.tile, u.owner) ? KEEP_BONUS : 0), d.dmg, d.cooldown, u.kind) }
@@ -140,12 +141,13 @@ export function tickBoats(g: Game, dt: number) {
   for (const b of s.boats!) {
     if (s.players[b.owner].out) { gone.add(b); continue }
     if (beat && b.until === undefined) harass(g, b)
+    if (b.burn !== undefined) { if (b.burn < s.time) delete b.burn; else b.hp -= dt * 8 }
     if (b.hp <= 0) {
       gone.add(b)
       // chi annega conta fra i caduti, come gli altri
       const at = idx(Math.round(b.x), Math.round(b.y))
       for (const u of b.men ?? []) s.units.push({ ...u, x: b.x, y: b.y, tile: at, post: at, goal: null, hp: 0 })
-      note(g, b.owner, b.kind === 'mercante' ? 'La nave mercantile è stata affondata' : `Una barca è affondata con ${b.men?.length ?? 0} uomini`)
+      note(g, b.owner, b.kind === 'mercante' ? 'La nave mercantile è stata affondata' : b.kind === 'guerra' ? 'Una galea è affondata' : b.kind === 'brulotto' ? 'Il brulotto è affondato prima di arrivare' : `Una barca è affondata con ${b.men?.length ?? 0} uomini`)
       continue
     }
     if (b.until !== undefined) {
@@ -161,11 +163,18 @@ export function tickBoats(g: Game, dt: number) {
       delete b.until; delete b.call
       b.path = row(g, idx(Math.round(b.x), Math.round(b.y)), b.to!)
     }
-    for (let go = PORT.speed * dt; go > 0 && b.path.length;) {
+    if (warship(b) && cruise(g, b, beat)) { gone.add(b); continue }
+    // una catena tesa ferma tutti: chi doveva sbarcare scende prima
+    if (b.path.length && chained(g, b, b.path[0])) {
+      if (b.kind !== 'sbarco') continue
+      note(g, b.owner, 'Una catena chiude il porto: si sbarca prima')
+      b.path = []
+    }
+    for (let go = (b.kind === 'guerra' ? FLEET.speed : PORT.speed) * dt; go > 0 && b.path.length;) {
       const i = b.path[0], dx = i % MAP - b.x, dy = ((i / MAP) | 0) - b.y, len = Math.hypot(dx, dy)
       if (len <= go) { b.x = i % MAP; b.y = (i / MAP) | 0; go -= len; b.path.shift() } else { b.x += dx / len * go; b.y += dy / len * go; go = 0 }
     }
-    if (b.path.length) continue
+    if (b.path.length || warship(b)) continue
     if (b.kind === 'sbarco') {
       if (beat) unload(g, b)
       if (!b.men!.length) { gone.add(b); note(g, b.owner, 'Sbarcati') }
@@ -195,4 +204,17 @@ export function landing(g: Game, p: number, prey: Building, free: Unit[]): numbe
     if (of[idx(x, y)] === n) { const d = far({ x, y }, c); if (d < near) { near = d; best = [x, y] } }
   const men = free.filter(u => canBoard(u) && UNITS[u.kind].range < 3 && far(u, port) < PORT.near).slice(0, PORT.room)
   return best && men.length >= 5 && sail(g, men.map(u => u.id), best[0], best[1], p) === null ? men.length : 0
+}
+
+/** Il posto migliore per un porto vicino alla rocca. */
+export function quaySite(g: Game, keep: Building, p: number, reserved = new Set<number>()): [number, number] | null {
+  const { of, size } = basins(g.terrain), reach = 34
+  let best: [number, number] | null = null, near = reach
+  for (let y = Math.max(0, keep.y - reach); y < Math.min(MAP - 1, keep.y + reach); y++) for (let x = Math.max(0, keep.x - reach); x < Math.min(MAP - 1, keep.x + reach); x++) {
+    const d = Math.hypot(x - keep.x, y - keep.y)
+    if (d >= near || of[idx(x, y)] || ![[2, 0], [-1, 0], [0, 2], [0, -1]].some(([i, j]) => inside(x + i, y + j) && size[of[idx(x + i, y + j)]] >= PORT.least)) continue
+    if ([[0, 0], [1, 0], [0, 1], [1, 1]].some(([i, j]) => reserved.has(idx(x + i, y + j))) || g.buildError('porto', x, y, p)) continue
+    near = d; best = [x, y]
+  }
+  return best
 }

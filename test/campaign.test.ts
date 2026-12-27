@@ -18,7 +18,8 @@ describe('campagna storica', () => {
   it('ogni missione ha il suo fatto vero, in ordine di data', () => {
     expect(HISTORY.length).toBe(MISSIONS.length)
     const years = HISTORY.map(h => Number(h.year.match(/\d{3,4}/)![0]))
-    expect(years).toEqual([...years].sort((a, b) => a - b))
+    // le tre battaglie d'acqua sono pagine ritrovate: un capitolo a sé, col suo ordine
+    for (const part of [years.slice(0, 26), years.slice(26)]) expect(part).toEqual([...part].sort((a, b) => a - b))
     HISTORY.forEach((h, i) => {
       expect(h.truth.length, h.place).toBeGreaterThan(80)
       expect(!!h.serves, h.place).toBe(!!MISSIONS[i].lords)

@@ -2,10 +2,11 @@
  * Gli episodi veri dentro le missioni: una volta per partita, quando è il momento, accade quel che accadde allora.
  * Le chiavi sono i numeri d'ordine di MISSIONS. Il lago Peipus non si rompe: è un'invenzione del cinema.
  */
-import { FLAMMABLE, MAP, Res, UKind, UNITS } from './data'
+import { FLAMMABLE, FLEET, MAP, Res, UKind, UNITS } from './data'
 import type { Game } from './game'
 import type { Building, Unit } from './state'
 import { edges } from './state'
+import { berth, launch } from './porti'
 import { keepOf, mood } from './world'
 
 type Men = Partial<Record<UKind, number>>
@@ -101,6 +102,15 @@ export const EPISODES: Record<number, Episode> = {
   23: { title: 'Il reggimento nel bosco', text: 'I cavalieri nascosti fra gli alberi colpiscono l’Orda alle spalle.', when: pressed(6, 30), then: ambush({ cavaliere: 8 }) },
   24: { title: 'Il segnale', text: 'Dal bosco escono i cavalieri di Scanderbeg, dietro all’esercito del Pascià.', when: pressed(5, 30), then: ambush({ cavaliere: 7 }) },
   25: { title: 'Scanderbeg dalle montagne', text: 'Mentre Croia resiste, Scanderbeg piomba sul campo del Sultano.', when: pressed(7, 30), then: ambush({ cavaliere: 6, arcierecavallo: 4 }) },
+  26: { title: 'La torre di Galata', text: 'La torre che regge la catena è presa: il porto nemico è aperto, e due galee aspettano i vostri ordini.', when: after(420), then: g => {
+    for (const b of g.s.buildings) if (b.owner && b.kind === 'porto') delete b.chain
+    const port = g.owned(0).find(b => b.kind === 'porto'), at = port ? berth(g, port) : null
+    if (port && at !== null) for (let i = 0; i < 2; i++) launch(g, { owner: 0, kind: 'guerra', path: [], home: port.id }, at, FLEET.hp)
+  } },
+  27: { title: 'Fakhr al-Din si ritira', text: 'I vostri sono sotto la città. Il comandante egiziano richiama i suoi: molti fuggono.', when: under(16), then: (g, _, at) => {
+    for (const u of near(g, at, 26)) if (u.kind !== 'signore' && !UNITS[u.kind].machine) u.fear = 100
+  } },
+  28: { title: 'Metà di qua, metà di là', text: 'Moray fa suonare il corno: i picchieri scendono dall’Abbey Craig e tagliano fuori chi ha passato il ponte.', when: pressed(5, 32), then: ambush({ picchiere: 8, lanciere: 4 }) },
 }
 
 /** Da chiamare a ogni passo: guarda due volte al secondo se è il momento. */

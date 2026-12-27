@@ -2,6 +2,7 @@
 import type { Game } from './game'
 import { heard } from './gallerie'
 import { allies } from './leghe'
+import { oathError } from './vassalli'
 import { SIEGE, UNITS } from './data'
 import { doctrineError } from './tactics'
 
@@ -29,6 +30,8 @@ const TIPS: Tip[] = [
   { id: 'ordini', when: (g, me) => g.s.time > 200 && g.s.players[me].rules === undefined && g.s.buildings.some(b => b.owner === me && (b.kind === 'granaio' || b.kind === 'forno' || b.kind === 'taverna')), text: 'Granaio, forno, taverna e gli altri edifici prendono ordini: toccateli per razioni, limiti, feste e altro.' },
   { id: 'colonna', when: (g, me) => g.s.units.some(u => u.owner === me && u.march !== undefined), text: 'Un gruppo misto marcia unito, al passo del più lento. Chi ha fretta va mandato da solo.' },
   { id: 'porto', when: (g, me) => g.s.buildings.some(b => b.owner === me && b.kind === 'porto' && b.active), text: 'Toccate il porto: da lì parte la nave mercantile, e coi soldati vicini si sbarca sull’altra riva.' },
+  { id: 'flotta', when: (g, me) => !!g.s.rules?.tactics && !!g.s.boats?.some(b => g.hostile(me, b.owner) && b.kind !== 'mercante'), text: 'Barche nemiche. Dal porto: la galea le caccia, il brulotto le incendia, la catena chiude l’imbocco.' },
+  { id: 'vassallo', when: (g, me) => !!g.s.bots?.some(b => !g.s.players[b.p].out && oathError(g, me, b.p) === null), text: 'Un signore è alle strette. In Trattative può giurarvi fedeltà: tiene la rocca, paga la decima e combatte per voi.' },
   { id: 'cerchie', when: (g, me) => (g.s.players[me].rings ?? 0) > 1, text: 'Avete due cerchie di mura. Se cade quella di fuori, dalla rocca «Ripiegate» porta tutti nel cortile interno.' },
   { id: 'leghe', when: (g, me) => !!g.s.bots && allies(g, me).length > 0, text: 'Avete un alleato: dal menu, Trattative, si sceglie la rocca da assediare insieme.' },
   { id: 'breccia', when: g => !!g.s.rubble?.length, text: 'Un muro è crollato: dalla breccia si passa, piano. Una Porta o una Torre si possono mettere anche sopra un muro già in piedi.' },

@@ -251,6 +251,7 @@ export const popupHost: Host = {
   tool: k => { app.focus = null; setTool(k) },
   walls: () => { app.focus = null; if (app.tool !== 'muro') setTool('muro'); app.draft = { mode: 'cinta', kind: 'muro' } },
   govern: () => show('governo'),
+  course: () => { app.focus = null; army.landing = false; army.course = true; toast('Toccate l’acqua dove mandare le galee') },
   embark: port => {
     // chi è già scelto e vicino; altrimenti tutti gli uomini a piedi attorno al porto
     const near = app.game.soldiers(me()).filter(u => canBoard(u) && Math.hypot(u.x - port.x, u.y - port.y) < PORT.near), picked = near.filter(u => selected.has(u.id)), men = (picked.length ? picked : near).slice(0, PORT.room * PORT.fleet)

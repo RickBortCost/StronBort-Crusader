@@ -18,6 +18,7 @@ import { torchOn } from '../weather'
 import { unknown, unseen, veilBits } from '../fog'
 import { afloat, bridgesOf } from '../fiumi'
 import { fisher, quayOf, seats, wading, wheelOf } from '../rive'
+import { boom, HULLS } from '../flotta'
 import { ahead, boatOf, footing, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
 import { form, shape } from '../land'
 import { advance, buildingName, canal, mounted, WAYS, Camera, colorOf, common, DUST, effects, FLUE, folkOf, frostOf, Ghost, HEIGHT, look, MAST, OWNER_COLOR, seedOf, stairName, stage, stainSize, variant } from '../render'
@@ -389,18 +390,29 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const [r, v, b] = rgb(c), grey = (r + v + b) / 3, light = .62 * (1 - .6 * shadeNow)
     put(puffs, x, y - .14, z, .27, .52 * Math.cos(.6), 0, -.52 * Math.sin(.6), 3, (grey + (r - grey) * .72) * light, (grey + (v - grey) * .72) * light, (grey + (b - grey) * .72) * light, 1)
   }
-  function smoke(x: number, y: number, z: number, t: number, seed: number, thick = 1) {
-    for (let i = 0; i < 6; i++) {
-      const f = (t * .3 + i / 6 + seed) % 1
-      ball(x + f * .4 + Math.sin((f + seed) * 9) * .06, y + f * 1.05, z + f * .12, .08 + f * .24, [.62, .6, .57], .42 * (1 - f) * thick)
+  /** Fumo: chiaro dai camini, nero di fuliggine e acceso dal basso sopra un incendio (`soot`). */
+  function smoke(x: number, y: number, z: number, t: number, seed: number, thick = 1, soot = 0) {
+    const N = soot ? 7 : 6, light = 1 - .45 * shadeNow, [r, v, b] = soot ? [.13, .115, .105] : [.62, .6, .57]
+    for (let i = 0; i < N; i++) {
+      const f = (t * (soot ? .26 : .3) + i / N + seed) % 1, up = soot ? 1.9 : 1.05
+      put(puffs, x + f * (.4 + soot * .25) + Math.sin((f + seed) * 9) * .06, y + f * up, z + f * .12, .1 + f * (.28 + soot * .34),
+        (i * .37 + seed) % 1, f, soot, 5, r * light, v * light, b * light, (soot ? .62 : .5) * Math.min(1, f * (soot ? 3.5 : 7)) * (1 - f) * thick)
     }
   }
-  function fire(x: number, y: number, z: number, t: number, seed: number, big = 1) {
-    for (let i = 0; i < 8; i++) {
-      const f = (t * 1.6 + i / 8 + seed) % 1, r = (.2 * (1 - f) + .05) * big
-      ball(x + (hash(i, seed * 99) - .5) * .4 * big + Math.sin(t * 7 + i) * .04, y + f * .52 * big, z + (hash(i, seed * 57) - .5) * .4 * big, r, [1, .55 - f * .3, .14 * (1 - f)], -(1 - f) * .9)
+  /** Il fuoco: qualche lingua viva disegnata punto per punto, faville che salgono, fuliggine e un chiarore attorno. */
+  function fire(x: number, y: number, z: number, t: number, seed: number, big = 1, near = 0) {
+    if (big <= .02) return
+    const large = big > .5, pulse = .85 + .15 * Math.sin(t * 9 + seed * 40) * Math.sin(t * 5.3 + seed * 7)
+    ball(x, y + .25 * big, z, 1.05 * big, [1, .36, .08], -(.1 + .2 * shadeNow) * pulse)
+    if (large) smoke(x, y + .5 * big, z, t, seed, 1, 1)
+    for (let i = 0; i < (large ? 3 : 1); i++) {
+      const o = large ? .26 * big : 0
+      put(puffs, x + (hash(i, seed * 99) - .5) * 2 * o, y - .06 * big, z + (hash(i, seed * 57) - .5) * 2 * o, (i ? .26 : .36) * big, (seed + i * .31) % 1, i ? 2.3 : 2.7, 1, 4, near, 1, 1, 1)
     }
-    if (big > .5) smoke(x, y + .35, z, t, seed)
+    if (large) for (let i = 0; i < 6; i++) {
+      const f = (t * (.5 + .3 * hash(i, 5)) + hash(i, seed * 31)) % 1, w = Math.sin(t * 3 + i * 2.4) * .12 * f
+      ball(x + (hash(i, seed * 13) - .5) * .5 * big + w + f * .3, y + (.3 + f * 1.5) * big, z + (hash(i, seed * 17) - .5) * .5 * big + w, .016 + .012 * hash(i, 2), [1, .5 - .25 * f, .1], -(1 - f) * 1.6)
+    }
   }
 
   /** Pioggia, neve e sabbia: gocce vere in aria, ognuna compare e svanisce per conto suo. */
@@ -785,8 +797,9 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         stand('balistatorre', b.x + .5, b.y + .5, TOWER_TOP, turret.get(b.id)!, i, j, k, MAN)
       }
       if (b.ramp) add('rampa', b.x, b.y)
-      if (b.fire) for (let i = 0; i < n + 1; i++) fire(b.x + hash(b.id, i, 1) * (n - 1), Y + HEIGHT[b.kind] / LIFT * (.25 + hash(b.id, i, 3) * .4), b.y + hash(b.id, i, 2) * (n - 1), t, hash(b.id, i, 4))
-      else if (b.hp < top * .4) fire(mx, Y + HEIGHT[b.kind] / LIFT * .5, mz, t, seed, .8)
+      // un incendio vero: più fuochi, grandi e piccoli, sul tetto e alle finestre
+      if (b.fire) for (let i = 0; i < 2 * n + 2; i++) fire(mx + (hash(b.id, i, 1) - .5) * n * .62, Y + HEIGHT[b.kind] / LIFT * (.3 + hash(b.id, i, 3) * .45), mz + (hash(b.id, i, 2) - .5) * n * .62, t, hash(b.id, i, 4), i % 3 ? .55 : 1.1, n * .75)
+      else if (b.hp < top * .4) fire(mx, Y + HEIGHT[b.kind] / LIFT * .5, mz, t, seed, .8, n * .6)
     }
     castKey = sum
     if (redo) shade.key = keyNow()   // spostandosi cambia l'elenco: è già quello nuovo
@@ -851,15 +864,26 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     for (const b of g.s.boats ?? []) {
       const p = boatOf(g, b)
       if (!shown(p.x, p.y, 3) || (g.foes(viewer, b.owner) && unseen(p.x, p.y))) continue
-      const up = wave(b.id), c = Math.cos(p.face), s = Math.sin(p.face), ship = b.kind === 'mercante', go = b.path.length ? t : 0
-      add(ship ? 'nave' : 'barca', p.x, p.y, { turn: go, heading: p.face, lift: up })
+      const up = wave(b.id), c = Math.cos(p.face), s = Math.sin(p.face), ship = b.kind === 'mercante', war = b.kind === 'guerra', go = b.path.length ? t : 0
+      add(HULLS[b.kind], p.x, p.y, { turn: go, heading: p.face, lift: up })
       const aboard = (kind: string, a: number, o: number, low: number, n: number, whose: number) => stand(kind, p.x + c * a - s * o, p.y + s * a + c * o, up + low * LIFT, p.face, 0, 0, 0, MAN, 0, 1, 0, whose, n)
       if (ship) for (const [i, a] of [-.42, 1.02].entries()) aboard(i ? 'popolo_uomo' : 'popolo_donna', a, 0, -.04, b.id + i, -1)
+      else if (war) for (const [i, a] of [-1.1, -.55, -.1, .45, 1.18].entries()) aboard(dress(g, i === 4 ? 'balestriere' : 'lanciere', b.owner), a, i % 2 ? .12 : i === 4 ? -.1 : -.12, i === 4 ? .34 : .06, b.id + i, b.owner)
       else seats(b.men?.length ?? 0).forEach(([a, o], i) => aboard(dress(g, b.men![i].kind, b.owner), a, o, -.03, b.men![i].id, b.owner))
-      flag(p.x - c * (ship ? 1.5 : 1.22), y0(p.x, p.y, up) + (ship ? 1.15 : 1), p.y - s * (ship ? 1.5 : 1.22), colorOf(b.owner), .8)
+      const aft = war ? 1.72 : ship ? 1.5 : 1.22
+      flag(p.x - c * aft, y0(p.x, p.y, up) + (ship || war ? 1.15 : 1), p.y - s * aft, colorOf(b.owner), .8)
+      if (b.burn !== undefined) for (let i = 0; i < 3; i++) fire(p.x + c * (i - 1) * .7, y0(p.x, p.y, up) + .3, p.y + s * (i - 1) * .7, t, i, .9)
       // la scia si apre dietro la poppa
       if (b.path.length) for (let i = 0; i < 6; i++) { const k = (t * .5 + i / 6) % 1, side = i % 2 ? 1 : -1, a = -.9 - k * 1.3, o = side * (.2 + k * .5); mark(2, p.x + c * a - s * o, p.y + s * a + c * o, .1 + k * .2, .06 + k * .1, '#cfe0e2', .3 * (1 - k), .05, -.1 * LIFT) }
     }
+
+    for (const p of g.s.pyres ?? []) if (p.until > g.s.time && shown(p.x, p.y, 3)) {
+      const big = Math.min(1, (p.until - g.s.time) / 3)
+      add('brulotto', p.x, p.y, { turn: 0, heading: p.x, lift: -.3 * LIFT * (1 - big) })
+      for (let i = 0; i < 6; i++) fire(p.x + Math.cos(i * 2.1) * .5, y0(p.x, p.y) + .2, p.y + Math.sin(i * 2.1) * .5, t, i, 1.3 * big)
+    }
+    // la catena galleggia davanti al porto
+    for (const b of g.s.buildings) if (b.chain && shown(b.x, b.y, 9)) for (const [x, y, w] of boom(g, b)) if (!(g.foes(viewer, b.owner) && unseen(x, y))) add('catena', x, y, { turn: w, lift: -.1 * LIFT + Math.sin(t * 1.1 + x) * .6 })
 
     for (const me of g.s.players) { const at = me.feast && g.s.buildings.find(b => b.id === me.feast!.at); if (!at || !shown(at.x, at.y, 4) || unseen(at.x, at.y)) continue; if (me.feast!.spot) stageplay(g, g.s.players.indexOf(me), t); if (me.feast!.v !== 'piazza') { garland(at, t); continue }
       // in piazza niente festoni: otto torce in cerchio

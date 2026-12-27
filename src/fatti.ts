@@ -2,12 +2,12 @@
 import { DRENCH, MAP } from './data'
 import type { Game } from './game'
 
-export type Deed = 'breccia' | 'acqua' | 'galleria' | 'sbarco' | 'ponte' | 'cerchia' | 'rocca'
+export type Deed = 'breccia' | 'acqua' | 'galleria' | 'sbarco' | 'ponte' | 'cerchia' | 'rocca' | 'rogo'
 /** Un fatto d'assedio, da ridisegnare sulla mappa: le gallerie hanno anche l'arrivo, gli allagamenti le caselle. */
 export interface Scene { t: number; until: number; kind: Deed; x: number; y: number; to?: [number, number]; tiles?: number[]; owner: number }
 export const DEEDS: Record<Deed, { name: string; many: string; color: string }> = {
   breccia: { name: 'Breccia', many: 'Brecce', color: '#ff7a3c' }, acqua: { name: 'Allagamento', many: 'Allagamenti', color: '#58b4ff' }, galleria: { name: 'Galleria', many: 'Gallerie', color: '#d9a05a' },
-  sbarco: { name: 'Sbarco', many: 'Sbarchi', color: '#8fe0d0' }, ponte: { name: 'Ponte preso', many: 'Ponti', color: '#f0dc8a' }, cerchia: { name: 'Cerchia caduta', many: 'Cerchie', color: '#e8574a' }, rocca: { name: 'Rocca caduta', many: 'Rocche', color: '#ffffff' },
+  rogo: { name: 'Brulotto', many: 'Brulotti', color: '#ffb02e' }, sbarco: { name: 'Sbarco', many: 'Sbarchi', color: '#8fe0d0' }, ponte: { name: 'Ponte preso', many: 'Ponti', color: '#f0dc8a' }, cerchia: { name: 'Cerchia caduta', many: 'Cerchie', color: '#e8574a' }, rocca: { name: 'Rocca caduta', many: 'Rocche', color: '#ffffff' },
 }
 export const scenes: Scene[] = []
 const holes = new Set<number>(), digs = new Map<number, Scene>(), sails = new Map<number, { men: number; x: number; y: number }>()
@@ -26,6 +26,10 @@ export function watch(g: Game, me: number, first: boolean, mark: (text: string, 
     const x = f.tiles.reduce((n, i) => n + i % MAP, 0) / f.tiles.length, y = f.tiles.reduce((n, i) => n + Math.floor(i / MAP), 0) / f.tiles.length
     scenes.push({ t: f.at, until: f.at + DRENCH.time, kind: 'acqua', x, y, tiles: [...f.tiles], owner: f.owner })
     if (!first) mark(f.owner === me ? 'Allagate il campo nemico' : 'L’acqua invade la piana', x, y)
+  }
+  for (const f of s.pyres ?? []) if (!scenes.some(e => e.kind === 'rogo' && e.until === f.until)) {
+    scenes.push({ t: s.time, until: f.until, kind: 'rogo', x: f.x, y: f.y, owner: -1 })
+    if (!first) mark('Un brulotto prende fuoco', f.x, f.y)
   }
   const busy = new Set<number>()
   for (const u of s.units) {

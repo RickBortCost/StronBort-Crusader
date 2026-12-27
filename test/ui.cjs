@@ -946,6 +946,8 @@ async function main() {
       },
       'fotografia: senza comandi, tre carte, e si salva un’immagine': async () => {
         const page = await open({}, state, JSON.stringify({ view: '3d' }))
+        // sul server il 3D si disegna senza scheda grafica: un tocco riuscito può restare in coda quasi un minuto
+        if (process.env.CI) page.setDefaultTimeout(120000)
         await press(page, /^Continua/)
         await page.locator('#tre').waitFor({ state: 'visible' })
         await page.keyboard.press('Escape'); await press(page, /^Fotografia/)

@@ -81,7 +81,7 @@ export function glide(g: Game, now: number) {
     const x = p.x, y = p.y, next = b.path[2] ?? b.path[0]
     move(p)
     // la prua segue la rotta, ma una barca vira piano
-    const way = Math.hypot(p.x - x, p.y - y) > .0005 ? Math.atan2(p.y - y, p.x - x) : p.face === undefined && next !== undefined ? Math.atan2(((next / MAP) | 0) - y, next % MAP - x) : p.face ?? 0
+    const way = b.bow !== undefined ? b.bow + (p.face !== undefined && Math.cos(b.bow - p.face) < 0 ? Math.PI : 0) : Math.hypot(p.x - x, p.y - y) > .0005 ? Math.atan2(p.y - y, p.x - x) : p.face === undefined && next !== undefined ? Math.atan2(((next / MAP) | 0) - y, next % MAP - x) : p.face ?? 0
     p.face ??= way
     p.face += Math.atan2(Math.sin(way - p.face), Math.cos(way - p.face)) * Math.min(1, dt * 2.2)
   }

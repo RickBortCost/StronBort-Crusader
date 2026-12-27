@@ -3,7 +3,7 @@ import { feigning, impact, manoeuvre, stick, stride } from './manoeuvres'
 import { challenge, duelling, mayStrike, station } from './duel'
 import { FEASTS, celebrate } from './feasts'
 import { AIMS3, enter, strike } from './joust'
-import { trains, RIDERS, BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, MISSIONS, RAID, JAIL, QUEUE, RUBBLE, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY, FILL, DITCH, BRIDGE } from './data'
+import { trains, RIDERS, BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, MISSIONS, RAID, JAIL, HELP, QUEUE, RUBBLE, RUIN, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY, FILL, DITCH, BRIDGE } from './data'
 import { distanceField, findPath, nextStep, walked, idx, inside, DIRS } from './path'
 import { think } from './bot'
 import { Realm, Options } from './realm'
@@ -19,7 +19,7 @@ import { dig } from './moat'
 import { wallIn } from './cinta'
 import { RIVER } from './fiumi'
 import { sail, tickBoats } from './porti'
-import { course } from './flotta'
+import { boarding, course } from './flotta'
 import { command as vassal } from './vassalli'
 import { withdraw } from './mastio'
 import { summon } from './leghe'
@@ -215,6 +215,9 @@ export class Game extends Realm {
       case 'fleet':
         if (!tile(c.x, c.y)) break
         return course(this, p, c.x, c.y)
+      case 'board':
+        if (typeof c.on !== 'boolean') break
+        return boarding(this, p, c.on)
       case 'vassal':
         if (!Number.isInteger(c.to) || !['decima', 'leva', 'dono', 'libera'].includes(c.v) || (c.n !== undefined && !Number.isInteger(c.n))) break
         return vassal(this, p, c.to, c.v, c.n)
@@ -365,7 +368,7 @@ export class Game extends Realm {
     const b = this.occ.get(i)
     if (b?.kind === 'fossato' && b.burn !== undefined) return 9
     if (b && this.dry.has(i) && b.kind === 'fossato' && !b.ramp) return 5
-    return !b || b.ramp || this.open(b) || (b.ajar ?? 0) > this.s.time ? (this.debris.has(i) ? 1.6 : 1) : 4 + b.hp / 25
+    return !b || b.ramp || this.open(b) || (b.ajar ?? 0) > this.s.time ? (this.debris.has(i) ? 1.6 : this.charred.has(i) ? 3 : 1) : 4 + b.hp / 25
   }
 
   /** Porte, ponti e scale, e la casella subito fuori: ci si passa, non ci si ferma. Le macchine, larghe, lasciano libero anche di lato. */
@@ -424,7 +427,7 @@ export class Game extends Realm {
         const ground = this.terrain[to]
         if (ground === 'guado') return 1.8
         if (ground === 'arcata' && this.barred(u.owner, to)) return 2
-        return this.debris.has(to) ? 1.6 : 1
+        return this.debris.has(to) ? 1.6 : this.charred.has(to) ? 3 : 1
       }
       if (u.kind === 'sabotatore' && to !== goal && ['muro', 'palizzata', 'fossato'].includes(b.kind)) return 5
       if (b.kind === 'fossato' && UNITS[u.kind].digger) return 2
@@ -594,7 +597,7 @@ export class Game extends Realm {
     this.s.stats[RAIDERS] ??= { recruited: 0, lost: 0, razed: 0 }
     const side = n % 4
     const army = WAVE_PLAN.filter(([kind]) => d.foes.includes(kind)).flatMap(([kind, count]) =>
-      Array<UKind>(Math.floor(count(kind === 'predone' ? n : n + d.early) * d.enemies * Math.min(1, .4 + n * .15))).fill(kind))
+      Array<UKind>(Math.floor(count(kind === 'predone' ? n : n + d.early) * d.enemies * (1 - (this.s.ease ?? 0) * HELP.force) * Math.min(1, .4 + n * .15))).fill(kind))
     // dei predoni comuni ne cambia uno su sei
     const from = this.s.mission === undefined ? undefined : MISSIONS[this.s.mission].raiders, raid = from && RAID[from]
     army.forEach((kind, i) => {
@@ -815,7 +818,7 @@ export class Game extends Realm {
     // sulle scale si va piano, calarsi con la corda è ancora più lento
     const from = idx(Math.round(u.x), Math.round(u.y)), stairs = this.stairs.has(u.tile) || this.stairs.has(from)
     const rope = !stairs && !this.wallAt(u.tile, u.owner) && !!this.wallAt(from, u.owner)
-    const go = this.pace(u) * dt * (this.dry.has(u.tile) && this.occ.get(u.tile)?.kind === 'fossato' && !this.occ.get(u.tile)!.ramp ? DITCH.slow : stairs ? .6 : rope ? .3 : this.debris.has(u.tile) ? RUBBLE.slow : 1)
+    const go = this.pace(u) * dt * (this.dry.has(u.tile) && this.occ.get(u.tile)?.kind === 'fossato' && !this.occ.get(u.tile)!.ramp ? DITCH.slow : stairs ? .6 : rope ? .3 : this.debris.has(u.tile) ? RUBBLE.slow : this.charred.has(u.tile) ? RUIN.slow : 1)
     // quel che avanza del passo serve per la casella dopo: senza, ci si inchioda a ogni casella
     if (len <= go) { u.x = tx; u.y = ty; this.spare = dt * (1 - len / go) }
     else { u.x += dx / len * go; u.y += dy / len * go }

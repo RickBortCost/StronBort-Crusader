@@ -390,10 +390,19 @@ function tap(e: PointerEvent) {
     return command(e)
   const [tx, ty] = tileAt(e), site = b ? undefined : app.game.s.sites?.find(w => tx >= w.x - 1 && tx <= w.x + 1 && ty >= w.y - 1 && ty <= w.y + 1)
   if (site) toast(`${SITES[site.kind].name}: ${Object.entries(SITES[site.kind].gives).map(([r, n]) => `+${n} ${r}`).join(', ')} al secondo a chi lo tiene${site.owner >= 0 && !unseen(site.x, site.y) ? `. Ora: ${site.owner === me() ? 'voi' : realmName(app.game, site.owner)}` : ''}`)
+  // un proprio rudere: il primo tocco dice quanto costa, il secondo lo rifà
+  const old = b ? undefined : app.game.s.ruins?.find(r => r.owner === me() && tx >= r.x && ty >= r.y && tx < r.x + r.n && ty < r.y + r.n)
+  if (old) {
+    const twice = ruin.x === old.x && ruin.y === old.y && performance.now() - ruin.at < 7000
+    ruin = { x: old.x, y: old.y, at: twice ? 0 : performance.now() }
+    if (twice) return act({ k: 'build', kind: old.kind, x: old.x, y: old.y, g: ++gesture })
+    toast(`Rudere: ${BUILDINGS[old.kind].name}. Toccate di nuovo per rifarlo qui a metà prezzo: ${Object.entries(app.game.costAt(old.kind, old.x, old.y, me())).map(([r, n]) => `${n} ${r}`).join(', ')}`, 5000)
+  }
   app.focus = b?.id ?? null
   if (!touch && !e.shiftKey) selected.clear()
 }
 
+let ruin = { x: -1, y: -1, at: 0 }
 /** Selezione a riquadro. */
 function boxSelect(x0: number, y0: number, x1: number, y1: number, add: boolean) {
   if (!add) selected.clear()

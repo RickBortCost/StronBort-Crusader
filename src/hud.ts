@@ -1,7 +1,8 @@
 /** Ciò che si legge attorno al campo. */
 import { QUICK, quickAim } from './quick'
 import { OTHERS } from './otherside'
-import { clockText, keepRecord, keepBonus, keepFame } from './records'
+import { clockText, easeOf, keepRecord, keepBonus, keepFame, keepLoss } from './records'
+import { settings } from './settings'
 import { fameOf } from './fame'
 import { provinceOf, storeMarch, settle, readMarch } from './province'
 import { colorOf, toWorld } from './render'
@@ -89,6 +90,7 @@ export function hud() {
   if (s.stand !== undefined && s.over) $('endtext').textContent = s.winner === app.game.team(me()) ? 'Vittoria: avete retto. La storia, qui, prende un’altra strada.' : 'Sconfitta: la rocca è caduta, come accadde davvero.'
   const won = s.mission !== undefined && s.over === 'vittoria' && (s.winner === undefined || s.winner === app.game.team(me()))
   const beaten = s.over && s.mode !== 'solo' ? s.winner === app.game.team(me()) : s.over === 'vittoria'
+  if (s.over && !ended && !app.net && (s.mission ?? s.other) !== undefined) keepLoss(s.mission !== undefined ? `m${s.mission}` : `o${s.other}`, !beaten)
   if (beaten && !ended) {
     if (s.mission !== undefined) { keepRecord(`m${s.mission}`, s.time); if (app.game.bonusMet()) keepBonus(s.mission); keepFame(fameOf(app.game, me())) }
     else if (s.other !== undefined) keepRecord(`o${s.other}`, s.time)
@@ -111,7 +113,8 @@ export function hud() {
   if (s.over && !ended) play(s.over === 'vittoria' && (s.winner === undefined || s.winner === app.game.team(me())) ? 'win' : 'lose')
   if (!s.over && $('lessons').childElementCount) $('lessons').replaceChildren()
   if (s.over && !ended) {
-    const advice = taught(app.game, me(), !!beaten)
+    const advice = taught(app.game, me(), !!beaten), key = app.net ? '' : s.mission !== undefined ? `m${s.mission}` : s.other !== undefined ? `o${s.other}` : ''
+    if (!beaten && key && settings.help && easeOf(key)) advice.push('Riprovando, i nemici saranno meno e più lenti e le scorte più ricche. Si toglie dalle Opzioni.')
     $('lessons').replaceChildren(...advice.map(text => Object.assign(document.createElement('li'), { textContent: text })))
     const fresh = reckon({ game: app.game, me: me(), won: !!beaten })
     if (fresh.length) setTimeout(() => toast(`Impresa compiuta: ${fresh.map(d => d.name).join(', ')}`, 7000), 900)

@@ -25,7 +25,7 @@ const ROUTES: Partial<Record<BKind, { load: string; to: BKind[] }>> = {
 }
 
 export interface Route { points: P[]; length: number; load: string; seed: number }
-export interface Walker { x: number; y: number; /** Dove sta sulla mappa. */ gx: number; gy: number; name: string; say?: string; /** Verso sulla mappa e giri di passo, per la vista 3D. */ face: number; step?: number; /** Sta scavando. */ digs?: boolean; /** Da 0 a 1: distingue uno dall'altro. */ luck: number; owner?: number }
+export interface Walker { x: number; y: number; /** Dove sta sulla mappa. */ gx: number; gy: number; name: string; say?: string; /** Verso sulla mappa e giri di passo, per la vista 3D. */ face: number; step?: number; /** Porta un secchio, pieno o vuoto; da quanto ha gettato l'acqua. */ pail?: 'pieno' | 'vuoto'; toss?: number; /** Sta scavando. */ digs?: boolean; /** Da 0 a 1: distingue uno dall'altro. */ luck: number; owner?: number }
 
 let known = ''
 const routes = new Map<number, Route | null>()
@@ -87,11 +87,11 @@ export function folkWalkers(g: Game, t: number): Walker[] {
   const holes = new Map(g.s.buildings.filter(b => b.dig !== undefined).map(b => [b.id, b]))
   return (g.s.folk ?? []).filter(p => p.back === undefined && p.mode !== 'riparo').map((p, i) => {
     const at = spotOf(g, p), [x, y] = toWorld(at.x, at.y)
-    const step = p.path.length && p.chat <= 0 ? t * (p.mode === 'fuga' ? 2.5 : 1.25) + i / 8 : undefined
-    const code = step !== undefined ? `w${Math.floor(t * (p.mode === 'fuga' ? 20 : 10) + i) % 8}` : 'i'
+    const step = p.path.length && p.chat <= 0 ? t * (p.mode === 'fuga' ? 2.5 : p.mode === 'secchi' ? 2.2 : 1.25) + i / 8 : undefined
+    const code = step !== undefined ? `w${Math.floor(t * (p.mode === 'fuga' ? 20 : p.mode === 'secchi' ? 17 : 10) + i) % 8}` : 'i'
     // parlano a turno
     const talking = p.chat > 0 && (Math.floor(p.chat * 1.5) % 2 === 0) === p.woman
     const hole = p.mode === 'lavoro' && !p.path.length && p.job !== undefined ? holes.get(p.job) : undefined, dir = hole && (hole.x !== at.x || hole.y !== at.y) ? (Math.round(Math.atan2(hole.y - at.y, hole.x - at.x) / (Math.PI / 4)) + 8) % 8 : p.dir
-    return { x, y, gx: at.x, gy: at.y, owner: p.owner, face: dir * Math.PI / 4, step, digs: !!hole, luck: hash(p.home, i % 2, 9), name: `popolo_${p.woman ? 'donna' : 'uomo'}_${dir}_${code}`, say: talking ? p.say : undefined }
+    return { x, y, gx: at.x, gy: at.y, owner: p.owner, face: dir * Math.PI / 4, step, digs: !!hole, pail: p.mode === 'secchi' ? p.full ? 'pieno' as const : 'vuoto' as const : undefined, toss: p.toss !== undefined && g.s.time - p.toss < .8 ? g.s.time - p.toss : undefined, luck: hash(p.home, i % 2, 9), name: `popolo_${p.woman ? 'donna' : 'uomo'}_${dir}_${code}`, say: talking ? p.say : undefined }
   })
 }

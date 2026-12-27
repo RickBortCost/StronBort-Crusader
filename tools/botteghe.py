@@ -1241,6 +1241,40 @@ def m_porto():
     for i in range(5): rod((CX + .64, CY + .32 + i * .09, .285), (CX + .8, CY + .33 + i * .09, .285), .022, fish, .008, 7)
     barrel(CX + .5, CY + .66); barrel(CX + .66, CY + .14); crate(CX + .1, CY - .3); crate(CX + .24, CY - .16, 0, .19); crate(CX + .11, CY - .3, .15, .13)
 
+@real
+def m_rudere(kind=0):
+    """Quel che resta dopo un incendio: muri smozzicati e neri, travi carbonizzate cadute di traverso, cenere, e a volte il camino."""
+    coal = rs.mat('wood carbone', (34, 29, 26), rough=.95, noise=.5, scale=26); ash = rs.mat('cenere', (112, 106, 98), rough=1, noise=.6, scale=30); soot = rs.mat('fuliggine', (26, 22, 19), rough=.95, noise=.5, scale=20)
+    first = len(ed.SOUP); a, b = ((.66, .54), (.54, .66), (.68, .6))[kind]; name = ('rustico', 'sassi', 'rustico')[kind]; ph = kind * 2.1
+    def stump(x, y, w, d, h, t):                  # un pezzo di muro, più nero verso l'alto
+        shell(x - w / 2, y - d / 2, x + w / 2, y + d / 2, 0, h * .55, name=name, corners=False, tint=t * .78); shell(x - w / 2 + rnd(-.01, .01), y - d / 2, x + w / 2, y + d / 2 + rnd(-.01, .01), h * .55, h, name=name, corners=False, tint=t * .4)
+        for _ in range(2): rock(x + rnd(-w, w) * .4, y + rnd(-d, d) * .3, rnd(.03, .05), h - .02)
+    per = [(-a + 2 * a * i / 8, -b, 0) for i in range(9)] + [(a, -b + 2 * b * i / 8, 1) for i in range(1, 9)] + [(a - 2 * a * i / 8, b, 0) for i in range(1, 9)] + [(-a, b - 2 * b * i / 8, 1) for i in range(1, 8)]
+    for i, (x, y, side) in enumerate(per):
+        h = .02 + .34 * abs(math.sin(i * .71 + ph)) + .12 * math.sin(i * .33 + ph * 2) + rnd(-.09, .09)
+        if x > 0 and y > 0: h += .26                # l'angolo dietro regge di più
+        if i in (3 + kind, 4 + kind, 12) or h < .08:  # la porta, e i varchi: solo sassi per terra
+            for _ in range(5): rock(CX + x + rnd(-.1, .1), CY + y + rnd(-.1, .1), rnd(.03, .08))
+            continue
+        w = 2 * (b if side else a) / 8 + .02
+        stump(CX + x, CY + y, *((.11, w) if side else (w, .11)), min(h, .85), rnd(.85, 1.05))
+    # cenere e calcinacci dentro
+    for _ in range(9): rs.prim('ico_sphere', ash if _ % 3 else soot, (CX + rnd(-a, a) * .7, CY + rnd(-b, b) * .7, 0), (rnd(.14, .28), rnd(.14, .28), rnd(.03, .09)), subdivisions=2, radius=1)
+    for _ in range(60): rock(CX + random.gauss(0, a * .75), CY + random.gauss(0, b * .75), rnd(.015, .05))
+    # le travi del tetto: un capo sul muro, l'altro per terra
+    for i in range(9):
+        t = i * 2.4 + ph; p = V(CX + math.cos(t) * a * rnd(.8, 1.05), CY + math.sin(t) * b * rnd(.8, 1.05), rnd(.3, .62) if i % 3 else .06); q = V(CX - math.cos(t + .5) * a * rnd(.1, .8), CY - math.sin(t + .5) * b * rnd(.1, .8), rnd(.04, .1))
+        beam(p, q, rnd(.045, .075), coal)
+    for i in range(3):                              # montanti rimasti in piedi, bruciati a punta
+        x, y = ((a, b), (a, -b * .2), (-a * .3, b))[i]; h = rnd(.75, 1.1); beam((CX + x * .96, CY + y * .96, 0), (CX + x * .94 + rnd(-.05, .05), CY + y * .94, h * .8), .08, coal); rod((CX + x * .94, CY + y * .94, h * .78), (CX + x * .93, CY + y * .93, h), .036, coal, .006, 7)
+    if kind != 1: chimney(CX + a * (.55 if kind else -.5), CY + b * .7, 0, 1.05 if kind else .86, .24)
+    for _ in range(14): box(CX + rnd(-a, a), CY + rnd(-b, b), rnd(0, .05), rnd(.08, .2), rnd(.03, .06), .02, coal if _ % 2 else rs.wood(0), (rnd(-.3, .3), rnd(-.2, .2), rnd(0, 3)), jit=.006, tint=.5)
+    # la fuliggine: a lingue, più fitta dentro e in alto
+    for part in ed.SOUP[first:]:
+        P = part[0]; C = part[4] = np.array(part[4], float); x, y, z = P[:, 0] - CX, P[:, 1] - CY, P[:, 2]
+        inside = 1 - np.clip((np.maximum(np.abs(x) / a, np.abs(y) / b) - .82) / .2, 0, 1); lick = np.sin(x * 9 + y * 7 + ph) * .16 + np.sin(x * 21 - y * 17) * .1
+        soot_ = np.clip(.12 + z * 1.15 + lick + inside * .62, 0, 1); C[:, :3] *= (1 - .84 * soot_)[:, None]
+
 def apply():
     for n, f in NEW.items(): setattr(rs, n, f)
     def ponte(mask):

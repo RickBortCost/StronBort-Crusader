@@ -1,5 +1,5 @@
 /** La guerra sull'acqua: galee che danno la caccia, brulotti, e la catena che chiude l'imbocco del porto. */
-import { FIRE, FLEET, MAP, PORT, UNITS } from './data'
+import { BOARD, FIRE, FLEET, MAP, PORT, UNITS } from './data'
 import type { Boat, Building, Game } from './game'
 import { SHOT_TIME } from './state'
 import { basins } from './fiumi'
@@ -83,10 +83,73 @@ const shoot = (g: Game, b: Boat, to: Dot) => g.shots.push({ x1: b.x, y1: b.y, x2
 /** La preda più vicina sullo stesso specchio d'acqua. */
 function prey(g: Game, b: Boat, reach: number, from: Dot = b): Boat | undefined {
   const { of } = basins(g.terrain), n = of[tileOf(b)]
-  return g.s.boats!.filter(o => o.hp > 0 && o.until === undefined && g.hostile(b.owner, o.owner) && of[tileOf(o)] === n && far(o, from) < reach).sort((a, c) => far(a, b) - far(c, b))[0]
+  return g.s.boats!.filter(o => o.hp > 0 && o.until === undefined && g.hostile(b.owner, o.owner) && !(o.grip !== undefined && g.s.boats!.some(w => w.id === o.grip && w.owner === b.owner)) && of[tileOf(o)] === n && far(o, from) < reach).sort((a, c) => far(a, b) - far(c, b))[0]
+}
+/** Quanti possono menare le mani su quella barca. */
+export const crewOf = (b: Boat) => b.kind === 'brulotto' ? 0 : b.crew ?? (b.kind === 'guerra' ? BOARD.crew : b.kind === 'mercante' ? BOARD.sailors : (b.men?.length ?? 0) * BOARD.soldier)
+export function boarding(g: Game, p: number, on: boolean): string | null {
+  if (!g.s.rules?.tactics) return 'Qui non si combatte sull’acqua'
+  if (on) g.s.players[p].board = true; else delete g.s.players[p].board
+  return null
+}
+const loose = (b: Boat) => { delete b.grip; delete b.bow }
+/** Si lanciano i rampini: le due barche restano affiancate finché una non ha più uomini. */
+function hook(g: Game, b: Boat, foe: Boat) {
+  const next = foe.path[1] ?? foe.path[0], bow = next === undefined ? Math.atan2(foe.y - b.y, foe.x - b.x) + Math.PI / 2 : Math.atan2(((next / MAP) | 0) - foe.y, next % MAP - foe.x)
+  const { of } = basins(g.terrain), n = of[tileOf(foe)], side = (b.x - foe.x) * -Math.sin(bow) + (b.y - foe.y) * Math.cos(bow) < 0 ? -1 : 1
+  const at = [side, -side].map(k => ({ x: foe.x - Math.sin(bow) * k * BOARD.side, y: foe.y + Math.cos(bow) * k * BOARD.side })).find(p => of[tileOf(p)] === n)
+  if (at) Object.assign(b, at)
+  b.path = []; b.bow = foe.bow = bow; b.grip = foe.id; foe.grip = b.id
+  for (const o of [b, foe]) o.crew = crewOf(o)
+  note(g, foe.owner, 'Ci hanno lanciato i rampini: si combatte sul ponte'); note(g, b.owner, 'All’abbordaggio!')
+}
+/** Un momento di mischia sul ponte. */
+function melee(g: Game, a: Boat, b: Boat) {
+  const [n, m] = [a.crew!, b.crew!], blow = () => BOARD.blow * (.6 + g.random() * .8)
+  a.crew = n - m * blow(); b.crew = m - n * blow()
+  for (const o of [a, b]) if (o.kind === 'sbarco') {
+    // chi doveva sbarcare cade sul ponte
+    const at = tileOf(o)
+    while (o.men!.length > Math.max(0, Math.ceil(o.crew! / BOARD.soldier))) g.s.units.push({ ...o.men!.pop()!, x: o.x, y: o.y, tile: at, post: at, goal: null, hp: 0 })
+  }
+  if (a.crew >= 1 && b.crew >= 1) return
+  const [won, lost] = a.crew >= b.crew ? [a, b] : [b, a], from = lost.owner, name = { guerra: 'galea', mercante: 'nave mercantile', sbarco: 'barca', brulotto: 'barca' }[lost.kind]
+  loose(a); loose(b)
+  won.crew = Math.max(1, won.crew!)
+  note(g, from, `Ci hanno preso una ${name}`); note(g, won.owner, `Presa una ${name} nemica${lost.kind === 'mercante' ? `: porta ${lost.gold ?? 0} oro` : ''}`)
+  if (won.kind === 'sbarco') delete won.crew
+  if (lost.kind === 'sbarco' || (won.kind !== 'guerra' && lost.kind !== 'guerra')) { lost.hp = 0; return }
+  // la preda cambia bandiera, con metà dei vincitori a bordo
+  lost.owner = won.owner; lost.home = won.home; lost.path = []; lost.crew = Math.max(1, won.crew! / 2)
+  if (won.kind === 'guerra') won.crew = Math.max(1, won.crew! / 2)
+  if (won.post !== undefined) lost.post = won.post; else delete lost.post
+  if (lost.kind !== 'mercante') return
+  const port = g.s.buildings.find(o => o.id === lost.home), home = port && berth(g, port)
+  delete lost.to; delete lost.crew; lost.back = true
+  if (typeof home === 'number') lost.path = row(g, tileOf(lost), home)
+}
+/** Le barche agganciate: chi non ha più la compagna riprende la rotta. Torna vero se resta ferma. */
+export function gripped(g: Game, b: Boat, beat: boolean) {
+  if (b.grip === undefined) return false
+  const o = g.s.boats!.find(o => o.id === b.grip)
+  if (!o || o.hp <= 0 || o.grip !== b.id || !g.hostile(b.owner, o.owner)) { loose(b); return false }
+  if (beat && b.id < o.id) melee(g, b, o)
+  return true
 }
 const steer = (g: Game, b: Boat, to: number) => { if (b.path[b.path.length - 1] !== to && tileOf(b) !== to) b.path = row(g, tileOf(b), to) }
 
+/** Le galee dello stesso regno che vanno nello stesso posto non si accavallano: ognuna getta l'ancora un po' più in là. */
+function anchorage(g: Game, b: Boat, at: Dot): Dot {
+  const k = mine(g, b.owner, 'guerra').filter(o => o.id < b.id && o.post === b.post && (b.post !== undefined || o.home === b.home)).length
+  if (!k) return at
+  const { of } = basins(g.terrain), n = of[idx(Math.round(at.x), Math.round(at.y))]
+  let best = at, near = Infinity
+  for (let j = -7; j <= 7; j++) for (let i = -7; i <= 7; i++) {
+    const p = { x: Math.round(at.x) + i, y: Math.round(at.y) + j }, d = far(p, at), off = Math.abs(d - k * 2.6)
+    if (d >= k * 2.4 && off < near && p.x >= 0 && p.y >= 0 && p.x < MAP && p.y < MAP && of[idx(p.x, p.y)] === n) { near = off; best = p }
+  }
+  return best
+}
 /** Un passo di galea o di brulotto; torna vero se la barca non c'è più. */
 export function cruise(g: Game, b: Boat, beat: boolean): boolean {
   if (!beat) return false
@@ -103,11 +166,20 @@ export function cruise(g: Game, b: Boat, beat: boolean): boolean {
     return false
   }
   if (wall) { shoot(g, b, spot(b.path[0])); cut(g, wall, FLEET.saw, b.owner) }
-  const at = b.post !== undefined ? spot(b.post) : base !== undefined && base !== null ? spot(base) : b, foe = prey(g, b, FLEET.hunt, at) ?? prey(g, b, FLEET.range)
+  const at = anchorage(g, b, b.post !== undefined ? spot(b.post) : base !== undefined && base !== null ? spot(base) : b), foe = prey(g, b, FLEET.hunt, at) ?? prey(g, b, FLEET.range)
+  if (foe && g.s.players[b.owner].board && foe.kind !== 'brulotto' && foe.grip === undefined && foe.burn === undefined && b.burn === undefined && crewOf(b) >= 2) {
+    if (far(foe, b) > BOARD.grip) steer(g, b, tileOf(foe)); else { hook(g, b, foe); return false }
+    if (b.path.length) return false
+  }
   if (foe) {
     if (far(foe, b) > FLEET.range * .7) steer(g, b, tileOf(foe)); else b.path = []
     if (far(foe, b) <= FLEET.range) { shoot(g, b, foe); foe.hp -= FLEET.dmg * (foe.kind === 'guerra' ? 1 : 1.4); return false }
-  } else if (far(b, at) > 2) steer(g, b, idx(Math.round(at.x), Math.round(at.y)))
+  } else if (base !== undefined && base !== null && far(b, spot(base)) < 9) {
+    // in porto si rifanno uomini e scafo
+    if (crewOf(b) < BOARD.crew) b.crew = Math.min(BOARD.crew, crewOf(b) + BOARD.rest)
+    b.hp = Math.min(hullOf(b), b.hp + BOARD.mend)
+    if (far(b, at) > 1.2) steer(g, b, idx(Math.round(at.x), Math.round(at.y)))
+  } else if (far(b, at) > 1.2) steer(g, b, idx(Math.round(at.x), Math.round(at.y)))
   // senza barche a tiro si tira su chi sta a riva, poi sul porto
   const men = g.s.units.filter(u => u.hp > 0 && !u.under && g.hostile(b.owner, u.owner) && far(u, b) < FLEET.range && !g.hidden(u, b.owner)).sort((a, c) => far(a, b) - far(c, b)).slice(0, 2)
   for (const u of men) { shoot(g, b, u); u.hp -= FLEET.men * (UNITS[u.kind].machine ? .4 : g.wallAt(u.tile, u.owner) ? .5 : 1) }
@@ -131,6 +203,8 @@ function singe(g: Game, port: Building, by: number) {
 export function admiral(g: Game, p: number, port: Building, hard: boolean): Craft | null {
   const n = g.basin(port.x, port.y), me = g.s.players[p], rivals = g.s.buildings.filter(o => o.kind === 'porto' && g.hostile(p, o.owner) && g.basin(o.x, o.y) === n), threats = g.s.boats?.filter(b => g.hostile(p, b.owner) && b.kind !== 'mercante') ?? []
   const fleet = mine(g, p, 'guerra')
+  // i più duri, e chi ha lo scafo malconcio, cercano l'abbordaggio
+  if (fleet.length) boarding(g, p, hard || fleet.some(b => b.hp < FLEET.hp * .5))
   // con due galee si va a trovare il porto nemico
   if (fleet.length >= 2 && rivals.length && !threats.length) { const to = berth(g, rivals.sort((a, b) => far(a, port) - far(b, port))[0]); if (to !== null) for (const b of fleet) b.post = to } else for (const b of fleet) delete b.post
   if (!rivals.length && !threats.length) return null

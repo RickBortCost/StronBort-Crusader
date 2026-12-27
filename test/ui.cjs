@@ -838,6 +838,35 @@ async function main() {
         assert.equal((await read(lega)).joint.on, 2)
         return lega
       },
+      'il rudere si rifà a metà prezzo, e chi ha perso due volte trova la missione più mite': async () => {
+        const s = JSON.parse(state), M = s.size ?? 128, keep = s.buildings.find(b => b.kind === 'rocca' && b.owner === 0), x = keep.x + 5, y = keep.y + 5
+        const map = '.'.repeat(M * M)
+        Object.assign(s, { map, sites: [], units: s.units.filter(u => u.kind === 'signore'), folk: [], timer: 9999, buildings: s.buildings.filter(b => b.kind === 'rocca'), ruins: [{ kind: 'casa', x, y, n: 2, owner: 0, t: s.time }] })
+        delete s.mission; Object.assign(s.players[0].res, { legno: 100, pietra: 100 })
+        const page = await open({}, JSON.stringify(s))
+        await press(page, /^Continua/); await page.waitForTimeout(800)
+        const z = 1.2, spot = [640 + (x + .5 - keep.x - (y + .5 - keep.y)) * 32 * z, 400 + ((x + .5 - keep.x + y + .5 - keep.y - 2) * 16) * z]
+        await page.mouse.click(...spot)
+        await page.getByText(/Rudere: Casa\. Toccate di nuovo/).waitFor()
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-rudere.png` })
+        await page.waitForTimeout(500)
+        await page.mouse.click(...spot)
+        for (let i = 0; i < 40 && !(await read(page)).buildings.some(b => b.kind === 'casa'); i++) await page.waitForTimeout(250)
+        const now = await read(page)
+        assert.ok(now.buildings.some(b => b.kind === 'casa' && b.x === x && b.y === y), 'la casa non è stata rifatta')
+        assert.equal(now.ruins, undefined)
+        assert.ok(now.players[0].res.legno > 80, `ha speso troppo: resta ${now.players[0].res.legno}`)
+        const camp = await open()
+        await camp.evaluate(() => localStorage.setItem('regni-di-brace-sconfitte', '{"m0":3}'))
+        await press(camp, /^Gioca/); await press(camp, /^Campagna/); await press(camp, /^1\./); await press(camp, /^Iniziate/); await camp.waitForTimeout(800)
+        assert.equal((await read(camp)).ease, 2)
+        // dalle Opzioni si toglie
+        const plain = await open({}, undefined, '{"help":false}')
+        await plain.evaluate(() => localStorage.setItem('regni-di-brace-sconfitte', '{"m0":3}'))
+        await press(plain, /^Gioca/); await press(plain, /^Campagna/); await press(plain, /^1\./); await press(plain, /^Iniziate/); await plain.waitForTimeout(800)
+        assert.equal((await read(plain)).ease, undefined)
+        return page
+      },
       'galee, catena, vassalli e filmato della cronaca': async () => {
         const first = await open()
         await press(first, /^Gioca/); await press(first, /^Partite rapide/); await press(first, /^Colpo di mano/)
@@ -868,6 +897,8 @@ async function main() {
         await popup.getByText(/Catena tesa/).waitFor()
         await popup.getByRole('button', { name: /^Galea da guerra/ }).click()
         await until(v => v.boats?.some(b => b.kind === 'guerra'), 'la galea non è in acqua')
+        await popup.getByRole('button', { name: /^All’abbordaggio/ }).click()
+        await until(v => v.players[0].board, 'le galee non vanno all’abbordaggio')
         await popup.getByRole('button', { name: /^Rotta delle galee/ }).click()
         await page.mouse.click(...at(8.5, 0))
         await until(v => v.boats?.[0].post !== undefined, 'la galea non ha preso la rotta')

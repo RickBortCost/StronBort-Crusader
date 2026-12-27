@@ -1,5 +1,5 @@
 /** I popolani delle case: lavorano, si fermano a parlare, scappano dai nemici e possono morire. */
-import { BUILDINGS, BKind, MAP, UNITS } from './data'
+import { BUILDINGS, BKind, FIRE, MAP, UNITS } from './data'
 import type { Building, Game } from './game'
 import { pits } from './moat'
 import { findPath, idx, inside } from './path'
@@ -8,12 +8,14 @@ export interface Folk {
   /** `casa:posto`, due per casa. */
   key: string; home: number; owner: number; woman: boolean
   x: number; y: number; dir: number; path: number[]; hp: number
-  mode: 'giro' | 'lavoro' | 'fuga' | 'riparo'
+  mode: 'giro' | 'lavoro' | 'secchi' | 'fuga' | 'riparo'
   /** Edificio in cui sta lavorando, o verso cui va. */
   job?: number
   rest: number; chat: number; shy: number; say: string
   /** Quando ne nasce un altro al suo posto. */
   back?: number
+  /** Il secchio è pieno; quando ha gettato l'acqua l'ultima volta; prima di quando non riprova a spegnere. */
+  full?: boolean; toss?: number; tired?: number
 }
 
 export const FOLK_HP = 20
@@ -92,6 +94,53 @@ function errand(g: Game, p: Folk, home: Building) {
   if (inside(x, y) && passable(g, idx(x, y))) go(g, p, idx(x, y))
 }
 
+const springs = new WeakMap<Building, { at: number | null; until: number }>()
+/** L'acqua più vicina a un incendio: un pozzo del regno, o la riva. Si riguarda ogni due secondi. */
+function source(g: Game, b: Building): number | null {
+  const old = springs.get(b)
+  if (old && old.until > g.s.time) return old.at
+  const at = seek(g, b)
+  springs.set(b, { at, until: g.s.time + 2 })
+  return at
+}
+function seek(g: Game, b: Building): number | null {
+  const well = g.s.buildings.filter(w => w.kind === 'pozzo' && !g.hostile(w.owner, b.owner) && Math.hypot(w.x - b.x, w.y - b.y) < FIRE.near).sort((v, w) => Math.hypot(v.x - b.x, v.y - b.y) - Math.hypot(w.x - b.x, w.y - b.y))[0]
+  let best = well ? doorstep(g, well) : null, near = best === null ? 14 : Math.min(14, Math.hypot(well.x - b.x, well.y - b.y))
+  if (!g.sky.ice && g.s.sky !== 'inverno') for (let j = -13; j < 15; j++) for (let i = -13; i < 15; i++) {
+    const x = Math.floor(b.x) + i, y = Math.floor(b.y) + j, d = Math.hypot(i, j)
+    if (d >= near || !inside(x, y) || !passable(g, idx(x, y)) || ![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, c]) => inside(x + a, y + c) && g.terrain[idx(x + a, y + c)] === 'acqua')) continue
+    near = d; best = idx(x, y)
+  }
+  return best
+}
+/** Un posto qualsiasi attorno alle fiamme: non tutti davanti alla porta. */
+function brink(g: Game, b: Building) {
+  const n = BUILDINGS[b.kind].size, x = Math.floor(b.x), y = Math.floor(b.y)
+  for (let i = 0; i < 8; i++) {
+    const k = Math.floor(g.random() * n), [a, c] = [[k, -1], [n, k], [k, n], [-1, k]][Math.floor(g.random() * 4)]
+    if (inside(x + a, y + c) && passable(g, idx(x + a, y + c))) return idx(x + a, y + c)
+  }
+  return doorstep(g, b)
+}
+const relieve = (p: Folk) => { p.mode = 'giro'; p.path = []; p.rest = 1; delete p.job; delete p.full }
+/** Col secchio: dal pozzo alle fiamme e ritorno, finché bruciano. */
+function haul(g: Game, p: Folk, water: Map<number, number | null>) {
+  const b = g.s.buildings.find(b => b.id === p.job), at = b?.fire ? water.get(b.id) : null
+  if (!b?.fire || at === null || at === undefined) return relieve(p)
+  const n = BUILDINGS[b.kind].size, close = p.x > b.x - 2.1 && p.y > b.y - 2.1 && p.x < b.x + n + 1.1 && p.y < b.y + n + 1.1
+  const wet = Math.hypot(at % MAP - p.x, ((at / MAP) | 0) - p.y) < 1.5
+  if (p.full && close) {
+    b.fire = Math.max(.01, b.fire - FIRE.bucket)
+    p.full = false; p.toss = g.s.time; p.rest = .7
+    p.dir = facing(b.x + (n - 1) / 2 - p.x, b.y + (n - 1) / 2 - p.y)
+    return
+  }
+  if (!p.full && wet) p.full = true
+  const to = p.full ? brink(g, b) : at
+  if (to !== null) go(g, p, to)
+  if (!p.path.length && !(p.full ? close : wet)) { relieve(p); p.tired = g.s.time + 10 }
+}
+
 /** Scavava una casella ormai finita: si passa subito alla prossima. */
 function spent(g: Game, p: Folk) {
   const b = p.mode === 'lavoro' && p.job !== undefined ? g.s.buildings.find(b => b.id === p.job) : undefined
@@ -114,6 +163,18 @@ export function tickFolk(g: Game, dt: number) {
       all.push({ key, home: home.id, owner: home.owner, woman: n === 1, x: door % MAP, y: (door / MAP) | 0, dir: 2, path: [],
         hp: FOLK_HP, mode: 'giro', rest: g.random() * 3, chat: 0, shy: 3, say: '' })
     }
+
+  // al fuoco: i più vicini corrono coi secchi
+  const water = new Map<number, number | null>()
+  for (const b of s.buildings) if (b.fire) {
+    const at = source(g, b)
+    water.set(b.id, at)
+    if (at === null) continue
+    const here = all.filter(p => p.mode === 'secchi' && p.job === b.id).length
+    if (here >= FIRE.hands) continue
+    const next = all.filter(p => p.owner === b.owner && p.back === undefined && (p.mode === 'giro' || p.mode === 'lavoro') && (p.tired ?? 0) < s.time && Math.hypot(p.x - b.x, p.y - b.y) < FIRE.near).sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y))[0]
+    if (next) { relieve(next); next.mode = 'secchi'; next.job = b.id; next.chat = 0; next.rest = 0 }
+  }
 
   let planned = 0
   const out = (p: Folk) => p.back === undefined && p.mode !== 'riparo'
@@ -152,7 +213,7 @@ export function tickFolk(g: Game, dt: number) {
         const door = doorstep(g, home)
         p.mode = 'fuga'
         p.chat = 0
-        delete p.job
+        delete p.job; delete p.full
         if (door !== null) go(g, p, door)
       }
       // arrivato a casa si chiude dentro
@@ -177,19 +238,22 @@ export function tickFolk(g: Game, dt: number) {
         continue
       }
     }
+    if (p.mode === 'secchi' && !water.has(p.job!)) relieve(p)
     if (p.path.length) {
       const next = p.path[0]
       if (!passable(g, next)) { p.path = []; continue }
       const dx = next % MAP - p.x, dy = ((next / MAP) | 0) - p.y, len = Math.hypot(dx, dy)
-      const step = (p.mode === 'fuga' ? 1.8 : .9) * dt
+      const step = (p.mode === 'fuga' ? 1.8 : p.mode === 'secchi' ? 1.6 : .9) * dt
       if (len > .01) p.dir = facing(dx, dy)
       if (len > step) { p.x += dx / len * step; p.y += dy / len * step; continue }
       p.x += dx; p.y += dy
       p.path.shift()
       if (p.path.length) continue
+      if (p.mode === 'secchi') { p.rest = p.full ? .2 : FIRE.fill; continue }
       if (p.job !== undefined && p.mode === 'giro') { p.mode = 'lavoro'; p.rest = 8 + g.random() * 6 }
       else p.rest = 1 + g.random() * 4
-    } else if (p.mode === 'lavoro' && (p.rest -= dt) > 0 && !spent(g, p)) continue
+    } else if (p.mode === 'secchi') { if ((p.rest -= dt) <= 0) haul(g, p, water) }
+    else if (p.mode === 'lavoro' && (p.rest -= dt) > 0 && !spent(g, p)) continue
     else if (p.mode !== 'fuga' && ((p.rest -= dt) <= 0 || spent(g, p)) && planned < 2) {
       planned++
       p.rest = 1

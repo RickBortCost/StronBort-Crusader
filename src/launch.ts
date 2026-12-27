@@ -9,7 +9,7 @@ import { portrait } from './backdrop'
 import { Difficulty, LordId, Aim, People, DIFFICULTY, AIMS, PEOPLES, MISSIONS, LORDS, UKind } from './data'
 import { encode, presetTerrain } from './maps'
 import { layoutFor, MAX_REALMS } from './state'
-import { bonusCount, carriedFame } from './records'
+import { bonusCount, carriedFame, easeOf } from './records'
 import { FAME, epithet } from './fame'
 import { settings } from './settings'
 import { tale, Line, tellerName } from './story'
@@ -99,21 +99,23 @@ export function start(difficulty: Difficulty, lords: LordId[] = []) {
   launch(new Game(undefined, difficulty, app.newMode, { lords, desert: app.desert, people: app.people, ...ground(1 + lords.length), rules: rules(difficulty), aim: app.newMode === 'solo' ? undefined : app.aim }))
 }
 
+const help = (key: string) => settings.help ? easeOf(key) : 0
+const mercy = () => app.game.s.ease ? ' Dopo le ultime sconfitte i nemici sono meno e più lenti, e le scorte più ricche.' : ''
 export function startMission(n: number) {
   const m = MISSIONS[n], mode: Mode = m.goal.conquest ? 'conquista' : 'solo'
   const map = m.map && encode(presetTerrain(m.map, layoutFor(mode, 1 + (m.lords?.length ?? 0)), !!m.desert)), fame = carriedFame()
   launch(new Game(undefined, m.difficulty ?? 'normale', mode, { lords: m.lords, desert: m.desert, mission: n, map, treasure: bonusCount(), fame: n ? fame : 0, rules: { war: n > 1, world: n > 2, fog: settings.fog && n > 1, tactics: n > 3, supply: settings.supply && n > 8 },
-    sky: m.sky, walled: m.walled, ports: m.ports, force: m.force, wait: m.wait, open: m.open, army: m.army && men(m.army) }))
+    sky: m.sky, walled: m.walled, ports: m.ports, force: m.force, wait: m.wait, ease: help(`m${n}`), open: m.open, army: m.army && men(m.army) }))
   if (n === 0) startTutorial(app.game)
-  tellStory(tale(n, 'before'), () => toast(m.brief + (n && epithet(fame) ? ` La fama vi precede: vi chiamano ${epithet(fame)}.` : '')))
+  tellStory(tale(n, 'before'), () => toast(m.brief + (n && epithet(fame) ? ` La fama vi precede: vi chiamano ${epithet(fame)}.` : '') + mercy()))
 }
 
 /** La stessa battaglia, dalla parte opposta. */
 export function startOther(n: number) {
   const m = MISSIONS[n], o = OTHERS[n], map = m.map && encode(presetTerrain(m.map, layoutFor('conquista', 1 + o.lords.length), !!m.desert))
   launch(new Game(undefined, 'normale', 'conquista', { lords: o.lords, desert: m.desert, other: n, stand: o.stand, map, treasure: bonusCount(), rules: { war: true, world: true, fog: settings.fog, tactics: true, supply: settings.supply },
-    walled: o.walled, stronghold: o.stronghold, people: o.people, force: o.force, wait: o.wait, army: men(o.army) }))
-  toast(o.brief, 7000)
+    walled: o.walled, stronghold: o.stronghold, people: o.people, force: o.force, wait: o.wait, ease: help(`o${n}`), army: men(o.army) }))
+  toast(o.brief + mercy(), 7000)
 }
 /** Le battute della campagna, una alla volta; intanto la partita aspetta. */
 export let telling: Line[] | null = null, told = () => {}

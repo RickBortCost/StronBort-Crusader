@@ -180,8 +180,10 @@ export function film(g: Game, me: number, title: string, end: string, tell: (n: 
     canvas.width = FILM.wide; canvas.height = FILM.tall
     const c = canvas.getContext('2d')!, stream = canvas.captureStream(FILM.fps), tape = new MediaRecorder(stream, { mimeType: kind, videoBitsPerSecond: 3_500_000 })
     let cut = false
-    const begun = performance.now(), draw = () => {
-      const s = (performance.now() - begun) / 1000
+    let s = 0, last = performance.now()
+    const draw = () => {
+      // un dispositivo affaticato fa un filmato più lungo, non uno senza scene
+      const now = performance.now(); s += Math.min(.4, (now - last) / 1000); last = now
       still(c, g, me, Math.min(1, s / FILM.play), title, end)
       tell(Math.min(1, s / (FILM.play + FILM.last)))
       if (s >= FILM.play + FILM.last) stop()

@@ -1,7 +1,8 @@
 /** Il menù: una funzione che disegna la schermata aperta. */
 import { MENU_ART } from './miniature'
 import { MISSIONS, DIFFICULTY, LORDS, Difficulty, WAVES } from './data'
-import { bonusCount, records, clockText } from './records'
+import { bonusCount, carriedFame, records, clockText } from './records'
+import { epithet } from './fame'
 import { readMarch, PROVINCES, provinceOf } from './province'
 import { daysLeft } from './weekly'
 import { QUICK_IDS, QUICK } from './quick'
@@ -64,7 +65,7 @@ export function renderMenu() {
     menuButton('Terza lezione', startThird, 'dottrine, boschi e colline, viveri, spie e mine')
     menuButton('Quarta lezione', startFourth, 'governo, feste, prigionieri, fama, manovre e duelli')
     heading('Avventura')
-    menuButton('Campagna', () => show('campagna'), `${Math.min(unlocked(), MISSIONS.length)}/${MISSIONS.length} missioni · ${bonusCount()} obiettivi secondari`)
+    menuButton('Campagna', () => show('campagna'), `${Math.min(unlocked(), MISSIONS.length)}/${MISSIONS.length} missioni · ${bonusCount()} obiettivi secondari${epithet(carriedFame()) ? ` · vi chiamano ${epithet(carriedFame())}` : ''}`)
     menuButton('Le dodici province', () => show('province'), `conquista a mappa · ${readMarch().own.length}/${PROVINCES.length}`)
     heading('Battaglia')
     menuButton('Nuova conquista', () => { app.newMode = 'conquista'; show('difficolta') }, 'abbatti la rocca del computer')

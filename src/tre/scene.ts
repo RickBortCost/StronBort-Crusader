@@ -142,7 +142,19 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const whole = name.replace(/(Rotto|A)$/, ''), base = whole.replace(/v\d$/, '').replace(/^casa\d$/, 'casa'), plain = base.replace(/^(muro\d+|porta\d|torre)[mb](?=$|O|N|S)/, '$1')
     return [whole, base, common(whole), plain, common(plain)].find(n => n !== name && model(n)) ?? name
   }
-  const man = (name: string) => actors.has(name) ? fetchOnce(men, name, () => loadFigure(gl, name, stream, side, squeeze)) : null
+  /** Sotto questa grandezza di casella basta la maglia di mezzo. */
+  const close = () => at.px >= (fine ? 72 : 100)
+  const man = (name: string) => {
+    if (!actors.has(name)) return null
+    const m = fetchOnce(men, name, () => loadFigure(gl, name, stream, side, squeeze, !close()))
+    // avvicinandosi arriva la figura intera, e finché non c'è resta quella leggera
+    if (m?.light && close() && !finer.has(name) && finer.size < 2) {
+      finer.add(name)
+      loadFigure(gl, name, stream, side, squeeze).then(whole => { gl.deleteVertexArray(m.vao); for (const x of [m.data, m.skin, m.ridge]) gl.deleteTexture(x); men.set(name, whole); finer.delete(name); shade.key = '' }, () => setTimeout(() => finer.delete(name), 5000))
+    }
+    return m
+  }
+  const finer = new Set<string>()
 
   /** Quanto ci mette davvero la scheda grafica, dove il browser lo dice. */
   const clock = (() => {
@@ -884,7 +896,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         c.uniform1f(p.u.robe, name.startsWith('popolo_donna') ? 1 : 0)
         from(m.vao, 3, b.at)
         // tre maglie: intera da vicino, mezza alla distanza solita, minima da lontano e per le ombre
-        const few = shade || at.px < 34, mid = !few && at.px < (fine ? 72 : 100), n = few ? m.low : mid ? m.half : m.count
+        const few = shade || at.px < 34, mid = !few && !m.light && !close(), n = few ? m.low : mid ? m.half : m.count
         c.drawElementsInstanced(c.TRIANGLES, n, m.type, few ? m.lowAt : mid ? m.halfAt : 0, b.n / 12)
         drawn.calls++; if (!shade) { drawn.tris += n / 3 * b.n / 12; drawn.figures += b.n / 12 }
       }

@@ -56,7 +56,7 @@ export async function catalogue() {
 /** Quanti numeri per ogni esemplare. */
 export const PER = 8
 export interface Model { vao: WebGLVertexArrayObject; count: number; type: number; /** Maglia ridotta, per le ombre e da lontano. */ low: number; lowAt: number; scale: number; tris: number }
-export interface Figure extends Model { data: WebGLTexture; skin: WebGLTexture; /** Rilievo e ruvidezza. */ ridge: WebGLTexture; /** Maglia di mezza distanza. */ half: number; halfAt: number; points: number; poses: number }
+export interface Figure extends Model { data: WebGLTexture; skin: WebGLTexture; /** Rilievo e ruvidezza. */ ridge: WebGLTexture; /** Maglia di mezza distanza. */ half: number; halfAt: number; points: number; poses: number; /** Ha meno facce: basta finché non ci si avvicina. */ light: boolean }
 
 /** Le due serie di attributi per esemplare: posizione e verso, poi altri quattro numeri a scelta. */
 export function instanced(gl: GL, vao: WebGLVertexArrayObject, buffer: WebGLBuffer, first: number, sets: number) {
@@ -107,8 +107,8 @@ function cast(packed: ArrayBuffer): Promise<Cast> {
   }
   return new Promise((ok, no) => { const id = ++turn; jobs.set(id, { packed, ok, no }); smith!.postMessage({ id, packed }) })
 }
-export async function loadFigure(gl: GL, name: string, buffer: WebGLBuffer, side: number, squeeze: Squeezer): Promise<Figure> {
-  const [{ points, poses, scale, count, half, low, tall, uv, index, data }, face, bump] = await Promise.all([get(name + '.rdb', r => r.arrayBuffer()).then(cast), picture(name + '.webp', side), picture(name + '_n.webp', side)])
+export async function loadFigure(gl: GL, name: string, buffer: WebGLBuffer, side: number, squeeze: Squeezer, light = false): Promise<Figure> {
+  const [{ points, poses, scale, count, half, low, tall, uv, index, data }, face, bump] = await Promise.all([get(name + (light ? '-lo.rdb' : '.rdb'), r => r.arrayBuffer()).then(cast), picture(name + '.webp', side), picture(name + '_n.webp', side)])
   const vao = gl.createVertexArray()!
   gl.bindVertexArray(vao)
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW)
@@ -123,5 +123,5 @@ export async function loadFigure(gl: GL, name: string, buffer: WebGLBuffer, side
   // rilievo e ruvidezza arrivano uno sopra l'altro in una sola immagine grigia, che così resta nitida
   const skin = squeeze.flat(face, true), ridge = squeeze.flat(bump, false, true)
   face.close(); bump.close()
-  return { vao, count, type: gl.UNSIGNED_SHORT, low, lowAt: (count + half) * 2, half, halfAt: count * 2, scale, tris: count / 3, data: texture, skin, ridge, points, poses }
+  return { vao, count, type: gl.UNSIGNED_SHORT, low, lowAt: (count + half) * 2, half, halfAt: count * 2, scale, tris: count / 3, data: texture, skin, ridge, points, poses, light }
 }

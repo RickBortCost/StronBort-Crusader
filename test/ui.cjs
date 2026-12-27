@@ -25,7 +25,7 @@ const prepare = () => {
 }
 
 async function main() {
-  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' })
+  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(PORT), '--strictPort', ...(process.env.SHARD ? ['--bypass-lock'] : [])], { stdio: 'ignore' })   // le parti girano insieme, ognuna col suo server
   // con la porta occupata si proverebbe un'altra versione senza accorgersene
   let gone = false
   server.on('exit', () => { gone = true })
@@ -667,6 +667,7 @@ async function main() {
           if (await box.isVisible()) break
         }
         await box.getByRole('heading', { name: 'Granaio' }).waitFor()
+        if (process.env.SHOTS) await phone.screenshot({ path: `${process.env.SHOTS}/ordini-regole.png` })
         await box.getByRole('button', { name: 'Azioni', exact: true }).tap()
         await box.getByRole('button', { name: /^Aprite i granai/ }).waitFor()
         assert.equal(await box.getByRole('button', { name: 'Razioni: Mezze' }).isVisible(), false)

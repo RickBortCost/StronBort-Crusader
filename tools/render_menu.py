@@ -519,7 +519,7 @@ def trimmed(im):
     im = Image.fromarray(px.astype('uint8'), 'RGBA')
     return im.crop(im.getchannel('A').point(lambda v: 255 if v > 225 else 0).getbbox())
 
-PICK = {k: k for k in 'rocca casa boscaiolo cava orto caserma officina campo taverna cappella giardino gogna prigione granaio fattoria mulino forno miniera arcaio lanciaio fabbro mercato torre pali trappola braciere stendardo tenda'.split()}
+PICK = {k: k for k in 'rocca casa boscaiolo cava orto caserma officina campo taverna cappella giardino gogna prigione granaio fattoria mulino forno miniera arcaio lanciaio fabbro mercato torre pali trappola braciere stendardo tenda palco tavolata sacello'.split()}
 PICK |= {'muro': 'muro', 'porta': 'porta0', 'scala': 'scala3', 'merli': 'murom', 'beccatelli': 'murob', 'fossato': 'fossato0', 'ponte': 'ponte10', 'pece': 'fossato0', 'palizzata': 'palizzata5', 'demolisci': 'macerie0'}
 
 def miniature():

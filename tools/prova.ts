@@ -20,6 +20,8 @@ for (let i = from; i < to; i += step) {
   let ep = 0
   while (g.s.time < limit && !g.s.over && Date.now() - t < 55000) {
     if (!g.s.players[0].out) { const none = !g.s.bots; const hard = g.s.difficulty; if (none) g.s.bots = []; g.s.difficulty = 'normale'; think(g, me, .05); g.s.difficulty = hard; if (none) delete g.s.bots; for (const r of ['legno', 'pietra', 'oro'] as const) g.s.players[0].res[r] = Math.max(0, g.s.players[0].res[r] - inc * .05) }
+    // chi deve fare prigionieri ha bisogno di una prigione
+    if (m.goal.prigionieri && g.s.time > 90 && !g.owned(0).some(b => b.kind === 'prigione')) { const k = g.s.buildings.find(b => b.kind === 'rocca' && b.owner === 0)!, w = g.s.time * 7; g.command(0, { k: 'build', kind: 'prigione', x: Math.round(k.x + Math.cos(w) * 7), y: Math.round(k.y + Math.sin(w) * 7) } as any) }
     g.tick(.05); if (g.s.episode && !ep) ep = Math.round(g.s.episode.at)
   }
   const hp = (o: number) => Math.round(g.s.buildings.find(b => b.kind === 'rocca' && b.owner === o)?.hp ?? 0), win = g.s.over ? (g.s.over === 'vittoria' && (g.s.winner === undefined || g.s.winner === 0) ? 'VINTA' : 'PERSA') : 'in corso'

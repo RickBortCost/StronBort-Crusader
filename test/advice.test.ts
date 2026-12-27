@@ -81,14 +81,13 @@ test('in battaglia: la truppa giusta contro chi arriva, e il muro da rialzare', 
 test('ogni battuta di signori e soldati annunciata ha la sua incisione', () => {
   const silent: string[] = []
   for (const [who, sets] of [...Object.entries(BOASTS), ...Object.entries(REPLIES)]) for (const text of Object.values(sets).flat()) {
-    // le battute nuove si incidono a poco a poco: finché manca il file si legge il testo e basta
     const file = lineOf(text, who)
     if (!file) { silent.push(text); continue }
     expect(existsSync(`public/${file!.slice(2).split('?')[0]}`), file!).toBe(true)
   }
   const said = [...'bot world'.split(' ')].flatMap(f => [...readFileSync(`src/${f}.ts`, 'utf8').matchAll(/(?:g\.speak\(bot, |\banswer\()('[^']+'|`[^`]+`)\)/g)].map(m => m[1].slice(1, -1).replace(/\$\{.*?\}/g, '80')))
   expect(said.length).toBeGreaterThan(5)
-  expect(silent.length).toBeLessThan(210)
+  expect(silent).toEqual([])
   for (const text of said) for (const lord of Object.keys(LORDS)) expect(existsSync(`public/${lineOf(text, lord)?.slice(2).split('?')[0]}`), `${lord}: ${text}`).toBe(true)
 })
 

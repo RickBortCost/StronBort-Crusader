@@ -45,7 +45,7 @@ const pick = { hero: 0, to: 0, bet: 1 }
 let popupKey = '', popupTab = 'Regole'
 let popupLive: (() => void)[] = []
 function fillPopup(popup: HTMLElement, b: Building, h: Host) {
-  const { act, me, toast, selected } = h, close = h.close
+  const { act, me, toast, selected } = h, close = () => { h.close(); popup.hidden = true }   // subito: un tocco prima del fotogramma dopo finirebbe ancora qui
   const G = () => h.game()
   const d = BUILDINGS[b.kind], mine = b.owner === me()
   popup.innerHTML = `<header>${art(b.kind)}<h2></h2></header>`

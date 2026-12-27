@@ -23,7 +23,7 @@ function sheetOf(i: number) {
   used.set(i, performance.now())
   return img
 }
-for (const name of ['rocca', 'muro0', 'pino0']) if (frames[name]) sheetOf(frames[name][6] ?? 0)
+if (settings.view === '2d') for (const name of ['rocca', 'muro0', 'pino0']) if (frames[name]) sheetOf(frames[name][6] ?? 0)
 /** Lascia andare i fogli che nessuno disegna da un po'; ritorna quelli tolti. */
 export function forgetSheets(idle = 60_000): HTMLImageElement[] {
   const gone: HTMLImageElement[] = [], now = performance.now()

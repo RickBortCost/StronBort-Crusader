@@ -213,6 +213,10 @@
   .many button.on, #popup .grid button.on { outline: 2px solid #d8a24a; outline-offset: -2px; } .many { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; } .many button { flex: 1; min-height: 40px; }
   .batch { position: sticky; left: 0; z-index: 1; justify-content: center; } .batch b { font-size: 18px; }
   /* menu iniziali: dietro si vede il castello */
+  #quadro { position: fixed; inset: -3%; background: #0b0704 center / cover no-repeat; animation: drift 70s ease-in-out infinite alternate; pointer-events: none; }
+  @keyframes drift { from { transform: translate(-1.2%, .8%) scale(1); } to { transform: translate(1.2%, -.8%) scale(1.05); } }
+  @media (orientation: portrait) { #quadro { background-size: max(108vw, 56vh) auto; background-position: 50% 0; } }
+  @media (prefers-reduced-motion: reduce) { #quadro { animation: none; } }
   body.home #top, body.home #hud, body.home #council, body.home #tutorial, body.home #lord { visibility: hidden; }
   body.home #overlay { background: linear-gradient(90deg, #0b0704d9, #0b070480 45%, #0000 75%); align-items: flex-start; padding-left: calc(max(22px, 5vw) + var(--sl)); }
   #card.two { display: grid; grid-template-columns: 1fr 1fr; align-content: start; grid-auto-rows: max-content; } #card.two > * { grid-column: 1 / -1; } #card.two > .half { grid-column: auto; min-width: 0; padding: 4px 8px; gap: 8px; }
@@ -398,6 +402,7 @@
 </head>
 <body>
 <canvas id="world"></canvas>
+<div id="quadro" hidden></div>
 <canvas id="fog" hidden></canvas>
 <canvas id="tre" hidden></canvas>
 <canvas id="note" hidden></canvas>

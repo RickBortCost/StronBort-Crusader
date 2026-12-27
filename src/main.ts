@@ -7,7 +7,7 @@ import { play, setAmbience, silence, shout, speak, unlock } from './audio'
 import { DEEDS, done as deedsDone, reckon } from './deeds'
 import { develop, PAPERS, Paper } from './photo'
 import { Line, tale, tellerName } from './story'
-import { figure } from './mark'
+import { figure, marked } from './mark'
 import { ambienceAt } from './ambience'
 import { PRESETS, presetTerrain, encode, sideOf, customMaps, storeMaps, clearKeeps, isMap, decode as decodeMap } from './maps'
 import { THIRD_ARMY, startTutorial, stopTutorial, tutorial, tutorialMoved } from './tutorial'
@@ -2556,7 +2556,14 @@ function frame(now: number) {
     const [x, y] = anchor(tool, hover)
     ghosts = [{ kind: tool, x, y, ok: !game.buildError(tool, x, y, me()) }]
   }
-  if (home()) {
+  // per chi gioca in 3D un quadro già dipinto: niente disegni della vista fissa da scaricare
+  const still = home() && settings.view === '3d'
+  if ($('quadro').hidden === still) {
+    $('quadro').hidden = !still
+    if (still) $('quadro').style.backgroundImage ||= `url(${marked(innerHeight > innerWidth ? 'quadro-tel.webp' : 'quadro.webp')})`
+  }
+  if (still) $('fog').hidden = true
+  else if (home()) {
     backdrop ??= new Backdrop(hasGame ? game : load())
     const calm = settings.quality === 'bassa' || matchMedia('(prefers-reduced-motion: reduce)').matches
     $('fog').hidden = true

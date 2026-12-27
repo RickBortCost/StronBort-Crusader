@@ -3,7 +3,7 @@ import { feigning, impact, manoeuvre, stick, stride } from './manoeuvres'
 import { challenge, duelling, mayStrike, station } from './duel'
 import { FEASTS, celebrate } from './feasts'
 import { AIMS3, enter, strike } from './joust'
-import { trains, RIDERS, BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, MISSIONS, RAID, JAIL, QUEUE, RUBBLE, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY } from './data'
+import { trains, RIDERS, BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, MISSIONS, RAID, JAIL, QUEUE, RUBBLE, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY, FILL, DITCH, BRIDGE } from './data'
 import { distanceField, findPath, nextStep, walked, idx, inside, DIRS } from './path'
 import { think } from './bot'
 import { Realm, Options } from './realm'
@@ -16,6 +16,7 @@ import { ACTS, cap, decree, perform, RULES, saving, schooled, wrath } from './by
 import { manPosts } from './posts'
 import { STEWARD, tickSteward } from './steward'
 import { dig } from './moat'
+import { wallIn } from './cinta'
 import { callRelief, edge, follow, hiddenFrom, load, loose, mine, sendSpy, stack, topple, wear } from './tactics'
 import { decide, hire, lordFell, note, reply, sortie, talk, tickWorld, usePlan, Talk } from './world'
 import { edges, fullHp, SHOT_TIME, State, Mode, Building, Unit, Shot, Stance, Formation, RAIDERS, Command, KEEPS, onGrid, corner, rankOf, isFlat, isOpen } from './state'
@@ -48,11 +49,13 @@ export class Game extends Realm {
   rank(u: Unit) { return rankOf(u) }
 
   /** Ci si passa sopra: anche il fossato gelato, e i pali per chi va a piedi. */
-  open(b: Building, mounted = false) { return isOpen(b) || b.dig !== undefined || (b.kind === 'fossato' && this.sky.ice && (b.thaw ?? 0) <= this.s.time) || (b.kind === 'pali' && !mounted) }
+  open(b: Building, mounted = false) { return isOpen(b) || b.dig !== undefined || (b.kind === 'fossato' && this.sky.ice && (b.thaw ?? 0) <= this.s.time && !this.dry.has(idx(b.x, b.y))) || (b.kind === 'pali' && !mounted) }
+  /** Nel fossato asciutto chi è a piedi si cala, tra i pali. */
+  private fords(u: Unit, b: Building) { return b.kind === 'fossato' && this.dry.has(idx(b.x, b.y)) && !UNITS[u.kind].machine && !UNITS[u.kind].mounted }
   /** L'unità entra nella casella di un edificio nemico senza abbatterlo? */
   private entry(u: Unit, b: Building) {
     const d = UNITS[u.kind]
-    return this.open(b, d.mounted) || !!b.ramp || (b.ajar ?? 0) > this.s.time || (b.kind === 'fossato' && !!d.digger) ||
+    return this.open(b, d.mounted) || !!b.ramp || (b.ajar ?? 0) > this.s.time || (b.kind === 'fossato' && !!d.digger && !this.s.rules?.tactics) || this.fords(u, b) ||
       (u.kind === 'sabotatore' && b.id !== this.occ.get(u.goal ?? -1)?.id && ['muro', 'palizzata', 'fossato'].includes(b.kind))
   }
   private friendly = new Map<number, (owner: number) => boolean>()
@@ -113,7 +116,9 @@ export class Game extends Realm {
         return this.surround(c.ids, c.to, p)
       case 'lift':
         if (!tile(c.x, c.y)) break
-        return this.lift(c.x, c.y, p)
+        return this.lift(c.x, c.y, p, typeof c.auto === 'boolean' ? c.auto : undefined, c.all === true)
+      case 'cinta':
+        return wallIn(this, p, c.size, Number.isFinite(c.g) ? c.g! : 0)
       case 'repair':
         if (!tile(c.x, c.y)) break
         return this.repair(c.x, c.y, p)
@@ -315,6 +320,7 @@ export class Game extends Realm {
   private raidCost = (i: number) => {
     if (this.blockedTerrain(i, true)) return Infinity
     const b = this.occ.get(i)
+    if (b && this.dry.has(i) && b.kind === 'fossato' && !b.ramp) return 5
     return !b || b.ramp || this.open(b) || (b.ajar ?? 0) > this.s.time ? (this.debris.has(i) ? 1.6 : 1) : 4 + b.hp / 25
   }
 
@@ -373,10 +379,11 @@ export class Game extends Realm {
       }
       if (u.kind === 'sabotatore' && to !== goal && ['muro', 'palizzata', 'fossato'].includes(b.kind)) return 5
       if (b.kind === 'fossato' && UNITS[u.kind].digger) return 2
+      if (this.hostile(u.owner, b.owner) && !b.ramp && this.fords(u, b)) return 4
       if (this.hostile(u.owner, b.owner)) return b.ramp || (b.ajar ?? 0) > this.s.time ? 1 : 4 + b.hp / 25
       // in tregua non si passa e non si abbatte
       if (this.foes(u.owner, b.owner)) return Infinity
-      return b.kind === 'porta' ? 1 : Infinity
+      return b.kind === 'porta' ? 1 : b.kind === 'ponte' && b.auto ? 4 : Infinity
     }
   }
   /** In quota si passa sopra le porte, da un muro all'altro. */
@@ -547,6 +554,9 @@ export class Game extends Realm {
       const free = this.freeNear(kx + 1 + x, ky + 1 + y, new Set(this.s.units.map(u => u.tile)))
       this.spawn((kind === 'predone' && i % 6 !== 1 ? undefined : raid?.[kind]) ?? kind, free % MAP, (free / MAP) | 0, RAIDERS)
     })
+    // davanti a un castello col fossato gli uomini a piedi arrivano con le fascine
+    if (this.s.rules?.tactics && this.s.buildings.some(b => b.kind === 'fossato'))
+      for (const u of this.s.units.slice(-army.length)) if (u.owner === RAIDERS && !UNITS[u.kind].machine && !UNITS[u.kind].mounted && !UNITS[u.kind].digger && u.kind !== 'sabotatore') u.bundle = true
   }
 
   freeNear(x: number, y: number, used: Set<number>) {
@@ -746,7 +756,7 @@ export class Game extends Realm {
     // sulle scale si va piano, calarsi con la corda è ancora più lento
     const from = idx(Math.round(u.x), Math.round(u.y)), stairs = this.stairs.has(u.tile) || this.stairs.has(from)
     const rope = !stairs && !this.wallAt(u.tile, u.owner) && !!this.wallAt(from, u.owner)
-    const go = this.pace(u) * dt * (stairs ? .6 : rope ? .3 : this.debris.has(u.tile) ? RUBBLE.slow : 1)
+    const go = this.pace(u) * dt * (this.dry.has(u.tile) && this.occ.get(u.tile)?.kind === 'fossato' && !this.occ.get(u.tile)!.ramp ? DITCH.slow : stairs ? .6 : rope ? .3 : this.debris.has(u.tile) ? RUBBLE.slow : 1)
     // quel che avanza del passo serve per la casella dopo: senza, ci si inchioda a ogni casella
     if (len <= go) { u.x = tx; u.y = ty; this.spare = dt * (1 - len / go) }
     else { u.x += dx / len * go; u.y += dy / len * go }
@@ -760,6 +770,8 @@ export class Game extends Realm {
     this.taken.set(i, u)
     u.tile = i
     u.wait = 0
+    const b = this.dry.has(i) ? this.occ.get(i) : undefined
+    if (b?.kind === 'fossato' && !b.ramp && this.hostile(u.owner, b.owner)) u.hp -= DITCH.stakes
     return true
   }
 
@@ -815,12 +827,15 @@ export class Game extends Realm {
     if (!route || (route.goal !== goal && route.age > 0.5) || !route.path.length) {
       if (this.budget <= 0) return
       this.paths.set(u.id, route = { goal, path: this.seek(u, goal, cost), age: 0 })
+      this.gather(u, route.path)
       // meta irraggiungibile: ci si ferma il più vicino possibile
       if (!route.path.length) return stop()
     }
     const next = route.path[0]
     const b = this.occ.get(next)
     if (b && this.hostile(u.owner, b.owner) && !this.entry(u, b)) return this.batter(u, b, dt)
+    // il ponte alzato si abbassa per chi torna
+    if (b?.kind === 'ponte' && b.raised && b.auto) { delete b.raised; b.hold = this.s.time + BRIDGE.hold; this.enemyField = null; return }
     // le macchine passano una alla volta, senza salirsi addosso
     if (UNITS[u.kind].machine && u.wait < 2 && this.crowded(u, next)) { u.wait += dt; return }
     if (this.claim(u, next)) { route.path.shift(); this.settle(u, dt); return }
@@ -843,9 +858,38 @@ export class Game extends Realm {
     }
   }
 
+  /** Chi troverà un fossato sulla strada si carica una fascina, che intanto ripara. */
+  private gather(u: Unit, path: number[]) {
+    const d = UNITS[u.kind]
+    if (!this.s.rules?.tactics || d.machine || d.mounted || d.digger || u.kind === 'sabotatore' || u.kind === 'signore') return
+    const at = path.findIndex(i => { const b = this.occ.get(i); return b?.kind === 'fossato' && !b.ramp && this.hostile(u.owner, b.owner) && !this.open(b) && !this.dry.has(i) })
+    if (at >= FILL.from) u.bundle = true
+    else if (at < 0) delete u.bundle
+  }
+
+  /** Il fossato si colma a fascine e a palate; i genieri ci stendono una passerella. */
+  private fillUp(u: Unit, b: Building, dt: number) {
+    const d = UNITS[u.kind]
+    if (d.digger) {
+      if ((u.work = (u.work ?? 0) + dt) < FILL.plank) return
+      delete u.work
+      b.ramp = true; this.enemyField = null
+      return
+    }
+    if (u.cd > 0) return
+    b.hp -= u.bundle ? FILL.bundle : d.machine || d.mounted ? FILL.clumsy : FILL.spade
+    delete u.bundle
+    u.cd = FILL.gap
+    if (b.hp > 0) return
+    // colmo: ci si passa finché chi lo difende non lo riscava
+    b.hp = fullHp(b); b.dig = 0; b.full = true; delete b.ramp
+    this.rethink()
+  }
+
   /** Colpo ravvicinato a un edificio. */
   private batter(u: Unit, b: Building, dt: number) {
     if (u.kind === 'sabotatore') return this.sabotage(u, b, dt)
+    if (b.kind === 'fossato' && this.s.rules?.tactics) return this.fillUp(u, b, dt)
     // la scala appoggiata resta: il muro diventa un passaggio
     if (u.kind === 'torreassedio' && b.kind === 'muro') {
       b.ramp = true; u.hp = 0; this.enemyField = null
@@ -871,7 +915,7 @@ export class Game extends Realm {
     const them = this.s.players[b.owner]
     if (b.kind === 'porta') { b.ajar = this.s.time + 40; this.enemyField = null }
     else if (b.kind === 'granaio' && them) them.res.pane *= .5
-    else if (b.kind === 'ponte') delete b.raised
+    else if (b.kind === 'ponte') { delete b.raised; delete b.auto }
     else if (FLAMMABLE.includes(b.kind) && this.sky.rain < .4) this.ignite(b)
     else b.hp -= fullHp(b) * .2
     note(this, b.owner, b.kind === 'porta' ? 'Tradimento! Una porta è stata aperta' : 'Un sabotatore è dentro il castello')
@@ -893,9 +937,11 @@ export class Game extends Realm {
       // le mura riparano; dall'alto, in mischia, si colpisce a metà
       const wall = this.wallAt(o.tile, o.owner)
       const cover = wall && !high ? (wall.kind === 'torre' ? 0.35 : 0.5) + WEARY.cover * this.worn() : d.range < 2 && high && !wall ? 0.5 : 1
+      // la fascina ripara chi la porta; sul fondo del fossato non c'è riparo
+      const lie = d.range <= 2 ? 1 : o.bundle ? FILL.cover : this.dry.has(o.tile) && this.occ.get(o.tile)?.kind === 'fossato' ? DITCH.open : 1
       const alive = o.hp > 0, hand = d.range <= 2 && !d.machine && !!this.s.players[u.owner]
       stick(this, u, o)
-      const dmg = d.dmg * edge(this, u, o) * impact(this, u, o) * wrath(this, u.owner, d.range <= 2) * (1 + RANK_BONUS * rankOf(u)) * cover * (this.inspired.has(u.id) ? LORD.edge + (skilled(this.s.players[u.owner], 'stendardo') ? SKILL.edge : 0) : 1) * ((this.s.players[u.owner]?.sortie ?? 0) > this.s.time ? SIEGE.edge : 1) * (d.pierce ? 1 : 1 - (t.armor ?? 0)) * (t.mounted ? d.antiCavalry ?? 1 : 1)
+      const dmg = lie * d.dmg * edge(this, u, o) * impact(this, u, o) * wrath(this, u.owner, d.range <= 2) * (1 + RANK_BONUS * rankOf(u)) * cover * (this.inspired.has(u.id) ? LORD.edge + (skilled(this.s.players[u.owner], 'stendardo') ? SKILL.edge : 0) : 1) * ((this.s.players[u.owner]?.sortie ?? 0) > this.s.time ? SIEGE.edge : 1) * (d.pierce ? 1 : 1 - (t.armor ?? 0)) * (t.mounted ? d.antiCavalry ?? 1 : 1)
       // una macchina malridotta, raggiunta a piedi, cambia padrone
       if (alive && hand && t.machine && o.kind !== 'carovana' && o.hp - dmg <= t.hp * SEIZE && this.hands(u.owner) >= (t.crew ?? 1)) return this.seize(u, o)
       o.hp -= dmg

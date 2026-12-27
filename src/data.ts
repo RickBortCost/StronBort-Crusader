@@ -10,7 +10,7 @@ export type Cost = Partial<Record<Res, number>>
 export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'scala' | 'fossato' | 'ponte' | 'officina' | 'campo'
   | 'taverna' | 'cappella' | 'giardino' | 'gogna' | 'pece' | 'prigione' | 'granaio'
   | 'fattoria' | 'mulino' | 'forno' | 'miniera' | 'arcaio' | 'lanciaio' | 'fabbro' | 'mercato'
-  | 'palizzata' | 'pali' | 'trappola' | 'braciere' | 'stendardo' | 'tenda'
+  | 'palizzata' | 'pali' | 'trappola' | 'braciere' | 'stendardo' | 'tenda' | 'pozzo'
 export type UKind =
   | 'arciere' | 'balestriere' | 'lanciere' | 'picchiere' | 'spadaccino' | 'cavaliere'
   | 'balista' | 'catapulta' | 'trabucco'
@@ -73,6 +73,7 @@ export const BUILDINGS: Record<BKind, BDef> = {
   braciere: { name: 'Braciere', size: 1, hp: 80, cost: { legno: 12, oro: 5 } },
   stendardo: { name: 'Stendardo', size: 1, hp: 90, cost: { legno: 8, oro: 25 } },
   tenda: { name: 'Accampamento', size: 2, hp: 180, cost: { legno: 35, pane: 10 } },
+  pozzo: { name: 'Pozzo', size: 1, hp: 160, cost: { pietra: 10, legno: 8 } },
 }
 
 export interface UDef {
@@ -248,6 +249,13 @@ export const WORKS: Partial<Record<BKind, { name: string; cost: Cost; hp: number
   torre: [{ name: 'Merli', cost: { pietra: 10 }, hp: 1.35 }, { name: 'Beccatelli', cost: { pietra: 18, legno: 6 }, hp: 1.8 }],
   fossato: [{ name: 'Sponde di pietra', cost: { pietra: 3 }, hp: 2 }],
 }
+/** Assalto ai fossati: quanto riempie una fascina e quanto la pala a ogni colpo (a piedi, e chi è a cavallo o alla macchina), ogni quanti secondi;
+ * da quanto lontano la si prende; quanto ripara dalle frecce; secondi per una passerella. */
+export const FILL = { bundle: 60, spade: 9, clumsy: 3, gap: 1.4, from: 5, cover: .7, plank: 4 }
+/** Fossato asciutto: passo sul fondo, ferite dei pali, frecce più facili dall'alto. Un pozzo riempie `feeds` caselle entro `near`, e aiuta a spegnere il fuoco entro `douse`. */
+export const DITCH = { slow: .35, stakes: 14, open: 1.35, feeds: 60, near: 2, douse: 8 }
+/** Ponte automatico: a che distanza dal nemico si alza e si riabbassa, secondi in cui resta giù per i propri. */
+export const BRIDGE = { up: 9, down: 12, hold: 5 }
 /** Ghiaccio rotto a colpi di mazza: legno per casella e secondi prima che richiuda. */
 export const THAW = { cost: 1, time: 60 }
 /** Lato della mappa in uso: le partite nuove sono grandi, lezioni, missioni e partite vecchie restano piccole. */

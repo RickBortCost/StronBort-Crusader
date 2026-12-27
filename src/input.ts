@@ -11,7 +11,8 @@ import { thicken } from './moat'
 import { meaning, wall as wallClock, sign, orders } from './orders'
 import { Call, reply, crewOf } from './banter'
 import { shout, unlock } from './audio'
-import { Draft, isLine, moat, hook, nearest, preview } from './placing'
+import { Draft, isLine, moat, ring, hook, nearest, preview } from './placing'
+import { CINTA } from './cinta'
 import { price } from './icons'
 import { HOUSES } from './houses'
 import { realmName } from './world'
@@ -276,6 +277,7 @@ function confirmDraft() {
   }
   gesture++
   if (d.mode === 'giro') { act({ k: 'giro', wide: moat.wide, g: gesture }); app.draft = null; return }
+  if (d.mode === 'cinta') { act({ k: 'cinta', size: ring.size, g: gesture }); app.draft = null; return }
   for (const [x, y] of good) act({ k: 'build', kind: d.kind, x, y, g: gesture }, true)
   if (d.mode === 'linea') { app.draft = null; return }
   // pronti per il prossimo, accanto a questo
@@ -294,7 +296,7 @@ export function edgeScroll(dt: number) {
 }
 let placeShown = ''
 export function placeBar() {
-  const moated = app.tool === 'fossato', show = !!app.tool && (app.touching || moated) && !app.screen && !editor
+  const walled = app.tool === 'muro', moated = app.tool === 'fossato' || walled, whole = app.draft?.mode === 'giro' || app.draft?.mode === 'cinta', show = !!app.tool && (app.touching || moated) && !app.screen && !editor
   $('placing').hidden = !show
   document.body.classList.toggle('placing', show && app.touching)
   if (!show) return []
@@ -304,25 +306,29 @@ export function placeBar() {
   else if (app.tool) {
     const d = BUILDINGS[app.tool], line = isLine(app.tool)
     const total = Object.fromEntries(Object.entries(d.cost).map(([r, c]) => [r, c * Math.max(1, n)]))
-    if (app.draft?.mode === 'giro') text = `Giro delle mura: ${n} ${n === 1 ? 'pezzo' : 'pezzi'} ${price(p?.cost ?? {})}${p?.error ? ` · <span class="bad">${p.error}</span>` : ''}`
-    else if (!app.touching) text = 'Trascinate per scavare a mano, o fate tutto il giro'
+    if (whole) text = `${walled ? 'Cerchia di mura' : 'Giro delle mura'}: ${n} ${n === 1 ? 'pezzo' : 'pezzi'} ${price(p?.cost ?? {})}${p?.error ? ` · <span class="bad">${p.error}</span>` : ''}`
+    else if (!app.touching) text = walled ? 'Trascinate per tracciare a mano, o fate tutta la cerchia' : 'Trascinate per scavare a mano, o fate tutto il giro'
     else text = line && !app.draft ? `${d.name}: trascinate un dito per tracciare, due dita per spostare la vista`
       : `${d.name}${line ? ` ×${n}` : ''} ${price(total)}${p?.error ? ` · <span class="bad">${p.error}</span>` : ''}`
   }
   $('placebend').hidden = app.draft?.mode !== 'linea' || app.draft.from[0] === app.draft.to[0] || app.draft.from[1] === app.draft.to[1]
   $('placeyes').classList.toggle('poor', !n)
   $('placeyes').hidden = !app.touching && !app.draft
-  $('placering').hidden = $('placewide').hidden = !moated
-  $('placering').classList.toggle('on', app.draft?.mode === 'giro')
-  $('placewide').classList.toggle('on', moat.wide > 1); $('placewide').textContent = moat.wide > 1 ? 'Doppio' : 'Singolo'
+  $('placering').hidden = !moated
+  // la larghezza delle mura conta solo per la cerchia
+  $('placewide').hidden = !moated || (walled && !whole)
+  $('placering').classList.toggle('on', whole)
+  $('placering').setAttribute('aria-label', walled ? 'Mura attorno alla rocca' : 'Fossato attorno a tutte le mura')
+  $('placewide').setAttribute('aria-label', walled ? 'Quanto larga la cerchia' : 'Quante file scavare')
+  $('placewide').classList.toggle('on', !walled && moat.wide > 1); $('placewide').textContent = walled ? CINTA[ring.size].name : moat.wide > 1 ? 'Doppio' : 'Singolo'
   if (text + yes !== placeShown) { placeShown = text + yes; $('placetext').innerHTML = text; $('placeabout').textContent = app.tool && app.tool !== 'demolisci' ? HOUSES[app.tool] ?? '' : ''; $('placeyes').textContent = yes }
   return p?.ghosts ?? []
 }
 $('placeyes').onclick = confirmDraft
 // la prima volta si annulla la linea, poi si esce
-$('placeno').onclick = () => { if (app.draft?.mode === 'linea' || app.draft?.mode === 'giro') app.draft = null; else setTool(null) }
-$('placering').onclick = () => { app.draft = app.draft?.mode === 'giro' ? null : { mode: 'giro', kind: 'fossato' } }
-$('placewide').onclick = () => { moat.wide = moat.wide > 1 ? 1 : 2 }
+$('placeno').onclick = () => { if (app.draft && ['linea', 'giro', 'cinta'].includes(app.draft.mode)) app.draft = null; else setTool(null) }
+$('placering').onclick = () => { app.draft = app.draft?.mode === 'giro' || app.draft?.mode === 'cinta' ? null : app.tool === 'muro' ? { mode: 'cinta', kind: 'muro' } : { mode: 'giro', kind: 'fossato' } }
+$('placewide').onclick = () => { if (app.tool === 'muro') ring.size = (ring.size + 1) % CINTA.length; else moat.wide = moat.wide > 1 ? 1 : 2 }
 $('placebend').onclick = () => { if (app.draft?.mode === 'linea') app.draft.bend = !app.draft.bend }
 
 let lastHit = 0, lastHitAt = 0
@@ -354,6 +360,12 @@ function tap(e: PointerEvent) {
   }
   const b = buildingAt(e)
   const touch = e.pointerType !== 'mouse'
+  // doppio tocco sul proprio ponte: si alza o si abbassa subito
+  if (b?.kind === 'ponte' && b.owner === me()) {
+    const twice = b.id === -lastHit && performance.now() - lastHitAt < 400
+    lastHit = -b.id; lastHitAt = performance.now()
+    if (twice) { lastHit = 0; act({ k: 'lift', x: b.x, y: b.y }); return }
+  }
   // al tocco, con soldati selezionati, un tocco è un ordine (tranne sui propri edifici che non si salgono)
   if (touch && selected.size && !(b && b.owner === me() && b.kind !== 'muro' && b.kind !== 'torre' && b.kind !== 'campo' && b.kind !== 'porta'))
     return command(e)
@@ -504,7 +516,7 @@ canvas.onpointermove = e => {
     return
   }
   if (painting() && p.button === 0) {
-    if (!dragged) { stroke = null; if (app.draft?.mode === 'giro') app.draft = null; paint(toMap(cam, innerWidth, innerHeight, p.sx, p.sy)) }
+    if (!dragged) { stroke = null; if (app.draft?.mode === 'giro' || app.draft?.mode === 'cinta') app.draft = null; paint(toMap(cam, innerWidth, innerHeight, p.sx, p.sy)) }
     paint(mapAt(e))
   } else if (boxing(p)) {
     const box = $('box')

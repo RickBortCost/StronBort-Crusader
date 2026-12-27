@@ -1,8 +1,8 @@
 /** Fossati: si scavano casella per casella, chi è fuori dal lavoro impugna la pala, e a fossa finita entra l'acqua. */
-import { BKind, BUILDINGS, Cost, MAP, Res } from './data'
+import { BKind, BRIDGE, BUILDINGS, Cost, DITCH, MAP, Res } from './data'
 import type { Building, Game } from './game'
 import { idx, inside } from './path'
-import { keepsOf } from './state'
+import { keepsOf, type Terrain } from './state'
 
 /** Secondi di pala per casella; quante caselle insieme (al minimo, al massimo, una in più ogni tanti abitanti liberi, e per ogni geniere vicino). */
 export const DIG = { time: 4, least: 3, most: 10, per: 5, sapper: 2, reach: 8 }
@@ -22,12 +22,15 @@ export function digLeft(g: Game, p: number) {
   return men ? Math.ceil(left * DIG.time / men) : 0
 }
 export function tickMoats(g: Game, dt: number) {
+  // passato il pericolo si tolgono le passerelle del nemico
+  for (const b of g.s.buildings) if (b.ramp && b.kind === 'fossato' && !g.pressed(b.x, b.y, b.owner)) { delete b.ramp; g.rethink() }
   if (!g.s.buildings.some(b => b.dig !== undefined)) return
   const busy = new Set(g.s.units.map(u => u.tile))
   let done = false
   g.s.players.forEach((_, p) => {
     for (const b of pits(g, p)) {
       b.dig = Math.min(1, b.dig! + dt / DIG.time)
+      if (b.dig > .4) delete b.full
       // l'acqua aspetta che chi ci sta dentro ne esca
       if (b.dig >= 1 && !busy.has(idx(b.x, b.y))) { delete b.dig; done = true }
     }
@@ -35,7 +38,50 @@ export function tickMoats(g: Game, dt: number) {
   if (done) g.rethink()
 }
 
-export interface Work { kind: 'fossato' | 'ponte'; x: number; y: number }
+/** I ponti automatici: su quando arriva il nemico, giù quando se n'è andato o quando passano i nostri. */
+export function tickBridges(g: Game) {
+  let moved = false
+  for (const b of g.s.buildings) if (b.kind === 'ponte' && b.auto) {
+    let foe = Infinity, own = false
+    for (const u of g.s.units) {
+      if (u.hp <= 0) continue
+      const d = Math.hypot(u.x - b.x, u.y - b.y)
+      if (d > BRIDGE.down) continue
+      if (g.hostile(b.owner, u.owner)) { if (u.kind !== 'sabotatore' && !g.hidden(u, b.owner)) foe = Math.min(foe, d); if (d < .8) own = true }
+      else if (d < 1 || (d < 3 && u.goal !== null)) own = true
+    }
+    const up = !own && (b.hold ?? 0) <= g.s.time && foe < (b.raised ? BRIDGE.down : BRIDGE.up)
+    if (up !== !!b.raised && (up || foe >= BRIDGE.down)) { if (up) b.raised = true; else delete b.raised; moved = true }
+  }
+  if (moved) g.rethink()
+}
+
+/** Dove l'acqua non arriva: i canali si riempiono da un fiume, da un lago o da un pozzo lì accanto. */
+export function dryDitches(buildings: Building[], occ: Map<number, Building>, terrain: Terrain[]): Set<number> {
+  const canal = new Set<number>(), dry = new Set<number>(), wells = buildings.filter(b => b.kind === 'pozzo')
+  for (const b of buildings) if ((b.kind === 'fossato' && b.dig === undefined) || b.kind === 'ponte') canal.add(idx(b.x, b.y))
+  for (const i of canal) dry.add(i)
+  const flow = (from: number[], most: number) => {
+    const queue: number[] = []
+    const wet = (i: number) => { if (dry.has(i) && queue.length < most) { dry.delete(i); queue.push(i) } }
+    from.forEach(wet)
+    for (let n = 0; n < queue.length; n++) for (const [dx, dy] of EIGHT.slice(0, 4)) {
+      const x = queue[n] % MAP + dx, y = ((queue[n] / MAP) | 0) + dy
+      if (inside(x, y) && canal.has(idx(x, y))) wet(idx(x, y))
+    }
+  }
+  flow([...canal].filter(i => EIGHT.some(([dx, dy]) => { const x = i % MAP + dx, y = ((i / MAP) | 0) + dy; return inside(x, y) && terrain[idx(x, y)] === 'acqua' })), Infinity)
+  for (const w of wells) {
+    const near: number[] = []
+    for (let j = -DITCH.near; j <= DITCH.near; j++) for (let i = -DITCH.near; i <= DITCH.near; i++) if (inside(w.x + i, w.y + j) && occ.get(idx(w.x + i, w.y + j))?.owner === w.owner) near.push(idx(w.x + i, w.y + j))
+    // un pozzo in un canale già pieno spinge l'acqua più in là
+    const edge = near.some(i => dry.has(i)) ? near : near.some(i => canal.has(i)) ? [...dry].filter(i => EIGHT.slice(0, 4).some(([dx, dy]) => { const x = i % MAP + dx, y = ((i / MAP) | 0) + dy; return inside(x, y) && canal.has(idx(x, y)) && !dry.has(idx(x, y)) })).slice(0, 1) : []
+    flow(edge, DITCH.feeds)
+  }
+  return dry
+}
+
+export interface Work { kind: BKind; x: number; y: number }
 const EIGHT = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
 /** Il giro attorno alle proprie mura, dal lato del nemico in poi, coi ponti davanti alle porte. `wide`: quante file. */
 export function around(g: Game, p: number, wide = 1, /** Ci finiscono le caselle occupate da altro, dove il giro resta aperto. */ gaps: number[] = []): Work[] {
@@ -73,7 +119,7 @@ export function around(g: Game, p: number, wide = 1, /** Ci finiscono le caselle
   }
   const foe = keepsOf(g.s).map((k, o) => ({ k, o })).filter(({ k, o }) => k && o !== p && g.foes(p, o)).sort((a, b) => far(...a.k) - far(...b.k))[0]
   const front = foe ? Math.atan2(foe.k[1] - cy, foe.k[0] - cx) : 0, turn = (i: number) => { const a = Math.atan2(((i / MAP) | 0) - cy, i % MAP - cx) - front; return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) }
-  return [...ring].map(i => ({ kind: gates.has(i) ? 'ponte' as const : 'fossato' as const, x: i % MAP, y: (i / MAP) | 0, turn: turn(i) }))
+  const works: Work[] = [...ring].map(i => ({ kind: gates.has(i) ? 'ponte' as const : 'fossato' as const, x: i % MAP, y: (i / MAP) | 0, turn: turn(i) }))
     .filter(o => { const err = g.buildError(o.kind, o.x, o.y, p)
       if (!err || err === 'Risorse insufficienti') return true
       const there = g.occ.get(idx(o.x, o.y))?.kind, ground = g.terrain[idx(o.x, o.y)]
@@ -81,6 +127,28 @@ export function around(g: Game, p: number, wide = 1, /** Ci finiscono le caselle
       return false
     })
     .sort((a, b) => +(b.kind === 'ponte') - +(a.kind === 'ponte') || a.turn - b.turn).map(({ kind, x, y }) => ({ kind, x, y }))
+  return g.s.springs ? [...works, ...springs(g, p, ring, wall, far)] : works
+}
+/** I pozzi che servono perché il giro non resti asciutto, dal lato interno delle mura. */
+function springs(g: Game, p: number, ring: Set<number>, wall: Set<number>, far: (x: number, y: number) => number): Work[] {
+  const list = [...ring]
+  if (list.some(i => EIGHT.some(([dx, dy]) => { const x = i % MAP + dx, y = ((i / MAP) | 0) + dy; return inside(x, y) && g.terrain[idx(x, y)] === 'acqua' }))) return []
+  const near = (x: number, y: number) => list.some(i => Math.max(Math.abs(i % MAP - x), Math.abs(((i / MAP) | 0) - y)) <= DITCH.near)
+  let need = Math.ceil(list.length / DITCH.feeds) - g.s.buildings.filter(b => b.kind === 'pozzo' && b.owner === p && near(b.x, b.y)).length
+  const found: Work[] = [], spots = new Set<number>()
+  if (need <= 0) return found
+  for (const i of list) for (let j = -DITCH.near; j <= DITCH.near; j++) for (let k = -DITCH.near; k <= DITCH.near; k++) {
+    const x = i % MAP + k, y = ((i / MAP) | 0) + j, o = idx(x, y)
+    if (inside(x, y) && !wall.has(o) && !ring.has(o) && far(x, y) < far(i % MAP, (i / MAP) | 0) - 1) spots.add(o)
+  }
+  // lontani tra loro, così ognuno riempie il suo tratto
+  for (const o of spots) {
+    if (need <= 0) break
+    const x = o % MAP, y = (o / MAP) | 0, err = g.buildError('pozzo', x, y, p)
+    if ((err && err !== 'Risorse insufficienti') || found.some(w => Math.hypot(w.x - x, w.y - y) < 6)) continue
+    found.push({ kind: 'pozzo', x, y }); need--
+  }
+  return found
 }
 /** Quanti pezzi ci si può permettere, e quanto costano. */
 export function afford(g: Game, p: number, works: Work[]) {

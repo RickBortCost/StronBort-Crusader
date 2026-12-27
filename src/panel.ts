@@ -53,7 +53,7 @@ export const CATEGORIES: { id: string; name: string; groups: [string, BKind[]][]
   { id: 'popolo', name: 'Popolo', groups: [['Case', ['casa']], ['Animo', ['cappella', 'taverna', 'giardino', 'gogna']]] },
   { id: 'cibo', name: 'Cibo', groups: [['Subito', ['orto']], ['Dal grano al pane', ['fattoria', 'mulino', 'forno']], ['Scorte', ['granaio']]] },
   { id: 'risorse', name: 'Risorse', groups: [['Materiali', ['boscaiolo', 'cava', 'miniera']], ['Commercio', ['mercato']], ['Armi', ['arcaio', 'lanciaio', 'fabbro']]] },
-  { id: 'castello', name: 'Castello', groups: [['Mura', ['muro', 'porta', 'torre', 'scala', 'palizzata']], ['Fossato', ['fossato', 'ponte']], ['Trappole e fuoco', ['pali', 'trappola', 'pece', 'braciere']]] },
+  { id: 'castello', name: 'Castello', groups: [['Mura', ['muro', 'porta', 'torre', 'scala', 'palizzata']], ['Fossato', ['fossato', 'ponte', 'pozzo']], ['Trappole e fuoco', ['pali', 'trappola', 'pece', 'braciere']]] },
   { id: 'esercito', name: 'Esercito', groups: [['Edifici', ['caserma', 'campo', 'tenda', 'stendardo', 'prigione']]] },
   { id: 'macchine', name: 'Macchine', groups: [['Edifici', ['officina']]] },
 ]
@@ -247,5 +247,7 @@ export const popupHost: Host = {
   rally: () => { app.rallying = true },
   plans: () => show('piante'),
   moat: () => { app.focus = null; if (app.tool !== 'fossato') setTool('fossato'); app.draft = { mode: 'giro', kind: 'fossato' } },
+  tool: k => { app.focus = null; setTool(k) },
+  walls: () => { app.focus = null; if (app.tool !== 'muro') setTool('muro'); app.draft = { mode: 'cinta', kind: 'muro' } },
   govern: () => show('governo'),
 }

@@ -51,6 +51,8 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Mondo:** villaggi, dogane e scavi rendono a chi li tiene. Ogni pochi minuti un **evento** chiede una scelta. Dal menu di pausa si **tratta**: tregue, tributi, aiuto di un signore contro un altro, tradimenti. Dalla rocca si assoldano **mercenari**, pagati in oro e subito pronti. Dove i signori sono almeno due hanno **legami tra loro** (`src/intrigue.ts`): si alleano, si guastano, si fanno guerra; sulla mappa una linea d'oro o rossa, e con lettere false si può seminare zizzania. La **nebbia di guerra** è facoltativa; l'esploratore vede lontano.
 
+**Mura e fossati:** *Tutto il giro* traccia in un gesto la cerchia di mura attorno alla rocca (stretta, media o larga) o il fossato attorno alle mura. Il fossato si riempie solo se tocca un fiume, un lago o un altro fossato pieno, o se ha un **pozzo** accanto: altrimenti resta asciutto, coi pali sul fondo. Chi assedia lo **colma di fascine** o ci getta una passerella, allo scoperto sotto il tiro delle mura. I **ponti levatoi** si alzano da soli quando arriva il nemico, o con un doppio tocco. Anche i signori avversari scavano attorno al proprio castello.
+
 **Al tocco:** scelto un edificio compare un'anteprima da spostare col dito e confermare. Mura, fossati e pece si tracciano trascinando: la linea si aggancia alle difese vicine, i capi si correggono, *Gira l'angolo* cambia il lato della curva. Con due dita si sposta la vista. Anche demolire chiede conferma.
 
 **Partite rapide:** tenere il guado, scortare una carovana, abbattere il signore nemico in dieci minuti, reggere in un castello già in piedi. **Sfida della settimana:** mappa, castello e caso uguali per tutti; i tempi si confrontano con un codice, senza server.

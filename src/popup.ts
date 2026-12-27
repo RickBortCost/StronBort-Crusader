@@ -1,4 +1,5 @@
 /** Riquadro dell'edificio scelto: stato, reclute, commercio, difese. */
+import { idx } from './path'
 import { trains, THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
 import type { Building, Command, Game } from './game'
 import { fullHp } from './state'
@@ -27,6 +28,10 @@ export interface Host {
   rally(): void
   selectArmy(): void
   plans(): void
+  /** Prepara la cerchia di mura attorno alla rocca. */
+  walls(): void
+  /** Prende in mano un edificio da posare. */
+  tool(k: BKind): void
   /** Prepara il fossato attorno a tutte le mura. */
   moat(): void
   /** Regole, limiti e feste di tutto il regno. */
@@ -238,11 +243,17 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
           (d.needs ? ` (consuma ${d.needs.res})` : '')
       })
       break
+    case 'pozzo':
+      text(() => 'Riempie il fossato entro due caselle, fino a sessanta caselle. Qui attorno gli incendi durano la metà.')
+      break
     case 'fossato':
       text(() => cur().dig === undefined ? '' : `In scavo: ${Math.floor(cur().dig! * 100)}%. ${digLeft(G(), me()) ? `Tutto pronto fra ${digLeft(G(), me())} s` : 'Fermo: nemici troppo vicini'}. Finché manca l’acqua ci si passa.`)
-      text(() => cur().dig !== undefined ? '' : !G().sky.ice ? 'Il nemico deve riempirlo per passare. I genieri lo attraversano.'
+      text(() => cur().full ? 'Il nemico l’ha colmato: passato il pericolo, si riscava da sé.' : cur().ramp ? 'Il nemico ci ha steso una passerella.' : '')
+      text(() => cur().dig !== undefined ? '' : G().dry.has(idx(bx, by)) ? 'Asciutto: chi è a piedi si cala tra i pali, piano e ferendosi. Per riempirlo serve un pozzo accanto, o il collegamento a un fiume o a un lago.' : !G().sky.ice ? 'Pieno d’acqua: il nemico deve colmarlo di fascine per passare. I genieri ci stendono una passerella.'
         : (cur().thaw ?? 0) > G().s.time ? `Ghiaccio rotto: ferma il nemico ancora per ${Math.ceil(cur().thaw! - G().s.time)} s.` : 'Gelato: ci passa chiunque, finché non sgela o non lo rompete.')
-      popupLive.push(() => { ice.hidden = !G().sky.ice })
+      popupLive.push(() => { ice.hidden = !G().sky.ice || G().dry.has(idx(bx, by)) })
+      const well = add(grid, `${art('pozzo')}Pozzo<small>${price(BUILDINGS.pozzo.cost)} · poi sceglietene il posto</small>`, () => h.tool('pozzo'))
+      popupLive.push(() => { well.hidden = !G().dry.has(idx(bx, by)) })
       const ice = add(grid, 'Rompi il ghiaccio', () => act({ k: 'thaw', x: bx, y: by }), () => !G().thawError(bx, by, me()))
       popupLive.push(() => { const now = `Rompi il ghiaccio<small>tutto il canale, per ${THAW.time} s · ${G().thawing(cur()).legno ? price(G().thawing(cur())) : 'già rotto'}</small>`; if (ice.dataset.now !== now) ice.innerHTML = ice.dataset.now = now })
       break
@@ -281,14 +292,22 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       add(grid, `Massi<small>${price(ROCKS.cost)} · cadono su chi è sotto</small>`, () => act({ k: 'rocks', x: bx, y: by }), () => !rocksError(G(), bx, by, me()))
     }
     if (b.kind === 'ponte') {
-      text(() => cur().raised ? 'Alzato: di qui non si passa.' : 'Abbassato: passa chiunque.')
-      add(grid, 'Alza o abbassa', () => act({ k: 'lift', x: bx, y: by }))
+      text(() => `${cur().raised ? 'Alzato: di qui non passa nessuno.' : 'Abbassato: passa chiunque.'}${cur().auto ? ' Si regola da solo: su quando arriva il nemico, giù per i vostri.' : ''}`)
+      const lift = add(grid, '', () => act({ k: 'lift', x: bx, y: by }))
+      popupLive.push(() => { const now = `${art('ponte')}${cur().raised ? 'Abbassa' : 'Alza'}<small>o doppio tocco sul ponte</small>`; if (lift.dataset.now !== now) lift.innerHTML = lift.dataset.now = now })
+      if (G().s.rules?.tactics) {
+        const own = add(grid, `Da solo<small>su col nemico, giù per i vostri</small>`, () => act({ k: 'lift', x: bx, y: by, auto: !cur().auto }))
+        popupLive.push(() => own.classList.toggle('on', !!cur().auto))
+      }
+      const all = add(grid, '', () => act({ k: 'lift', x: bx, y: by, all: true }))
+      popupLive.push(() => { all.hidden = G().owned(me()).filter(o => o.kind === 'ponte').length < 2; const now = `${cur().raised ? 'Abbassa' : 'Alza'} tutti<small>ogni vostro ponte</small>`; if (all.dataset.now !== now) all.innerHTML = all.dataset.now = now })
     }
     if (b.kind === 'caserma' || b.kind === 'officina' || b.kind === 'campo')
       add(grid, 'Punto di raduno<small>poi clicca sulla mappa</small>', () => { h.rally(); close(); toast('Scegli dove si raduneranno le reclute') })
     add(grid, art('officina') + 'Ripara', () => act({ k: 'repair', x: bx, y: by }), () => !G().repairError(bx, by, me()))
     text(() => cur().fire ? 'In fiamme! Ripara per spegnere.' : cur().hp < fullHp(cur()) ? `Riparazione: ${price(G().repairCost(cur())) || 'gratis'}` : '')
   }
+  if (mine && b.kind === 'rocca') add(grid, `${art('muro')}Mura<small>tutta la cerchia, con porte e torri</small>`, () => h.walls())
   if (b.kind !== 'rocca') add(grid, art('demolisci') + 'Demolisci', () => { act({ k: 'demolish', x: bx, y: by }); close() })
   // sul telefono regole e azioni stanno in due schede
   delete popup.dataset.tab

@@ -94,7 +94,7 @@ void main() {
   if (forest > .01) c = mix(c, lay(2, p).rgb, forest);
   c *= 1. + year * (.6 + .8 * noise(p * .5 + 21.));   // i colori della stagione, a chiazze
   float steep = 1. - normalize(vN).y;
-  // terra calpestata: attorno agli edifici e lungo i sentieri, a chiazze, più scura e bagnata dove si passa di più
+  // terra calpestata: attorno agli edifici, a chiazze, più scura e bagnata dove si passa di più
   float trod = texture(worn, (p + w * .35 + .5) / side).r;
   if (trod > .02) trod = smoothstep(.22, .62, trod + (noise(p * 3.7) - .5) * .3 + (noise(p * 13.) - .5) * .22);
   if (trod > .01) { vec4 m = lay(desert > .5 ? 1 : 5, p * 1.3); c = mix(c, m.rgb * mix(.8, 1.12, noise(p * 1.1 + 3.)), trod * (desert > .5 ? .5 : .92)); rough = mix(rough, m.a, trod); }

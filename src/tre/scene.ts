@@ -235,9 +235,9 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     groundKey = key; groundOf = g.terrain; size = MAP
   }
 
-  /** Terra calpestata: un alone attorno agli edifici e un sentiero da ognuno alla rocca, due punti per casella. */
+  /** Terra calpestata: un alone attorno agli edifici, due punti per casella. */
   let wornKey = ''
-  function footpaths(g: Game) {
+  function trodden(g: Game) {
     const own = g.s.buildings.filter(b => !isFlat(b.kind) && b.kind !== 'fossato' && b.kind !== 'fattoria')
     let sum = MAP
     for (const b of own) sum = (sum * 31 + b.id * 7 + b.x * 263 + b.y) | 0
@@ -251,17 +251,9 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         if (a > k[j * n + i]) k[j * n + i] = a
       }
     }
-    const path = (x0: number, y0: number, x1: number, y1: number, v: number) => {
-      const L = Math.hypot(x1 - x0, y1 - y0), s = hash(x0, y1, 5) * 6
-      for (let d = 0; d <= L; d += .4) { const f = d / L, w = Math.sin(f * Math.PI) * Math.sin(d * .55 + s) * .5; spot(x0 + (x1 - x0) * f - (y1 - y0) / L * w, y0 + (y1 - y0) * f + (x1 - x0) / L * w, .8, v) }
-    }
     for (const b of own) {
       const size = BUILDINGS[b.kind].size, half = size / 2, x = b.x + half - .5, y = b.y + half - .5, thin = ['muro', 'torre', 'palizzata', 'scala'].includes(b.kind)
       spot(x, y, thin ? .8 : 1.15, thin ? .62 : .95, half)
-      if (thin || b.kind === 'rocca') continue
-      const home = own.find(o => o.kind === 'rocca' && o.owner === b.owner), door: [number, number] = [x, b.y + size - .1]
-      if (b.kind === 'porta') for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (!own.some(o => o.x === b.x + i && o.y === b.y + j)) path(x, y, x + i * 4, y + j * 4, .8)
-      if (home && Math.hypot(home.x - b.x, home.y - b.y) < 22) path(...door, home.x + 1, home.y + 3.1, .72)
     }
     gl.bindTexture(gl.TEXTURE_2D, worn)
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
@@ -500,7 +492,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     samples = dpr > 1.4 ? 2 : 4   // su schermi fitti i bordi si vedono meno
     advance(g, t)
     const dt = Math.max(0, Math.min(.1, t - lastT)); lastT = t
-    landscape(g); footpaths(g)
+    landscape(g); trodden(g)
     aim(cam, w, h)
     for (const k of [solid, plants, copse, cast]) for (const m of k.values()) m.n = 0
     ghostly.n = 0

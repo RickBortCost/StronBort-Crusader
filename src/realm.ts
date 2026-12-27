@@ -199,6 +199,8 @@ export class Realm {
   say(bot: Bot, key: Mood) {
     if (key === 'start' || key === 'attack' || key === 'threatened' || key === 'winning' || key === 'losing') bot.said = key
     const all = BOASTS[bot.lord][key], n = (this.s.say?.n ?? 0) + bot.p * 5 + Math.floor(this.s.time / 7)
+    // una battuta non ancora incisa si tace, ma l'occasione è passata
+    if (!all.length) { bot.told = { ...bot.told, [key]: 0 }; return }
     // la stessa battuta non torna due volte di fila
     let i = n % all.length
     if (all.length > 1 && bot.told?.[key] === i) i = (i + 1) % all.length

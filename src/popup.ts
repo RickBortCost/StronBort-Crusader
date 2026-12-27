@@ -70,7 +70,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     }
     popup.append(many)
     for (const [k, u] of Object.entries(UNITS))
-      if (!u.enemy && u.from === from)
+      if (!u.enemy && !u.people && u.from === from)
         add(grid, `${art(k)}${u.name}<small>${price(u.cost)}${u.crew ? ` · ${icon('abitanti')}${u.crew}` : ''}</small>`,
           () => h.enlist(k as UKind), () => h.canRecruit(k as UKind))
   }

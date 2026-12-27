@@ -16,6 +16,14 @@ export type UKind =
   | 'balista' | 'catapulta' | 'trabucco'
   | 'predone' | 'fromboliere' | 'incursore' | 'bruto' | 'ariete' | 'torreassedio' | 'mangano' | 'geniere' | 'minatore' | 'scalatore' | 'carovana' | 'signore' | 'esploratore'
   | 'pavese' | 'medico' | 'arcierecavallo' | 'sabotatore' | 'salmeria'
+  | 'giannizzero' | 'azap' | 'deli' | 'sipahi' | 'huscarlo' | 'berserker' | 'keshik' | 'nomade'
+/** Popoli lontani: le loro truppe le arruolano solo i loro signori. */
+export type People = 'ottomani' | 'nord' | 'steppa'
+export const PEOPLES: Record<People, { name: string; about: string }> = {
+  ottomani: { name: 'Ottomani', about: 'arcieri di mestiere, sciabole veloci, cavalieri corazzati e tende a perdita d’occhio' },
+  nord: { name: 'Uomini del Nord', about: 'pochi, grandi e corazzati; quando corrono, è tardi' },
+  steppa: { name: 'Popolo della steppa', about: 'tutti a cavallo: colpiscono, spariscono, tornano' },
+}
 
 export interface BDef {
   name: string; size: number; hp: number; cost: Cost
@@ -65,8 +73,6 @@ export const BUILDINGS: Record<BKind, BDef> = {
 
 export interface UDef {
   name: string; hp: number; dmg: number; range: number; speed: number; cooldown: number
-  /** Quando ha fretta corre. */
-  runs?: boolean
   cost: Cost; siege: number; enemy: boolean
   /** Edificio che la produce. */
   from?: BKind
@@ -86,6 +92,10 @@ export interface UDef {
   structures?: boolean
   /** Passa i fossati senza riempirli. */
   digger?: boolean
+  /** A quale popolo lontano appartiene: chi non ne fa parte non la può arruolare. */
+  people?: People
+  /** Va di corsa quando marcia da solo. */
+  runs?: boolean
   /** Quanto lontano vede nella nebbia (9 se assente). */
   view?: number
 }
@@ -164,9 +174,9 @@ const engine = { siege: 1, enemy: false, from: 'officina' as BKind, machine: tru
 const foe = { cost: {}, siege: 1, enemy: true }
 
 export const UNITS: Record<UKind, UDef> = {
-  arciere: { ...own, name: 'Arciere', hp: 40, dmg: 8, range: 6, speed: 1.8, cooldown: 1.2, cost: { oro: 10, archi: 1 } },
+  arciere: { ...own, runs: true, name: 'Arciere', hp: 40, dmg: 8, range: 6, speed: 1.8, cooldown: 1.2, cost: { oro: 10, archi: 1 } },
   balestriere: { ...own, name: 'Balestriere', hp: 58, dmg: 21, range: 5.5, speed: 1.4, cooldown: 2.1, cost: { oro: 18, legno: 4, archi: 1 }, pierce: true },
-  lanciere: { ...own, name: 'Lanciere', hp: 90, dmg: 14, range: 1.1, speed: 1.6, cooldown: 1, cost: { oro: 12, lance: 1 } },
+  lanciere: { ...own, runs: true, name: 'Lanciere', hp: 90, dmg: 14, range: 1.1, speed: 1.6, cooldown: 1, cost: { oro: 12, lance: 1 } },
   picchiere: { ...own, name: 'Picchiere', hp: 125, dmg: 13, range: 1.4, speed: 1.3, cooldown: 1.2, cost: { oro: 14, legno: 6, lance: 1 }, antiCavalry: 3 },
   spadaccino: { ...own, name: 'Spadaccino', hp: 140, dmg: 20, range: 1.1, speed: 1.4, cooldown: 1, cost: { oro: 34, spade: 1 }, armor: 0.3 },
   cavaliere: { ...own, name: 'Cavaliere', hp: 200, dmg: 27, range: 1.2, speed: 3, cooldown: 1.1, cost: { oro: 40, pane: 12, spade: 1 }, armor: 0.25, mounted: true },
@@ -178,13 +188,21 @@ export const UNITS: Record<UKind, UDef> = {
   esploratore: { ...own, name: 'Esploratore', hp: 80, dmg: 9, range: 1.1, speed: 3.4, cooldown: 1, cost: { oro: 10, pane: 5 }, mounted: true, view: 17 },
   arcierecavallo: { ...own, name: 'Arciere a cavallo', hp: 85, dmg: 10, range: 5, speed: 2.9, cooldown: 1.4, cost: { oro: 26, pane: 6, archi: 1 }, mounted: true },
   medico: { ...own, name: 'Medico', hp: 50, dmg: 0, range: 1.1, speed: 1.6, cooldown: 1, cost: { oro: 20, pane: 10 }, structures: true },
-  sabotatore: { ...own, name: 'Sabotatore', hp: 45, dmg: 6, range: 1.1, speed: 1.8, cooldown: 1, cost: { oro: 35, legno: 5 }, structures: true },
+  sabotatore: { ...own, runs: true, name: 'Sabotatore', hp: 45, dmg: 6, range: 1.1, speed: 1.8, cooldown: 1, cost: { oro: 35, legno: 5 }, structures: true },
   pavese: { ...engine, name: 'Pavese', hp: 190, dmg: 0, range: 0, speed: 1.4, cooldown: 1, cost: { oro: 12, legno: 25 }, crew: 1, structures: true },
   salmeria: { ...engine, name: 'Salmeria', hp: 110, dmg: 0, range: 0, speed: 1.5, cooldown: 1, cost: { oro: 10, legno: 20 }, crew: 1, structures: true },
+  giannizzero: { ...own, people: 'ottomani', name: 'Giannizzero', hp: 85, dmg: 13, range: 6.5, speed: 1.6, cooldown: 1.2, cost: { oro: 24, archi: 1 }, armor: .1 },
+  azap: { ...own, people: 'ottomani', name: 'Azap', hp: 70, dmg: 12, range: 1.2, speed: 1.9, cooldown: .9, cost: { oro: 8, lance: 1 }, runs: true },
+  deli: { ...own, people: 'ottomani', name: 'Deli', hp: 105, dmg: 21, range: 1.1, speed: 2.2, cooldown: .85, cost: { oro: 28, spade: 1 }, runs: true },
+  sipahi: { ...own, people: 'ottomani', name: 'Sipahi', hp: 190, dmg: 26, range: 1.2, speed: 2.9, cooldown: 1.05, cost: { oro: 42, pane: 12, spade: 1 }, armor: .25, mounted: true },
+  huscarlo: { ...own, people: 'nord', name: 'Huscarlo', hp: 175, dmg: 24, range: 1.1, speed: 1.4, cooldown: 1.1, cost: { oro: 36, spade: 1 }, armor: .3 },
+  berserker: { ...own, people: 'nord', name: 'Berserker', hp: 130, dmg: 32, range: 1.1, speed: 2.1, cooldown: 1.15, cost: { oro: 40, pane: 10 }, runs: true },
+  keshik: { ...own, people: 'steppa', name: 'Keshik', hp: 160, dmg: 24, range: 1.2, speed: 3.1, cooldown: 1, cost: { oro: 38, pane: 10, spade: 1 }, armor: .15, mounted: true },
+  nomade: { ...own, people: 'steppa', name: 'Nomade', hp: 80, dmg: 10, range: 5.5, speed: 3.2, cooldown: 1.2, cost: { oro: 22, pane: 6, archi: 1 }, mounted: true, view: 12 },
   signore: { name: 'Signore', hp: 240, dmg: 26, range: 1.1, speed: 1.6, cooldown: 1, cost: {}, siege: 1, enemy: false, crew: 0, armor: .4, view: 12 },
   carovana: { name: 'Carovana', hp: 120, dmg: 0, range: 0, speed: 1.1, cooldown: 1, cost: {}, siege: 0, enemy: false, crew: 0, machine: true, structures: true },
-  predone: { ...foe, name: 'Predone', hp: 55, dmg: 9, range: 1.1, speed: 1.2, cooldown: 1 },
-  fromboliere: { ...foe, name: 'Fromboliere', hp: 35, dmg: 6, range: 4.5, speed: 1.3, cooldown: 1.5 },
+  predone: { ...foe, runs: true, name: 'Predone', hp: 55, dmg: 9, range: 1.1, speed: 1.2, cooldown: 1 },
+  fromboliere: { ...foe, runs: true, name: 'Fromboliere', hp: 35, dmg: 6, range: 4.5, speed: 1.3, cooldown: 1.5 },
   incursore: { ...foe, name: 'Incursore', hp: 80, dmg: 11, range: 1.1, speed: 2.6, cooldown: 1, mounted: true },
   bruto: { ...foe, name: 'Bruto', hp: 150, dmg: 20, range: 1.1, speed: 1, cooldown: 1.4, armor: 0.3 },
   ariete: { ...foe, name: 'Ariete', hp: 260, dmg: 20, range: 1.1, speed: 0.7, cooldown: 2, siege: 5, machine: true, structures: true },
@@ -204,6 +222,9 @@ export const WAVE_PLAN: [UKind, (n: number) => number][] = [
   ['mangano', n => n >= 6 ? (n - 4) / 3 : 0],
   ['minatore', n => n >= 4 ? (n - 2) / 4 : 0],
 ]
+
+/** Chi tira senza scendere da cavallo né fermarsi. */
+export const RIDERS: UKind[] = ['arcierecavallo', 'nomade']
 
 /** Raggio entro cui un soldato fermo avvista il nemico e gli va incontro. */
 export const sight = (d: UDef) => d.machine ? d.range : Math.max(9, d.range + 4)
@@ -252,7 +273,7 @@ export const DIFFICULTY: Record<Difficulty, {
     foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio', 'mangano', 'minatore'], early: 2 },
 }
 
-export type LordId = 'fango' | 'ferro' | 'corvo' | 'visir' | 'cenere' | 'volpe'
+export type LordId = 'fango' | 'ferro' | 'corvo' | 'visir' | 'cenere' | 'volpe' | 'pascia' | 'jarl' | 'khan'
 export interface Lord {
   name: string; about: string
   /** Grado: decide le risorse di partenza del giocatore. */
@@ -262,6 +283,8 @@ export interface Lord {
   /** Quanto tradisce, per quanti secondi ricorda un torto, che strada prende. */
   temper: { betray: number; memory: number; way: Doctrine }
   walls: 'nessuno' | 'fronte' | 'quadrato' | 'ottagono'
+  /** Il suo popolo, se viene da lontano. */
+  people?: People
   /** Fosse di pece davanti alle porte. */
   pits: number
   /** Se accerchia prima di assalire, per quanti secondi. */
@@ -286,6 +309,12 @@ export const LORDS: Record<LordId, Lord> = {
     think: 4, firstAttack: 360, gap: 120, army: 13, income: 0.6, units: ['picchiere', 'arciere', 'lanciere', 'balestriere', 'medico', 'pavese'], walls: 'quadrato', pits: 1, siege: 210, raids: 110, temper: { betray: 0, memory: 900, way: 'fortezza' } },
   volpe: { name: 'Mastro Volpe', about: 'difficile · spie, sabotatori e mercenari al posto delle mura', level: 'difficile',
     think: 2.5, firstAttack: 420, gap: 130, army: 17, income: 1.5, units: ['arciere', 'spadaccino', 'scalatore', 'lanciere', 'arcierecavallo', 'balestriere'], walls: 'fronte', pits: 2, guile: true, temper: { betray: .2, memory: 150, way: 'cavalleria' } },
+  pascia: { name: 'Pascià Orhan', about: 'difficile · ottomani: giannizzeri, sipahi e grandi accampamenti d’assedio', level: 'difficile', people: 'ottomani',
+    think: 2.2, firstAttack: 400, gap: 110, army: 19, income: 1, units: ['azap', 'giannizzero', 'deli', 'giannizzero', 'sipahi', 'azap', 'catapulta', 'scalatore', 'geniere', 'pavese', 'medico'], walls: 'ottagono', pits: 3, siege: 80, temper: { betray: .04, memory: 700, way: 'assedio' } },
+  jarl: { name: 'Jarl Ketil', about: 'media · uomini del Nord: asce, scudi e una carica che non si ferma', level: 'normale', people: 'nord',
+    think: 3.5, firstAttack: 380, gap: 125, army: 11, income: .6, units: ['huscarlo', 'berserker', 'arciere', 'huscarlo', 'lanciere', 'berserker', 'geniere'], walls: 'quadrato', pits: 0, temper: { betray: 0, memory: 1200, way: 'fortezza' } },
+  khan: { name: 'Khan Arslan', about: 'media · steppa: solo cavalli, razzie sui campi e nessun muro', level: 'normale', people: 'steppa',
+    think: 3, firstAttack: 330, gap: 95, army: 10, income: .6, units: ['nomade', 'keshik', 'nomade', 'nomade', 'keshik', 'esploratore'], walls: 'nessuno', pits: 0, raids: 140, temper: { betray: .08, memory: 500, way: 'cavalleria' } },
 }
 
 /** Animo: quanto pesano taverne, cappelle, giardini e gogne (contano al massimo `max` edifici). */

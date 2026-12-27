@@ -271,7 +271,7 @@ function systemVoice(text: string, lord: Teller) {
   const voice = speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith('it'))
     .sort((a, b) => voiceRank(b) + +want.test(b.name) - voiceRank(a) - +want.test(a.name))[0]
   if (!voice) return
-  const [pitch, rate] = { fango: [.9, 1.02], ferro: [1.02, .95], corvo: [.88, .98], visir: [.95, .86], cenere: [1, .84], volpe: [1.05, 1], siniscalco: [.92, .94] }[lord]
+  const [pitch, rate] = { fango: [.9, 1.02], ferro: [1.02, .95], corvo: [.88, .98], visir: [.95, .86], cenere: [1, .84], volpe: [1.05, 1], pascia: [.94, .9], jarl: [.86, 1], khan: [.9, .95], siniscalco: [.92, .94] }[lord]
   // frase per frase: esclamazioni e domande salgono, le chiuse scendono
   for (const part of text.match(/[^.!?…:]+[.!?…:]*/g) ?? [text]) {
     const u = new SpeechSynthesisUtterance(part.trim()), last = part.trim().at(-1)

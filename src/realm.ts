@@ -792,7 +792,7 @@ export class Realm {
     for (const b of pits) {
       if (b.burn === undefined) {
         const trodden = this.s.units.some(u => this.hostile(b.owner, u.owner) && u.tile === idx(b.x, b.y))
-        if (trodden && this.s.units.some(u => (u.kind === 'arciere' || u.kind === 'balestriere') &&
+        if (trodden && this.s.units.some(u => (u.kind === 'arciere' || u.kind === 'balestriere' || u.kind === 'giannizzero') &&
           !this.hostile(b.owner, u.owner) && Math.hypot(u.x - b.x, u.y - b.y) <= 10)) light(b)
         continue
       }

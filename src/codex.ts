@@ -2,7 +2,7 @@
 import { HOUSES } from './houses'
 import { BOASTS } from './boasts'
 import { figure } from './mark'
-import { BKind, BUILDINGS, HIRE, LORDS, LordId, UKind, UNITS, sight } from './data'
+import { BKind, BUILDINGS, HIRE, PEOPLES, LORDS, LordId, UKind, UNITS, sight } from './data'
 import { icon, price } from './icons'
 import { art } from './miniature'
 
@@ -12,6 +12,14 @@ import { art } from './miniature'
 const TROOPS: Partial<Record<UKind, [string, string]>> = {
   arciere: ['fanteria leggera e chi assale le mura; accanto a un braciere incendia il legno', 'corazze e cavalleria: in mischia cade subito'],
   balestriere: ['spadaccini, cavalieri e bruti: il dardo ignora la corazza', 'ricarica lento, e in mischia vale poco'],
+  giannizzero: ['fanteria e chi difende le mura: tira lontano e non si spaventa', 'cavalleria, e catapulte sul mucchio'],
+  azap: ['numero: arriva di corsa e costa poco', 'spadaccini e olio bollente'],
+  deli: ['tiratori lasciati soli: li raggiunge in un attimo', 'picchieri in linea e balestre'],
+  sipahi: ['rompere le file già stanche', 'picchieri e pali'],
+  huscarlo: ['ogni mischia: scudo largo e ascia pesante', 'balestrieri: il dardo passa la maglia'],
+  berserker: ['porte aperte e file sottili', 'frecce da lontano: non porta scudo'],
+  keshik: ['inseguire chi fugge e i tiratori', 'picchieri'],
+  nomade: ['sfinire chi è lento, senza farsi toccare', 'arcieri sulle torri: tirano più lontano'],
   lanciere: ['prime difese e assalti numerosi: costa poco', 'tiratori e fanteria corazzata'],
   picchiere: ['cavalleria: la ferisce tre volte tanto', 'balestre e tiro da lontano: è lento'],
   spadaccino: ['ogni mischia, e le macchine da catturare', 'balestrieri, che ne bucano la corazza'],
@@ -44,15 +52,19 @@ export const NATURE: Record<LordId, { is: string; war: string; weak: string; har
   corvo: { is: 'Impaziente e traditore', war: 'Cavalleria ogni minuto, già dal quarto', weak: 'Niente mura; picchieri e pali lo fermano', hard: 2 },
   visir: { is: 'Paziente e ricchissimo', war: 'Trabucchi, genieri e scale, a ondate grosse', weak: 'I primi sei minuti: attaccatelo presto', hard: 3 },
   cenere: { is: 'Severa e paziente, non tradisce', war: 'Esploratori sui campi, poi vi accerchia finché finisce il pane', weak: 'Granai pieni e picchieri nei campi: senza fame non sa vincere', hard: 2 },
+  pascia: { is: 'Cortese, metodico, non ha fretta', war: 'Pianta il campo, copre il cielo di frecce e manda avanti gli azap; i sipahi arrivano ultimi', weak: 'Le file degli azap: olio e trappole. E il campo, di notte', hard: 3 },
+  jarl: { is: 'Allegro, brutale, di parola', war: 'Pochi uomini grossi, tutti insieme, dritti alla porta', weak: 'Non ha cavalli: balestre e cavalleria leggera lo sfiniscono', hard: 2 },
+  khan: { is: 'Curioso, imprevedibile', war: 'Cavalieri sui campi, poi l’orda intera quando siete stanchi', weak: 'Nessun muro: picchieri a casa, e un assalto alla sua rocca', hard: 2 },
   volpe: { is: 'Gentile, bugiardo, sempre pronto a tradire', war: 'Spie, incendi e sabotatori; mercenari a ogni borsa piena', weak: 'Una taverna scopre le spie; poche mura ai fianchi', hard: 3 },
 }
 
-const SECTIONS = ['Guerrieri', 'Macchine', 'Edifici', 'Mercenari e razziatori', 'Signori'] as const
+const SECTIONS = ['Guerrieri', 'Popoli lontani', 'Macchine', 'Edifici', 'Mercenari e razziatori', 'Signori'] as const
 type Section = typeof SECTIONS[number]
 const kinds = Object.keys(UNITS) as UKind[]
 const engine = (k: UKind) => UNITS[k].from === 'officina'
 const LISTS: Record<Section, string[]> = {
-  Guerrieri: [...kinds.filter(k => UNITS[k].from === 'caserma'), 'signore'],
+  Guerrieri: [...kinds.filter(k => UNITS[k].from === 'caserma' && !UNITS[k].people), 'signore'],
+  'Popoli lontani': kinds.filter(k => UNITS[k].people),
   Macchine: kinds.filter(engine),
   Edifici: Object.keys(BUILDINGS),
   'Mercenari e razziatori': kinds.filter(k => UNITS[k].enemy),
@@ -78,7 +90,7 @@ function page(k: string): string {
   }
   if (k in UNITS) {
     const u = UNITS[k as UKind], [good, weak] = TROOPS[k as UKind] ?? ['', ''], paid = HIRE.cost[k as UKind]
-    const cost = u.from ? price(u.cost) + ` · ${icon('abitanti')}${u.crew ?? 1}` : paid ? `${icon('oro')}${paid} da mercenario` : k === 'signore' ? 'uno per regno' : 'solo tra i razziatori'
+    const cost = u.people ? `solo ${PEOPLES[u.people].name.toLowerCase()}` : u.from ? price(u.cost) + ` · ${icon('abitanti')}${u.crew ?? 1}` : paid ? `${icon('oro')}${paid} da mercenario` : k === 'signore' ? 'uno per regno' : 'solo tra i razziatori'
     return head(u.name, `${u.from ? BUILDINGS[u.from].name + ' · ' : ''}${cost}`) + `<ul>${bar('Salute', u.hp, 260, String(u.hp))}${bar('Colpo', u.dmg, 70, `${u.dmg}`)}${
       bar('Ritmo', u.dmg ? 1 / u.cooldown : 0, 1, u.dmg ? `ogni ${String(u.cooldown).replace('.', ',')} s` : '—')}${bar('Gittata', u.range > 2 ? u.range : u.range ? .6 : 0, 12, u.range > 2 ? `${String(u.range).replace('.', ',')} caselle` : u.range ? 'mischia' : '—')}${
       bar('Passo', u.speed, 3.4, `${String(u.speed).replace('.', ',')}`)}${bar('Vista', sight(u), 17, `${Math.round(sight(u))}`)}</ul>` +

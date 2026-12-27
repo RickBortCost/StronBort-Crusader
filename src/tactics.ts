@@ -1,5 +1,5 @@
 /** Arte della guerra: imboscate, viveri, stanchezza, mine, dottrine, spie, soccorsi, vittorie alternative. */
-import { AIMS, AMMO, Ammo, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, FIELD, FLAMMABLE, GEAR, MAP, MINE, RELIEF, ROCKS, SIEGE, SPY, SUPPLY, UNITS, WEARY } from './data'
+import { RIDERS, AIMS, AMMO, Ammo, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, FIELD, FLAMMABLE, GEAR, MAP, MINE, RELIEF, ROCKS, SIEGE, SPY, SUPPLY, UNITS, WEARY } from './data'
 import { HILL } from './climate'
 import type { Building, Game, Unit } from './game'
 import { idx } from './path'
@@ -27,7 +27,7 @@ export function hiddenFrom(g: Game, o: Unit, team: (owner: number) => boolean) {
   return !g.s.units.some(u => u.hp > 0 && team(u.owner) && Math.abs(u.x - o.x) < r && Math.abs(u.y - o.y) < r && far(u, o) < r)
 }
 
-const embers = (g: Game, u: Unit) => (u.kind === 'arciere' || u.kind === 'arcierecavallo') && g.sky.rain < .4 &&
+const embers = (g: Game, u: Unit) => (u.kind === 'arciere' || u.kind === 'giannizzero' || RIDERS.includes(u.kind)) && g.sky.rain < .4 &&
   g.s.buildings.some(b => b.kind === 'braciere' && !g.foes(b.owner, u.owner) && far(b, u) <= GEAR.ember)
 /** Le frecce passate nel braciere. */
 export const flaming = embers

@@ -17,6 +17,7 @@ export const DEEDS: Deed[] = [
   { id: 'brace', name: 'La prima brace', about: 'vincete una partita', art: 'braciere', test: a => a.won },
   beat('fango', 'Stivali puliti', 'lanciere'), beat('ferro', 'Il muro che cadde', 'catapulta'), beat('corvo', 'Penne nere', 'cavaliere'),
   beat('visir', 'Sabbia nella clessidra', 'trabucco'), beat('cenere', 'Digiuno rotto', 'forno'), beat('volpe', 'A caccia di volpi', 'sabotatore'),
+  beat('pascia', 'La mezzaluna calante', 'giannizzero'), beat('jarl', 'Il corno spezzato', 'huscarlo'), beat('khan', 'Erba calpestata', 'keshik'),
   { id: 'tre', name: 'Tre bandiere', about: 'vincete contro tre signori insieme', art: 'stendardo', test: a => real(a) && foes(a).length >= 3 },
   { id: 'arduo', name: 'Signore della guerra', about: 'reggete un assedio a ondate al grado più alto', art: 'signore', test: a => a.won && a.game.s.mode === 'solo' && a.game.s.mission === undefined && a.game.s.difficulty === 'difficile' },
   { id: 'lampo', name: 'Fulmine', about: 'una conquista in meno di dieci minuti', art: 'incursore', test: a => real(a) && !a.game.s.quick && a.game.s.mission === undefined && a.game.s.time < 600 },

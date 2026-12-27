@@ -1,6 +1,6 @@
 import { drawn, FAME, fameOf, renown } from './fame'
 import { BASE, boon, capped, ration, ruleOf, saving, temperOf, toil } from './bylaws'
-import { People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
+import { People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, DITCH, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
 import { DIRS, idx, inside } from './path'
 import { decode } from './maps'
 import { BOASTS, Mood } from './boasts'
@@ -10,6 +10,7 @@ import { SKILL, SkillId, skilled } from './skills'
 import { Sky, reliefOf, skyOf } from './climate'
 import type { QuickState } from './quick'
 import { castle } from './castle'
+import { dryDitches } from './moat'
 import { fullHp, Rules, Terrain, Building, Bot, KEEPS, Mode, Player, RAIDERS, State, layout, keepsOf, onGrid, corner, enlarge, isFlat, isOpen, makeTerrain } from './state'
 
 export interface Options {
@@ -84,7 +85,7 @@ export class Realm {
       v: 5, mode, players: keeps.map(player), humans, size: opts.size, keeps: usual && !opts.size ? undefined : keeps, training: opts.training,
       bots: lords.length ? lords.map((lord, i) => ({ p: humans + i, lord, think: 0,
         attack: opts.training ? 1e9 : LORDS[lord].firstAttack * (easy ? EASE.wait : 1) + i * 90 + (opts.wait?.[i] ?? 0), force: opts.force?.[i], open: opts.open })) : undefined,
-      time: 0, lord: lords[0], desert: opts.desert, mission: opts.mission, tale: opts.mission === undefined ? undefined : TALE, map: opts.map, sky: opts.sky,
+      springs: opts.rules?.tactics || undefined, time: 0, lord: lords[0], desert: opts.desert, mission: opts.mission, tale: opts.mission === undefined ? undefined : TALE, map: opts.map, sky: opts.sky,
       stats: keeps.map(() => ({ recruited: 0, lost: 0, razed: 0 })),
       buildings: [], units: [], wave: 0, timer: d.firstWave, nextId: 1, over: null, difficulty,
       rules: opts.rules, aim: opts.aim, province: opts.province, waves: opts.waves, other: opts.other, stand: opts.stand, quick: opts.quick && structuredClone(opts.quick), week: opts.week, seed: opts.seed,
@@ -231,6 +232,7 @@ export class Realm {
       if (way) { this.stairs.set(idx(b.x, b.y), way); this.feet.set(way.foot, b.owner) }
     }
     this.enemyField = null
+    this.waters()
   }
 
   /** Mura o torre amiche. */
@@ -469,7 +471,11 @@ export class Realm {
       this.s.buildings = this.s.buildings.filter(b => !old.includes(b))
     }
     this.add(kind, x, y, p)
-    if (kind === 'fossato' && this.s.rules?.tactics) this.s.buildings[this.s.buildings.length - 1].dig = 0
+    if (this.s.rules?.tactics) {
+      const b = this.s.buildings[this.s.buildings.length - 1]
+      if (kind === 'fossato') { b.dig = 0; if (this.dry.size) this.waters() }
+      if (kind === 'ponte') b.auto = true
+    }
     return true
   }
 
@@ -557,11 +563,25 @@ export class Realm {
     return null
   }
 
-  lift(x: number, y: number, p = 0): string | null {
+  lift(x: number, y: number, p = 0, auto?: boolean, all = false): string | null {
+    const first = this.occ.get(idx(x, y))
+    if (all && first?.kind === 'ponte' && first.owner === p) {
+      const raised = auto === undefined ? !first.raised : undefined
+      let err: string | null = null
+      for (const b of this.s.buildings) if (b.kind === 'ponte' && b.owner === p && (raised === undefined || !!b.raised !== raised)) err = this.lift(b.x, b.y, p, auto) ?? err
+      return err
+    }
+    if (auto !== undefined) {
+      if (first?.kind !== 'ponte' || first.owner !== p) return 'Serve un tuo ponte'
+      if (auto) first.auto = true; else delete first.auto
+      delete first.hold
+      return null
+    }
     const b = this.occ.get(idx(x, y))
     if (!b || b.kind !== 'ponte' || b.owner !== p) return 'Serve un tuo ponte'
     if (!b.raised && this.s.units.some(u => u.tile === idx(b.x, b.y))) return 'C’è qualcuno sul ponte'
     b.raised = !b.raised
+    delete b.auto   // mosso a mano, resta come lo si è messo
     this.enemyField = null
     return null
   }
@@ -662,7 +682,10 @@ export class Realm {
   }
 
   /** Un ostacolo è comparso o sparito: chi attacca rifà i conti. */
-  rethink() { this.enemyField = null }
+  rethink() { this.enemyField = null; this.waters() }
+  /** Le caselle di fossato rimaste senz'acqua. */
+  dry = new Set<number>()
+  protected waters() { this.dry = this.s.springs ? dryDitches(this.s.buildings, this.occ, this.terrain) : new Set() }
 
   /** Il canale a cui appartiene una casella di fossato, senza quelle su cui c'è qualcuno. */
   private canalOf(b: Building) {
@@ -672,7 +695,7 @@ export class Realm {
       if (o && !met.has(o) && o.owner === b.owner && (o.kind === 'fossato' || o.kind === 'ponte')) { met.add(o); out.push(o) }
     }
     const busy = new Set(this.s.units.map(u => u.tile))
-    return out.filter(o => o.kind === 'fossato' && o.dig === undefined && !busy.has(idx(o.x, o.y)) && (o.thaw ?? 0) <= this.s.time)
+    return out.filter(o => o.kind === 'fossato' && o.dig === undefined && !this.dry.has(idx(o.x, o.y)) && !busy.has(idx(o.x, o.y)) && (o.thaw ?? 0) <= this.s.time)
   }
   thawing(b: Building): Cost { return { legno: this.canalOf(b).length * THAW.cost } }
   thawError(x: number, y: number, p = 0): string | null {
@@ -680,6 +703,7 @@ export class Realm {
     if (this.s.over) return 'Partita finita'
     if (!b || b.kind !== 'fossato' || b.owner !== p) return 'Serve un tuo fossato'
     if (!this.sky.ice) return 'Non è gelato'
+    if (this.dry.has(idx(x, y))) return 'È asciutto'
     if (!this.canalOf(b).length) return 'Già rotto'
     if (this.pressed(x, y, p)) return 'Nemici troppo vicini'
     if (!this.canAfford(this.thawing(b), p)) return 'Risorse insufficienti'
@@ -705,7 +729,7 @@ export class Realm {
   protected blaze(dt: number) {
     for (const b of this.s.buildings.filter(b => b.fire)) {
       b.hp -= FIRE.dps * (1 - this.sky.rain * .7) * dt
-      if ((b.fire! -= dt * (1 + this.sky.rain * 3)) <= 0) delete b.fire
+      if ((b.fire! -= dt * (1 + this.sky.rain * 3) * (this.s.buildings.some(w => w.kind === 'pozzo' && w.owner === b.owner && Math.hypot(w.x - b.x, w.y - b.y) < DITCH.douse) ? 2 : 1)) <= 0) delete b.fire
       const n = BUILDINGS[b.kind].size
       for (const o of this.s.buildings) {
         const m = BUILDINGS[o.kind].size

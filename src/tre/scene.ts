@@ -220,6 +220,15 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       gl.texSubImage2D(gl.TEXTURE_2D, 0, x * 2, y * 2, 3, 3, gl.RED, gl.FLOAT, spot)
     }
   }
+  /** Quanto si è scesi nel fossato asciutto: la discesa è graduale. */
+  function sunk(g: Game, x: number, y: number) {
+    let most = 0
+    for (let j = Math.floor(y); j <= Math.ceil(y); j++) for (let i = Math.floor(x); i <= Math.ceil(x); i++) {
+      const b = g.occ.get(idx(i, j))
+      if (b?.kind === 'fossato' && !b.ramp && g.dry.has(idx(i, j))) most = Math.max(most, Math.min(1, 1.5 - Math.max(Math.abs(i - x), Math.abs(j - y)) * 1.7))
+    }
+    return Math.max(0, most) * .5
+  }
   let trench = new Set<number>(), bed = new Float32Array(0)
   function landscape(g: Game) {
     const version = shape(g, true)
@@ -669,9 +678,10 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const n = BUILDINGS[b.kind].size, mx = b.x + (n - 1) / 2, mz = b.y + (n - 1) / 2, team = duo ? OWNER_COLOR[b.owner] : null, seed = seedOf(b)
       switch (b.kind) {
         case 'fossato': case 'ponte': {
-          const ice = (b.thaw ?? 0) > g.s.time ? 0 : frost, links = canal(g, b)
+          const ice = (b.thaw ?? 0) > g.s.time ? 0 : frost, links = canal(g, b), top0 = fullHp(b)
           if (b.dig !== undefined) {
             filling.set(b.id, -1)
+            if (b.full) { add('colmata', b.x, b.y, { turn: Math.floor(hash(b.x, b.y, 6) * 4) * Math.PI / 2 }); break }
             // la terra tolta si ammucchia dove c'è posto
             const from = Math.floor(hash(b.x, b.y, 3) * 4), side = [0, 1, 2, 3].map(k => (k + from) % 4).find(k => !g.occ.has(idx(b.x + WAYS[k][0], b.y + WAYS[k][1])))
             if (side !== undefined && hash(b.x, b.y, 5) > .4) add('sterro', b.x + WAYS[side][0] * .72, b.y + WAYS[side][1] * .72, { scale: .45 + b.dig * .45, turn: hash(b.x, b.y, 7) * 6 })
@@ -679,9 +689,12 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
           }
           // appena finito lo scavo l'acqua entra e sale
           let low = 0
+          const dry = g.dry.has(idx(b.x, b.y))
           const since = filling.get(b.id)
           if (since !== undefined) { if (since < 0) filling.set(b.id, t); else if (t - since > 4) filling.delete(b.id); low = .3 * (1 - Math.min(1, Math.max(0, t - Math.max(since < 0 ? t : since, 0)) / 4)) }
-          put(waters, b.x, b.y, y0(b.x, b.y) - .2 - low, 1, ice, 0, 0, 0)
+          if (!dry) put(waters, b.x, b.y, y0(b.x, b.y) - .2 - low, 1, ice, 0, 0, 0)
+          else if (b.kind === 'fossato') add('fondo', b.x, b.y, { turn: Math.floor(hash(b.x, b.y, 6) * 4) * Math.PI / 2 })
+          if (b.ramp) add('passerella', b.x, b.y, { turn: links & 5 ? Math.PI / 2 : 0 })
           const cross = b.kind === 'ponte' ? links & 5 ? 10 : 5 : 0, stone = b.up || (b.kind === 'ponte' && WAYS.some(([dx, dy]) => g.occ.get(idx(b.x + dx, b.y + dy))?.up && g.occ.get(idx(b.x + dx, b.y + dy))!.kind === 'fossato'))
           for (let k = 0; k < 4; k++) if (!((links | cross) & (1 << k))) add((stone ? 'argine' : 'sponda') + k, b.x, b.y)
           if (b.kind === 'ponte') {
@@ -699,7 +712,11 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
               }
             }
           }
-          else if (b.hp < BUILDINGS.fossato.hp / 2) mark(2, b.x, b.y, .45, .45, '#4a3d2c', .8)
+          else if (b.hp < top0) {
+            // le fascine già gettate: affiorano una sull'altra
+            const share = 1 - b.hp / top0, many = Math.ceil(share * 9)
+            for (let i = 0; i < many; i++) add('fascina', b.x + (hash(b.id, i, 1) - .5) * .4, b.y + (hash(b.id, i, 2) - .5) * .5, { turn: hash(b.id, i, 3) * 6.3, lift: (-.46 + (i / 9) * .42) * LIFT })
+          }
           continue
         }
         case 'pece':
@@ -809,13 +826,15 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const ring = g.s.duel
     if (ring && !unseen(ring.x, ring.y)) { mark(2, ring.x, ring.y, 2.1, 2.1, '#8a6b3e', .35); mark(1, ring.x, ring.y, 2.4, 2.4, '#f0cd7a', .8, .05) }
     for (const u of g.s.units) {
-      const p = placeOf(g, u)
+      const spot = placeOf(g, u), deep = g.dry.size ? sunk(g, spot.x, spot.y) : 0, p = deep ? { ...spot, lift: spot.lift - deep * LIFT } : spot
       if (!shown(p.x, p.y) || (g.foes(viewer, u.owner) && (unseen(u.x, u.y) || g.hidden(u, viewer)))) continue
       const tr = state.tracks.get(u.id), d = UNITS[u.kind], pick = selected.has(u.id), r = d.machine ? .38 : d.mounted ? .27 : .17
       const [a, b, f] = posture(g, u, dt)
       // l'urto lo sposta un poco; chi colpisce ci mette il peso
       const swing = d.cooldown - u.cd, reach = !d.machine && u.cd > 0 && swing < .3 && d.range < 2 ? Math.sin(swing / .3 * Math.PI) * .07 : 0, face = tr?.face ?? 0
       stand(dress(g, u.kind, u.owner), p.x + (tr?.push[0] ?? 0) + Math.cos(face) * reach, p.y + (tr?.push[1] ?? 0) + Math.sin(face) * reach, p.lift, face, a, b, f, MAN, tr?.hurt && tr.react === 'urto' ? -Math.sin(Math.min(1, tr.hurt / .38) * Math.PI) * .14 : 0, 1, 0, u.owner, u.id)
+      // la fascina in spalla, di traverso
+      if (u.bundle) { const w = face + Math.PI / 2; add('fascina', p.x - Math.cos(face) * .1 + Math.cos(w) * .06, p.y - Math.sin(face) * .1 + Math.sin(w) * .06, { turn: w + .25, scale: .62, lift: p.lift + .5 * LIFT }) }
       // le frecce piantate addosso: due dita di asta e la penna
       for (let i = 0; i < (u.stuck ?? 0); i++) {
         const w = face + (hash(u.id, i, 51) - .5) * 2.2, h = y0(p.x, p.y, p.lift) + (.3 + hash(u.id, i, 52) * .26) * (d.mounted ? 1.5 : 1), up = .04 + hash(u.id, i, 53) * .1, a = [p.x + Math.cos(w) * .09, h, p.y + Math.sin(w) * .09], e = [p.x + Math.cos(w) * .29, h + up, p.y + Math.sin(w) * .29]

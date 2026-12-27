@@ -45,7 +45,7 @@ export const HEIGHT: Record<BKind, number> = {
   campo: 6, taverna: 62, cappella: 96, giardino: 16, gogna: 40, pece: 4,
   fattoria: 40, mulino: 98, forno: 52, miniera: 48, arcaio: 56, lanciaio: 56, fabbro: 60, mercato: 46,
   rocca: 135, casa: 76, boscaiolo: 48, cava: 46, orto: 16, caserma: 74, officina: 62, muro: 54, porta: 72, torre: 100, fossato: 2, ponte: 6, prigione: 44, granaio: 66,
-  scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50,
+  scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50, pozzo: 44,
 }
 /** I disegni sono ritratti dei modelli 3D, già nella loro misura (tools/studio.cjs). */
 const UNIT_SCALE = 1
@@ -356,13 +356,24 @@ export function frostOf(g: Game, t: number) {
 
 /** Fossato: un canale d'acqua scura, continuo tra caselle vicine. */
 function moat(c: C, g: Game, b: Building, frost: number) {
-  const x0 = b.x - .5, y0 = b.y - .5
+  const x0 = b.x - .5, y0 = b.y - .5, [wx0, wy0] = toWorld(b.x, b.y)
   // ancora da finire: la buca si allarga, con la terra tolta di lato
+  if (b.full) return sprite(c, 'colmata', ...toWorld(b.x, b.y))
   if (b.dig !== undefined) {
     const pit = (r: number, tint: string) => poly(c, Array.from({ length: 9 }, (_, i) => { const a = i / 9 * 6.283, q = r * (.86 + hash(b.x, b.y, i) * .28); return at(b.x + Math.cos(a) * q, b.y + Math.sin(a) * q) }), tint), k = .2 + b.dig * .8
     pit(.52 * k + .06, '#8a6c4a'); pit(.48 * k, '#5c4630'); pit(.34 * k, '#3a2c1e')
     if (hash(b.x, b.y, 3) > .45) sprite(c, 'sterro', ...toWorld(b.x + .3, b.y - .42), .5 + b.dig * .4)
     return
+  }
+  if (g.dry.has(idx(b.x, b.y))) {
+    // asciutto: il fondo di terra, le pareti in ombra dove il canale finisce, i pali
+    const k = canal(g, b), e = .09, side = (i: number) => k & (1 << i) ? 0 : e
+    poly(c, [at(x0, y0), at(x0 + 1, y0), at(x0 + 1, y0 + 1), at(x0, y0 + 1)], '#6b5238')
+    poly(c, [at(x0 + side(0), y0 + side(1)), at(x0 + 1 - side(2), y0 + side(1)), at(x0 + 1 - side(2), y0 + 1 - side(3)), at(x0 + side(0), y0 + 1 - side(3))], '#3d2e20')
+    poly(c, [at(x0 + side(0) * 3, y0 + side(1) * 3), at(x0 + 1 - side(2) * 2, y0 + side(1) * 3), at(x0 + 1 - side(2) * 2, y0 + 1 - side(3) * 2), at(x0 + side(0) * 3, y0 + 1 - side(3) * 2)], '#4d3b28')
+    if (b.kind === 'fossato') sprite(c, 'fondoY', wx0, wy0 + 5)
+    if (b.up) for (let i = 0; i < 4; i++) if (!(k & (1 << i))) sprite(c, 'argine' + i, wx0, wy0)
+    return crossing(c, g, b)
   }
   const m = canal(g, b), broken = (b.thaw ?? 0) > g.s.time, ice = broken ? 0 : frost, [wx, wy] = toWorld(b.x, b.y)
   if (ice < 1) sprite(c, 'fossato' + m, wx, wy)
@@ -384,9 +395,12 @@ function moat(c: C, g: Game, b: Building, frost: number) {
     const pts = [0, 1, 2, 3, 4].map(k => { const a = k * 1.257 + i, q = r * (.75 + hash(k, i, b.x) * .5); return at(x0 + px + Math.cos(a) * q, y0 + py + Math.sin(a) * q) })
     poly(c, pts.map(([x, y]) => [x, y + 1.6] as [number, number]), '#5d7c8c'); poly(c, pts, '#cfdee6')
   }
-  // mezzo riempito
-  if (b.hp < BUILDINGS.fossato.hp / 2) poly(c, [at(x0 + .12, y0 + .12), at(x0 + .88, y0 + .12), at(x0 + .88, y0 + .88), at(x0 + .12, y0 + .88)], '#4a3d2ccc')
+  // le fascine già gettate
+  if (b.kind === 'fossato' && b.hp < fullHp(b)) for (let i = 0, n = Math.ceil((1 - b.hp / fullHp(b)) * 8); i < n; i++) { const [fx, fy] = toWorld(b.x + (hash(b.id, i, 1) - .5) * .3, b.y + (hash(b.id, i, 2) - .5) * .4); sprite(c, hash(b.id, i, 3) > .5 ? 'fascina' : 'fascinaY', fx, fy + 6 - i) }
+  crossing(c, g, b)
 }
+/** La passerella del nemico: assi da una riva all'altra. */
+const crossing = (c: C, g: Game, b: Building) => { if (b.ramp) sprite(c, canal(g, b) & 5 ? 'passerellaY' : 'passerella', ...toWorld(b.x, b.y)) }
 
 /** Ponte levatoio: di traverso al canale; alzato sta tra le cose alte. */
 /** Il tavolato: l'acqua o il ghiaccio sotto li disegna il fossato. Montato sulla porta ha le catene e il cardine da quel lato. */
@@ -459,6 +473,7 @@ function unit(c: C, g: Game, u: Unit, t: number, selected: boolean, mine: boolea
     sprite(c, `${look(u.kind)}_${dir}_${frame}`, 0, 0, UNIT_SCALE, colorOf(u.owner))
     c.restore()
   } else sprite(c, `${look(u.kind)}_${dir}_${frame}`, x, y, UNIT_SCALE, colorOf(u.owner))
+  if (u.bundle) sprite(c, 'fascina', x, y - 20, .62)
   if (mine && selected) vantage(c, g, u, x + 15, y - barHeight(u.kind, d) - 3)
   if (u.hp < d.hp) bar(c, x, y - barHeight(u.kind, d), u.hp / d.hp)
   if (u.kind === 'signore') {

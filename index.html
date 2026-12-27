@@ -284,7 +284,8 @@
   #alarm[hidden] { display: none; }
   #placing { position: fixed; left: 50%; bottom: calc(8px + var(--sb)); transform: translateX(-50%); width: min(440px, calc(100% - 12px)); padding: 8px; }
   #placing[hidden], #placing button[hidden] { display: none; }
-  body:not(.placing) #placing { bottom: calc(196px + var(--sb)); padding: 4px 6px; } body:not(.placing) #placing button { min-height: 36px; font-size: 14px; } body:not(.placing) #placeabout { display: none; } body:not(.placing) #placing p { margin-bottom: 3px; }
+  body:not(.placing) #placing { top: calc(var(--stats, 64px) + 8px); bottom: auto; width: min(400px, calc(100% - 12px)); padding: 4px 6px; pointer-events: none; } body:not(.placing) #placing button { pointer-events: auto; } body:not(.placing) #placing button { min-height: 36px; font-size: 14px; } body:not(.placing) #placeabout { display: none; } body:not(.placing) #placing p { margin-bottom: 3px; }
+  body:not(.placing):has(#alarm:not([hidden])) #placing { top: calc(var(--stats, 64px) + 62px); }
   #placing button.on { border-color: #ffb45e; box-shadow: 0 0 10px #ff7a1a66; }
   #placing p { text-align: center; margin-bottom: 6px; min-height: 20px; }
   #placing div { display: flex; gap: 8px; }

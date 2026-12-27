@@ -334,6 +334,44 @@ async function main() {
         assert.ok((await moat()).some(b => b.dig === undefined), 'nessuna casella finita')
         return page
       },
+      'mura: tutta la cerchia con un gesto, in tre larghezze': async () => {
+        const s = JSON.parse(state)
+        Object.assign(s.players[0].res, { legno: 2000, pietra: 2000 }); s.timer = 9999
+        const page = await open({ ...devices['iPhone 13'] }, JSON.stringify(s)), bar = page.locator('#placing')
+        await page.getByRole('button', { name: /^Continua/ }).tap()
+        await page.locator('#tabs button, button').filter({ hasText: /^Castello/ }).first().tap()
+        await page.locator('#rows .group button').filter({ hasText: /^\s*Muro/ }).first().tap()
+        assert.ok(await bar.locator('#placewide').isHidden(), 'la larghezza compare solo per la cerchia')
+        await bar.getByRole('button', { name: 'Mura attorno alla rocca' }).tap()
+        const pieces = async () => +/(\d+) pezzi/.exec(await bar.getByText(/Cerchia di mura: \d+ pezzi/).textContent())[1], first = await pieces()
+        await bar.locator('#placewide').tap()
+        await page.waitForTimeout(300)
+        assert.notEqual(await pieces(), first)
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/cinta.png` })
+        await bar.getByRole('button', { name: 'Costruisci' }).tap()
+        await page.waitForTimeout(400)
+        const now = (await read(page)).buildings, n = k => now.filter(b => b.owner === 0 && b.kind === k).length
+        assert.ok(n('muro') > 20 && n('porta') >= 1 && n('torre') >= 1, `muro ${n('muro')}, porta ${n('porta')}, torre ${n('torre')}`)
+        return page
+      },
+      'ponte: alzare, abbassare, da solo': async () => {
+        const s = JSON.parse(state), k = s.buildings[0]
+        s.rules = { ...s.rules, world: true, tactics: true }; s.timer = 9999
+        s.buildings = s.buildings.slice(0, 1); s.units = []
+        s.buildings.push({ id: s.nextId++, kind: 'ponte', x: k.x + 1, y: k.y + 5, hp: 200, active: true, owner: 0, auto: true })
+        const page = await open({}, JSON.stringify(s)), at = [k.x + 1, k.y + 5]
+        await press(page, /^Continua/)
+        await page.waitForTimeout(800)
+        await page.mouse.click(...await page.evaluate(() => [innerWidth / 2 - 4 * 32 * 1.2, innerHeight / 2 + 4 * 16 * 1.2]))
+        const bridge = async () => (await read(page)).buildings.find(b => b.kind === 'ponte' && b.x === at[0] && b.y === at[1])
+        await page.locator('#popup').getByRole('button', { name: /^Alza(?! tutti)/ }).click()
+        await page.waitForTimeout(300)
+        const up = await bridge(); assert.ok(up.raised && !up.auto, JSON.stringify(up))
+        await page.locator('#popup').getByRole('button', { name: /^Da solo/ }).click()
+        await page.waitForTimeout(900)
+        const own = await bridge(); assert.ok(own.auto && !own.raised, JSON.stringify(own))
+        return page
+      },
       'un danno fa scattare l’allarme': async () => {
         const s = JSON.parse(state)
         s.buildings.find(b => b.kind === 'caserma').fire = 12

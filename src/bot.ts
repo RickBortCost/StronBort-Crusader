@@ -11,6 +11,7 @@ import { besieger, encircled, hire, might, scheme, sortie } from './world'
 import { manPosts } from './posts'
 import { castle } from './castle'
 import { idx, inside } from './path'
+import { around } from './moat'
 export { castle }
 
 /** Ordine di costruzione: quanti edifici di ogni tipo, un passo alla volta. */
@@ -240,6 +241,11 @@ export function think(g: Game, bot: Bot, dt: number) {
   const walls = planned ?? (bot.open ? [] : castle(bot.lord, keep))
   const reserved = new Set(walls.flatMap(w => w.kind === 'torre'
     ? [idx(w.x, w.y), idx(w.x + 1, w.y), idx(w.x, w.y + 1), idx(w.x + 1, w.y + 1)] : [idx(w.x, w.y)]))
+  // fuori dalle mura si lascia il posto al fossato
+  if (s.rules?.tactics) for (const i of [...reserved]) for (let j = -1; j < 2; j++) for (let k = -1; k < 2; k++) {
+    const x = i % MAP + k, y = Math.floor(i / MAP) + j
+    if (inside(x, y) && Math.hypot(x - keep.x - 1, y - keep.y - 1) > Math.hypot(i % MAP - keep.x - 1, Math.floor(i / MAP) - keep.y - 1)) reserved.add(idx(x, y))
+  }
   // a borgo finito, con le scorte che traboccano, boscaioli e cavatori prendono le armi; se le scorte calano si riapre
   const lazy = easy || level.level === 'facile'
   const glut = (k: BKind) => !lazy && (k === 'boscaiolo' ? wallet.legno > GLUT.low : k === 'cava' && wallet.pietra > GLUT.low)
@@ -312,12 +318,22 @@ export function think(g: Game, bot: Bot, dt: number) {
   const free = army.filter(u => !guards.has(u.id) && u.kind !== 'sabotatore' && u.kind !== 'salmeria')
 
   // difese d'assedio: fossato davanti al lato rivolto al nemico, olio sulle porte, riparazioni
-  if (count('caserma') && count('officina') && wallet.legno > 60) {
-    const front = keep.x > MAP / 2 ? -1 : 1
-    let dug = 0
-    for (let dy = 3; dy <= 7 && dug < 2; dy++)
-      for (const side of [-dy, dy + 1])
-        if (dug < 2 && level.walls !== 'nessuno' && g.build('fossato', keep.x + 1 + front * 14, keep.y + 1 + side, p)) dug++
+  if (count('caserma') && (count('officina') || s.rules?.tactics) && wallet.legno > 60) {
+    if (s.rules?.tactics) {
+      // finite le mura, il fossato tutto attorno, coi ponti alle porte e i pozzi
+      if (level.level !== 'facile' && !easy && wallet.legno > 100 && (bot.moat ?? 0) <= s.time && walls.length && walls.filter(w => g.occ.has(idx(w.x, w.y))).length > walls.length * .85) {
+        const works = around(g, p)
+        let laid = 0
+        for (const w of works) if (laid < 8 && wallet.legno > 70 && g.build(w.kind, w.x, w.y, p)) laid++
+        bot.moat = s.time + (works.length ? 4 : 45)
+      }
+    } else {
+      const front = keep.x > MAP / 2 ? -1 : 1
+      let dug = 0
+      for (let dy = 3; dy <= 7 && dug < 2; dy++)
+        for (const side of [-dy, dy + 1])
+          if (dug < 2 && level.walls !== 'nessuno' && g.build('fossato', keep.x + 1 + front * 14, keep.y + 1 + side, p)) dug++
+    }
     for (const gate of own) if (gate.kind === 'porta') g.boil(gate.x, gate.y, p)
   }
   for (const b of own) if (b.hp < fullHp(b) * .6 || b.fire) g.repair(Math.floor(b.x), Math.floor(b.y), p)

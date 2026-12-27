@@ -726,6 +726,63 @@ def m_sterro():
     rod((.1, .04, .12), (.17, .1, .6), .014, rs.wood(1), verts=7); rod((.135, .12, .6), (.205, .08, .6), .013, rs.wood(1), verts=6)
     rod((-.3, -.22, 0), (-.3, -.22, .13), .075, rs.mat('sack', (138, 118, 84), noise=.4, scale=60, bump=.8), .1, 12); ring(V(-.3, -.22, .13), (0, 0, 1), .1, .012, 14, ROPE())
 
+STICK = lambda i: rs.mat(f'verga{i % 3}', ((112, 86, 56), (92, 70, 46), (128, 104, 70))[i % 3], noise=.5, scale=40)
+def fagot(c, d, n=26, long=.74, r=.085):
+    """Fascio di verghe legato in due punti; `d` è il verso."""
+    c = V(*c); d, u, v = frame(d)
+    for i in range(n):
+        a, q = rnd(0, math.tau), r * math.sqrt(rnd(0, 1)); o = c + (u * math.cos(a) + v * math.sin(a)) * q; l = long * rnd(.42, .53)
+        rod(o - d * l + u * rnd(-.012, .012), o + d * l + v * rnd(-.012, .012), rnd(.009, .017), STICK(i), rnd(.005, .01), 5)
+        if i % 4 == 0: e = o + d * l * (1 if i % 8 else -1); rod(e, e + d * (.06 if i % 8 else -.06) + u * rnd(-.05, .05) + v * rnd(-.05, .05), .006, STICK(i), .002, 4)
+    for e in (-.2, .2): ring(c + d * e * long, d, r * 1.06, .016, 12, ROPE())
+def m_fascina(way=0): fagot((0, 0, 0), (0, 1, 0) if way else (1, 0, 0))
+def m_colmata():
+    """Fossato riempito: strati di fascine incrociate, terra gettata sopra, sassi, una pala rotta."""
+    for i in range(6): fagot((rnd(-.04, .04), -.42 + i * .168, -.1 + rnd(-.02, .02)), (1, rnd(-.12, .12), 0), 8, .94, .085)
+    for i in range(5): fagot((-.36 + i * .18, rnd(-.05, .05), .01 + rnd(-.015, .015)), (rnd(-.14, .14), 1, 0), 9, .9, .075)
+    dirt = [rs.mat('terra smossa', (88, 66, 44), noise=.5, scale=30), rs.mat('terra smossa2', (70, 52, 36), noise=.5, scale=30)]
+    for _ in range(38): k = rnd(.06, .13); box(rnd(-.46, .46), rnd(-.46, .46), rnd(-.01, .06), k, k * rnd(.7, 1.2), k * .4, dirt[random.randrange(2)], (rnd(-.3, .3), rnd(-.3, .3), rnd(0, 3)), jit=.014)
+    for _ in range(8): ed.rock(rnd(-.44, .44), rnd(-.44, .44), rnd(.025, .05), .05)
+def m_passerella(way=0):
+    """Quattro assi chiodate su due longaroni, da una riva all'altra."""
+    q = lambda x, y, z: (y, x, z) if way else (x, y, z)
+    for e in (-1, 1): beam(q(-.66, e * .15, .02), q(.66, e * .15, .025), .06, rs.wood(1))
+    for i in range(11): l = rnd(.44, .5); box(*q(-.6 + i * .12, rnd(-.015, .015), .055), *((l, .105) if way else (.105, l)), .028, rs.wood(i % 3), (0, 0, rnd(-.05, .05)), jit=.005)
+    for e in (-1, 1): lash(*q(e * .5, .15, .03), .05, q(1, 0, 0)); lash(*q(e * .5, -.15, .03), .05, q(1, 0, 0))
+def m_fondo(up=0):
+    """Il fondo asciutto: pali aguzzi piantati storti, terra secca, sassi."""
+    for i in range(3):
+        for j in range(3):
+            x, y = -.3 + i * .3 + rnd(-.07, .07), -.3 + j * .3 + rnd(-.07, .07); q = V(x + rnd(-.09, .09), y + rnd(-.09, .09), up - .5 + rnd(.26, .36)); b = V(x, y, up - .56); d = (q - b) / np.linalg.norm(q - b)
+            rod(b, q, .026, BARK(i + j), .021, 7); rod(q, q + d * .1, .021, PALE(), .002, 5)
+    for _ in range(12): ed.rock(rnd(-.42, .42), rnd(-.42, .42), rnd(.018, .045), up - .54)
+    dirt = rs.mat('terra smossa2', (70, 52, 36), noise=.5, scale=30)
+    for _ in range(10): k = rnd(.05, .1); box(rnd(-.4, .4), rnd(-.4, .4), up - .55, k, k, k * .4, dirt, (0, 0, rnd(0, 3)), jit=.014)
+
+@real
+def m_pozzo():
+    """Pozzo di conci col tettuccio di scandole, l'argano e il secchio che scende e risale."""
+    n = 11
+    for row in range(3):
+        for k in range(n):
+            a = (k + row * .5) * math.tau / n; box(math.cos(a) * .27, math.sin(a) * .27, row * .105, .1, .155, .1, rs.stone(random.choice((0, 1, 2, 4))), (0, 0, a), jit=.009)
+    for k in range(9): a = k * math.tau / 9 + .2; box(math.cos(a) * .275, math.sin(a) * .275, .315, .14, .19, .04, rs.stone(2), (0, 0, a), jit=.007)
+    rod((0, 0, .1), (0, 0, .105), .22, rs.mat('acqua nera', (14, 20, 24), rough=.15), verts=18)
+    for e in (-1, 1): beam((e * .3, 0, 0), (e * .3, 0, .96), .055, rs.wood(1)); beam((e * .3, 0, .74), (e * .3, .17, .93), .03, rs.wood(0)); beam((e * .3, 0, .74), (e * .3, -.17, .93), .03, rs.wood(0))
+    for e in (-1, 1): falda((-.37, e * .24, .9), (.37, e * .24, .9), (.37, 0, 1.12), (-.37, 0, 1.12), 'scandole', .008)
+    beam((-.38, 0, 1.115), (.38, 0, 1.115), .035, rs.wood(0))
+    c = V(0, 0, .68)
+    with moving('gira', c, (1, 0, 0), rate=1.6):
+        rod((-.27, 0, .68), (.27, 0, .68), .045, rs.wood(2), verts=10); rod((.27, 0, .68), (.4, 0, .68), .013, rs.iron()); beam((.4, 0, .68), (.4, 0, .8), .018, rs.iron()); rod((.4, 0, .8), (.49, 0, .8), .014, rs.wood(0))
+        for k in range(7): ring(V(-.06 + k * .02, 0, .68), (1, 0, 0), .052, .013, 9, ROPE())
+    rope((0, .05, .3), (0, .05, .68))
+    with moving('sale', c, (0, 0, 1), .2, rate=.8): bucket((0, .05, .2), .85)
+    bucket((.4, -.3, 0), .95); bucket((-.36, -.33, 0), .8); ed.rock(.36, .32, .05); ed.rock(-.4, .28, .04)
+    g = [rs.mat(f'erba{i}', q, noise=.4) for i, q in enumerate(((84, 92, 46), (108, 104, 58)))]
+    for i in range(12):
+        a = rnd(0, math.tau); x, y = math.cos(a) * rnd(.36, .44), math.sin(a) * rnd(.36, .44)
+        for _ in range(3): rod((x, y, 0), (x + rnd(-.03, .03), y + rnd(-.03, .03), rnd(.05, .11)), .006, g[i % 2], .001, 4)
+
 @real
 def m_gogna():
     """Palco di assi con la berlina, la scaletta e il secchio."""
@@ -930,5 +987,5 @@ def apply():
         try: m_ponte(mask)
         finally: ed.TALL = keep
     rs.m_ponte = ponte
-    for f in (m_sponda, m_argine, m_sterro): setattr(rs, f.__name__, (lambda f: lambda *a: (setattr(ed, 'TALL', 1.0), f(*a)))(f))
+    for f in (m_sponda, m_argine, m_sterro, m_fascina, m_colmata, m_passerella, m_fondo): setattr(rs, f.__name__, (lambda f: lambda *a: (setattr(ed, 'TALL', 1.0), f(*a)))(f))
     rs.m_pontile = lambda *a: (setattr(ed, 'TALL', 1.0), m_pontile(*a))

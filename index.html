@@ -71,6 +71,8 @@
   #lord[hidden] { display: none; }
   #episode { position: fixed; z-index: 3; top: calc(var(--stats, 64px) + 52px); left: 50%; transform: translateX(-50%); width: min(420px, calc(100% - 24px)); padding: 12px 18px; display: grid; gap: 3px; text-align: center; color: #eadfc4; font: 15px/1.35 Georgia, serif; cursor: pointer; animation: unroll .5s ease-out; }
   #episode[hidden], body:is(.photo, .editing, .home) #episode { display: none; }
+  /* una voce per volta: il signore aspetta che si legga l’episodio */
+  body:has(#episode:not([hidden])) #lord { visibility: hidden; }
   #episode small { color: #b9a67c; letter-spacing: .06em; } #episode b { color: #f0cd7a; font-size: 19px; }
   @keyframes unroll { from { opacity: 0; clip-path: inset(0 50%); } to { opacity: 1; clip-path: inset(0 -20px); } }
   #next[hidden], #review[hidden], #undo[hidden] { display: none; }

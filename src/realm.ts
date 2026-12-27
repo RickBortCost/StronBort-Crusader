@@ -27,6 +27,8 @@ export interface Options {
   /** Cielo fisso; castelli avversari già in piedi. */
   sky?: 'notte' | 'inverno'; walled?: boolean
   quick?: QuickState; week?: number; seed?: number
+  /** Forza, attesa e mura dei signori, missione per missione. */
+  force?: number[]; wait?: number[]; open?: boolean
   aim?: Aim
   /** Lato della mappa: 128 se non detto. */
   size?: number
@@ -75,7 +77,7 @@ export class Realm {
     this.s = state ?? {
       v: 5, mode, players: keeps.map(player), humans, size: opts.size, keeps: usual && !opts.size ? undefined : keeps, training: opts.training,
       bots: lords.length ? lords.map((lord, i) => ({ p: humans + i, lord, think: 0,
-        attack: opts.training ? 1e9 : LORDS[lord].firstAttack * (easy ? EASE.wait : 1) + i * 90 })) : undefined,
+        attack: opts.training ? 1e9 : LORDS[lord].firstAttack * (easy ? EASE.wait : 1) + i * 90 + (opts.wait?.[i] ?? 0), force: opts.force?.[i], open: opts.open })) : undefined,
       time: 0, lord: lords[0], desert: opts.desert, mission: opts.mission, tale: opts.mission === undefined ? undefined : TALE, map: opts.map, sky: opts.sky,
       stats: keeps.map(() => ({ recruited: 0, lost: 0, razed: 0 })),
       buildings: [], units: [], wave: 0, timer: d.firstWave, nextId: 1, over: null, difficulty,

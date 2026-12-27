@@ -208,7 +208,8 @@ const helpers: UKind[] = ['medico', 'pavese']
 export function think(g: Game, bot: Bot, dt: number) {
   const s = g.s, p = bot.p, easy = s.difficulty === 'facilissimo'
   const level = easy ? { ...LORDS[bot.lord], income: 0, army: Math.ceil(LORDS[bot.lord].army * EASE.army),
-    think: LORDS[bot.lord].think * EASE.think, gap: LORDS[bot.lord].gap * EASE.wait } : LORDS[bot.lord]
+    think: LORDS[bot.lord].think * EASE.think, gap: LORDS[bot.lord].gap * EASE.wait } : { ...LORDS[bot.lord] }
+  if (bot.force) { level.army = Math.max(4, Math.round(level.army * bot.force)); level.income *= bot.force }
   const wallet = s.players[p].res
   for (const r of ['legno', 'pietra', 'oro'] as const) wallet[r] += level.income * dt
   bot.attack -= dt
@@ -223,7 +224,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   if (!keep) return
   const count = (k: BKind) => own.filter(b => b.kind === k).length
   const planned = s.fort && bot === s.bots![0] ? decodePlan(s.fort, keep)?.filter(i => i.kind === 'muro' || i.kind === 'torre' || i.kind === 'porta' || i.kind === 'scala') : null
-  const walls = planned ?? castle(bot.lord, keep)
+  const walls = planned ?? (bot.open ? [] : castle(bot.lord, keep))
   const reserved = new Set(walls.flatMap(w => w.kind === 'torre'
     ? [idx(w.x, w.y), idx(w.x + 1, w.y), idx(w.x, w.y + 1), idx(w.x + 1, w.y + 1)] : [idx(w.x, w.y)]))
   // a borgo finito, con le scorte che traboccano, boscaioli e cavatori prendono le armi; se le scorte calano si riapre

@@ -400,6 +400,8 @@ export interface Mission { name: string; brief: string; goal: Goal; bonus: Bonus
   /** Notte o inverno per tutta la missione. */ sky?: 'notte' | 'inverno'
   /** Il castello avversario è già in piedi. */ walled?: boolean
   /** Da dove vengono i razziatori delle ondate. */ raiders?: People
+  /** Per ogni signore: quanto è forte il suo esercito (1 = come sempre) e quanti secondi in più aspetta. Tarati con tools/prova.ts. */ force?: number[]; wait?: number[]
+  /** Un campo senza mura. */ open?: boolean
   /** Uomini già ai vostri ordini. */ army?: Partial<Record<UKind, number>> }
 /** Risorse di partenza in più per ogni obiettivo secondario già raggiunto. */
 export const TREASURE = .04
@@ -420,7 +422,7 @@ export const MISSIONS: Mission[] = [
     bonus: { text: 'mettete da parte 100 monete', oro: 100 } },
   { name: 'Vele sul Reno', brief: 'Reclutate soldati e respingete tre ondate di uomini del Nord.', goal: { waves: 3 }, raiders: 'nord', difficulty: 'facile',
     bonus: { text: 'non perdete edifici', razed: 0 } },
-  { name: 'Il re nella palude', brief: 'Uscite dagli acquitrini e abbattete la rocca del capo danese.', goal: { conquest: true }, lords: ['jarl'], difficulty: 'facilissimo', army: { lanciere: 8, arciere: 6 },
+  { name: 'Il re nella palude', brief: 'Uscite dagli acquitrini e abbattete la rocca del capo danese.', goal: { conquest: true }, lords: ['jarl'], difficulty: 'facilissimo', army: { lanciere: 8, arciere: 6 }, force: [.8], open: true,
     bonus: { text: 'perdete al massimo 20 soldati', lost: 20 } },
   { name: 'Parigi assediata', brief: 'Reggete cinque ondate e catturate tre macchine: danneggiatele in mischia, sotto il 40% passano a voi.', goal: { waves: 5, catture: 3 }, raiders: 'nord', map: 'fiume', difficulty: 'normale',
     bonus: { text: 'catturatene sei', catture: 6 } },
@@ -432,11 +434,11 @@ export const MISSIONS: Mission[] = [
     bonus: { text: 'finite in meno di 12 minuti', time: 720 } },
   { name: 'L’inverno di Antiochia', brief: 'Quaranta abitanti e quattrocento pani, mentre le sortite premono.', goal: { pop: 40, pane: 400, waves: 6 }, difficulty: 'normale', desert: true,
     bonus: { text: 'perdete al massimo 20 soldati', lost: 20 } },
-  { name: 'La torre delle Due Sorelle', brief: 'Buio fino alla fine: si vede e si tira meno. Avvicinatevi lontano dai bracieri, con le scale.', goal: { conquest: true }, lords: ['visir'], sky: 'notte', walled: true, desert: true, army: { spadaccino: 8, scalatore: 4, arciere: 6, sabotatore: 2 },
+  { name: 'La torre delle Due Sorelle', brief: 'Buio fino alla fine: si vede e si tira meno. Avvicinatevi lontano dai bracieri, con le scale.', goal: { conquest: true }, lords: ['visir'], sky: 'notte', walled: true, desert: true, army: { spadaccino: 8, scalatore: 4, arciere: 6, sabotatore: 2 }, force: [.6], wait: [240],
     bonus: { text: 'perdete al massimo 25 soldati', lost: 25 } },
   { name: 'I pozzi chiusi', brief: 'Niente acqua e poca legna: fate in fretta le macchine e prendete la città.', goal: { conquest: true }, lords: ['visir'], walled: true, desert: true,
     bonus: { text: 'finite in meno di 40 minuti', time: 2400 } },
-  { name: 'La città di paglia', brief: 'Fango e tende: rompete l’assedio abbattendo le rocche degli assedianti.', goal: { conquest: true }, lords: ['fango', 'corvo'],
+  { name: 'La città di paglia', brief: 'Fango e tende: rompete l’assedio abbattendo le rocche degli assedianti.', goal: { conquest: true }, lords: ['fango', 'corvo'], force: [.75, .8], wait: [60, 240],
     bonus: { text: 'finite in meno di 35 minuti', time: 2100 } },
   { name: 'Il Carroccio', brief: 'Costruite una prigione e fate dieci prigionieri: si prendono solo in mischia.', goal: { waves: 3, prigionieri: 10 }, difficulty: 'normale',
     bonus: { text: 'non perdete edifici', razed: 0 } },
@@ -446,24 +448,24 @@ export const MISSIONS: Mission[] = [
     bonus: { text: 'catturate due macchine', catture: 2 } },
   { name: 'Il castello orgoglioso', brief: 'I vostri sono genieri: selezionatene uno, premete Mina e toccate un muro.', goal: { conquest: true }, lords: ['ferro'], walled: true, army: { geniere: 6, lanciere: 8, arciere: 6 },
     bonus: { text: 'fate crollare le mura con cinque mine', mine: 5 } },
-  { name: 'Tre bandiere a Bouvines', brief: 'Tre signori insieme contro di voi. Non aspettateli tutti e tre.', goal: { conquest: true }, lords: ['ferro', 'corvo', 'volpe'],
+  { name: 'Tre bandiere a Bouvines', brief: 'Tre signori insieme contro di voi. Non aspettateli tutti e tre.', goal: { conquest: true }, lords: ['ferro', 'corvo', 'volpe'], force: [.6, .5, .45], wait: [150, 600, 900],
     bonus: { text: 'finite in meno di un’ora', time: 3600 } },
-  { name: 'La pietra di Tolosa', brief: 'Vi bruciano i campi e aspettano la fame: granai pieni, poi la rocca.', goal: { conquest: true }, lords: ['cenere'],
+  { name: 'La pietra di Tolosa', brief: 'Vi bruciano i campi e aspettano la fame: granai pieni, poi la rocca.', goal: { conquest: true }, lords: ['cenere'], force: [1.4],
     bonus: { text: 'perdete al massimo 6 edifici', razed: 6 } },
-  { name: 'Il lago ghiacciato', brief: 'L’acqua è gelata: il lago in mezzo al campo si passa a piedi, nei due sensi.', goal: { conquest: true }, lords: ['corvo'], map: 'lago', sky: 'inverno', army: { picchiere: 8, balestriere: 6, medico: 2 },
+  { name: 'Il lago ghiacciato', brief: 'L’acqua è gelata: il lago in mezzo al campo si passa a piedi, nei due sensi.', goal: { conquest: true }, lords: ['corvo'], map: 'lago', sky: 'inverno', army: { picchiere: 8, balestriere: 6, medico: 2 }, force: [1.5],
     bonus: { text: 'finite in meno di 35 minuti', time: 2100 } },
-  { name: 'Vittoria, che perse', brief: 'L’imperatore è a caccia: bruciate la sua città d’assedio.', goal: { conquest: true }, lords: ['volpe'],
+  { name: 'Vittoria, che perse', brief: 'L’imperatore è a caccia: bruciate la sua città d’assedio.', goal: { conquest: true }, lords: ['volpe'], force: [1.15],
     bonus: { text: 'mettete da parte 300 monete', oro: 300 } },
-  { name: 'La sorgente di Golia', brief: 'Pochi passi tra le rocce: attirateli e chiudeteli.', goal: { conquest: true }, lords: ['khan'], map: 'gole', desert: true, army: { arcierecavallo: 6, lanciere: 6 },
+  { name: 'La sorgente di Golia', brief: 'Pochi passi tra le rocce: attirateli e chiudeteli.', goal: { conquest: true }, lords: ['khan'], map: 'gole', desert: true, army: { arcierecavallo: 6, lanciere: 6 }, force: [1.2],
     bonus: { text: 'prendete cinque prigionieri', prigionieri: 5 } },
   { name: 'I Vespri', brief: 'Reggete sei assalti dal mare e catturate due macchine.', goal: { waves: 6, catture: 2 }, difficulty: 'difficile',
     bonus: { text: 'perdete al massimo 25 soldati', lost: 25 } },
-  { name: 'Il passo di Morgarten', brief: 'Pochi passi tra le rocce: chi li tiene comanda.', goal: { conquest: true }, lords: ['corvo', 'ferro'], map: 'gole',
+  { name: 'Il passo di Morgarten', brief: 'Pochi passi tra le rocce: chi li tiene comanda.', goal: { conquest: true }, lords: ['corvo', 'ferro'], map: 'gole', force: [.8, .75], wait: [90, 480],
     bonus: { text: 'perdete al massimo 25 soldati', lost: 25 } },
-  { name: 'Il campo dei beccaccini', brief: 'Due guadi e due nemici: colpite il Khan prima che si muova l’altro.', goal: { conquest: true }, lords: ['khan', 'volpe'], map: 'fiume',
+  { name: 'Il campo dei beccaccini', brief: 'Due guadi e due nemici: colpite il Khan prima che si muova l’altro.', goal: { conquest: true }, lords: ['khan', 'volpe'], map: 'fiume', force: [.8, .5], wait: [60, 660],
     bonus: { text: 'prendete dieci prigionieri', prigionieri: 10 } },
-  { name: 'Il bosco di Torvioll', brief: 'Foreste fitte tra i due campi: nascondete la cavalleria.', goal: { conquest: true }, lords: ['pascia'], map: 'selva', army: { cavaliere: 8, arciere: 6 },
+  { name: 'Il bosco di Torvioll', brief: 'Foreste fitte tra i due campi: nascondete la cavalleria.', goal: { conquest: true }, lords: ['pascia'], map: 'selva', army: { cavaliere: 8, arciere: 6 }, force: [.85],
     bonus: { text: 'finite in meno di 40 minuti', time: 2400 } },
-  { name: 'Le chiavi di Croia', brief: 'Il Sultano davanti alle mura, e chi prova a comprarle. Resistete e scacciateli.', goal: { conquest: true }, lords: ['pascia', 'volpe'], army: { balestriere: 8, picchiere: 8, cavaliere: 4 },
+  { name: 'Le chiavi di Croia', brief: 'Il Sultano davanti alle mura, e chi prova a comprarle. Resistete e scacciateli.', goal: { conquest: true }, lords: ['pascia', 'volpe'], army: { balestriere: 8, picchiere: 8, cavaliere: 4 }, force: [.8, .6], wait: [120, 420],
     bonus: { text: 'perdete al massimo 10 edifici', razed: 10 } },
 ]

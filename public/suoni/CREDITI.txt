@@ -4,3 +4,5 @@ Registrazioni in CC0 (pubblico dominio) da opengameart.org, tagliate e ricodific
 - spada* "20 Sword Sound Effects" - StarNinjas
 - freccia*, recluta2 "RPG Sound Pack" - artisticdude
 - legno*, moneta*, recluta, crollo, clic "80 CC0 RPG SFX"; pietra*, crollo "100 CC0 SFX" - rubberduck
+
+Composte e suonate per questo gioco (tools/temi.py): tema-*, quiete-*

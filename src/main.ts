@@ -755,7 +755,7 @@ function startMission(n: number) {
   const m = MISSIONS[n], mode: Mode = m.goal.conquest ? 'conquista' : 'solo'
   const map = m.map && encode(presetTerrain(m.map, layoutFor(mode, 1 + (m.lords?.length ?? 0)), !!m.desert))
   launch(new Game(undefined, m.difficulty ?? 'normale', mode, { lords: m.lords, desert: m.desert, mission: n, map, treasure: bonusCount(), rules: { war: n > 1, world: n > 2, fog: settings.fog && n > 1, tactics: n > 3, supply: settings.supply && n > 8 },
-    sky: m.sky, walled: m.walled, army: m.army && men(m.army) }))
+    sky: m.sky, walled: m.walled, force: m.force, wait: m.wait, open: m.open, army: m.army && men(m.army) }))
   if (n === 0) startTutorial(game)
   tellStory(tale(n, 'before'), () => toast(m.brief))
 }

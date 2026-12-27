@@ -1,6 +1,6 @@
 /** Riquadro dell'edificio scelto: stato, reclute, commercio, difese. */
 import { idx } from './path'
-import { PORT, DRENCH, MINE, TUNNEL, trains, THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
+import { FLEET, PORT, DRENCH, MINE, TUNNEL, trains, THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
 import type { Building, Command, Game } from './game'
 import { fullHp } from './state'
 import { icon, price } from './icons'
@@ -39,6 +39,7 @@ export interface Host {
   moat(): void
   /** Prende gli uomini vicini al porto e aspetta che si indichi la riva. */
   embark(port: Building): void
+  course(): void
   /** Regole, limiti e feste di tutto il regno. */
   govern(): void
   canRecruit(kind: UKind): boolean
@@ -229,8 +230,13 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       break
     case 'porto': {
       text(() => `Pesca al ${Math.round(G().catch(cur()) * 100)}%: conta quanto è grande l’acqua${G().s.sky === 'inverno' || G().sky.ice ? ', e il ghiaccio la frena' : ''}.`)
-      text(() => { const sea = G().s.boats?.filter(o => o.owner === me()) ?? [], ship = sea.find(o => o.kind === 'mercante' && o.home === b.id), men = sea.filter(o => o.kind === 'sbarco'); return [ship && (ship.back ? `La nave torna con ${ship.gold} oro` : 'La nave è in viaggio'), men.length && `${men.length === 1 ? 'una barca' : `${men.length} barche`} in mare con ${men.reduce((n, o) => n + (o.men?.length ?? 0), 0)} uomini`].filter(Boolean).join(' · ') })
+      text(() => { const sea = G().s.boats?.filter(o => o.owner === me()) ?? [], ship = sea.find(o => o.kind === 'mercante' && o.home === b.id), men = sea.filter(o => o.kind === 'sbarco'), war = sea.filter(o => o.kind === 'guerra'); return [ship && (ship.back ? `La nave torna con ${ship.gold} oro` : 'La nave è in viaggio'), men.length && `${men.length === 1 ? 'una barca' : `${men.length} barche`} in mare con ${men.reduce((n, o) => n + (o.men?.length ?? 0), 0)} uomini`, war.length && (war.length === 1 ? 'una galea in mare' : `${war.length} galee in mare`)].filter(Boolean).join(' · ') })
       add(grid, `${art('spadaccino')}Sbarco<small>poi toccate la riva d’arrivo · ${price(PORT.boat)} ogni ${PORT.room} uomini</small>`, () => { h.embark(b); close() })
+      if (G().s.rules?.tactics) {
+        const go = add(grid, `${art('galea')}Rotta delle galee<small>poi toccate l’acqua da sorvegliare</small>`, () => { h.course(); close() })
+        popupLive.push(() => { go.hidden = !G().s.boats?.some(o => o.owner === me() && o.kind === 'guerra') })
+        text(() => cur().chain ? `Catena tesa: regge al ${Math.ceil(cur().chain! / FLEET.chain * 100)}%. Le vostre barche passano.` : '')
+      }
       break
     }
     case 'mulino':

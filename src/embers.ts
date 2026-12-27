@@ -42,7 +42,7 @@ $('army').onclick = e => {
   } else if (b.dataset.ammo) act({ k: 'ammo', ids: [...selected], v: b.dataset.ammo as Ammo })
   else if (todo === 'mina') army.mining = !army.mining
   else if (todo === 'sbarco') { army.landing = !army.landing; if (army.landing) toast('Toccate la riva dove sbarcare') }
-  else if (todo === 'none') { selected.clear(); army.stance = null; army.mining = false; army.landing = false }
+  else if (todo === 'none') { selected.clear(); army.stance = null; army.mining = false; army.landing = false; army.course = false }
   else if (todo === 'accerchia') {
     const men = app.game.soldiers(me()).filter(u => selected.has(u.id)), x = men.reduce((n, u) => n + u.x, 0) / men.length, y = men.reduce((n, u) => n + u.y, 0) / men.length
     const keep = app.game.s.buildings.filter(b => b.kind === 'rocca' && app.game.hostile(me(), b.owner)).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0]

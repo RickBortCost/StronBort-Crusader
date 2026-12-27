@@ -1122,6 +1122,66 @@ def m_nave():
     beam((-L * .9, .14, .3), (-L * 1.16, .22, -.2), .035, rs.wood(1)); box(-L * 1.17, .22, -.28, .16, .022, .2, rs.wood(1), jit=.003); beam((-L * .9, .14, .3), (-L * .72, .05, .42), .025, rs.wood(0))
     rod((L * .93, 0, .4), (L * .93, 0, .78), .014, rs.wood(1)); lantern(L * .93, .05, .72)
 @crosswise
+def m_galea():
+    """Galea: sei remi per lato, sperone, albero con la vela latina serrata, castello di prua con la balista."""
+    L = 1.9; side, top = hull(L, .44, .2, .2)
+    rod((L * .92, 0, .07), (L * 1.2, 0, .03), .05, rs.wood(0), .022, 8)
+    for x in (L * 1.1, L * 1.19): rod((x, 0, .05), (x + .035, 0, .045), .042, rs.iron(), .03, 8)
+    for i in range(7): x = -.95 + i * .32; box(x, 0, .09, .09, float(side(x / L)) * 1.86, .024, rs.wood(i % 3), jit=.004)
+    box(0, 0, .13, 2.1, .13, .02, rs.wood(1), jit=.003)                                      # la corsia fra i banchi
+    oars(L * .62, lambda u: side(np.asarray(u) * .62), lambda u: top(np.asarray(u) * .62), 6, .56, 2.6)
+    # il castello di prua, coi merli di tavole, e la balista
+    for e in (-1, 1):
+        for x in (.98, 1.42): beam((x, e * .24, .05), (x, e * .24, .52), .045, rs.wood(0))
+        for i in range(5): box(.98 + i * .11, e * .255, .43, .09, .02, .15 if i % 2 else .1, rs.wood(i % 3), jit=.004)
+    for i in range(6): box(.97 + i * .092, 0, .4, .088, .54, .022, rs.wood(i % 3), jit=.004)
+    beam((1.2, 0, .41), (1.2, 0, .55), .055, rs.wood(0)); beam((.98, 0, .56), (1.52, 0, .6), .045, rs.wood(1))
+    for e in (-1, 1): rod((1.42, 0, .6), (1.3, e * .27, .59), .02, rs.wood(2), .012); rod((1.3, e * .27, .59), (1.06, 0, .585), .005, ROPE(), verts=6)
+    rod((1.04, 0, .59), (1.6, 0, .635), .011, rs.wood(2)); rod((1.6, 0, .635), (1.67, 0, .642), .02, rs.iron(), .002, 6)
+    # l'albero e l'antenna con la vela serrata a festoni
+    rod((.12, 0, 0), (.16, 0, 1.62), .042, rs.wood(1), .026, 10); ring(V(.16, 0, 1.6), (0, 0, 1), .04, .016, 8, rs.iron())
+    a, b = V(.92, .04, .92), V(-.86, .04, 1.86); rod(a, b, .028, rs.wood(2), .016, 8); d = b - a
+    cloth = rs.cloth('vela', (196, 180, 142))
+    for i in range(12):
+        p, q = a + d * (.05 + i * .075), a + d * (.05 + (i + 1) * .075); k = .062 * math.sin(math.pi * (i + 1.2) / 14) + .022
+        rod(p - V(0, 0, k * .7), q - V(0, 0, k * .7 + .008 * (i % 2)), k, cloth, k * .9, 9)
+        if i % 2: ring(p - V(0, 0, k * .6), d, k + .006, .007, 9, ROPE())
+    for e in (-1, 1): rod((.16, 0, 1.56), (-.35, e * .4, .24), .008, ROPE(), verts=6); rod((.16, 0, 1.56), (.5, e * .38, .24), .008, ROPE(), verts=6)
+    # scudi al bordo, tendale a poppa, timone
+    for e in (-1, 1):
+        for i, c in enumerate(((112, 44, 36), (150, 128, 88), (60, 74, 82)) * 2):
+            x = -.98 + i * .34; q = V(x, e * (float(side(x / L)) + .02), float(top(x / L)) + .01); rod(q, q + V(0, e * .022, 0), .088, rs.mat(f'scudo{i % 3}', c, noise=.4, scale=20), verts=14); rod(q + V(0, e * .02, 0), q + V(0, e * .042, 0), .024, rs.iron(), .012, 8)
+    for x in (-1.62, -1.28): [beam((x, e * .22, .14), (x, e * .2, .62), .026, rs.wood(1)) for e in (-1, 1)]
+    tent = rs.cloth('tendale', (122, 42, 34)); ti = ed.info(tent); t = np.linspace(-1, 1, 9)
+    G = np.stack([np.broadcast_to(np.linspace(-1.7, -1.2, 5)[:, None], (5, 9)), np.broadcast_to(t * .27, (5, 9)), np.broadcast_to(.75 - .15 * t * t, (5, 9))], -1)
+    N = np.broadcast_to(np.stack([np.zeros(9), t * .7, np.ones(9)], 1) / np.sqrt(1 + (t * .7)[:, None] ** 2), (5, 9, 3))
+    ed.push(tris(G), tris(N), tris(G[..., :2] * ti['repeat']), ti['sheet'] | int(ti['contrast'] * 100) << 8, np.array(ti['tint']))
+    beam((-L * .9, .14, .2), (-L * 1.06, .22, -.22), .035, rs.wood(1)); box(-L * 1.07, .22, -.28, .15, .022, .2, rs.wood(1), jit=.003)
+@crosswise
+def m_brulotto():
+    """Barca vecchia piena di fascine, botti di pece e stracci: basta una torcia."""
+    L = 1.24; side, top = hull(L, .4, .15, .18)
+    for x in (-.8, .8): box(x, 0, .07, .11, float(side(x / L)) * 1.86, .026, rs.wood(0), jit=.004)
+    for x, y in ((-.42, -.13), (-.42, .13), (.5, -.1), (.5, .14), (.04, 0)): barrel(x, y, -.03)
+    for i in range(46):
+        x = rnd(-.72, .74); y = rnd(-.24, .24) * float(side(x / L)) / .4; z = .12 + rnd(0, .3) * (1 - abs(x) / 1.1); a = rnd(-.6, .6) + (math.pi / 2 if i % 3 == 0 else 0); l = rnd(.16, .3)
+        p = V(math.cos(a) * l, math.sin(a) * l * .7, rnd(-.05, .09)); rod(V(x, y, z) - p, V(x, y, z) + p, rnd(.012, .024), rs.wood(i % 3), rnd(.008, .014), 7)
+    pitch = rs.mat('pece', (22, 18, 15), rough=.35)
+    for x, y in ((-.3, .2), (.2, -.2), (.6, .05)): rs.prim('ico_sphere', pitch, (x, y, .24), (.11, .09, .05), subdivisions=2, radius=1)
+    rag = rs.cloth('stracci', (134, 116, 84))
+    for x, y in ((-.55, .02), (.3, .16), (0, -.18)): rs.prim('ico_sphere', rag, (x, y, .32), (.1, .08, .045), subdivisions=2, radius=1)
+    rod((-.1, 0, .05), (-.08, 0, .92), .03, rs.wood(0), .02, 8); rod((-.34, 0, .74), (.2, 0, .8), .018, rs.wood(1), .012, 8)
+    beam((-L * .9, .1, .1), (-L * 1.1, .16, -.16), .03, rs.wood(1)); box(-L * 1.1, .16, -.22, .13, .02, .16, rs.wood(1), jit=.003)
+@crosswise
+def m_catena():
+    """Un tratto di sbarramento: tronco galleggiante cerchiato di ferro, e tre anelli di catena fino al prossimo."""
+    rod((-.4, 0, .02), (.26, 0, .02), .085, rs.wood(0), .078, 12)
+    for x in (-.33, -.05, .2): rod((x, 0, .02), (x + .045, 0, .02), .092, rs.iron(), verts=12)
+    for i in range(4):
+        x = .32 + i * .092
+        pts = [V(x + math.cos(a) * .062, (math.sin(a) * .036 if i % 2 else 0), .035 + (0 if i % 2 else math.sin(a) * .036)) for a in np.linspace(0, math.tau, 11)]
+        for a, b in zip(pts, pts[1:]): rod(a, b, .0135, rs.iron(), verts=6)
+@crosswise
 def m_barchino():
     """Barchino da pesca, con la rete a prua e la nassa."""
     L = .62; side, top = hull(L, .22, .1, .12)

@@ -182,6 +182,12 @@ function foeAt(e: PointerEvent) {
 
 /** Muove o attacca con i selezionati. */
 function command(e: PointerEvent) {
+  if (army.course) {
+    army.course = false
+    const [x, y] = tileAt(e)
+    act({ k: 'fleet', x, y })
+    return
+  }
   if (!selected.size) return
   // indicare un nemico vuol dire andargli addosso
   if (army.landing) {
@@ -354,7 +360,7 @@ function tap(e: PointerEvent) {
     return toast('Punto di raduno fissato')
   }
   // la riva d'arrivo si indica con qualunque tasto, anche se sotto c'è qualcuno
-  if (army.landing && selected.size) return command(e)
+  if (army.course || (army.landing && selected.size)) return command(e)
   const hit = unitAt(e)
   if (hit) {
     // doppio tocco: tutti quelli dello stesso tipo sullo schermo
@@ -465,7 +471,7 @@ let holding = 0
 /** Tenendo premuto il dito fermo si apre il menù rapido. */
 function hold(e: PointerEvent) {
   clearTimeout(holding)
-  if (photo || e.pointerType === 'mouse' || app.tool || editor || app.screen || app.game.s.over || app.boxMode || app.rallying || army.mining || army.landing || army.stance || pointers.size !== 1) return
+  if (photo || e.pointerType === 'mouse' || app.tool || editor || app.screen || app.game.s.over || app.boxMode || app.rallying || army.mining || army.landing || army.course || army.stance || pointers.size !== 1) return
   holding = window.setTimeout(() => {
     if (dragged || pointers.size !== 1 || app.tool || app.screen) return
     const [title, list] = choicesAt(e)

@@ -58,4 +58,10 @@ export const HISTORY: Fact[] = [
     truth: 'Fu la prima grande vittoria di Scanderbeg contro gli Ottomani. Circa tremila cavalieri aspettavano nascosti nel bosco: al segnale uscirono alle spalle dell’esercito di Alì Pascià.' },
   { year: '1450', place: 'Croia, Albania', you: 'Scanderbeg e la guarnigione di Vrana Conti', serves: 'con il sultano Murad II',
     truth: 'Murad II assediò Croia dal 14 maggio al 26 ottobre 1450. Vrana Conti rifiutò i doni offerti per aprire le porte, mentre Scanderbeg colpiva il campo da fuori. L’assedio fu tolto. Nella realtà c’erano anche i primi cannoni: qui restano fuori.' },
+  { year: 'luglio 1203', place: 'Costantinopoli', you: 'i Veneziani del doge Enrico Dandolo', serves: 'per l’imperatore Alessio III',
+    truth: 'Una grande catena sbarrava il Corno d’Oro. I crociati sbarcarono a Galata e presero la torre a cui era legata: la catena cedette e le navi veneziane entrarono nel porto. Pochi giorni dopo Alessio III fuggì dalla città.' },
+  { year: '5–6 giugno 1249', place: 'Damietta, delta del Nilo', you: 'il re Luigi IX di Francia', serves: 'per il sultano d’Egitto',
+    truth: 'I crociati sbarcarono sulla spiaggia davanti a Damietta. Fakhr al-Din, che comandava gli Egiziani, si ritirò e la città fu abbandonata: Luigi vi entrò quasi senza combattere. L’anno dopo, sulla strada del Cairo, l’esercito fu distrutto e il re fatto prigioniero.' },
+  { year: '11 settembre 1297', place: 'Stirling, Scozia', you: 'William Wallace e Andrew Moray', serves: 'con il conte di Surrey',
+    truth: 'Il ponte di legno sul Forth era stretto e l’esercito inglese ci avrebbe messo ore a passare. Gli Scozzesi aspettarono che ne fosse passata una parte, poi scesero e la tagliarono fuori. Il tesoriere Hugh de Cressingham morì sul campo; Moray, ferito, due mesi più tardi.' },
 ]

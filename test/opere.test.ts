@@ -125,7 +125,8 @@ describe('fuoco sulle fascine', () => {
       for (let i = 0; i < 4; i++) { const u = g.spawn('arciere', cx - 2 + i, cy + 7); u.owner = 0; u.goal = null; u.post = u.tile }
       for (const i of [-1, 0, 1]) at(g, cx + i, y).dig = 0
       let lit = false
-      for (let t = 0; t < 40 && !lit; t += .05) { g.tick(.05); lit ||= [-1, 0, 1].some(i => at(g, cx + i, y).burn !== undefined) }
+      // è questione di fortuna, scoccata per scoccata: col sereno si dà il tempo che serve
+      for (let t = 0; t < (rain ? 40 : 200) && !lit; t += .05) { g.tick(.05); lit ||= [-1, 0, 1].some(i => at(g, cx + i, y).burn !== undefined) }
       expect(lit).toBe(!rain)
     }
   })

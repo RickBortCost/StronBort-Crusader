@@ -1313,6 +1313,9 @@ def m_porto(): pass
 def m_arcata(*_): pass                          # ponti di pietra, barche, moli e ruote ad acqua
 def m_barca(*_): pass
 def m_nave(*_): pass
+def m_galea(*_): pass
+def m_brulotto(*_): pass
+def m_catena(*_): pass
 def m_barchino(*_): pass
 def m_molo(*_): pass
 def m_ruota(*_): pass
@@ -2067,7 +2070,7 @@ def jobs():
     for n, a in (('chiusa', (0, 0)), ('chiusaA', (0, 1)), ('chiusaY', (1, 0)), ('chiusaYA', (1, 1))): add(n, 220, 200, 90, 135, lambda a=a: m_chiusa(*a), margin=60)
     add('catino', 180, 150, 85, 85, m_catino, margin=40)
     add('porto', 250, 230, 125, 150, m_porto, margin=60)
-    for n, f, w, h in (('arcata', lambda a: m_arcata(a), 620, 380), ('barca', lambda a: m_barca(a), 240, 170), ('nave', lambda a: m_nave(a), 270, 200), ('barchino', lambda a: m_barchino(a), 150, 110), ('molo', lambda a: m_molo(a), 150, 130), ('ruota', lambda a: m_ruota(a), 190, 190)):
+    for n, f, w, h in (('arcata', lambda a: m_arcata(a), 620, 380), ('barca', lambda a: m_barca(a), 240, 170), ('nave', lambda a: m_nave(a), 270, 200), ('galea', lambda a: m_galea(a), 330, 270), ('brulotto', lambda a: m_brulotto(a), 240, 190), ('catena', lambda a: m_catena(a), 130, 90), ('barchino', lambda a: m_barchino(a), 150, 110), ('molo', lambda a: m_molo(a), 150, 130), ('ruota', lambda a: m_ruota(a), 190, 190)):
         for k, y in enumerate(('', 'Y')): add(n + y, w, h, w // 2, h * 6 // 10, lambda f=f, k=k: f(k), margin=60)
     for k in range(4):                          # montato sulla porta; `pontile` è la forma mobile della vista 3D
         add(f'pontile{k}', 190, 130, 95, 80, lambda k=k: m_pontile(k), margin=40)

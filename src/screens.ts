@@ -3,7 +3,8 @@ import { BOND, bondText, closest, sowError } from './intrigue'
 import { lastPortrait } from './saves'
 import { provinceOf, readMarch, marchMap, PROVINCES, CARRY, spare, storeMarch, conquered, reachable, RECRUITS, newMarch, HOME, TOWN, abandon, appease, faithOf, faithText, handle, welcome } from './province'
 import { FAME, epithet } from './fame'
-import { MISSIONS, LORDS, SMALL, sideFor, setMap, LordId, AIMS, Aim, People, PEOPLES, SPY, PACT, LEAGUE, UNITS, UKind } from './data'
+import { MISSIONS, LORDS, SMALL, sideFor, setMap, LordId, AIMS, Aim, People, PEOPLES, SPY, PACT, LEAGUE, VASSAL, UNITS, UKind } from './data'
+import { oathError, TITHES, vassalError, vassals, type VassalAct } from './vassalli'
 import { OTHERS } from './otherside'
 import { QUICK } from './quick'
 import { art } from './miniature'
@@ -105,6 +106,17 @@ export function renderTalks() {
     h.style.color = colorOf(p)
     $('card').append(h)
     if (!app.game.foes(me(), p)) {
+      const oath = vassals(app.game, me()).find(v => v.p === p)
+      if (oath) {
+        const go = (v: VassalAct, n?: number) => () => { act({ k: 'vassal', to: p, v, n }); show(null) }
+        const err = (v: VassalAct) => { const e = vassalError(app.game, me(), p, v); return e ? ` · ${e.toLowerCase()}` : '' }
+        paragraph(`Vostro vassallo. Fedeltà ${Math.round(oath.faith)}%${oath.faith <= VASSAL.low ? ': sta per ribellarsi' : ''}. Decima ${TITHES[oath.tithe].toLowerCase()}, ${VASSAL.tithe[oath.tithe]} oro ogni ${VASSAL.every} s.`)
+        TITHES.forEach((name, n) => { if (n !== oath.tithe) menuButton(`Decima ${name.toLowerCase()}`, go('decima', n), `${VASSAL.tithe[n]} oro ogni ${VASSAL.every} s · fedeltà ${VASSAL.mood[n] > 0 ? '+' : ''}${VASSAL.mood[n]}`) })
+        menuButton('Chiamate la leva', go('leva'), `fino a ${VASSAL.men} dei suoi uomini passano a voi · fedeltà −${VASSAL.levy}${err('leva')}`)
+        menuButton('Mandate un dono', go('dono'), `${VASSAL.gift} oro · fedeltà +${VASSAL.glad}${err('dono')}`)
+        menuButton('Liberatelo dal giuramento', go('libera'), 'torna signore di sé, in tregua con voi')
+        continue
+      }
       paragraph(side ? `Combatte con voi, ${until(side.until)}.` : 'Alleato.')
       if (side && bot) menuButton('Rinnovate il patto', () => { act({ k: 'talk', to: p, v: 'lega' }); show(null) }, `${LEAGUE.renew} oro: altri ${LEAGUE.time / 120} minuti`)
       continue
@@ -125,6 +137,7 @@ export function renderTalks() {
     }
     const ask = (v: Talk, text: string, sub: string) => menuButton(text, () => { act({ k: 'talk', to: p, v }); show(null) }, sub)
     for (const d of s.dues ?? []) if ((d.from === p && d.to === me()) || (d.from === me() && d.to === p)) paragraph(`${d.from === p ? 'Vi paga' : 'Gli pagate'} ${d.oro} oro ogni ${LEAGUE.every} s, ${until(d.until)}. ${d.from === p ? '' : 'Se la rata manca, la tregua è rotta.'}`)
+    if (bot && !oathError(app.game, me(), p)) menuButton('Pretendete il giuramento', () => { act({ k: 'talk', to: p, v: 'giura' }); show(null) }, 'è alle strette: diventa vostro vassallo, tiene la rocca, paga e combatte')
     if (bot && s.bots!.length > 1 && !s.quick && !s.training) {
       const err = allyError(app.game, me(), p)
       menuButton('Alleatevi', () => { act({ k: 'talk', to: p, v: 'lega' }); show(null) }, `${LEAGUE.gift} oro: combatte con voi per ${LEAGUE.time / 60} minuti${err ? ` · ${err.toLowerCase()}` : ''}`)

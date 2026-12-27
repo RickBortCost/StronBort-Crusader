@@ -35,7 +35,7 @@ export function council(el: HTMLElement, g: Game, me: number, hidden: boolean) {
     out.push(`<section><h2>${realmName(g, o.from)}</h2><p>Sfida a duello il vostro signore: chi perde vede crollare l’animo dei suoi e paga un riscatto. ${clock(o.until)}</p>` +
       button({ k: 'reply', id: o.id, yes: true }, 'Accettate', 'nessuno s’intromette') + button({ k: 'reply', id: o.id, yes: false }, 'Rifiutate', 'animo −6') + '</section>')
   for (const o of s.offers ?? []) if (o.to === me && o.kind !== 'duello')
-    out.push(`<section><h2>${realmName(g, o.from)}</h2><p>${o.kind === 'lega' ? 'Perde contro un altro signore: vuole un’alleanza,' : o.kind === 'resa' ? 'Offre la resa: lascia la rocca, le scorte e' : 'Chiede una tregua' + (o.oro ? ' e offre' : '')}${o.oro ? ` ${o.oro} monete` : ''}. ${clock(o.until)}</p>` +
+    out.push(`<section><h2>${realmName(g, o.from)}</h2><p>${o.kind === 'vassallo' ? 'È alle strette: offre di giurarvi fedeltà. Tiene la rocca, paga la decima e manda uomini.' : o.kind === 'lega' ? 'Perde contro un altro signore: vuole un’alleanza,' : o.kind === 'resa' ? 'Offre la resa: lascia la rocca, le scorte e' : 'Chiede una tregua' + (o.oro ? ' e offre' : '')}${o.oro ? ` ${o.oro} monete` : ''}. ${clock(o.until)}</p>` +
       button({ k: 'reply', id: o.id, yes: true }, 'Accettate') + button({ k: 'reply', id: o.id, yes: false }, 'Rifiutate') + '</section>')
   const j = mine.feast?.joust
   if (j) {

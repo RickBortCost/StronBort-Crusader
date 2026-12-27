@@ -126,6 +126,10 @@ export const PORT = { least: 60, full: 420, ice: .4, speed: 2.4, hp: 260, room: 
 export const WHEEL = { rate: 2 }
 /** Alleanze: dono per stringerle, durata, rinnovo; tributi a rate; assedio congiunto: raduno e durata. */
 export const LEAGUE = { gift: 120, time: 480, renew: 80, due: 20, every: 30, years: 300, fear: 1.35, joint: 70, hold: 260, offer: 60 }
+/** Guerra sull'acqua. Galea: scafo, tiro, danni a barche, uomini e porti; quante; quanto lontano caccia. Brulotto: danno, raggio, secondi di fuoco. Catena: quanto regge, a che distanza dal porto, colpi di sega. */
+export const FLEET = { hp: 560, range: 7, near: 5, dmg: 15, men: 7, sack: 7, most: 3, hunt: 26, blast: 360, spread: 2.8, burn: 9, chain: 420, reach: 7, saw: 14, speed: 3 }
+/** Vassalli: sotto quale parte della rocca giurano, quanto dev'essere più forte chi li assedia, quanto si rimette la rocca; fedeltà di partenza, ogni quanto si paga, decime e umore che danno; leva, doni, soglie. */
+export const VASSAL = { /** A guerra logora: quanto più forte dev'essere l'altro perché ci si inchini. */ tired: 1.7, hp: .4, fear: 2.5, mend: .45, faith: 55, ever: 1e9, every: 30, tithe: [0, 12, 26], mood: [3, 0, -5], men: 5, levy: 14, again: 180, gift: 60, glad: 18, thanks: 60, low: 25, revolt: 12 }
 /** Cerchie interne: quante se ne contano, quanto può essere grande un cortile, per quanto si ricorda la caduta. */
 export const WARDS = { most: 4, room: 2600, near: 26, note: 40 }
 
@@ -150,7 +154,7 @@ export const GEAR = { ember: 4.5, burn: .14, scorch: 2, shield: 1.9, cover: .35,
 export const PRESSED = 7
 export const STONY: BKind[] = ['muro', 'porta', 'torre', 'palizzata', 'scala']
 /** Stanchezza di guerra: da quando, in quanto tempo, fino a quale parte della crescita normale. */
-export const WEARY = { from: 900, fade: 900, floor: .12, /** A guerra lunga le pietre cedono prima e i merli riparano meno. */ stone: 1.5, cover: .45 }
+export const WEARY = { /** Quanto della rocca non si ripara più, a guerra logora. */ keep: .6, from: 900, fade: 900, floor: .12, /** A guerra lunga le pietre cedono prima e i merli riparano meno. */ stone: 1.5, cover: .45, /** Passata la stanchezza piena, ogni tanti secondi il danno alle pietre cresce di un'altra volta. */ rot: 500 }
 export const MINE = { from: 7, time: 30, blast: 1.6, counter: 6, hurt: 45 }
 export type Ammo = 'pietra' | 'fuoco' | 'carogne'
 export const AMMO: Record<Ammo, { name: string; about: string; cost: Cost }> = {
@@ -435,6 +439,7 @@ export interface Mission { name: string; brief: string; goal: Goal; bonus: Bonus
   /** Il castello avversario è già in piedi. */ walled?: boolean
   /** Da dove vengono i razziatori delle ondate. */ raiders?: People
   /** Per ogni signore: quanto è forte il suo esercito (1 = come sempre) e quanti secondi in più aspetta. Tarati con tools/prova.ts. */ force?: number[]; wait?: number[]
+  /** Ogni regno ha già il suo porto; quello nemico, con la catena tesa. */ ports?: boolean
   /** Un campo senza mura. */ open?: boolean
   /** Uomini già ai vostri ordini. */ army?: Partial<Record<UKind, number>> }
 /** Risorse di partenza in più per ogni obiettivo secondario già raggiunto. */
@@ -502,4 +507,10 @@ export const MISSIONS: Mission[] = [
     bonus: { text: 'finite in meno di 40 minuti', time: 2400 } },
   { name: 'Le chiavi di Croia', brief: 'Il Sultano davanti alle mura, e chi prova a comprarle. Resistete e scacciateli.', goal: { conquest: true }, lords: ['pascia', 'volpe'], army: { balestriere: 8, picchiere: 8, cavaliere: 4 }, force: [.75, .52], wait: [120, 480],
     bonus: { text: 'perdete al massimo 10 edifici', razed: 10 } },
+  { name: 'La catena del Corno d’Oro', brief: 'Una catena chiude il porto nemico. Spezzatela con galee e brulotti, poi sbarcate sotto le mura.', goal: { conquest: true }, lords: ['volpe'], map: 'coste', ports: true, army: { spadaccino: 8, balestriere: 6, lanciere: 4 }, force: [1.1],
+    bonus: { text: 'finite in meno di 40 minuti', time: 2400 } },
+  { name: 'Lo sbarco di Damietta', brief: 'Il Nilo divide i due campi: passatelo con le barche, senza aspettare che si organizzino.', goal: { conquest: true }, lords: ['visir'], map: 'fiume', desert: true, ports: true, army: { cavaliere: 6, spadaccino: 6, balestriere: 6 }, force: [1.1], wait: [120],
+    bonus: { text: 'perdete al massimo 25 soldati', lost: 25 } },
+  { name: 'Il ponte di Stirling', brief: 'Un ponte solo, e stretto. Tenetelo, e colpite chi passa prima che passino tutti.', goal: { conquest: true }, lords: ['ferro'], map: 'fiume', army: { picchiere: 14, lanciere: 6, arciere: 4 }, force: [1.2],
+    bonus: { text: 'perdete al massimo 25 soldati', lost: 25 } },
 ]

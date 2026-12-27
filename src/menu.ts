@@ -24,6 +24,7 @@ import { HISTORY } from './history'
 import { eye } from './tre/eye'
 import { draw } from './render'
 import { illuminate, tell } from './manuscript'
+import { openNotice, OWNER, YEAR } from './avviso'
 import { closeTip } from './tips'
 import { $, heading, menuButton, paragraph, toast, button } from './ui'
 import { app, unlocked, me, forget, cam, coarse } from './app'
@@ -116,6 +117,7 @@ export function renderMenu() {
     // le voci minori stanno a due a due
     ;[...card.querySelectorAll('button')].slice(-4).forEach(b => b.classList.add('half'))
     card.classList.add('two')
+    menuButton(`© ${YEAR} ${OWNER}`, openNotice, 'copyright e licenza')
   } else if (app.screen === 'enciclopedia') {
     card.classList.add('wide')
     fill((m, box) => m.renderCodex(box))

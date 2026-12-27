@@ -14,7 +14,7 @@ async function main() {
     page.setDefaultTimeout(20000)
     page.on('pageerror', e => errors.push(e.message))
     // vista fissa: quattro scene 3D senza scheda grafica fermerebbero la macchina. VISTA=3d per provarla
-    await page.addInitScript(view => localStorage.setItem('regni-di-brace-opzioni', JSON.stringify({ quality: 'bassa', view })), process.env.VISTA ?? '2d')
+    await page.addInitScript(view => { localStorage.setItem('regni-di-brace-avviso', '1'); localStorage.setItem('regni-di-brace-opzioni', JSON.stringify({ quality: 'bassa', view })) }, process.env.VISTA ?? '2d')
     await page.goto(`http://localhost:${PORT}`)
     await press(page, /^Multigiocatore/)
     return page

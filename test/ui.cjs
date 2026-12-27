@@ -50,9 +50,10 @@ async function main() {
       page.loads = []
       page.on('load', () => page.loads.push(Math.round(performance.now()))); page.on('crash', () => page.errors.push('finestra caduta'))
       await page.addInitScript(([s, o]) => {
+        if (!('avviso' in o)) localStorage.setItem('regni-di-brace-avviso', '1')
         if (s) localStorage.setItem('regni-di-brace', s)
-        if (o) localStorage.setItem('regni-di-brace-opzioni', o)
-      }, [state, JSON.stringify({ view: '2d', ...JSON.parse(options ?? '{}') })])
+        localStorage.setItem('regni-di-brace-opzioni', JSON.stringify(o))
+      }, [state, { view: '2d', ...JSON.parse(options ?? '{}') }])
       await page.goto(URL)
       return page
     }
@@ -837,6 +838,97 @@ async function main() {
         assert.equal((await read(lega)).joint.on, 2)
         return lega
       },
+      'galee, catena, vassalli e filmato della cronaca': async () => {
+        const first = await open()
+        await press(first, /^Gioca/); await press(first, /^Partite rapide/); await press(first, /^Colpo di mano/)
+        await first.waitForTimeout(1500)
+        const s = await read(first), M = s.size ?? 128, keep = s.buildings.find(b => b.kind === 'rocca' && b.owner === 0), X = keep.x + 6
+        // un canale a est della rocca, e il porto in riva
+        let map = ''
+        for (let i = 0; i < M * M; i++) map += i % M >= X && i % M < X + 7 ? '~' : '.'
+        const foe = s.buildings.find(b => b.kind === 'rocca' && b.owner === 1)
+        Object.assign(s, { map, sites: [], units: s.units.filter(u => u.kind === 'signore' && u.owner), folk: [], timer: 9999, time: 100, sky: 'variabile' })
+        s.rules = { ...s.rules, tactics: true, world: true, war: true }; delete s.mission; delete s.quick
+        s.buildings = [keep, foe]
+        const put = (kind, x, y) => s.buildings.push({ id: s.nextId++, kind, x, y, hp: 200, active: true, owner: 0 })
+        put('porto', X - 2, keep.y + 4)
+        Object.assign(s.players[0], { pop: 40, eventAt: 1e9 }); Object.assign(s.players[0].res, { legno: 500, pietra: 500, oro: 900, pane: 500, ferro: 200 })
+        // rocca in pezzi, e niente pietra per rifarla
+        foe.hp = 300; s.players[1].res.pietra = 0
+        for (let i = 0; i < 6; i++) { const x = X - 4, y = keep.y + 5 + i, tile = y * M + x; s.units.push({ id: s.nextId++, kind: 'spadaccino', x, y, hp: 90, cd: 0, goal: null, owner: 0, tile, post: tile, wait: 0 }) }
+        const page = await open({}, JSON.stringify(s))
+        await press(page, /^Continua/)
+        const popup = page.locator('#popup'), z = 1.2, at = (x, y) => [640 + (x - y) * 32 * z, 400 + ((x + y - 2) * 16 - 16) * z]
+        const until = async (test, what) => { for (let i = 0; i < 60; i++) { if (test(await read(page))) return; await page.waitForTimeout(250) } assert.fail(what) }
+        await page.waitForTimeout(800)
+        await page.mouse.click(...at(4.5, 4.5))
+        await popup.getByRole('heading', { name: 'Porto' }).waitFor()
+        await popup.getByRole('button', { name: /^Catena del porto/ }).click()
+        await until(v => v.buildings.find(b => b.kind === 'porto').chain > 0, 'catena non tesa')
+        await popup.getByText(/Catena tesa/).waitFor()
+        await popup.getByRole('button', { name: /^Galea da guerra/ }).click()
+        await until(v => v.boats?.some(b => b.kind === 'guerra'), 'la galea non è in acqua')
+        await popup.getByRole('button', { name: /^Rotta delle galee/ }).click()
+        await page.mouse.click(...at(8.5, 0))
+        await until(v => v.boats?.[0].post !== undefined, 'la galea non ha preso la rotta')
+        await page.waitForTimeout(1500)
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-galea.png` })
+        // il nemico è alle strette, con un altro signore ancora in piedi: giura, e si governa da Trattative
+        const l = JSON.parse(JSON.stringify(await read(page)))
+        l.players.push(JSON.parse(JSON.stringify(l.players[1]))); l.stats.push(JSON.parse(JSON.stringify(l.stats[1])))
+        l.bots = [{ ...l.bots[0], p: 1 }, { ...l.bots[0], p: 2, lord: 'corvo' }]
+        l.keeps = [[keep.x, keep.y], [foe.x, foe.y], [keep.x, foe.y - 30]]
+        l.buildings.push({ ...foe, hp: 1500, id: l.nextId++, x: keep.x, y: foe.y - 30, owner: 2 })
+        const oath = await open({}, JSON.stringify(l))
+        await press(oath, /^Continua/); await oath.waitForTimeout(800)
+        await press(oath, /^Menu/); await press(oath, /^Trattative/); if (process.env.SHOTS) await oath.screenshot({ path: `${process.env.SHOTS}/ui-patti.png` }); await press(oath, /^Pretendete il giuramento/)
+        for (let i = 0; i < 20 && !(await read(oath)).vassals; i++) await oath.waitForTimeout(250)
+        await press(oath, /^Menu/); await press(oath, /^Trattative/)
+        await oath.getByText(/Vostro vassallo\. Fedeltà \d+%/).waitFor()
+        if (process.env.SHOTS) await oath.screenshot({ path: `${process.env.SHOTS}/ui-vassalli.png` })
+        await press(oath, /^Decima pesante/)
+        for (let i = 0; i < 20 && (await read(oath)).vassals[0].tithe !== 2; i++) await oath.waitForTimeout(250)
+        assert.equal((await read(oath)).vassals[0].tithe, 2)
+        // se resta un nemico solo e giura, è vittoria: la cronaca diventa un filmato
+        const e = JSON.parse(JSON.stringify(await read(page)))
+        const end = await open({}, JSON.stringify(e))
+        await press(end, /^Continua/); await end.waitForTimeout(9000)
+        await press(end, /^Menu/); await press(end, /^Trattative/); await press(end, /^Pretendete il giuramento/)
+        await press(end, /^Rivedi/)
+        const reel = end.getByRole('button', { name: 'Fatene un filmato' })
+        await reel.click()
+        const link = end.getByRole('link', { name: 'Scaricate' })
+        await link.waitFor({ timeout: 60000 })
+        const film = await link.evaluate(async a => { const b = await (await fetch(a.href)).blob(); return { name: a.download, type: b.type, size: b.size } })
+        assert.match(film.name, /\.(webm|mp4)$/); assert.ok(film.size > 20000, `filmato di ${film.size} byte`)
+        if (process.env.SHOTS) { const data = await link.evaluate(async a => Array.from(new Uint8Array(await (await fetch(a.href)).arrayBuffer()))); require('node:fs').writeFileSync(`${process.env.SHOTS}/${film.name}`, Buffer.from(data)); await end.screenshot({ path: `${process.env.SHOTS}/ui-filmato.png` }) }
+        return end
+      },
+      'avviso di copyright: all’avvio, da tastiera, anche a 320 punti': async () => {
+        const page = await open({ viewport: { width: 320, height: 640 } }, null, '{"avviso":1}')
+        const box = page.getByRole('dialog', { name: 'Avviso di copyright' }), focus = () => page.evaluate(() => document.activeElement.id || document.activeElement.tagName)
+        await box.waitFor()
+        assert.equal(await focus(), 'avvisotitolo')
+        assert.match(await box.innerText(), /Tutti i diritti riservati/)
+        // niente scorrimento di lato, bersagli comodi, testo leggibile
+        assert.ok(await page.evaluate(() => ['avviso', 'avvisotesto'].every(i => { const e = document.getElementById(i); return e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().right <= innerWidth })))
+        assert.ok((await box.getByRole('button').boundingBox()).height >= 44 && (await box.locator('label').boundingBox()).height >= 44)
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-avviso-320.png` })
+        // dietro è tutto fermo, e il giro dei tasti resta dentro
+        assert.equal(await page.evaluate(() => { const b = document.querySelector('#card button'); b.focus(); return document.activeElement === b }), false)
+        const met = []
+        for (let i = 0; i < 4; i++) { await page.keyboard.press('Tab'); met.push(await focus()) }
+        assert.deepEqual(met, ['avvisotesto', 'A', 'INPUT', 'BUTTON'])
+        await page.keyboard.press('Escape'); await box.waitFor({ state: 'hidden' })
+        await press(page, /^© 2026 RickBortCost/); await box.waitFor()
+        await box.getByRole('button', { name: /^Ho letto/ }).click(); await box.waitFor({ state: 'hidden' })
+        // torna a ogni avvio, finché non si chiede di non mostrarlo più
+        await page.reload(); await box.waitFor()
+        await box.getByRole('checkbox').check(); await box.getByRole('button', { name: /^Ho letto/ }).click()
+        await page.reload(); await page.getByRole('button', { name: /^Gioca/ }).waitFor()
+        assert.equal(await box.count(), 0)
+        return page
+      },
       'ordini agli edifici: razioni, limiti e piazza': async () => {
         const s = JSON.parse(state), keep = s.buildings[0], me = s.players[0]
         s.buildings = [keep]; s.rules = { ...s.rules, tactics: true, world: true }
@@ -902,7 +994,7 @@ async function main() {
         await press(other, /^Usate il codice/)
         await other.waitForFunction(() => !window.prima && document.querySelector('#card button'))
         await press(other, /^Gioca/)
-        await other.locator('#card').getByText('5/26 missioni').waitFor()
+        await other.locator('#card').getByText('5/29 missioni').waitFor()
         await press(other, /^Sfida della settimana/)
         await other.locator('#card').getByText('ancora').first().waitFor()
         return other

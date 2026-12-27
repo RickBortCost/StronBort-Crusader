@@ -30,6 +30,7 @@ import { editor } from './editor'
 import { keys, pan, edgeScroll, placeBar, anchor, miniCtx } from './input'
 import { paintFan } from './embers'
 import { hud } from './hud'
+import { greet } from './avviso'
 
 /** La simulazione gira in solo e sull'host; l'ospite riceve lo stato. */
 let simulated = performance.now(), acc = 0, saveIn = 0, sendIn = 0
@@ -225,6 +226,7 @@ document.addEventListener('visibilitychange', () => {
   if (!app.net) simulate()
 })
 requestAnimationFrame(frame)
+greet()
 
 // installabile e giocabile senza rete (solo nella versione pubblicata)
 if ('serviceWorker' in navigator && location.protocol === 'https:') void navigator.serviceWorker.register('./sw.js').catch(() => {})

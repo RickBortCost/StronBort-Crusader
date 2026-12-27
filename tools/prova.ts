@@ -12,7 +12,7 @@ for (let i = from; i < to; i += step) {
   const mode = m.goal.conquest ? 'conquista' : 'solo'
   const map = m.map && encode(presetTerrain(m.map, layoutFor(mode, 1 + (m.lords?.length ?? 0)), !!m.desert))
   const army = m.army && Object.entries(m.army).flatMap(([kind, n]) => Array.from({ length: n! }, () => ({ kind, kills: 0 })))
-  const g = new Game(undefined, m.difficulty ?? 'normale', mode, { seed, lords: m.lords, desert: m.desert, mission: i, map: map || undefined, sky: m.sky, walled: m.walled, force: m.force, wait: m.wait, open: m.open, army, treasure: Math.round(i / 2), rules: { war: i > 1, world: i > 2, tactics: i > 3 } } as any)
+  const g = new Game(undefined, m.difficulty ?? 'normale', mode, { seed, lords: m.lords, desert: m.desert, mission: i, map: map || undefined, sky: m.sky, walled: m.walled, ports: m.ports, force: m.force, wait: m.wait, open: m.open, army, treasure: Math.round(i / 2), rules: { war: i > 1, world: i > 2, tactics: i > 3 } } as any)
   const me: any = { p: 0, lord: who, think: 0, attack: LORDS[who].firstAttack, told: {} }
   g.command(0, { k: 'steward', on: true } as any)
   const say = g.say.bind(g); (g as any).say = (b: any, k: any) => { if (b !== me) say(b, k); else b.said = k }

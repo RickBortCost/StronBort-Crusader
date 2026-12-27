@@ -37,7 +37,7 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Popoli:** in «Nuova conquista» e nell'assedio a ondate si sceglie chi guidare. Ottomani (reclute quasi due volte più rapide), uomini del Nord (più legno, orti anche d'inverno) e popolo della steppa (un terzo di pane in meno) hanno unità, case, mura e musica proprie.
 
-**Campagna:** 26 missioni su fatti storici dal 773 al 1450; vinte, otto si rigiocano dalla parte opposta (`src/otherside.ts`); in quasi tutte accade a metà partita un **episodio** vero (Firuz che apre la torre di Antiochia, i massi di Morgarten). Forza e attesa degli avversari sono in `src/data.ts`, tarate con `tools/prova.ts`, un giocatore automatico. I temi musicali si rifanno con `tools/temi.py`.
+**Campagna:** 29 missioni su fatti storici dal 773 al 1450; vinte, otto si rigiocano dalla parte opposta (`src/otherside.ts`); in quasi tutte accade a metà partita un **episodio** vero (Firuz che apre la torre di Antiochia, i massi di Morgarten). Forza e attesa degli avversari sono in `src/data.ts`, tarate con `tools/prova.ts`, un giocatore automatico. I temi musicali si rifanno con `tools/temi.py`.
 
 **Assedi:** le mura abbattute feriscono chi è sotto e lasciano una **breccia** che si attraversa piano finché restano le macerie; ricostruirci sopra la chiude. Una **macchina nemica** sotto il 40% di resistenza, colpita in mischia, passa a voi se avete abitanti liberi. Con una **prigione** la mischia può fare **prigionieri**: aumentano la produzione, oppure si riscattano o si accolgono tra gli abitanti.
 
@@ -57,7 +57,11 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Mastio a più cerchie:** due o più cinte di mura chiuse una dentro l'altra (*Tutto il giro* ha anche le misure *Mastio* ed *Esterna*). Se quella di fuori cade, **Ripiegate** porta tutti nel cortile che tiene ancora, a comando o da soli (`src/mastio.ts`).
 
-**Cronaca dell'assedio:** a fine partita la mappa animata ridisegna brecce, allagamenti, gallerie, sbarchi, ponti e cerchie cadute; si filtrano, si toccano per vederli da vicino (`src/fatti.ts`, `src/chronicle.ts`).
+**Guerra sull'acqua:** dal porto escono galee (caccia alle barche e tiro su chi sta a riva, con una rotta da sorvegliare), brulotti che vanno da soli contro la nave o il porto più vicino, e la catena che chiude l'imbocco finché non la si spezza (`src/flotta.ts`). La campagna ha tre battaglie d'acqua: Costantinopoli 1203, Damietta 1249, Stirling 1297.
+
+**Vassalli:** il signore con la rocca in pezzi, o accerchiato e senza uomini, può giurare fedeltà invece di cadere. Tiene il castello, paga la decima che scegliete e manda la leva; se lo spremete o lo lasciate solo sotto assedio, si ribella (`src/vassalli.ts`).
+
+**Cronaca dell'assedio:** a fine partita la mappa animata ridisegna brecce, allagamenti, gallerie, sbarchi, ponti e cerchie cadute; si filtrano, si toccano per vederli da vicino (`src/fatti.ts`, `src/chronicle.ts`). *Fatene un filmato* la registra in una ventina di secondi, sul dispositivo, da scaricare o condividere.
 
 **Mura e fossati:** *Tutto il giro* traccia in un gesto la cerchia di mura attorno alla rocca (stretta, media o larga) o il fossato attorno alle mura. Il fossato si riempie solo se tocca un fiume, un lago o un altro fossato pieno, o se ha un **pozzo** accanto: altrimenti resta asciutto, coi pali sul fondo. Chi assedia lo **colma di fascine** o ci getta una passerella, allo scoperto sotto il tiro delle mura. I **ponti levatoi** si alzano da soli quando arriva il nemico, o con un doppio tocco. La cerchia può essere **quadrata** o seguire il **terreno**: cerca creste e rive, mette le torri dove si è più esposti e taglia gli angoli. Anche i signori avversari scavano attorno al proprio castello.
 
@@ -95,7 +99,7 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Cronaca miniata:** a fine partita una pagina con i momenti e i nomi, da salvare (`src/manuscript.ts`).
 
-**Campagna:** 26 missioni in sequenza, raccontate dai signori e dal siniscalco, di raccolta, difesa e conquista, ognuna con un obiettivo secondario che dà il 4% di scorte in più nelle missioni. I progressi restano nel browser, con medaglia e tempo migliore.
+**Campagna:** 29 missioni in sequenza, raccontate dai signori e dal siniscalco, di raccolta, difesa e conquista, ognuna con un obiettivo secondario che dà il 4% di scorte in più nelle missioni. I progressi restano nel browser, con medaglia e tempo migliore.
 
 **Per cominciare:** *Prima partita* dura cinque minuti e spiega tutto giocando; *Addestramento* è una guida completa contro un avversario che non attacca; il grado *Contadino* e l'opzione *molto facile* rallentano gli avversari.
 
@@ -155,3 +159,7 @@ Ombre di contatto, bagliore e resa del colore (`src/tre/post.ts`) valgono solo a
 Modelli 3D (`public/3d`): gli stessi di `render_sprites.py`. `export3d.py` per edifici e rocce (le forme degli edifici stanno in `edifici.py`: superfici irregolari con scansioni a colori), `export3d_trees.py` per cespugli e canne, `riduci3d.mjs` per le maglie da lontano e per scrivere gli edifici nella forma compressa di `src/tre/knit.ts` (un terzo in meno, stessi punti bit per bit), `alberi.py` per gli alberi (tronco vero e 64 fronde fotografate; da lontano poche fette), `export3d_men.py` per figure e macchine (una maglia, tutte le pose, e tre immagini cotte dal modello fitto: colore, rilievo con ruvidezza, materiale), poi `pack3d.py`. Il motore sta in `src/tre`. Per ultimo `node tools/riduci3d.mjs` aggiunge in coda a ogni modello la maglia ridotta (meshoptimizer), usata da lontano e per le ombre. Le immagini si comprimono in BC7 o ASTC sulla scheda grafica, mentre arrivano (`src/tre/squeeze.ts`).
 
 Resa della vista 3D: ombre di ciò che sta fermo tenute pronte, un solo invio di dati per fotogramma, prima la profondità e poi la luce, ingrandimento bicubico quando il dettaglio scende da solo. Luce sotto le chiome e foglie in controluce seguono le tecniche descritte nella documentazione pubblica di [komorebi](https://github.com/Leonxlnx/komorebi); il codice è nostro. `?fisso` nell'indirizzo tiene il dettaglio pieno, per misurare.
+
+## Copyright
+
+© 2026 RickBortCost. Tutti i diritti riservati. Il codice è pubblico, ma non è software libero: copia, modifica e ripubblicazione richiedono un permesso scritto. Testo completo in [LICENSE](LICENSE); lo stesso avviso compare all'avvio del gioco (`src/avviso.ts`).

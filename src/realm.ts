@@ -1,7 +1,9 @@
 import { drawn, FAME, fameOf, renown } from './fame'
 import { BASE, boon, capped, ration, ruleOf, saving, temperOf, toil } from './bylaws'
-import { People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, DITCH, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res, PORT, WHEEL } from './data'
+import { FLEET, People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, DITCH, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res, PORT, WHEEL } from './data'
 import { basins } from './fiumi'
+import { quaySite } from './porti'
+import type { Game } from './game'
 import { DIRS, idx, inside } from './path'
 import { decode } from './maps'
 import { BOASTS, Mood } from './boasts'
@@ -32,7 +34,7 @@ export interface Options {
   /** Dalla mappa delle province. */
   army?: { kind: UKind; kills: number }[]; gold?: number; province?: string; waves?: number; skills?: SkillId[]
   /** Cielo fisso; castelli avversari già in piedi. */
-  sky?: 'notte' | 'inverno'; walled?: boolean
+  sky?: 'notte' | 'inverno'; walled?: boolean; ports?: boolean
   quick?: QuickState; week?: number; seed?: number
   /** Forza, attesa e mura dei signori, missione per missione. */
   force?: number[]; wait?: number[]; open?: boolean
@@ -129,6 +131,13 @@ export class Realm {
       this.reindex()
       const keep = this.s.buildings.find(k => k.kind === 'rocca' && k.owner === b.p)!
       for (const w of castle(b.lord, keep)) if (!this.buildError(w.kind, w.x, w.y, b.p)?.startsWith('Spazio')) this.add(w.kind, w.x, w.y, b.p)
+    }
+    if (!state && opts.ports) for (const keep of this.s.buildings.filter(b => b.kind === 'rocca')) {
+      this.reindex()
+      const at = quaySite(this as unknown as Game, keep, keep.owner)
+      if (!at) continue
+      this.add('porto', at[0], at[1], keep.owner)
+      if (this.isBot(keep.owner)) this.s.buildings[this.s.buildings.length - 1].chain = FLEET.chain
     }
     // nella lezione sugli assedi il Barone ha poco pane
     if (!state && opts.training && opts.rules?.war) this.s.players[1].res.pane = 30
@@ -611,9 +620,12 @@ export class Realm {
     return null
   }
 
+  /** Fin dove si ripara: a guerra logora una rocca ferita non torna più come nuova, e chi l'ha battuta non ricomincia da capo. */
+  mendable(b: Building) { return fullHp(b) * (b.kind === 'rocca' ? 1 - WEARY.keep * this.worn() : 1) }
+
   /** Costo per rimettere a nuovo: metà del costo, in proporzione al danno. */
   repairCost(b: Building): Cost {
-    const missing = 1 - b.hp / fullHp(b)
+    const missing = Math.max(0, this.mendable(b) - b.hp) / fullHp(b)
     const base = b.kind === 'rocca' ? { pietra: 200, legno: 100 } : BUILDINGS[b.kind].cost
     const cheap = (skilled(this.s.players[b.owner], 'capomastro') ? SKILL.repair : 1) * (this.s.players[b.owner]?.doctrine === 'fortezza' ? .7 : 1)
     return Object.fromEntries(Object.entries(base).map(([r, n]) => [r, Math.ceil(n * missing / 2 * cheap)]))
@@ -634,6 +646,7 @@ export class Realm {
     if (this.s.over) return 'Partita finita'
     if (!b || b.owner !== p) return 'Niente da riparare'
     if (b.hp >= fullHp(b) && !b.fire) return 'È integro'
+    if (b.hp >= this.mendable(b) && !b.fire) return 'La guerra l’ha logorata: più di così non regge'
     if (this.s.units.some(u => this.hostile(p, u.owner) && Math.hypot(u.x - b.x, u.y - b.y) < (this.sky.dark > .4 ? 3 : 6))) return 'Nemici troppo vicini'
     if (!b.fire && this.pressed(x, y, p)) return 'Nemici troppo vicini'
     if (!b.fire && this.s.units.some(u => UNITS[u.kind].machine && UNITS[u.kind].range > 2 && this.hostile(p, u.owner) && Math.hypot(u.x - b.x, u.y - b.y) < UNITS[u.kind].range + 1)) return 'Sotto il tiro delle macchine nemiche'
@@ -646,7 +659,7 @@ export class Realm {
     if (err) return err
     const b = this.occ.get(idx(x, y))!
     this.pay(this.repairCost(b), p)
-    b.hp = fullHp(b)
+    b.hp = Math.max(b.hp, this.mendable(b))
     delete b.fire
     return null
   }

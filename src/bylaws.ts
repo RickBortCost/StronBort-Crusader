@@ -1,7 +1,8 @@
 /** Ordini agli edifici: regole che restano finché non si cambiano, e azioni che costano e poi si aspettano. */
-import { BKind, BUILDINGS, Cost, LOT, MAP, PRICES, RANKS, Res, UNITS } from './data'
+import { BKind, BUILDINGS, Cost, LORDS, LOT, MAP, PRICES, RANKS, Res, UNITS } from './data'
 import type { Building, Game } from './game'
 import { trade, tradeError } from './porti'
+import { admiral, craftError, craftIt, type Craft } from './flotta'
 import { celebrate, clearing } from './feasts'
 import { resent } from './tactics'
 import { DEEDS_OF, renown, tickFame } from './fame'
@@ -29,7 +30,7 @@ export const RULES: Record<RuleId, Rule> = {
 export const LIMITS = [0, 50, 100, 200, 400]
 export const BASE = { hunger: [-30, -10, 0, 10], eat: [0, .5, 1, 2], loaf: [1.33, 1, .67], loafMood: [-5, 0, 6], ale: [.5, 1, 3], cheer: [-4, 0, 4], fair: [0, 25, 60], fairMood: [5, 0, -7], zeal: [0, 1, 2], pace: [.55, 1, 3], sell: 10, flee: .004, weak: .7 }
 
-export type DeedId = 'granai' | 'dicerie' | 'reclutatore' | 'decima' | 'veglia' | 'piazza' | 'interroga' | 'esempio' | 'erbe' | 'leva' | 'filo' | 'turno' | 'nave'
+export type DeedId = 'granai' | 'dicerie' | 'reclutatore' | 'decima' | 'veglia' | 'piazza' | 'interroga' | 'esempio' | 'erbe' | 'leva' | 'filo' | 'turno' | 'nave' | Craft
 interface Act { name: string; about: string; at: BKind[]; cost: Cost; again: number; war?: boolean }
 export const ACTS: Record<DeedId, Act> = {
   granai: { name: 'Aprite i granai', about: 'animo +12', at: ['granaio'], cost: { pane: 70 }, again: 150 },
@@ -44,6 +45,9 @@ export const ACTS: Record<DeedId, Act> = {
   leva: { name: 'Leva contadina', about: 'tre lancieri subito, animo −10', at: ['casa'], cost: { pane: 20 }, again: 180 },
   filo: { name: 'Affilate le lame', about: 'in mischia +12% per due minuti', at: ['fabbro'], cost: { ferro: 10 }, again: 180 },
   turno: { name: 'Doppio turno', about: 'questa risorsa rende il doppio per un minuto, animo −5', at: ['boscaiolo', 'cava', 'orto', 'fattoria', 'mulino', 'forno', 'miniera', 'arcaio', 'lanciaio', 'fabbro', 'porto'], cost: { pane: 12 }, again: 150 },
+  galea: { name: 'Galea da guerra', about: 'dà la caccia alle barche nemiche e tira su chi sta a riva', at: ['porto'], cost: { legno: 60, oro: 40 }, again: 20 },
+  brulotto: { name: 'Brulotto', about: 'una barca in fiamme: va da sola contro la nave o il porto nemico più vicino', at: ['porto'], cost: { legno: 30, oro: 25 }, again: 20, war: true },
+  catena: { name: 'Catena del porto', about: 'chiude l’imbocco: chi vuole entrare deve prima spezzarla', at: ['porto'], cost: { legno: 20, ferro: 15 }, again: 30 },
   nave: { name: 'Nave mercantile', about: 'porta il pane lontano e torna con l’oro: più è lungo il viaggio, più rende', at: ['porto'], cost: { pane: 40 }, again: 20 },
 }
 /** Effetti che passano da soli. */
@@ -125,6 +129,7 @@ export function actError(g: Game, p: number, v: DeedId, b?: Building): string | 
   if (v === 'leva' && g.hands(p) < 3) return 'Servono tre abitanti liberi'
   if (v === 'dicerie' && !b.active) return 'La taverna è chiusa'
   if (v === 'erbe' && !wounded(g, p).length) return 'Nessun ferito vicino alla rocca'
+  if (v === 'galea' || v === 'brulotto' || v === 'catena') { const err = craftError(g, p, v, b); if (err) return err }
   if (v === 'nave') { const err = tradeError(g, p, b); if (err) return err }
   return g.canAfford(a.cost, p) ? null : 'Risorse insufficienti'
 }
@@ -143,6 +148,7 @@ export function perform(g: Game, p: number, v: DeedId, b?: Building): string | n
   if (v === 'granai') mood(g, p, 'Granai aperti', 12, 100)
   else if (v === 'dicerie') { mood(g, foe!, 'Dicerie', -8, 110); note(g, foe!, 'Nelle taverne girano brutte voci: animo −8') }
   else if (v === 'nave') trade(g, p, b)
+  else if (v === 'galea' || v === 'brulotto' || v === 'catena') craftIt(g, p, v, b)
   else if (v === 'reclutatore') me.pop = Math.min(g.housing(p), me.pop + 3)
   else if (v === 'decima') { me.res.oro += Math.floor(me.pop); mood(g, p, 'Decima', -9, 110) }
   else if (v === 'veglia') { bless(g, p, 'veglia', BOON.veglia); for (const u of g.soldiers(p)) delete u.fear }
@@ -195,6 +201,8 @@ export function tickBylaws(g: Game, dt: number) {
     for (const [r, top] of [['legno', 400], ['pietra', 400], ['grano', 100], ['farina', 100]] as const) if (me.caps?.[r] !== top || !!me.sells?.[r] !== (r in PRICES && me.res.oro < 120)) cap(g, p, r, top, r in PRICES && me.res.oro < 120)
     const quay = me.res.pane > 160 && me.res.oro < 500 && g.s.buildings.find(b => b.owner === p && b.kind === 'porto')
     if (quay) perform(g, p, 'nave', quay)
+    const port = g.s.rules?.tactics && g.s.difficulty !== 'facilissimo' && g.s.time > 300 && g.s.buildings.find(b => b.owner === p && b.kind === 'porto'), arm = port && admiral(g, p, port, LORDS[bot.lord].level === 'difficile')
+    if (port && arm) perform(g, p, arm, port)
     if (g.s.difficulty === 'facilissimo' || g.s.time < 300 || g.random() > .05) return
     const at = (k: BKind) => g.s.buildings.find(b => b.owner === p && b.kind === k)
     if (bot.lord === 'corvo' && me.prisoners) perform(g, p, 'piazza', at('prigione'))

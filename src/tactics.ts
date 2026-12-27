@@ -62,7 +62,7 @@ export function edge(g: Game, u: Unit, o: Unit) {
 /** Danno a un edificio, contando dottrine e munizioni. */
 export function wear(g: Game, u: Unit, b: Building) {
   const d = UNITS[u.kind]
-  let k = 1 + WEARY.stone * g.worn()
+  let k = 1 + WEARY.stone * g.worn() + (g.worn() === 1 ? Math.max(0, g.s.time - WEARY.from - WEARY.fade) / WEARY.rot : 0)
   if (d.machine && g.s.players[u.owner]?.doctrine === 'assedio') k *= DOCTRINE.siege
   if (STONE.includes(b.kind) && g.s.players[b.owner]?.doctrine === 'fortezza') k *= DOCTRINE.wall
   if (u.ammo === 'fuoco') k *= .4

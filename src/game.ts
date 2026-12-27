@@ -19,6 +19,8 @@ import { dig } from './moat'
 import { wallIn } from './cinta'
 import { RIVER } from './fiumi'
 import { sail, tickBoats } from './porti'
+import { course } from './flotta'
+import { command as vassal } from './vassalli'
 import { withdraw } from './mastio'
 import { summon } from './leghe'
 import { breach, cut, foul, openSluice, splashed, torch, wade } from './acque'
@@ -202,7 +204,7 @@ export class Game extends Realm {
         if (!Number.isInteger(c.v)) break
         return decide(this, p, c.v)
       case 'talk':
-        if (!Number.isInteger(c.to) || !(['tregua', 'tributo', 'pretendi', 'aiuto', 'rompi', 'resa', 'zizzania', 'lega', 'omaggio', 'protezione'] as Talk[]).includes(c.v)) break
+        if (!Number.isInteger(c.to) || !(['tregua', 'tributo', 'pretendi', 'aiuto', 'rompi', 'resa', 'zizzania', 'lega', 'omaggio', 'protezione', 'giura'] as Talk[]).includes(c.v)) break
         return talk(this, p, c.to, c.v)
       case 'joint':
         if (!Number.isInteger(c.on)) break
@@ -210,6 +212,12 @@ export class Game extends Realm {
       case 'sail':
         if (!Array.isArray(c.ids) || c.ids.length > 500 || !tile(c.x, c.y)) break
         return sail(this, c.ids, c.x, c.y, p)
+      case 'fleet':
+        if (!tile(c.x, c.y)) break
+        return course(this, p, c.x, c.y)
+      case 'vassal':
+        if (!Number.isInteger(c.to) || !['decima', 'leva', 'dono', 'libera'].includes(c.v) || (c.n !== undefined && !Number.isInteger(c.n))) break
+        return vassal(this, p, c.to, c.v, c.n)
       case 'fallback':
         if (typeof c.auto === 'boolean') { if (c.auto) this.s.players[p].fall = true; else delete this.s.players[p].fall; return null }
         return withdraw(this, p)

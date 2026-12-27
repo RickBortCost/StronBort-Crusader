@@ -21,6 +21,8 @@ export interface Army {
   mining?: boolean
   /** Il prossimo tocco indica la riva dove sbarcare. */
   landing?: boolean
+  /** Il prossimo tocco dà la rotta alle galee. */
+  course?: boolean
 }
 
 const FORMS: [Formation, string][] = [['blocco', 'Blocco'], ['linea', 'Linea'], ['largo', 'Larga']]

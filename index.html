@@ -2,7 +2,10 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="copyright" content="© 2026 RickBortCost. Tutti i diritti riservati.">
+<meta name="tdm-reservation" content="1">
+<meta name="robots" content="noai, noimageai">
 <title>Regni di Brace</title>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon-192.png">
@@ -12,6 +15,26 @@
   :root { --st: env(safe-area-inset-top, 0px); --sr: env(safe-area-inset-right, 0px); --sb: env(safe-area-inset-bottom, 0px); --sl: env(safe-area-inset-left, 0px); }
   * { box-sizing: border-box; margin: 0; }
   html, body { height: 100%; overflow: hidden; background: #17130f; color: #f4e7c3; font: 14px system-ui, sans-serif; user-select: none; }
+  /* in partita due dita servono al campo; sull'avviso la pagina si può ingrandire */
+  html:not(:has(#avviso[open])) { touch-action: pan-x pan-y; }
+  #avviso { position: fixed; inset: 0; margin: auto; width: min(640px, calc(100% - 24px)); max-height: calc(100% - 24px); padding: 0; flex-direction: column; background: #1b140d; color: #f7edd3; border: 2px solid #c79a4b; border-radius: 10px; font: 1rem/1.6 system-ui, sans-serif; text-align: left; user-select: text; -webkit-user-select: text; }
+  #avviso[open] { display: flex; }
+  #avviso::backdrop { background: #000c; }
+  #avviso h1 { font: 700 1.6rem/1.25 Georgia, serif; color: #ffd98a; padding: 18px 22px 10px; }
+  #avviso h2 { font: 700 1.05rem/1.4 system-ui, sans-serif; color: #ffd98a; margin: 16px 0 2px; }
+  #avvisotesto { flex: 1 1 auto; min-height: 5.5rem; overflow-y: auto; padding: 2px 22px 16px; overscroll-behavior: contain; }
+  #avvisotesto p { max-width: 65ch; } #avvisotesto .chi { font-size: 1.1rem; margin-bottom: 8px; }
+  #avvisotesto ul { padding-left: 1.3em; max-width: 65ch; } #avvisotesto li { margin-top: 4px; }
+  #avviso a { color: #ffd98a; text-decoration: underline; text-underline-offset: 3px; }
+  #avviso form { flex: none; display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: space-between; padding: 12px 22px calc(14px + var(--sb)); border-top: 1px solid #8b7243; }
+  #avviso label { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; flex: 1 1 240px; } #avviso input { width: 24px; height: 24px; flex: none; accent-color: #ffb65c; }
+  #avviso button { min-height: 48px; padding: 8px 20px; font: 700 1rem/1.3 system-ui, sans-serif; color: #1b140d; background: #ffcf7d; border: 2px solid #ffcf7d; border-radius: 8px; flex: 1 1 auto; text-shadow: none; box-shadow: none; }
+  #avviso button:hover { background: #ffe0a8; }
+  #avviso :focus-visible { outline: 3px solid #fff; outline-offset: 3px; } #avvisotesto:focus-visible { outline-offset: -4px; } #avviso h1:focus-visible { outline: none; }
+  .detto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* schermi bassi o molto ingranditi: scorre tutta la finestra, i pulsanti non coprono il testo */
+  @media (max-height: 460px) { #avviso[open] { display: block; overflow-y: auto; } #avvisotesto { overflow: visible; } }
+  @media (forced-colors: active) { #avviso button { border: 2px solid ButtonText; } }
   #world { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
   #fog { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   #tre, #note { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -107,6 +130,7 @@
   .replay canvas { width: min(100%, 340px); aspect-ratio: 1; align-self: center; border: 1px solid #8b7243; image-rendering: pixelated; }
   .replay .play { display: flex; gap: 8px; align-items: center; }
   #card .replay .play input { flex: 1; width: auto; padding: 0; min-width: 0; accent-color: #b07a2c; }
+  .replay .reel { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; } #card .replay .reel button, #card .replay .reel a { width: auto; min-height: 44px; padding: 8px 14px; margin: 0; display: inline-flex; align-items: center; } .replay .reel a { color: #ffe2a8; border: 1px solid #b07a2c; border-radius: 6px; }
   .replay canvas { cursor: zoom-in; }
   .replay .deeds { display: flex; flex-wrap: wrap; gap: 4px; }
   #card .replay .deeds button { width: auto; min-height: 36px; padding: 4px 10px; font-size: 13px; opacity: .5; }

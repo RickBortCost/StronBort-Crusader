@@ -119,7 +119,7 @@ def export(name, out, budget=0, side=1024):
     P, T, SRC, W, own, kept, at = [], [], [], [], [], [], 0
     whole = sum(math.sqrt(area[i]) for i in solid)
     for i in solid:
-        share = max(12, int(budget * 1.7 * math.sqrt(area[i]) / whole))
+        share = 620 if ref[i][0].startswith('barba') else max(12, int(budget * 1.7 * math.sqrt(area[i]) / whole))      # le ciocche fanno il profilo del volto
         p, t, s, w = simplify(ref[i][1], ref[i][2], share)
         if not len(t): continue
         P.append(p); T.append(t + at); SRC.append(s); W.append(w); own.append((i, len(p))); kept.append(t); at += len(p)
@@ -203,7 +203,7 @@ def export(name, out, budget=0, side=1024):
             bpy.ops.object.bake(type='EMIT', use_selected_to_active=True, cage_extrusion=size * .014, max_ray_distance=size * .04, margin=5, use_clear=False)
             for o in source: stage.objects.unlink(o)
         for q in range(3): cook(source, ims[q], q, (6, 4, 1)[q])
-        if what.startswith(SKIN):                   # ciglia, barba e occhi a parte: dove sono vuoti deve restare la pelle
+        if what.startswith((*SKIN, 'barba')):       # ciglia, barba e occhi a parte: dove sono vuoti deve restare la pelle
             for d in detail: cook([d], over := bpy.data.images.new('sopra', side, side), 0, 6); cook([d], mask := bpy.data.images.new('velo', side, side, is_data=True), 3, 6); hairs.append((over, mask))
         bpy.data.objects.remove(piece); bpy.data.meshes.remove(me)
     for o in set(cast):

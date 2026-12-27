@@ -313,7 +313,7 @@ def flesh(who, pose, tone='young_caucasian_male', bare=False, gloves=False):
     place(mesh('pelle', co[used], f, t, base['vt']), tex, ('SUBSURF', {'render_levels': 1, 'levels': 0}))
     e, vt, ef, W = b.fit(good('eyes', 'high-poly', '.mhclo'))
     place(mesh('occhi', pose.skin(e, W), [x[0] for x in ef], [x[1] for x in ef], vt),
-          pictured('occhi', os.path.join(U.GOODS, 'eyes', 'materials', 'brown_eye.png'), .15))
+          pictured('occhi', os.path.join(U.GOODS, 'eyes', 'materials', 'brown_eye.png'), .1, True))      # la cornea è trasparente: senza, copre l'iride di nero
     return co, hand, head
 
 def attach(who, pose, kind, name, tint=None, push=0.0, under=0.0):
@@ -429,30 +429,87 @@ def tufts(points, dirs, length, m, width=.0016, fall=.5, spread=.35, seed=1):
     return place(mesh('peli', co, f), m)
 
 HAIRS = {'br': (74, 48, 28), 'bk': (50, 39, 31), 'bl': (148, 108, 58), 'gr': (128, 124, 116), 'rd': (120, 58, 26)}
+# lunghezza, taglio, peli: ognuno la sua, i soldati di leva la portano corta
+BEARDS = {'predone': (.042, 'piena', 2600), 'deli': (.05, 'baffi', 1200), 'bruto': (.034, 'piena', 2600), 'signore': (.026, 'piena', 2400), 'geniere': (.026, 'piena', 2000), 'operaio': (.02, 'piena', 1800),
+          'pascia': (.075, 'lunga', 2800), 'jarl': (.085, 'forcuta', 2800), 'khan': (.06, 'baffi', 1400), 'huscarlo': (.06, 'forcuta', 2600), 'berserker': (.07, 'lunga', 2800), 'giannizzero': (.045, 'baffi', 1000),
+          'azap': (.03, 'baffi', 900), 'keshik': (.045, 'baffi', 1000), 'nomade': (.035, 'baffi', 900), 'sipahi': (.028, 'piena', 1800), 'picchiere': (.022, 'piena', 1800), 'spadaccino': (.018, 'piena', 1600)}
 def strands(c): return rs.mat('pelo' + c, HAIRS[c], rough=.45, noise=.5, scale=60, bump=.1)
 def fur(): return rs.mat('pelliccia', (92, 70, 48), rough=.8, noise=.6, scale=30, bump=.1)
 
 FINE = False
-def beard(who, pose, colour, length=.035, count=2600):
-    b = body(who)
-    v, h = b.v, b.head['jaw']
-    head = group(b, 'head', 'jaw', 'oris', 'levator', 'risorius')
-    lips = b.v[U.base()['order'] and [i for f, _ in U.base()['g']['helper-lower-teeth'] for i in f]].mean(0)
-    front = v[:, 0] - h[0]
-    zone = (head > .5) & (v[:, 2] < lips[2] + .028) & (front > .0) & (v[:, 2] > lips[2] - .075)
-    mouth = (np.abs(v[:, 1]) < .024) & (np.abs(v[:, 2] - lips[2]) < .0085)
-    used, f, _ = U.part(U.base()['g']['body'], zone & ~mouth)
-    co = pose.skin(v[used], b.W[used])
-    n = U.normals(co, f)
-    rnd = np.random.default_rng(5)
-    q = np.array([x if len(x) == 4 else [*x, x[-1]] for x in f])[rnd.integers(0, len(f), count)]
-    w = rnd.dirichlet((1, 1, 1, 1), count)[..., None]
-    pts, out = (co[q] * w).sum(1), (n[q] * w).sum(1)
-    if FINE:                                      # da vicino: peli sottili, pettinati in giù
-        out = out * .55 - [0, 0, .8]
-        return tufts(pts, out, length, strands(colour), .00038, .35, .13)
-    out[:, 2] -= .5
-    tufts(pts, out, length, strands(colour), .0011, .6, .22)
+def whiskers_at(q, lips, jaw):
+    """Dove cresce la barba, da 0 a 1, sul volto a riposo: basette, guance, baffi e mento, non le labbra."""
+    f = np.clip((q[:, 0] - jaw[0]) / (lips[0] - jaw[0]), 0, 1.2); y = np.abs(q[:, 1]); dz = q[:, 2] - lips[2]
+    high = np.interp(f, [0, .25, .55, .8, 1], [.04, .016, -.007, -.002, .0135]); low = np.interp(f, [0, .4, 1], [-.055, -.075, -.075])
+    w = 1 / (1 + np.exp(np.clip((dz - high) / .003, -50, 50))) / (1 + np.exp(np.clip((low - dz) / .006, -50, 50))) * (q[:, 0] > jaw[0] - .004)
+    mouth = np.exp(-(((y / .027) ** 2 + ((dz + .001) / .0115) ** 2) ** 2)); return w * (1 - np.clip(mouth * 1.6, 0, 1))
+
+def mat_beard(c):
+    """Fascio di peli: righe sottili per il lungo, chiare sul colmo delle ciocche e scure nei solchi."""
+    name = 'barba' + c
+    if name in rs.MATS: return rs.MATS[name]
+    m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; b = nt.nodes['Principled BSDF']; new, join = nt.nodes.new, nt.links.new
+    uv, k = new('ShaderNodeVertexColor'), []; uv.layer_name = 'verso'
+    for fine, lengthy in ((190, 5), (55, 3)):
+        g, n = new('ShaderNodeMapping'), new('ShaderNodeTexNoise'); g.inputs['Scale'].default_value = (fine, lengthy, fine); join(uv.outputs['Color'], g.inputs['Vector']); join(g.outputs['Vector'], n.inputs['Vector']); n.inputs['Detail'].default_value = 3; n.inputs['Scale'].default_value = 1; k.append(n.outputs['Fac'])
+    add = new('ShaderNodeMath'); add.operation = 'ADD'; join(k[0], add.inputs[0]); join(k[1], add.inputs[1])
+    r = new('ShaderNodeValToRGB'); join(add.outputs[0], r.inputs['Fac']); add.use_clamp = False
+    half = new('ShaderNodeMath'); half.operation = 'MULTIPLY'; half.inputs[1].default_value = .5; join(add.outputs[0], half.inputs[0]); join(half.outputs[0], r.inputs['Fac'])
+    base = np.array(HAIRS[c]) / 255
+    for e, (at, d) in zip([r.color_ramp.elements[0], r.color_ramp.elements[1], r.color_ramp.elements.new(.5)], ((.32, .34), (.68, 1.5), (.5, .85))): e.position, e.color = at, (*np.minimum(1, (base * d)) ** 2.2, 1)
+    join(r.outputs['Color'], b.inputs['Base Color']); b.inputs['Roughness'].default_value = .48
+    u = new('ShaderNodeBump'); u.inputs['Strength'].default_value, u.inputs['Distance'].default_value = .8, .003 * UNIT; join(half.outputs[0], u.inputs['Height']); join(u.outputs['Normal'], b.inputs['Normal'])
+    rs.MATS[name] = m
+    return m
+
+def beard(who, pose, colour, length=.035, count=2600, style='piena'):
+    """Barba con un corpo suo: il volume segue il volto e scende dal mento, sopra ci sono ciocche staccate e peli sottili.
+
+    style: piena, lunga, forcuta (due punte), baffi (coi lati che scendono e un ciuffo sul mento), corta (rasata da giorni)."""
+    b = body(who); v = b.v; lips = v[[i for f, _ in U.base()['g']['helper-lower-teeth'] for i in f]].mean(0); jaw = b.head['jaw']
+    grown = whiskers_at(v, lips, jaw) * (group(b, 'head', 'jaw', 'oris', 'levator', 'risorius', 'neck') > .4); y, dz = v[:, 1], v[:, 2] - lips[2]
+    if style == 'baffi': grown = grown * np.where((np.abs(y) < .036) & (dz > .001), 1, np.where((np.abs(y) < .015) & (dz < -.012), .9, .0))
+    used, f, _ = U.part(U.base()['g']['body'], grown > .06); q, W, w = v[used], b.W[used], grown[used]
+    n = U.relax(U.normals(q, f), f, 3, .5); n /= np.linalg.norm(n, axis=1, keepdims=True); yy, zz = q[:, 1], q[:, 2] - lips[2]; rnd = np.random.default_rng(5); lip = zz > .002
+    hide_ = np.clip(w * 1.6 - .1, 0, 1)
+    side = np.clip((q[:, 0] - jaw[0]) / (lips[0] - jaw[0]), 0, 1)                    # 0 alle basette, 1 al mento
+    if style != 'corta':
+        chin = np.clip(1 - np.abs(yy) / .058, 0, 1) ** .7 * np.clip((-.008 - zz) / .03, 0, 1) * side
+        reach = length * (.18 * side + chin * (1 + .25 * np.cos(yy * 210)))
+        if style == 'forcuta': reach = reach * (.62 + .55 * np.exp(-((np.abs(yy) - .017) / .009) ** 2))
+        if style == 'baffi': reach = reach * .6
+        fat = np.where(lip, .0075, .006 + .009 * side) * hide_ * (1 + .22 * np.sin(yy * 520 + zz * 60) + .12 * np.sin(yy * 1130 + 2))
+        core = q + n * fat[:, None] + np.stack([.22 * reach, -yy * reach * 5, -reach], 1) * hide_[:, None] - n * ((1 - hide_) * .0015)[:, None]
+    else:
+        core = q + n * (.0022 * hide_ - .0006)[:, None]
+    co, fs, WW, way = [core], list(f), [W], [np.stack([yy, -zz, q[:, 0]], 1)]; at = len(core); base = len(fs)
+    def lock(i, d, L, wide):
+        """Una ciocca: lamina spessa, curva, che finisce a punta."""
+        nonlocal at
+        d = unit(d); o = unit(np.cross(d, n[i])); up = np.cross(o, d); r = []; ph = rnd.uniform(0, 9)
+        for t, k in ((-.15, .8), (.3, 1), (.68, .72), (1, .06)):
+            c = core[i] - n[i] * .003 + d * L * t + np.array([0, 0, -1.]) * L * .3 * t * t + o * .12 * L * math.sin(ph + 2.4 * t)
+            r += [c - o * wide * k, c + up * wide * .75 * k, c + o * wide * k, c - up * wide * .3 * k]
+        co.append(np.array(r)); WW.append(np.repeat(W[i:i + 1], 16, 0)); way.append(np.array([[yy[i] + (.0 if s % 2 else .006 * (s - 1)) + ph, j * .3 * L * 3, ph] for j in range(4) for s in range(4)]))
+        fs.extend([at + j * 4 + s, at + j * 4 + (s + 1) % 4, at + j * 4 + 4 + (s + 1) % 4, at + j * 4 + 4 + s] for j in range(3) for s in range(4)); at += 16
+    if style != 'corta':
+        def spread(mask, k):                          # punti ben distanziati
+            i = np.flatnonzero(mask); got = [i[np.abs(yy[i]).argmin()]] if len(i) else []
+            while len(i) and len(got) < k: got.append(i[np.min([np.linalg.norm(core[i] - core[g], axis=1) for g in got], 0).argmax()])
+            return got
+        for i in spread(lip & (np.abs(yy) > .003) & (np.abs(yy) < .034) & (hide_ > .7), 8): lock(i, np.array([.35, np.sign(yy[i]) * (.5 + abs(yy[i]) * 18), -.62]), .02 if style != 'baffi' else length * (.35 + abs(yy[i]) * 20), .0042)
+        if style != 'baffi':
+            for i in spread(~lip & (hide_ > .6) & (side > .25), 26 if length > .03 else 18):
+                c = np.clip(1 - abs(yy[i]) / .055, 0, 1); lock(i, np.array([.3, (yy[i] * 7 if style != 'forcuta' else (yy[i] - np.sign(yy[i]) * .017) * -14), -1.]) + n[i] * .35, length * (.3 + .55 * c) * rnd.uniform(.75, 1.2), rnd.uniform(.0045, .0075))
+        else:
+            for i in spread(~lip & (hide_ > .5), 5): lock(i, np.array([.25, -yy[i] * 10, -1.]), length * .75, .005)
+    co, WW, way = np.concatenate(co), np.concatenate(WW), np.concatenate(way)
+    me = mesh('barba', pose.skin(co, WW), fs); a = me.color_attributes.new('verso', 'FLOAT_COLOR', 'POINT'); a.data.foreach_set('color', np.concatenate([way, np.ones((len(way), 1))], 1).astype('f').ravel())
+    place(me, mat_beard(colour), ('SUBSURF', {'render_levels': 1, 'levels': 0}))
+    # peli sottili: sfumano il bordo sulla pelle e rompono il profilo
+    fa = np.array([x if len(x) == 4 else [*x, x[-1]] for x in f]); weight = np.clip(w[fa].mean(1) - .12, 0, 1); pick = fa[rnd.choice(len(fa), count, p=weight / weight.sum())]; u = rnd.dirichlet((1, 1, 1, 1), count)[..., None]
+    posed = pose.skin(core, W); nn = U.normals(posed, f); pts, out = (posed[pick] * u).sum(1), (nn[pick] * u).sum(1); edge = (w[pick] * u[..., 0]).sum(1)
+    tufts(pts - out * .001, out * .28 + np.stack([0 * edge, np.sign(pts[:, 1]) * 0, -1 + 0 * edge], 1), np.where(edge < .5, .006, min(.02, max(.007, length * .5)))[:, None], strands(colour), .0005, .3, .13)
 
 def fur_collar(pose, r=(.13, .2), z=.0, count=2600, length=.06, at=None):
     if FINE: count *= 7
@@ -1185,7 +1242,8 @@ def build(kind, pose, phase, mounted, carry):
     if kind != 'cavaliere' or own != kind:
         attach(who, p, 'eyebrows', 'eyebrow001' if who != 'donna' else 'eyebrow005', TINT[whiskers or (hair[1] if hair else 'br')])
         if whiskers and not civil or kind == 'operaio':
-            beard(who, p, whiskers, {'predone': .05 if own != 'deli' else .02, 'bruto': .035, 'signore': .04, 'geniere': .03}.get(kind, .011), 2600 if kind in ('predone', 'bruto', 'signore', 'operaio') else 1300)
+            long, cut_, hairs_ = BEARDS.get(own) or BEARDS.get(kind) or (.012, 'corta', 1500)
+            beard(who, p, whiskers, long, hairs_, cut_)
     if hair:
         attach(who, p, 'hair', hair[0], TINT[hair[1]], under=.08 if kind in ('uomo', 'operaio') else 0)
     if kind in ARMOURED[:2] or own in ('huscarlo', 'keshik'):

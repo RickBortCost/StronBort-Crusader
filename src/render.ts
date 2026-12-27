@@ -49,9 +49,6 @@ export const HEIGHT: Record<BKind, number> = {
 /** I disegni sono ritratti dei modelli 3D, già nella loro misura (tools/studio.cjs). */
 const UNIT_SCALE = 1
 /** I minatori nemici hanno l'aspetto dei genieri. */
-/** Nella vista 2D i popoli lontani vestono come i guerrieri a cui somigliano. */
-const LIKE: Record<string, string> = { giannizzero: 'arciere', azap: 'lanciere', deli: 'predone', sipahi: 'cavaliere', huscarlo: 'spadaccino', berserker: 'bruto', keshik: 'incursore', nomade: 'arcierecavallo' }
-const flat = (k: string) => LIKE[k] ?? look(k)
 export const look = (k: string) => k === 'minatore' ? 'geniere' : k === 'esploratore' ? 'incursore' : k === 'salmeria' ? 'carovana' : k
 const CITIZEN_SCALE = 1
 /** Quanti effetti disegnare: lo decide la qualità grafica e il tipo di dispositivo. */
@@ -127,7 +124,7 @@ export interface Stain { x: number; y: number; r: number; age: number; life: num
 interface Corpse { kind: string; x: number; y: number; age: number; /** Come cade: in avanti, sulla schiena, sul fianco. */ way: number; /** Dov'era voltato. */ face: number; owner?: number; /** Di quanto l'urto lo trascina. */ slide?: [number, number] }
 /** Per quanto i caduti restano a terra. */
 const REST = 12
-const corpseOf = (kind: string, x: number, y: number, face = Math.random() * 6, way = Math.floor(Math.random() * 3)): Corpse => ({ kind, x, y, age: 0, face, way: has(`${flat(kind)}_dead2`) ? way : 0 })
+const corpseOf = (kind: string, x: number, y: number, face = Math.random() * 6, way = Math.floor(Math.random() * 3)): Corpse => ({ kind, x, y, age: 0, face, way: has(`${look(kind)}_dead2`) ? way : 0 })
 /** Chi ha colpito: il nemico vicino che ha appena menato il fendente. */
 function striker(g: Game, u: Unit) {
   let best: Unit | null = null, near = 9
@@ -432,14 +429,14 @@ function unit(c: C, g: Game, u: Unit, t: number, selected: boolean, mine: boolea
   else if (u.cd > 0 && u.cd < .4 && engaged && !walking) frame = ['a5', 'a1', 'a4', 'a0'][Math.floor(u.cd * 10)]
   else if (walking) { const k = Math.floor(p.walk * 2.4) % 16; frame = 'w' + (k % 2 ? 8 + (k >> 1) : k >> 1) } else frame = 'i'
   // le macchine e chi non ha le pose di mezzo usano quelle accanto
-  if (!has(`${flat(u.kind)}_${dir}_${frame}`)) frame = frame[0] === 'w' ? 'w' + (Number(frame.slice(1)) & 7) : 'a' + (Number(frame[1]) & 3)
+  if (!has(`${look(u.kind)}_${dir}_${frame}`)) frame = frame[0] === 'w' ? 'w' + (Number(frame.slice(1)) & 7) : 'a' + (Number(frame[1]) & 3)
   if (p?.hurt) {
     // si piega dalla parte opposta a dove guarda
     const k = Math.sin(Math.min(1, p.hurt / .38) * Math.PI) * .2 * ([7, 0, 1].includes(dir) || dir === 6 ? -1 : 1)
     c.save(); c.translate(x, y); c.transform(1, 0, -k, 1, 0, 0)
-    sprite(c, `${flat(u.kind)}_${dir}_${frame}`, 0, 0, UNIT_SCALE)
+    sprite(c, `${look(u.kind)}_${dir}_${frame}`, 0, 0, UNIT_SCALE)
     c.restore()
-  } else sprite(c, `${flat(u.kind)}_${dir}_${frame}`, x, y, UNIT_SCALE)
+  } else sprite(c, `${look(u.kind)}_${dir}_${frame}`, x, y, UNIT_SCALE)
   if (mine && selected) vantage(c, g, u, x + 15, y - barHeight(u.kind, d) - 3)
   if (u.hp < d.hp) bar(c, x, y - barHeight(u.kind, d), u.hp / d.hp)
   if (u.kind === 'signore') {
@@ -511,6 +508,15 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   const form = shape(g, 'mesh' in c)
   drawGround(c, g.terrain, cam.x - w / 2 / cam.zoom, cam.y - h / 2 / cam.zoom, w / cam.zoom, h / cam.zoom, g.s.desert, cam.zoom, g.relief, form)
   const frost = frostOf(g, t)
+  if (g.s.sky === 'inverno' && frost > 0) {      // i laghi gelati
+    c.beginPath()
+    for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) if (g.terrain[idx(x, y)] === 'acqua') {
+      const [px, py] = toWorld(x, y)
+      if (Math.abs(px - cam.x) > w / 2 / cam.zoom + TW || Math.abs(py - cam.y) > h / 2 / cam.zoom + TH) continue
+      c.moveTo(px, py - TH / 2); c.lineTo(px + TW / 2, py); c.lineTo(px, py + TH / 2); c.lineTo(px - TW / 2, py); c.closePath()
+    }
+    c.globalAlpha = .72 * frost; c.fillStyle = '#b9cdd6'; c.fill(); c.globalAlpha = 1
+  }
   const hiddenBuilding = (b: Building) => g.foes(viewer, b.owner) && unknown(b.x, b.y)
   for (const b of g.s.buildings)
     if (hiddenBuilding(b)) continue
@@ -697,7 +703,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
       const [x, y] = toWorld(k.x, k.y)
       c.globalAlpha = Math.min(1, (REST - k.age) / 3)
       const folk = k.kind.startsWith('popolo')
-      sprite(c, `${flat(k.kind)}_${FALL[k.way][folk || k.age > .34 ? 2 : k.age < .16 ? 0 : 1]}`, x, y, UNIT_SCALE)
+      sprite(c, `${look(k.kind)}_${FALL[k.way][folk || k.age > .34 ? 2 : k.age < .16 ? 0 : 1]}`, x, y, UNIT_SCALE)
       c.globalAlpha = 1
     }])
   // sangue per terra: chiazze irregolari, sotto a tutto il resto

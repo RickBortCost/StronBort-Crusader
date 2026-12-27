@@ -761,7 +761,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     // tutto ciò che cambia parte in un solo invio
     const ghostAt: [Model, number][] = []
     for (const [name, x, z, ok] of hazy) { const m = model(name); if (m) { ghostAt.push([m, ok ? 1 : 0]); put(ghostly, x, y0(x, z), z, 0, 1, 0, 0, .62) } }
-    put(waters, at.fx, at.fz, -.12, reach * 3.4, -1, 0, 0, 0)
+    put(waters, at.fx, at.fz, -.12, reach * 3.4, g.s.sky === 'inverno' ? -1 - frostOf(g, t) : -1, 0, 0, 0)
     let total = 0
     const all: Batch[] = [chunks, waters, marks, puffs, ghostly]
     for (const map of [solid, plants, copse, cast, troops]) for (const b of map.values()) if (b.n) all.push(b)

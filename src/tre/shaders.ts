@@ -168,13 +168,14 @@ void main() {
   vec4 water = shade(mix(vec3(.014, .026, .024), vec3(.075, .078, .05) * (.7 + .6 * noise(p * 6.)), low * .8), n, 1., 0., 1., .9);
   water.rgb = mix(water.rgb, sqrt(sky) * (1. - texture(veil, (p + .5) / side).a), f * .8);
   water.rgb = mix(water.rgb, vec3(.62, .66, .66) * (.35 + .65 * max(0., toSun.y)), lap * low * .5);
-  if (vIce > .0) {
+  float cold = vIce < 0. ? -1. - vIce : vIce;                             // i laghi: da -1, aperti, a -2, gelati
+  if (cold > .0) {
     float cloud = noise(p * 1.6) * .6 + noise(p * 5.) * .3 + noise(p * 17.) * .1;
     float a = abs(noise(p * 2.7 + cloud) - .5), b = abs(noise(p * 6.1 + 9. - cloud) - .5), crack = smoothstep(.016, .0, a) * .8 + smoothstep(.02, .0, b) * .45;
     vec3 c = mix(vec3(.10, .19, .24), vec3(.33, .46, .52), cloud); c = mix(c, vec3(.72, .8, .85), clamp(crack, 0., 1.) * .7);
     c = mix(c, vec3(.72, .76, .82), smoothstep(.52, .72, cloud + noise(p * 40.) * .08));
     vec4 ice = shade(c, normalize(vec3((noise(p * 8.) - .5) * .1, 1, (noise(p * 8. + 5.) - .5) * .1)), 1., 0., .7, .97);
-    water = mix(water, ice, smoothstep(cloud * .8, cloud * .8 + .2, vIce * 1.05));
+    water = mix(water, ice, smoothstep(cloud * .8, cloud * .8 + .2, cold * 1.05));
   }
   colour = water;
 }`
@@ -469,11 +470,12 @@ void main() {
 // --- ritocchi finali ---
 const DEEP = `uniform sampler2D deep; uniform vec4 lens; uniform float shift;
 float away(vec2 q) { return lens.w / (textureLod(deep, q, 0.).r * 2. - 1. + lens.z); }
-vec3 place(vec2 q) { return vec3((q * 2. - 1. + vec2(0, shift)) * lens.xy, -1.) * away(q); }
+// il punto è quello del centro della casella letta: altrimenti, a misure diverse, i piani si rigano d'ombra
+vec3 place(vec2 o) { vec2 n = vec2(textureSize(deep, 0)), q = (floor(o * n) + .5) / n; return vec3((q * 2. - 1. + vec2(0, shift)) * lens.xy, -1.) * away(q); }
 `
 export const AO_F = `${DEEP}in vec2 vP; out vec4 colour;
 void main() {
-  vec2 q = vP * .5 + .5, e = 1. / vec2(textureSize(deep, 0)); vec3 p = place(q);
+  vec2 e = 1. / vec2(textureSize(deep, 0)), q = (floor((vP * .5 + .5) / e + .01) + .5) * e; vec3 p = place(q);     // dal centro di una casella: sul confine i vicini si confondono
   // dei due vicini si prende quello sulla stessa superficie
   vec3 l = p - place(q - vec2(e.x, 0)), r = place(q + vec2(e.x, 0)) - p, b = p - place(q - vec2(0, e.y)), t = place(q + vec2(0, e.y)) - p;
   vec3 n = normalize(cross(abs(l.z) < abs(r.z) ? l : r, abs(b.z) < abs(t.z) ? b : t));

@@ -91,7 +91,7 @@ export function renderReplay(card: HTMLElement, g: Game, me: number) {
     slider.value = String(i)
     out.textContent = clockText(f.t)
     c.imageSmoothingEnabled = false
-    c.drawImage(terrainLayer(g.terrain, g.s.desert), 0, 0, 480, 480)
+    c.drawImage(terrainLayer(g.terrain, g.s.desert, g.s.sky === 'inverno'), 0, 0, 480, 480)
     c.fillStyle = '#0005'; c.fillRect(0, 0, 480, 480)
     const dots = (list: Uint8Array, size: number, edge: boolean) => {
       for (let n = 0; n < list.length; n += 3) {

@@ -698,7 +698,10 @@ export class Realm {
     return ((t ^ t >>> 14) >>> 0) / 4294967296
   }
 
-  season() { return SEASONS[Math.floor(this.s.time / SEASON_TIME) % 4] }
+  season(): readonly [string, number] {
+    // un inverno che non finisce: ci si è attrezzati, e i campi rendono qualcosa di più
+    return this.s.sky === 'inverno' ? ['Inverno', .8] : SEASONS[Math.floor(this.s.time / SEASON_TIME) % 4]
+  }
 
   /** null se la porta alla casella può ricevere l'olio, altrimenti il motivo. */
   oilError(x: number, y: number, p = 0): string | null {

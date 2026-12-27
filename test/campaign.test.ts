@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { Game } from '../src/game'
-import { MISSIONS, TALE, UNITS } from '../src/data'
+import { MISSIONS, PEOPLES, People, TALE, UKind, UNITS } from '../src/data'
 import { HISTORY } from '../src/history'
 import { encode, presetTerrain } from '../src/maps'
 import { RAIDERS, keepsOf, layoutFor } from '../src/state'
 import { findPath, idx } from '../src/path'
+import models from '../public/3d/indice.json'
+import atlas from '../src/atlas.json'
 
 const game = (i: number) => {
   const m = MISSIONS[i], mode = m.goal.conquest ? 'conquista' : 'solo'
@@ -42,7 +44,9 @@ describe('campagna storica', () => {
     expect(lake).toBeGreaterThan(0)
     expect(g.walkCost(lake)).toBe(1)
     expect(g.blockedTerrain(lake)).toBe(true)
+    expect(g.season()[0]).toBe('Inverno')
     g.s.sky = undefined
+    expect(g.season()[0]).toBe('Primavera')
     expect(g.walkCost(lake)).toBe(Infinity)
   })
   it('una partita della vecchia campagna prosegue come partita libera', () => {
@@ -51,5 +55,12 @@ describe('campagna storica', () => {
     expect(new Game(structuredClone(old)).s.mission).toBe(3)
     delete old.tale
     expect(new Game(old).s.mission).toBeUndefined()
+  })
+  it('ogni popolo ha rocca, case, caserma e guerrieri suoi nelle due viste', () => {
+    for (const folk of Object.keys(PEOPLES) as People[]) for (const kind of ['rocca', 'casa', 'caserma'] as const) for (const end of ['', 'Rotto']) {
+      const name = kind + folk[0].toUpperCase() + folk.slice(1)       // render.ts, `buildingName`
+      for (const i of kind === 'casa' ? ['', 1, 2] : ['']) { expect(models.models).toContain(name + i + end); expect(atlas).toHaveProperty(name + i + end) }
+    }
+    for (const k of Object.keys(UNITS) as UKind[]) if (UNITS[k].people) { expect(models.men).toContain(k); expect(atlas).toHaveProperty(k + '_0_w1') }
   })
 })

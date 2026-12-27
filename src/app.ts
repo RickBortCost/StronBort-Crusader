@@ -102,7 +102,7 @@ app.hover = null
 export const selected = new Set<number>()
 export const army: Army = { selected, groups: Array.from({ length: GROUPS }, () => new Set<number>()), stance: null, formation: 'blocco' }
 app.boxMode = false
-export const forget = () => { clearOrders(); selected.clear(); army.groups.forEach(g => g.clear()); army.stance = null }
+export const forget = () => { clearOrders(); selected.clear(); army.groups.forEach(g => g.clear()); army.stance = null; army.landing = false }
 app.focus = null
 app.newMode = 'conquista'
 app.desert = false

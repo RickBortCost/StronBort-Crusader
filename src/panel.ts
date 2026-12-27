@@ -1,5 +1,6 @@
 /** Il pannello di comando: schede, consigli, reclute, coda. */
-import { UKind, UNITS, BKind, BUILDINGS } from './data'
+import { canBoard } from './porti'
+import { UKind, UNITS, BKind, BUILDINGS, PORT } from './data'
 import { isLine, nearest } from './placing'
 import { toMap, toWorld } from './render'
 import { price } from './icons'
@@ -11,7 +12,7 @@ import { play } from './audio'
 import { rootFrame } from './frame'
 import { Host } from './popup'
 import { $, button, toast } from './ui'
-import { app, me, coarse, cam, selected } from './app'
+import { army, app, me, coarse, cam, selected } from './app'
 import { act } from './session'
 import { lookUp, show } from './launch'
 import { anchor, answer } from './input'
@@ -51,7 +52,7 @@ export function setTool(t: typeof app.tool) {
 export const CATEGORIES: { id: string; name: string; groups: [string, BKind[]][] }[] = [
   { id: 'consigli', name: 'Consigli', groups: [] },
   { id: 'popolo', name: 'Popolo', groups: [['Case', ['casa']], ['Animo', ['cappella', 'taverna', 'giardino', 'gogna']]] },
-  { id: 'cibo', name: 'Cibo', groups: [['Subito', ['orto']], ['Dal grano al pane', ['fattoria', 'mulino', 'forno']], ['Scorte', ['granaio']]] },
+  { id: 'cibo', name: 'Cibo', groups: [['Subito', ['orto']], ['Dal grano al pane', ['fattoria', 'mulino', 'forno']], ['Dall’acqua', ['porto']], ['Scorte', ['granaio']]] },
   { id: 'risorse', name: 'Risorse', groups: [['Materiali', ['boscaiolo', 'cava', 'miniera']], ['Commercio', ['mercato']], ['Armi', ['arcaio', 'lanciaio', 'fabbro']]] },
   { id: 'castello', name: 'Castello', groups: [['Mura', ['muro', 'porta', 'torre', 'scala', 'palizzata']], ['Fossato', ['fossato', 'ponte', 'pozzo', 'chiusa']], ['Trappole e fuoco', ['pali', 'trappola', 'pece', 'braciere', 'catino']]] },
   { id: 'esercito', name: 'Esercito', groups: [['Edifici', ['caserma', 'campo', 'tenda', 'stendardo', 'prigione']]] },
@@ -250,4 +251,12 @@ export const popupHost: Host = {
   tool: k => { app.focus = null; setTool(k) },
   walls: () => { app.focus = null; if (app.tool !== 'muro') setTool('muro'); app.draft = { mode: 'cinta', kind: 'muro' } },
   govern: () => show('governo'),
+  embark: port => {
+    // chi è già scelto e vicino; altrimenti tutti gli uomini a piedi attorno al porto
+    const near = app.game.soldiers(me()).filter(u => canBoard(u) && Math.hypot(u.x - port.x, u.y - port.y) < PORT.near), picked = near.filter(u => selected.has(u.id)), men = (picked.length ? picked : near).slice(0, PORT.room * PORT.fleet)
+    if (!men.length) return toast('Nessun soldato a piedi vicino al porto')
+    selected.clear(); for (const u of men) selected.add(u.id)
+    app.focus = null; army.landing = true
+    toast(`${men.length} uomini pronti: toccate la riva dove sbarcare`)
+  },
 }

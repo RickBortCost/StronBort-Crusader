@@ -214,7 +214,8 @@ void stir(int k, float at, inout vec3 p, inout vec3 n) {
   p = v.xyz + d * c + cross(a, d) * s + a * dot(a, d) * (1. - c); n = n * c + cross(a, n) * s + a * dot(a, n) * (1. - c);
 }
 vec3 stand(out vec3 n) {
-  float way = moves > 0 ? 0. : where.w, s = sin(way), c = cos(way); vec3 normal = side4.xyz / 127.;
+  // i modelli coi loro moti tengono il verso nella trasparenza: da 2 in su
+  float way = moves > 0 ? max(0., more.w - 2.) : where.w, s = sin(way), c = cos(way); vec3 normal = side4.xyz / 127.;
   vec3 p = pos * scale * more.x; int part = side4.w > 3.5 ? int(side4.w) - 4 : -1;
   if (part >= 0 && moves > 0) stir(part, where.w, p, normal);
   // il crollo non è un ascensore: ogni pezzo cede quando tocca a lui
@@ -234,7 +235,7 @@ out vec3 vAt; out vec4 vSun; out vec3 vN; out vec2 vUv; out vec4 vTint; flat out
 void main() {
   vHurt = max(0., -more.z);
   vec3 n; vAt = stand(n); vN = n; vUv = uv / 4096.; vTint = vec4(tint.rgb * tint.rgb, tint.a);
-  vSheet = int(sheet & 63u); vContrast = sheet >= 32768u ? -1. : float((sheet >> 8) & 127u) / 100.; vAlpha = more.w; vHigh = pos.z * scale + (more.y < 0. ? cut + more.y : 0.);
+  vSheet = int(sheet & 63u); vContrast = sheet >= 32768u ? -1. : float((sheet >> 8) & 127u) / 100.; vAlpha = min(1., more.w); vHigh = pos.z * scale + (more.y < 0. ? cut + more.y : 0.);
   vec2 seed = floor(where.xz + .5); vLuck = fract(sin(dot(seed, vec2(12.99, 78.23)) + vec4(0, 1.7, 3.1, 5.3)) * 43758.5);
   if ((sheet & 128u) != 0u) vContrast -= 10.;   // metallo
   if ((sheet & 64u) != 0u && sheet < 32768u) {   // lastra a colori: la trama scorre col posto, così i muri vicini combaciano

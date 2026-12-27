@@ -22,6 +22,10 @@ export function council(el: HTMLElement, g: Game, me: number, hidden: boolean) {
       (mine.relief !== undefined ? `<p>Soccorsi in marcia: ${clock(mine.relief)}</p>` : button({ k: 'relief' }, 'Chiedete soccorsi', `${RELIEF.cost} oro: ${RELIEF.men} uomini tra ${RELIEF.time} s`, !reliefError(g, me))) +
       (s.mode === 'solo' ? '' : foes(g, me).slice(0, 1).map(p => button({ k: 'talk', to: p, v: 'resa' }, 'Trattate', 'metà del vostro oro per una tregua')).join('')) + '</section>')
   }
+  if (mine.fell !== undefined && (mine.rings ?? 0) > 0)
+    out.push(`<section><h2>La cinta è sfondata</h2><p>Il cortile interno tiene ancora. ${clock(mine.fell)}</p>` + button({ k: 'fallback' }, 'Ripiegate', 'tutti nel cortile e sulle sue mura') + '</section>')
+  const j2 = s.joint
+  if (j2 && j2.team === g.team(me) && j2.who.includes(me) && j2.at > s.time) out.push(`<section><h2>Assedio congiunto</h2><p>${realmName(g, j2.on)}: si muove insieme tra ${clock(j2.at)}</p></section>`)
   if (mine.event) {
     const e = CHOICES[mine.event.id]
     out.push(`<section><h2>${e.title}</h2><p>${e.text} ${clock(mine.event.until)}</p>` + e.options.map((o, v) =>
@@ -31,7 +35,7 @@ export function council(el: HTMLElement, g: Game, me: number, hidden: boolean) {
     out.push(`<section><h2>${realmName(g, o.from)}</h2><p>Sfida a duello il vostro signore: chi perde vede crollare l’animo dei suoi e paga un riscatto. ${clock(o.until)}</p>` +
       button({ k: 'reply', id: o.id, yes: true }, 'Accettate', 'nessuno s’intromette') + button({ k: 'reply', id: o.id, yes: false }, 'Rifiutate', 'animo −6') + '</section>')
   for (const o of s.offers ?? []) if (o.to === me && o.kind !== 'duello')
-    out.push(`<section><h2>${realmName(g, o.from)}</h2><p>${o.kind === 'resa' ? 'Offre la resa: lascia la rocca, le scorte e' : 'Chiede una tregua' + (o.oro ? ' e offre' : '')}${o.oro ? ` ${o.oro} monete` : ''}. ${clock(o.until)}</p>` +
+    out.push(`<section><h2>${realmName(g, o.from)}</h2><p>${o.kind === 'lega' ? 'Perde contro un altro signore: vuole un’alleanza,' : o.kind === 'resa' ? 'Offre la resa: lascia la rocca, le scorte e' : 'Chiede una tregua' + (o.oro ? ' e offre' : '')}${o.oro ? ` ${o.oro} monete` : ''}. ${clock(o.until)}</p>` +
       button({ k: 'reply', id: o.id, yes: true }, 'Accettate') + button({ k: 'reply', id: o.id, yes: false }, 'Rifiutate') + '</section>')
   const j = mine.feast?.joust
   if (j) {

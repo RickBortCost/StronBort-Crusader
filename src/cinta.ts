@@ -7,7 +7,7 @@ import { idx, inside } from './path'
 import { keepsOf } from './state'
 
 /** Quanto è larga la cerchia: caselle dalla rocca al muro. */
-export const CINTA = [{ name: 'Stretta', r: 7 }, { name: 'Media', r: 10 }, { name: 'Larga', r: 13 }]
+export const CINTA = [{ name: 'Stretta', r: 7 }, { name: 'Media', r: 10 }, { name: 'Larga', r: 13 }, { name: 'Esterna', r: 18 }, { name: 'Mastio', r: 4 }]
 const RAMPART = ['muro', 'porta', 'torre', 'palizzata']
 const EIGHT = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
 

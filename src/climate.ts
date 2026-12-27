@@ -92,7 +92,8 @@ export function reliefOf(terrain: Terrain[]) {
   cache.set(terrain, out = new Uint8Array(MAP * MAP))
   for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) {
     const i = idx(x, y)
-    if (terrain[i] === 'acqua' || terrain[i] === 'roccia') continue
+    if (terrain[i] === 'acqua' || terrain[i] === 'roccia' || terrain[i] === 'arcata') continue
+    if (terrain[i] === 'guado') { out[i] = MUD; continue }
     if (height(x, y) > CREST) { out[i] = HILL; continue }
     for (let j = -2; j <= 2 && !out[i]; j++) for (let k = -2; k <= 2; k++)
       if (inside(x + k, y + j) && terrain[idx(x + k, y + j)] === 'acqua') { out[i] = MUD; break }

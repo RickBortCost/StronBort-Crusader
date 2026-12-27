@@ -1,4 +1,7 @@
 /** Oltre le mura: accerchiamenti, signori in campo, coraggio, luoghi contesi, eventi, trattative, piante. */
+import { bridgesOf } from './fiumi'
+import { bind, join, plead, homage, shield, tickLeague } from './leghe'
+import { tickWards } from './mastio'
 import { BUILDINGS, HEIRS, CHOICES, ChoiceId, FLAMMABLE, GEAR, HIRE, LORD, LORDS, MAP, SMALL, NERVE, PACT, SIEGE, SITES, UNITS, Res, SiteKind, UKind } from './data'
 import type { Game, Bot, Spot, Offer, Terrain, Unit } from './game'
 import { RAIDERS } from './state'
@@ -63,7 +66,7 @@ export function chooseSites(terrain: Terrain[], keeps: Spot[]): { x: number; y: 
       if (d[0] < 24 || !free(x, y)) continue
       spots.push([keeps.length > 1 ? (d[1] - d[0]) * 2 + d[0] * .4 : Math.abs(d[0] - 30), x, y])
     }
-  const kinds = Object.keys(SITES) as SiteKind[], out: { x: number; y: number; kind: SiteKind }[] = []
+  const kinds = (Object.keys(SITES) as SiteKind[]).filter(k => k !== 'passo'), out: { x: number; y: number; kind: SiteKind }[] = []
   for (const [, x, y] of spots.sort((a, b) => a[0] - b[0] || a[2] - b[2] || a[1] - b[1])) {
     if (out.length >= Math.min(6, keeps.length + 1)) break
     if (out.every(o => Math.hypot(o.x - x, o.y - y) > 20)) out.push({ x, y, kind: kinds[out.length % kinds.length] })
@@ -74,6 +77,8 @@ export function chooseSites(terrain: Terrain[], keeps: Spot[]): { x: number; y: 
     const own = spots.filter(s => from(s) < 46 && from(s) > 32 && out.every(o => Math.hypot(o.x - s[1], o.y - s[2]) > 20)).sort((a, b) => Math.abs(from(a) - 38) - Math.abs(from(b) - 38))[0]
     if (own) out.push({ x: own[1], y: own[2], kind: kinds[out.length % kinds.length] })
   }
+  // i ponti di pietra si contendono sempre
+  for (const b of bridgesOf(terrain)) out.push({ x: b.x, y: b.y, kind: 'passo' })
   return out
 }
 
@@ -324,7 +329,7 @@ export function offer(g: Game, o: Omit<Offer, 'id' | 'until'>) {
   g.s.offers = [...(g.s.offers ?? []), { ...o, id: g.s.nextId++, until: g.s.time + 60 }]
 }
 export const truce = (g: Game, a: number, b: number) => g.s.pacts?.find(t => (t.a === a && t.b === b) || (t.a === b && t.b === a))
-function agree(g: Game, a: number, b: number, time: number) {
+export function agree(g: Game, a: number, b: number, time: number) {
   g.s.pacts = [...(g.s.pacts ?? []).filter(t => t !== truce(g, a, b)), { a, b, until: g.s.time + time }]
   // chi stava assalendo l'altro si ferma
   for (const u of g.s.units) {
@@ -334,15 +339,18 @@ function agree(g: Game, a: number, b: number, time: number) {
   }
 }
 
-export type Talk = 'tregua' | 'tributo' | 'pretendi' | 'aiuto' | 'rompi' | 'resa' | 'zizzania'
+export type Talk = 'tregua' | 'tributo' | 'pretendi' | 'aiuto' | 'rompi' | 'resa' | 'zizzania' | 'lega' | 'omaggio' | 'protezione'
 export function talk(g: Game, p: number, to: number, v: Talk): string | null {
   const s = g.s, me = s.players[p], you = s.players[to]
+  if (you && !you.out && v === 'lega') return bind(g, p, to)
   if (!you || you.out || !g.foes(p, to)) return 'Nessuno con cui trattare'
   const bot = s.bots?.find(b => b.p === to), pact = truce(g, p, to)
   const answer = (text: string) => bot && g.speak(bot, text)
   if (v === 'rompi') {
     if (!pact) return 'Nessuna tregua da rompere'
     s.pacts = s.pacts!.filter(t => t !== pact)
+    // chi rompe il patto smette anche di pagare, o di riscuotere
+    s.dues = s.dues?.filter(d => !((d.from === p && d.to === to) || (d.from === to && d.to === p)))
     mood(g, p, 'Parola tradita', PACT.shame, 90)
     renown(g, p, 'tradimento')
     resent(g, to, p)
@@ -351,6 +359,8 @@ export function talk(g: Game, p: number, to: number, v: Talk): string | null {
     return null
   }
   if (v === 'zizzania') return sow(g, p, to)
+  if (v === 'omaggio') return homage(g, p, to)
+  if (v === 'protezione') return shield(g, p, to)
   if (v === 'aiuto') {
     if (!bot || !pact) return 'Serve prima una tregua'
     if (!s.bots!.some(b => b !== bot && !s.players[b.p].out && g.hostile(p, b.p))) return 'Non c’è un nemico comune'
@@ -412,6 +422,7 @@ export function reply(g: Game, p: number, id: number, yes: boolean): string | nu
   if (pay < o.oro) return 'Non ha più l’oro promesso'
   from.res.oro -= pay
   me.res.oro += pay
+  if (o.kind === 'lega') { join(g, p, o.from); note(g, p, `${realmName(g, o.from)} combatte con voi`); return null }
   if (o.kind === 'tregua') {
     agree(g, p, o.from, PACT.time)
     note(g, o.from, 'Tregua accettata')
@@ -468,6 +479,8 @@ export function scheme(g: Game, bot: Bot) {
     }
   }
   if (s.rules?.tactics) league(g, bot)
+  const rival = rivalOf(g, bot)
+  if (rival !== null) plead(g, bot, rival)
   if (keep.hp > BUILDINGS.rocca.hp * .4 || (me.talk ?? 0) > s.time || me.res.oro < 80) return
   const foe = besieger(g, bot.p)
   if (foe === null || g.isBot(foe) || me.grudge?.includes(foe)) return
@@ -526,6 +539,7 @@ export function tickWorld(g: Game, dt: number) {
     delete s.arrivals
   }
   treaties(g)
+  tickLeague(g)
   if (rules?.war) { lords(g); nerve(g) }
   if (rules?.world) hold(g)
   g.beat = (g.beat + 1) % 4
@@ -540,6 +554,7 @@ export function tickWorld(g: Game, dt: number) {
   if (!g.beat) {
     tickFeasts(g)
     tickBylaws(g, STEP * 4)
+    tickWards(g)
     tickIntrigue(g, STEP * 4)
     // le frecce si strappano via, una alla volta
     for (const u of s.units) if (u.stuck && g.random() < .12 && !--u.stuck) delete u.stuck

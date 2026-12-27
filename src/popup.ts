@@ -1,6 +1,6 @@
 /** Riquadro dell'edificio scelto: stato, reclute, commercio, difese. */
 import { idx } from './path'
-import { DRENCH, MINE, TUNNEL, trains, THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
+import { PORT, DRENCH, MINE, TUNNEL, trains, THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
 import type { Building, Command, Game } from './game'
 import { fullHp } from './state'
 import { icon, price } from './icons'
@@ -37,6 +37,8 @@ export interface Host {
   tool(k: BKind): void
   /** Prepara il fossato attorno a tutte le mura. */
   moat(): void
+  /** Prende gli uomini vicini al porto e aspetta che si indichi la riva. */
+  embark(port: Building): void
   /** Regole, limiti e feste di tutto il regno. */
   govern(): void
   canRecruit(kind: UKind): boolean
@@ -164,6 +166,12 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
         G().s.players[me()].tax = v
         popupKey = ''
       })
+      if (G().s.rules?.war) {
+        text(() => { const n = G().s.players[me()].rings ?? 0; return n ? `Cerchie di mura chiuse: ${n}${n > 1 ? '. Se cade quella di fuori si combatte dal cortile' : '. Con una seconda, più interna, c’è dove ripiegare'}.` : 'Nessuna cerchia di mura chiusa attorno alla rocca.' })
+        add(grid, `${art('muro')}Ripiegate<small>tutti dentro la cerchia che tiene; di nuovo: in quella più interna</small>`, () => act({ k: 'fallback' }), () => !!G().s.players[me()].rings)
+        const self = add(grid, `${art('porta')}Ripiego da soli<small>appena cade una cerchia</small>`, () => act({ k: 'fallback', auto: !G().s.players[me()].fall }))
+        popupLive.push(() => { self.classList.toggle('on', !!G().s.players[me()].fall); self.hidden = (G().s.players[me()].rings ?? 0) < 2 && !G().s.players[me()].fall })
+      }
       if (G().s.players[me()].heir) text(() => { const e = G().s.players[me()].heir!; return `Comanda ${e.name} · ${SKILLS[e.skill].name}: ${SKILLS[e.skill].about}` })
       if (G().s.players[me()].doctrine) text(() => { const v = DOCTRINES[G().s.players[me()].doctrine!]; return `Dottrina ${v.name}: ${v.about}` })
       else if (G().s.rules?.tactics) {
@@ -218,6 +226,15 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     case 'chiusa':
       text(() => { const c = cur(), t = G().s.time; return c.leak ? c.leak > t + 1e6 ? 'L’argine è rotto: passato il pericolo si richiude da sé.' : `Il fossato si riempie fra ${Math.ceil(c.leak - t)} s.` : sluiceError(G(), bx, by, me()) ?? 'Pronta: un quarto di campo davanti alle mura finisce sott’acqua.' })
       add(grid, `${art('chiusa')}Allaga il campo<small>${DRENCH.time} s d’acqua, poi fango · il fossato qui resta basso</small>`, () => act({ k: 'sluice', x: bx, y: by }), () => !sluiceError(G(), bx, by, me()))
+      break
+    case 'porto': {
+      text(() => `Pesca al ${Math.round(G().catch(cur()) * 100)}%: conta quanto è grande l’acqua${G().s.sky === 'inverno' || G().sky.ice ? ', e il ghiaccio la frena' : ''}.`)
+      text(() => { const sea = G().s.boats?.filter(o => o.owner === me()) ?? [], ship = sea.find(o => o.kind === 'mercante' && o.home === b.id), men = sea.filter(o => o.kind === 'sbarco'); return [ship && (ship.back ? `La nave torna con ${ship.gold} oro` : 'La nave è in viaggio'), men.length && `${men.length === 1 ? 'una barca' : `${men.length} barche`} in mare con ${men.reduce((n, o) => n + (o.men?.length ?? 0), 0)} uomini`].filter(Boolean).join(' · ') })
+      add(grid, `${art('spadaccino')}Sbarco<small>poi toccate la riva d’arrivo · ${price(PORT.boat)} ogni ${PORT.room} uomini</small>`, () => { h.embark(b); close() })
+      break
+    }
+    case 'mulino':
+      text(() => G().wheel(cur()) ? 'La ruota gira con l’acqua: macina il doppio.' : 'Gira col vento. In riva a un fiume o a un lago grande macinerebbe il doppio.')
       break
     case 'catino':
       text(() => { const n = heard(G(), me()).filter(h => Math.hypot(h.man.x - bx, h.man.y - by) < 20).length; return n ? `L’acqua trema: ${n === 1 ? 'una galleria' : `${n} gallerie`} qui vicino.` : 'Tutto tace: nessuno scava qui attorno.' })

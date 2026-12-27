@@ -1023,6 +1023,164 @@ NEW |= {f.__name__: (lambda f: lambda *a: (setattr(ed, 'TALL', 1.0), f(*a))[1])(
 
 NEW['m_tenda'] = (lambda f: lambda: (setattr(ed, 'TALL', 1.0), f()))(rs.m_tenda)
 
+# ---------------------------------------------------------------- l'acqua: ponti di pietra, porti, barche, ruote
+def crosswise(f):
+    """`way`=1: lo stesso modello girato di un quarto, fermo, per i fogli della vista piatta."""
+    def build(way=0):
+        first = len(ed.SOUP); f()
+        if way:
+            ed.MOVES.clear()
+            for q in ed.SOUP[first:]: q[0] = np.stack([-q[0][:, 1], q[0][:, 0], q[0][:, 2]], 1); q[1] = np.stack([-q[1][:, 1], q[1][:, 0], q[1][:, 2]], 1); q[4][:, 3] = 1
+    build.__name__ = f.__name__; build.__doc__ = f.__doc__
+    return real(build)
+
+SPAN, WIDE, DECK = 4.45, 1.42, .55              # mezza lunghezza, mezza larghezza e quota: gli stessi numeri stanno in src/smooth.ts
+def rise(x): f = np.clip((SPAN - np.abs(x)) / 2, 0, 1); return DECK * f * f * (3 - 2 * f)
+@crosswise
+def m_arcata():
+    """Ponte di pietra a tre arcate, a schiena d'asino, coi rostri che fendono la corrente."""
+    arches = ((-2.02, .74, .3), (0, .84, .43), (2.02, .74, .3)); foot = -.62
+    x = np.unique(np.concatenate([np.linspace(-SPAN, SPAN, 60)] + [c + r * np.cos(np.linspace(0, math.pi, 15)) for c, r, _ in arches]))
+    under = np.full_like(x, foot)
+    for c, r, h in arches: k = np.abs(x - c) < r - 1e-6; under[k] = -.12 + (h + .12) * np.sqrt(1 - ((x[k] - c) / r) ** 2)
+    v = np.linspace(0, 1, 9)[:, None]; par = .2
+    for e in (-1, 1):
+        z = under * (1 - v) + (rise(x) + par) * v; X = np.broadcast_to(x, z.shape)
+        sheet_of(np.stack([X, np.full_like(z, e * WIDE) + .012 * np.sin(X * 9 + z * 14), z], 2), 'mura', e > 0)
+        w = np.linspace(0, 1, 3)[:, None]; zi = rise(x) + par * w; Xi = np.broadcast_to(x, zi.shape)
+        sheet_of(np.stack([Xi, np.full_like(zi, e * (WIDE - .17)), zi], 2), 'mura', e < 0)
+        at = -SPAN + .06                                     # la copertina del parapetto
+        while at < SPAN - .1:
+            L = rnd(.26, .4); m = min(at + L / 2, SPAN - .06); slope = float(rise(m + .1) - rise(m - .1)) / .2
+            box(m, e * (WIDE - .08), float(rise(m)) + par - .01, L - .012, .25, .06, rs.stone(random.choice((0, 2, 2, 4))), (0, -math.atan(slope), 0), jit=.008); at += L
+        for c, r, h in arches:                               # i cunei dell'arco
+            n = 13
+            for i in range(n):
+                a = math.pi * (i + .5) / n; k = math.pi / n * math.hypot(r * math.sin(a), (h + .12) * math.cos(a)) * 1.04; q = (c + r * 1.09 * math.cos(a), -.12 + (h + .12) * 1.16 * math.sin(a)); tilt = math.atan2((h + .12) * math.sin(a), r * math.cos(a))
+                box(q[0], e * (WIDE + .012), q[1] - .5 * k, .14, .07, k, rs.stone(random.choice((0, 2, 4))), (0, -tilt, 0), jit=.007)
+        for c in (-1.03, 1.03):                              # rostri a punta sulle pile
+            for r in range(6): k = 1 if r < 5 else .8; box(c, e * (WIDE + .06), foot + r * .13, .32 * k, .32 * k, .125, rs.stone(random.choice((0, 1, 2))), (0, 0, math.pi / 4), jit=.01)
+            rod((c, e * (WIDE + .06), foot + .77), (c, e * (WIDE + .02), foot + .95), .15, rs.stone(2), .01, 4)
+    y = np.linspace(-WIDE, WIDE, 9)[:, None]
+    for c, r, h in arches:                                   # la volta
+        a = np.linspace(0, math.pi, 13); X = np.broadcast_to(c - r * np.cos(a), (9, 13)); Z = np.broadcast_to(-.12 + (h + .12) * np.sin(a), (9, 13)); sheet_of(np.stack([X, np.broadcast_to(y, X.shape), Z], 2), 'mura', True, .6)
+        for q in (-r, r): z = np.linspace(foot, -.1, 4)[:, None]; Y = np.broadcast_to(y.T, (4, 9)); sheet_of(np.stack([np.full(Y.shape, c + q), Y, np.broadcast_to(z, Y.shape)], 2), 'mura', q > 0, .6)
+    y = np.linspace(-WIDE + .15, WIDE - .15, 13)[:, None]; X = np.broadcast_to(x, (13, len(x)))
+    sheet_of(np.stack([X, np.broadcast_to(y, X.shape), rise(X) + .012 * np.sin(X * 13) * np.sin(y * 17) - .015 * (np.abs(np.abs(y) - .45) < .12)], 2), 'sassi', tint=.92)
+    for e in (-1, 1):                                        # i pilastrini alle testate, e la terra che le rincalza
+        for f in (-1, 1): box(e * (SPAN - .08), f * (WIDE - .08), 0, .3, .3, .36, rs.stone(2), jit=.012); box(e * (SPAN - .08), f * (WIDE - .08), .36, .36, .36, .06, rs.stone(0), jit=.01)
+        for _ in range(7): ed.rock(e * rnd(3.5, 4.3), random.choice((-1, 1)) * rnd(1.46, 1.7), rnd(.05, .11))
+
+def hull(L, W, H, up, plank=0):
+    """Scafo a fasciame: chiglia curva, prua e poppa rialzate. z=0 è il pelo dell'acqua. Ritorna mezza larghezza e quota del bordo a ogni punto."""
+    side = lambda u: W * np.maximum(0, 1 - np.abs(u) ** 2.7) ** .72 + .012; top = lambda u: H + up * np.abs(u) ** 2.6; keel = lambda u: -.13 + (H + up * .8 + .13) * np.abs(u) ** 7
+    u = np.linspace(-1, 1, 27); t = np.linspace(-1, 1, 15)[:, None]
+    def skinof(k, lift): y = side(u) * k * np.sign(t) * np.abs(t) ** .62; return np.stack([np.broadcast_to(u * L * (1 - .02 * (1 - k)), y.shape), y, keel(u) + lift + (top(u) - keel(u) - lift) * np.abs(t) ** 2.4], 2)
+    sheet_of(skinof(1, 0), 'assi', True, .62); sheet_of(skinof(.9, .05), 'assi', False, .8)
+    for e in (-1, 1):
+        for q, w, m in ((1, .042, rs.wood(0)), (.86, .02, rs.wood(1)), (.7, .018, rs.wood(1))):
+            p = [V(a * L, e * side(a) * q ** .62 * 1.01, float(keel(a) + (top(a) - keel(a)) * q ** 2.4)) for a in np.linspace(-.985, .985, 17)]
+            for a, b in zip(p, p[1:]): beam(a, b, w, m)
+        beam((e * L * .97, 0, -.02), (e * L * 1.03, 0, H + up + .08), .05, rs.wood(0))
+    for i in range(int(L * 5)): a = -.72 + 1.44 * i / max(1, int(L * 5) - 1); box(a * L, 0, -.045, .1, float(side(a)) * 1.5, .018, rs.wood(i % 3), jit=.004)
+    return side, top
+def oars(L, side, top, n, long, rate=2.4):
+    for e in (-1, 1):
+        with moving('dondola', V(0, e * float(side(0)), float(top(0))), (1, 0, 0), .2, rate):
+            for i in range(n):
+                x = L * (-.5 + i / max(1, n - 1)); y = float(side(x / L)); z = float(top(x / L)) + .03
+                a, b = V(x + .04, e * y * .35, z + .09), V(x - .12, e * (y + long), z - .2); rod(a, b, .013, rs.wood(2)); d = (b - a) / np.linalg.norm(b - a)
+                box(*(b + d * .06 - V(0, 0, .03)), .075, .17, .014, rs.wood(1), (e * -.36, 0, e * .16), jit=.003)
+    for e in (-1, 1):
+        for i in range(n): x = L * (-.5 + i / max(1, n - 1)); rod((x, e * float(side(x / L)), float(top(x / L))), (x, e * float(side(x / L)), float(top(x / L)) + .06), .009, rs.iron())
+@crosswise
+def m_barca():
+    """Barca da sbarco: fasciame scuro, tre remi per lato, scudi lungo il bordo."""
+    L = 1.32; side, top = hull(L, .42, .17, .2)
+    for x in (-.8, -.4, 0, .4, .8): box(x, 0, .07, .11, float(side(x / L)) * 1.86, .026, rs.wood(0 if x else 2), jit=.004)
+    oars(L, side, top, 3, .5)
+    for e in (-1, 1):
+        for i, c in enumerate(((112, 44, 36), (150, 128, 88), (60, 74, 82), (112, 44, 36), (150, 128, 88))):
+            x = -.72 + i * .36 + .09; q = V(x, e * (float(side(x / L)) + .02), float(top(x / L)) - .005); rod(q, q + V(0, e * .022, 0), .1, rs.mat(f'scudo{i % 3}', c, noise=.4, scale=20), verts=14); ring(q + V(0, e * .022, 0), (0, 1, 0), .1, .012, 14, rs.iron()); rod(q + V(0, e * .02, 0), q + V(0, e * .05, 0), .028, rs.steel(), .01)
+    beam((-L * .9, .1, .1), (-L * 1.1, .16, -.16), .03, rs.wood(1)); box(-L * 1.1, .16, -.22, .13, .02, .16, rs.wood(1), jit=.003)
+@crosswise
+def m_nave():
+    """Barcone da carico: stiva piena, tenda a poppa, timone a remo, due uomini ai remi lunghi."""
+    L = 1.62; side, top = hull(L, .52, .24, .22)
+    for x in (-.5, .95): box(x, 0, .16, .13, float(side(x / L)) * 1.9, .03, rs.wood(2), jit=.004)
+    for x, y in ((-.25, -.18), (-.25, .06), (-.08, .2), (.12, .2), (.02, -.2), (.22, -.2), (.42, -.12)): barrel(x, y, -.03)
+    for x, y, z in ((.32, .12, -.03), (.46, .18, -.03), (.4, .1, .06), (.6, .05, -.03), (.62, -.14, -.03), (.08, 0, .1)): sack(x, y, z) if z == -.03 else crate(x, y, z, .15)
+    crate(.76, .08, -.02, .19); crate(.74, -.16, -.02, .16)
+    sail = rs.cloth('tela cerata', (166, 146, 104)); si = ed.info(sail)                    # la tenda ad arco sui cerchi
+    a = np.linspace(0, math.pi, 13)
+    for x in (-1.24, -.94, -.64):
+        p = [V(x, math.cos(q) * .4, .2 + math.sin(q) * .44) for q in a]
+        for b, c in zip(p, p[1:]): rod(b, c, .014, rs.wood(1))
+    G = np.stack([np.broadcast_to(np.linspace(-1.3, -.58, 7)[:, None], (7, 13)), np.broadcast_to(np.cos(a) * .415, (7, 13)), .2 + np.sin(a) * .455 - .014 * np.sin(np.linspace(0, math.pi * 4, 7))[:, None] ** 2], 2)
+    N = np.broadcast_to(np.stack([np.zeros(13), np.cos(a), np.sin(a)], 1), (7, 13, 3)); ed.push(tris(G), tris(N), tris(G[..., :2] * si['repeat']), si['sheet'] | int(si['contrast'] * 100) << 8, np.array(si['tint']))
+    oars(L * .8, side, top, 2, .62, 1.7)
+    beam((-L * .9, .14, .3), (-L * 1.16, .22, -.2), .035, rs.wood(1)); box(-L * 1.17, .22, -.28, .16, .022, .2, rs.wood(1), jit=.003); beam((-L * .9, .14, .3), (-L * .72, .05, .42), .025, rs.wood(0))
+    rod((L * .93, 0, .4), (L * .93, 0, .78), .014, rs.wood(1)); lantern(L * .93, .05, .72)
+@crosswise
+def m_barchino():
+    """Barchino da pesca, con la rete a prua e la nassa."""
+    L = .62; side, top = hull(L, .22, .1, .12)
+    for x in (-.24, .1): box(x, 0, .05, .08, .38, .02, rs.wood(2), jit=.003)
+    net = rs.mat('rete', (120, 104, 74), noise=.6, scale=70)
+    for i in range(9): a = i * .7; rs.prim('ico_sphere', net, (.34 + math.cos(a) * .06, math.sin(a) * .07, .05 + .01 * i), (.07, .06, .035), subdivisions=1, radius=1)
+    for y in (-.05, .05): rod((-.42, y, .13), (.24, y * 1.4, .13), .009, rs.wood(1))
+    for k in range(4): ring(V(-.36 + k * .05, .02, .09), (1, 0, 0), .05 - .007 * abs(k - 1.5), .008, 9, rs.wood(2))
+@crosswise
+def m_molo():
+    """Un passo di pontile: pali infissi, traverse, tavole sconnesse, una cima."""
+    for x in (-.36, .36):
+        for y in (-.3, .3): rod((x, y, -.7), (x + rnd(-.015, .015), y, rnd(.2, .34)), .042, rs.wood(0), .036, 9); ring(V(x, y, .13), (0, 0, 1), .046, .012, 8, ROPE())
+        beam((x, -.38, .05), (x, .38, .05), .055, rs.wood(1))
+    for i in range(9): box(-.5 + (i + .5) / 9, rnd(-.012, .012), .078, .104, rnd(.66, .74), .028, rs.wood(i % 3), (0, 0, rnd(-.02, .02)), jit=.005)
+@crosswise
+def m_ruota():
+    """Ruota ad acqua da mulino: due cerchi, sedici pale, l'albero che entra nel muro."""
+    c = V(0, 0, .4); r = .62
+    for x in (-.24, .24): beam((x, -.3, -.6), (x, 0, .42), .06, rs.wood(1)); beam((x, .3, -.6), (x, 0, .42), .06, rs.wood(1)); beam((x, -.34, -.05), (x, .34, -.05), .05, rs.wood(0))
+    with moving('gira', c, (1, 0, 0), rate=.9):
+        for x in (-.13, .13): wheel(c + V(x, 0, 0), (1, 0, 0), r, .04, 8, 20, .03)
+        for k in range(16): a = k * math.tau / 16; q = c + V(0, math.cos(a), math.sin(a)) * r; box(q[0], q[1], q[2] - .009, .3, .17, .018, rs.wood(k % 3), (a, 0, 0), jit=.004)
+        rod(c - V(.36, 0, 0), c + V(.95, 0, 0), .045, rs.wood(0), verts=10)
+        for x in (-.3, .3): rod(c + V(x - .02, 0, 0), c + V(x + .02, 0, 0), .055, rs.iron(), verts=10)
+
+@real
+def m_porto():
+    """Porto di fiume: la rimessa col tetto di scandole, la gru a ruota che cala le casse, reti e pesce ad asciugare."""
+    x0, y0, x1, y1 = CX - .82, CY + .02, CX + .3, CY + .8
+    house(x0, y0, x1, y1, .66, .46, rs.THATCH, 0, 'rustico'); skirt(x0, y0, x1, y1, 16)
+    box(CX - .42, y0 - .012, .0, .5, .05, .54, DARK(), jit=0)                              # il portone della rimessa, con una barca dentro
+    for e in (-1, 1): beam((CX - .42 + e * .28, y0 - .03, 0), (CX - .42 + e * .28, y0 - .03, .6), .06, rs.wood(1)); [box(CX - .42 + e * (.34 + i * .072), y0 - .1 - i * .012, .03, .068, .03, .52, rs.wood(i % 3), (0, 0, e * .16), jit=.004) for i in range(4)]
+    beam((CX - .76, y0 - .03, .6), (CX - .08, y0 - .03, .6), .06, rs.wood(0)); window('x', x1 + .005, CY + .42, .3, .13, .18, lit=True)
+    # la banchina di conci lungo l'acqua, con le bitte
+    for i in range(7):
+        for r in range(2): box(CX - .78 + i * .26, CY - .84, -.1 + r * .11, .25, .16, .105, rs.stone(random.choice((0, 1, 2, 4))), jit=.01)
+    for x in (-.6, .1, .7): rod((CX + x, CY - .82, .1), (CX + x, CY - .82, .25), .045, rs.wood(0), .055, 10); ring(V(CX + x, CY - .82, .17), (0, 0, 1), .056, .014, 9, ROPE())
+    # la gru
+    g = V(CX + .56, CY - .3, 0); beam(g, g + V(0, 0, 1.18), .085, rs.wood(1))
+    for a in range(4): beam(g + V(math.cos(a * 1.571) * .22, math.sin(a * 1.571) * .22, 0), g + V(0, 0, .34), .045, rs.wood(0))
+    tip = g + V(-.24, -.62, 1.36); beam(g + V(.08, .2, 1.08), tip, .06, rs.wood(2)); beam(g + V(0, 0, .8), g + (tip - g) * .55 + V(0, 0, .5), .04, rs.wood(0))
+    w = g + V(.14, .28, .34)
+    with moving('gira', w, (1, 0, 0), rate=1.3): treadwheel(w, (1, 0, 0), .3, .16)
+    rope(w + V(0, 0, .04), g + V(.04, .1, 1.12)); rope(g + V(.04, .1, 1.14), tip + V(0, 0, .02)); ring(tip + V(0, 0, -.04), (1, 0, 0), .04, .014, 9, rs.iron()); rope(tip, tip - V(0, 0, .66))
+    with moving('sale', tip, (0, 0, 1), .3, .65): crate(tip[0], tip[1], .5, .17); rope(tip - V(.07, .05, .7), tip - V(0, 0, .56), .006); rope(tip - V(-.07, -.05, .7), tip - V(0, 0, .56), .006)
+    # reti stese e pesce appeso
+    net = rs.mat('rete', (120, 104, 74), noise=.6, scale=70); a, b = V(CX - .78, CY - .56, 0), V(CX - .04, CY - .62, 0)
+    for p in (a, b): beam(p, p + V(0, 0, .58), .035, rs.wood(1))
+    beam(a + V(0, 0, .54), b + V(0, 0, .54), .026, rs.wood(0)); sagy = lambda f, z: .05 * math.sin(f * 9) * (1 - z)
+    P = lambda f, z: a + (b - a) * f + V(0, -sagy(f, z), .1 + .42 * z + .03 * math.sin(f * math.pi * 3) * (1 - z))
+    for i in range(15): f = i / 14; [rod(P(f, k / 4), P(f, (k + 1) / 4), .0045, net) for k in range(4)]
+    for k in range(6): z = k / 5; [rod(P(i / 7, z), P((i + 1) / 7, z), .0045, net) for i in range(7)]
+    fish = rs.mat('pesce', (150, 158, 160), noise=.3, metal=.35, rough=.4); beam((CX + .34, CY + .1, .5), (CX + .34, CY + .74, .5), .024, rs.wood(1))
+    for i in range(8): y = CY + .14 + i * .08; rod((CX + .345, y, .49), (CX + .35, y, .43), .004, ROPE()); rod((CX + .35, y, .43), (CX + .35, y, .36), .012, fish, .026, 7); rod((CX + .35, y, .36), (CX + .35, y, .27), .026, fish, .006, 7)
+    table(CX + .72, CY + .5, .3, .5, .24)
+    for i in range(5): rod((CX + .64, CY + .32 + i * .09, .285), (CX + .8, CY + .33 + i * .09, .285), .022, fish, .008, 7)
+    barrel(CX + .5, CY + .66); barrel(CX + .66, CY + .14); crate(CX + .1, CY - .3); crate(CX + .24, CY - .16, 0, .19); crate(CX + .11, CY - .3, .15, .13)
+
 def apply():
     for n, f in NEW.items(): setattr(rs, n, f)
     def ponte(mask):

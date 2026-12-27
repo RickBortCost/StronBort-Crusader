@@ -1,6 +1,7 @@
 import { drawn, FAME, fameOf, renown } from './fame'
 import { BASE, boon, capped, ration, ruleOf, saving, temperOf, toil } from './bylaws'
-import { People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, DITCH, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
+import { People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, DITCH, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res, PORT, WHEEL } from './data'
+import { basins } from './fiumi'
 import { DIRS, idx, inside } from './path'
 import { decode } from './maps'
 import { BOASTS, Mood } from './boasts'
@@ -220,7 +221,8 @@ export class Realm {
   }
 
   reindex() {
-    this.landmarks = new Set(this.s.sites?.flatMap(w => [idx(w.x, w.y), idx(w.x + 1, w.y), idx(w.x, w.y + 1), idx(w.x + 1, w.y + 1)]))
+    // il ponte di pietra si attraversa: gli altri luoghi ingombrano
+    this.landmarks = new Set(this.s.sites?.filter(w => w.kind !== 'passo').flatMap(w => [idx(w.x, w.y), idx(w.x + 1, w.y), idx(w.x, w.y + 1), idx(w.x + 1, w.y + 1)]))
     this.debris = new Set(this.s.rubble?.map(r => r.i))
     this.occ.clear()
     for (const b of this.s.buildings) {
@@ -445,6 +447,7 @@ export class Realm {
     if (this.s.buildings.some(b => this.foes(p, b.owner) &&
       Math.max(Math.abs(b.x - x), Math.abs(b.y - y)) < 6)) return 'Troppo vicino al nemico'
     if (d.near && !this.touches(Math.floor(x), Math.floor(y), d.size, d.near)) return `Serve vicino a: ${d.near}`
+    if (kind === 'porto' && !this.basin(x, y)) return 'Serve un’acqua più grande: un fiume, un lago o il mare'
     if (kind === 'chiusa' && !swap.length) return 'Va messa su un tratto di fossato'
     if (kind === 'scala' && !this.stairWay(x, y, p)) return 'Serve accanto a un muro, con posto ai piedi'
     if (!isFlat(kind) && kind !== 'ponte') for (let j = 0; j < d.size; j++) for (let i = 0; i < d.size; i++) {
@@ -461,6 +464,24 @@ export class Realm {
       for (let i = -2; i < size + 2; i++)
         if (inside(x + i, y + j) && this.terrain[idx(x + i, y + j)] === t) return true
     return false
+  }
+
+  /** Lo specchio d'acqua navigabile accanto a un edificio 2×2, o 0. */
+  basin(x: number, y: number, reach = 2) {
+    const { of, size } = basins(this.terrain)
+    let best = 0
+    for (let j = -reach; j < 2 + reach; j++) for (let i = -reach; i < 2 + reach; i++) { const a = Math.floor(x) + i, b = Math.floor(y) + j, n = inside(a, b) ? of[idx(a, b)] : 0; if (n && size[n] >= PORT.least && size[n] > size[best]) best = n }
+    return best
+  }
+  /** Il mulino che gira con l'acqua: d'inverno perenne la ruota è ferma nel ghiaccio. */
+  wheel(b: Building) { return b.kind === 'mulino' && this.s.sky !== 'inverno' && this.basin(b.x, b.y, 1) > 0 }
+  /** Quanto rende la pesca, da 0 a 1: conta la grandezza dell'acqua, e il ghiaccio. */
+  catch(b: Building) { return Math.min(1, .4 + .6 * basins(this.terrain).size[this.basin(b.x, b.y)] / PORT.full) * (this.s.sky === 'inverno' || this.sky.ice ? PORT.ice : 1) }
+  /** Chi riscuote il pedaggio su quella casella di ponte. */
+  toll(i: number) {
+    if (this.terrain[i] !== 'arcata') return -2
+    const x = i % MAP, y = (i / MAP) | 0
+    return this.s.sites?.find(w => w.kind === 'passo' && Math.abs(w.x - x) < 5 && Math.abs(w.y - y) < 5)?.owner ?? -2
   }
 
   build(kind: BKind, x: number, y: number, p = 0) {
@@ -543,7 +564,7 @@ export class Realm {
   housing(p = 0) { return 8 + this.owned(p).filter(b => b.kind === 'casa').length * 6 }
   soldiers(p = 0) { return this.s.units.filter(u => u.owner === p && u.kind !== 'carovana') }
   crewUsed(p = 0) {
-    return this.soldiers(p).reduce((n, u) => n + (u.hired ? 0 : UNITS[u.kind].crew ?? 1), 0) +
+    return this.soldiers(p).concat(this.s.boats?.flatMap(b => b.owner === p ? b.men ?? [] : []) ?? []).reduce((n, u) => n + (u.hired ? 0 : UNITS[u.kind].crew ?? 1), 0) +
       this.owned(p).filter(b => b.ballista).length * (UNITS.balista.crew ?? 1)
   }
 
@@ -834,8 +855,10 @@ export class Realm {
       if (d.produces) {
         // senza materia prima si produce solo quanto ce n'è
         let out = d.rate! * zeal * dt * (b.kind === 'orto' || b.kind === 'fattoria' ? harvest * (shut ? SIEGE.harvest : 1) : b.kind === 'boscaiolo' && s.people === 'nord' ? GIFT.wood : 1)
-        // fuori dal cerchio non si lavora
-        if (shut && reach && !reach[idx(Math.floor(b.x), Math.floor(b.y))]) out = 0
+        if (b.kind === 'porto') out *= this.catch(b)
+        else if (b.kind === 'mulino' && this.wheel(b)) out *= WHEEL.rate
+        // fuori dal cerchio non si lavora, ma dal mare il pesce arriva lo stesso
+        if (shut && b.kind !== 'porto' && reach && !reach[idx(Math.floor(b.x), Math.floor(b.y))]) out = 0
         if (d.needs) {
           out = Math.min(out, s.res[d.needs.res] / d.needs.per)
           s.res[d.needs.res] -= out * d.needs.per

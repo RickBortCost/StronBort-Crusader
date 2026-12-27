@@ -4,7 +4,7 @@ import type { BKind } from './data'
 export const HOUSES: Partial<Record<BKind, string>> = {
   rocca: 'Il cuore del regno: se cade, è finita. Da qui tasse, mercenari, dottrina e piante.', casa: 'Sei abitanti in più, e due popolani che girano per il borgo.',
   boscaiolo: 'Va accanto al bosco. Il legno serve a tutto: è il primo da costruire.', cava: 'Va accanto alla roccia. La pietra diventa mura e torri.',
-  orto: 'Pane subito, senza lavorazione: buono per cominciare.', fattoria: 'Grano, da portare al mulino.', mulino: 'Macina il grano in farina: uno regge più fattorie.',
+  orto: 'Pane subito, senza lavorazione: buono per cominciare.', fattoria: 'Grano, da portare al mulino.', mulino: 'Macina il grano in farina: uno regge più fattorie. In riva a un’acqua grande gira con la ruota e macina il doppio.',
   forno: 'La farina diventa molto più pane di quanto ne dia un orto.', miniera: 'Va accanto alla roccia. Il ferro serve al fabbro.', arcaio: 'Un arco per ogni arciere o balestriere.',
   lanciaio: 'Una lancia per ogni lanciere o picchiere.', fabbro: 'Le spade di spadaccini e cavalieri, dal ferro.', mercato: 'Compra e vende: salva chi ha troppo di una cosa e niente di un’altra.',
   caserma: 'Recluta la fanteria e la cavalleria. Le reclute vanno al campo di Marte.', officina: 'Macchine d’assedio, genieri e salmerie: chiedono più abitanti.', campo: 'Dove si raduna l’esercito.',
@@ -15,6 +15,7 @@ export const HOUSES: Partial<Record<BKind, string>> = {
   fossato: 'Pieno d’acqua, il nemico deve colmarlo di fascine per passare; asciutto, chi è a piedi si cala tra i pali. Prende l’acqua da un fiume, da un lago o da un pozzo.', ponte: 'Sul fossato, davanti alla porta. Si alza da solo quando arriva il nemico, o con un doppio tocco.', pozzo: 'Riempie d’acqua il fossato, entro due caselle: sessanta caselle ciascuno. Vicino a un pozzo gli incendi durano la metà.', pece: 'Invisibile al nemico: con un tiratore vicino prende fuoco sotto i suoi piedi.',
   chiusa: 'Su un tratto di fossato pieno. Aperta, allaga il campo davanti alle mura: chi c’è in mezzo arranca e le gallerie crollano; intanto il fossato lì accanto resta basso.',
   catino: 'L’acqua trema quando qualcuno scava: scopre le gallerie nemiche entro undici passi, e i vostri possono scendere a fermarle.',
+  porto: 'Va in riva a un fiume, a un lago grande o al mare. Pesca, e il pesce arriva anche sotto assedio; manda navi mercantili e sbarca i soldati sull’altra riva.',
   palizzata: 'Ferma il nemico con poco legno, ma brucia e non ci si sale.', pali: 'Fermano e feriscono la cavalleria; a piedi si passa.', trappola: 'Il nemico non la vede, se non la scopre un esploratore.',
   braciere: 'Gli arcieri vicini tirano frecce di fuoco, e la notte si vede meglio.', stendardo: 'Coraggio a chi è vicino. Sguarnito, il nemico lo prende.', tenda: 'Lontano da casa: chi è vicino mangia, riposa e guarisce.',
 }

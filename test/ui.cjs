@@ -780,6 +780,63 @@ async function main() {
         for (let i = 0; i < 20; i++) { if ((await read(play)).units.some(u => u.drill?.v === 'carica')) return play; await play.waitForTimeout(250) }
         assert.fail('nessuno carica')
       },
+      'porto, sbarco, leghe e cronaca dell’assedio': async () => {
+        const first = await open()
+        await press(first, /^Gioca/); await press(first, /^Partite rapide/); await press(first, /^Colpo di mano/)
+        await first.waitForTimeout(1500)
+        const s = await read(first), M = s.size ?? 128, keep = s.buildings.find(b => b.kind === 'rocca' && b.owner === 0), X = keep.x + 6
+        // un canale a est della rocca, e il porto in riva
+        let map = ''
+        for (let i = 0; i < M * M; i++) map += i % M >= X && i % M < X + 7 ? '~' : '.'
+        const foe = s.buildings.find(b => b.kind === 'rocca' && b.owner === 1)
+        Object.assign(s, { map, sites: [], units: s.units.filter(u => u.kind === 'signore' && u.owner), folk: [], timer: 9999, time: 100, sky: 'variabile' })
+        s.rules = { ...s.rules, tactics: true, world: true, war: true }; delete s.mission; delete s.quick
+        s.buildings = [keep, foe]
+        const put = (kind, x, y) => s.buildings.push({ id: s.nextId++, kind, x, y, hp: 200, active: true, owner: 0 })
+        put('porto', X - 2, keep.y + 4)
+        Object.assign(s.players[0], { pop: 40, eventAt: 1e9 }); Object.assign(s.players[0].res, { legno: 500, pietra: 500, oro: 900, pane: 500 })
+        for (let i = 0; i < 6; i++) { const x = X - 4, y = keep.y + 5 + i, tile = y * M + x; s.units.push({ id: s.nextId++, kind: 'spadaccino', x, y, hp: 90, cd: 0, goal: null, owner: 0, tile, post: tile, wait: 0 }) }
+        const page = await open({}, JSON.stringify(s))
+        await press(page, /^Continua/)
+        const popup = page.locator('#popup'), z = 1.2, at = (x, y) => [640 + (x - y) * 32 * z, 400 + ((x + y - 2) * 16 - 16) * z]
+        const until = async (test, what) => { for (let i = 0; i < 60; i++) { if (test(await read(page))) return; await page.waitForTimeout(250) } assert.fail(what) }
+        await page.waitForTimeout(800)
+        await page.mouse.click(...at(4.5, 4.5))
+        await popup.getByRole('heading', { name: 'Porto' }).waitFor()
+        assert.match(await popup.innerText(), /Pesca al \d+%/)
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-porto.png` })
+        await popup.getByRole('button', { name: /^Nave mercantile/ }).click()
+        await until(v => v.boats?.some(b => b.kind === 'mercante'), 'la nave non è partita')
+        // chi è vicino s'imbarca, e la riva si indica con un tocco
+        await popup.getByRole('button', { name: /^Sbarco/ }).click()
+        await page.mouse.click(...at(13.5, -1))
+        await until(v => v.boats?.some(b => b.kind === 'sbarco'), 'nessuna barca per lo sbarco')
+        await until(v => v.boats?.some(b => b.men?.length), 'nessuno sale a bordo')
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-barca.png` })
+        assert.deepEqual(page.errors, [])
+        // tre signori, due in tregua: ci si allea e si sceglie la rocca
+        const w = await read(page)
+        const l = JSON.parse(JSON.stringify(w))
+        delete l.boats
+        l.players.push(JSON.parse(JSON.stringify(l.players[1]))); l.stats.push(JSON.parse(JSON.stringify(l.stats[1])))
+        l.bots = [{ ...l.bots[0], p: 1 }, { ...l.bots[0], p: 2, lord: 'corvo' }]
+        l.keeps = [[keep.x, keep.y], [foe.x, foe.y], [keep.x, foe.y - 30]]
+        l.buildings.push({ ...foe, id: l.nextId++, x: keep.x, y: foe.y - 30, owner: 2 })
+        l.pacts = [{ a: 0, b: 1, until: 9999 }]
+        const lega = await open({}, JSON.stringify(l))
+        await press(lega, /^Continua/); await lega.waitForTimeout(800)
+        await press(lega, /^Menu/); await press(lega, /^Trattative/)
+        await press(lega, /^Alleatevi/)
+        for (let i = 0; i < 20 && !(await read(lega)).sides?.[1]; i++) await lega.waitForTimeout(250)
+        assert.equal((await read(lega)).sides[1].team, 0)
+        await press(lega, /^Menu/); await press(lega, /^Trattative/)
+        await lega.getByRole('heading', { name: 'Assedio congiunto' }).waitFor()
+        if (process.env.SHOTS) await lega.screenshot({ path: `${process.env.SHOTS}/ui-leghe.png` })
+        await lega.locator('#card button').filter({ hasText: 'tutti contro questa rocca' }).first().click()
+        for (let i = 0; i < 20 && !(await read(lega)).joint; i++) await lega.waitForTimeout(250)
+        assert.equal((await read(lega)).joint.on, 2)
+        return lega
+      },
       'ordini agli edifici: razioni, limiti e piazza': async () => {
         const s = JSON.parse(state), keep = s.buildings[0], me = s.players[0]
         s.buildings = [keep]; s.rules = { ...s.rules, tactics: true, world: true }

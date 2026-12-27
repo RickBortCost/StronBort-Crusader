@@ -1,6 +1,7 @@
 /** La diplomazia tra i signori rivali: si aiutano, si raffreddano, si tradiscono. Vale dove i nemici sono almeno due e la storia non è già scritta. */
 import type { Bot, Game } from './game'
 import { fameOf, FAME, renown } from './fame'
+import { foesOf, summon } from './leghe'
 import { keepOf, might, note, realmName } from './world'
 
 export const BOND = {
@@ -49,6 +50,9 @@ function join(g: Game, b: Bond) {
   const pair = [b.a, b.b].map(p => botOf(g, p)), when = Math.max(20, Math.min(...pair.map(o => o.attack)))
   for (const o of pair) o.attack = when
   tell(g, `${realmName(g, b.a)} e ${realmName(g, b.b)} hanno stretto un’alleanza`)
+  // la suggellano andando insieme contro il più forte
+  const foe = foesOf(g, b.a).filter(p => g.hostile(b.b, p)).sort((x, y) => might(g, y) - might(g, x))[0]
+  if (foe !== undefined && !s.joint) summon(g, b.a, foe, [b.b])
 }
 
 export function tickIntrigue(g: Game, dt: number) {

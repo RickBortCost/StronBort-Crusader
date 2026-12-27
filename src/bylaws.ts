@@ -1,6 +1,7 @@
 /** Ordini agli edifici: regole che restano finché non si cambiano, e azioni che costano e poi si aspettano. */
 import { BKind, BUILDINGS, Cost, LOT, MAP, PRICES, RANKS, Res, UNITS } from './data'
 import type { Building, Game } from './game'
+import { trade, tradeError } from './porti'
 import { celebrate, clearing } from './feasts'
 import { resent } from './tactics'
 import { DEEDS_OF, renown, tickFame } from './fame'
@@ -28,7 +29,7 @@ export const RULES: Record<RuleId, Rule> = {
 export const LIMITS = [0, 50, 100, 200, 400]
 export const BASE = { hunger: [-30, -10, 0, 10], eat: [0, .5, 1, 2], loaf: [1.33, 1, .67], loafMood: [-5, 0, 6], ale: [.5, 1, 3], cheer: [-4, 0, 4], fair: [0, 25, 60], fairMood: [5, 0, -7], zeal: [0, 1, 2], pace: [.55, 1, 3], sell: 10, flee: .004, weak: .7 }
 
-export type DeedId = 'granai' | 'dicerie' | 'reclutatore' | 'decima' | 'veglia' | 'piazza' | 'interroga' | 'esempio' | 'erbe' | 'leva' | 'filo' | 'turno'
+export type DeedId = 'granai' | 'dicerie' | 'reclutatore' | 'decima' | 'veglia' | 'piazza' | 'interroga' | 'esempio' | 'erbe' | 'leva' | 'filo' | 'turno' | 'nave'
 interface Act { name: string; about: string; at: BKind[]; cost: Cost; again: number; war?: boolean }
 export const ACTS: Record<DeedId, Act> = {
   granai: { name: 'Aprite i granai', about: 'animo +12', at: ['granaio'], cost: { pane: 70 }, again: 150 },
@@ -42,7 +43,8 @@ export const ACTS: Record<DeedId, Act> = {
   erbe: { name: 'Raccogliete le erbe', about: 'cura chi è vicino alla rocca', at: ['giardino'], cost: {}, again: 100 },
   leva: { name: 'Leva contadina', about: 'tre lancieri subito, animo −10', at: ['casa'], cost: { pane: 20 }, again: 180 },
   filo: { name: 'Affilate le lame', about: 'in mischia +12% per due minuti', at: ['fabbro'], cost: { ferro: 10 }, again: 180 },
-  turno: { name: 'Doppio turno', about: 'questa risorsa rende il doppio per un minuto, animo −5', at: ['boscaiolo', 'cava', 'orto', 'fattoria', 'mulino', 'forno', 'miniera', 'arcaio', 'lanciaio', 'fabbro'], cost: { pane: 12 }, again: 150 },
+  turno: { name: 'Doppio turno', about: 'questa risorsa rende il doppio per un minuto, animo −5', at: ['boscaiolo', 'cava', 'orto', 'fattoria', 'mulino', 'forno', 'miniera', 'arcaio', 'lanciaio', 'fabbro', 'porto'], cost: { pane: 12 }, again: 150 },
+  nave: { name: 'Nave mercantile', about: 'porta il pane lontano e torna con l’oro: più è lungo il viaggio, più rende', at: ['porto'], cost: { pane: 40 }, again: 20 },
 }
 /** Effetti che passano da soli. */
 export type Boon = 'odio' | 'filo' | 'veglia' | 'esempio' | Res
@@ -123,6 +125,7 @@ export function actError(g: Game, p: number, v: DeedId, b?: Building): string | 
   if (v === 'leva' && g.hands(p) < 3) return 'Servono tre abitanti liberi'
   if (v === 'dicerie' && !b.active) return 'La taverna è chiusa'
   if (v === 'erbe' && !wounded(g, p).length) return 'Nessun ferito vicino alla rocca'
+  if (v === 'nave') { const err = tradeError(g, p, b); if (err) return err }
   return g.canAfford(a.cost, p) ? null : 'Risorse insufficienti'
 }
 function wounded(g: Game, p: number) {
@@ -139,6 +142,7 @@ export function perform(g: Game, p: number, v: DeedId, b?: Building): string | n
   if (v in DEEDS_OF) renown(g, p, v as keyof typeof DEEDS_OF)
   if (v === 'granai') mood(g, p, 'Granai aperti', 12, 100)
   else if (v === 'dicerie') { mood(g, foe!, 'Dicerie', -8, 110); note(g, foe!, 'Nelle taverne girano brutte voci: animo −8') }
+  else if (v === 'nave') trade(g, p, b)
   else if (v === 'reclutatore') me.pop = Math.min(g.housing(p), me.pop + 3)
   else if (v === 'decima') { me.res.oro += Math.floor(me.pop); mood(g, p, 'Decima', -9, 110) }
   else if (v === 'veglia') { bless(g, p, 'veglia', BOON.veglia); for (const u of g.soldiers(p)) delete u.fear }
@@ -189,6 +193,8 @@ export function tickBylaws(g: Game, dt: number) {
     if (has(g, p, 'granaio')) decree(g, p, 'razioni', me.res.pane < 30 ? 1 : me.res.pane > 350 ? 3 : 2)
     // il magazzino pieno non serve: ci si ferma, o si vende se c'è un mercato e manca l'oro
     for (const [r, top] of [['legno', 400], ['pietra', 400], ['grano', 100], ['farina', 100]] as const) if (me.caps?.[r] !== top || !!me.sells?.[r] !== (r in PRICES && me.res.oro < 120)) cap(g, p, r, top, r in PRICES && me.res.oro < 120)
+    const quay = me.res.pane > 160 && me.res.oro < 500 && g.s.buildings.find(b => b.owner === p && b.kind === 'porto')
+    if (quay) perform(g, p, 'nave', quay)
     if (g.s.difficulty === 'facilissimo' || g.s.time < 300 || g.random() > .05) return
     const at = (k: BKind) => g.s.buildings.find(b => b.owner === p && b.kind === k)
     if (bot.lord === 'corvo' && me.prisoners) perform(g, p, 'piazza', at('prigione'))

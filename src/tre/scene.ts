@@ -16,7 +16,9 @@ import { parseColour } from '../glcanvas'
 import { carriers, folkWalkers, walkerOn } from '../citizens'
 import { torchOn } from '../weather'
 import { unknown, unseen, veilBits } from '../fog'
-import { ahead, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
+import { afloat, bridgesOf } from '../fiumi'
+import { fisher, quayOf, seats, wading, wheelOf } from '../rive'
+import { ahead, boatOf, footing, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
 import { form, shape } from '../land'
 import { advance, buildingName, canal, mounted, WAYS, Camera, colorOf, common, DUST, effects, FLUE, folkOf, frostOf, Ghost, HEIGHT, look, MAST, OWNER_COLOR, seedOf, stairName, stage, stainSize, variant } from '../render'
 import { aim, at, axes, eye, LIFT, lookFrom, M4, multiply, project, vp } from './eye'
@@ -222,13 +224,16 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     }
   }
   /** Quanto si è scesi nel fossato asciutto: la discesa è graduale. */
+  /** Quanto sono gelate le acque in questo fotogramma. */
+  let frostNow = 0
   function sunk(g: Game, x: number, y: number) {
     let most = 0
+    if (!g.dry.size) return wading(g.terrain, x, y) * .13 * (1 - frostNow)
     for (let j = Math.floor(y); j <= Math.ceil(y); j++) for (let i = Math.floor(x); i <= Math.ceil(x); i++) {
       const b = g.occ.get(idx(i, j))
       if (b?.kind === 'fossato' && !b.ramp && g.dry.has(idx(i, j))) most = Math.max(most, Math.min(1, 1.5 - Math.max(Math.abs(i - x), Math.abs(j - y)) * 1.7))
     }
-    return Math.max(0, most) * .5
+    return Math.max(0, most) * .5 + wading(g.terrain, x, y) * .13 * (1 - frostNow)
   }
   let trench = new Set<number>(), bed = new Float32Array(0)
   function landscape(g: Game) {
@@ -236,9 +241,9 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const key = version + ':' + MAP
     if (key === groundKey && groundOf === g.terrain) return trenches(g, false)
     const n = MAP * 2 + 1, h = new Float32Array(n * n)
-    const low = (x: number, y: number) => inside(x, y) && g.terrain[idx(x, y)] === 'acqua' ? 1 : 0
+    const low = (x: number, y: number) => inside(x, y) && afloat(g.terrain[idx(x, y)]) ? 1 : 0, ford = (x: number, y: number) => inside(x, y) && g.terrain[idx(x, y)] === 'guado' ? 1 : 0
     // la riva segue l'acqua sfumata, non le caselle: le punte si assottigliano e spariscono, i prati non si allagano mai
-    let lake = Float32Array.from(g.terrain, t => t === 'acqua' ? 1 : 0)
+    let lake = Float32Array.from(g.terrain, t => afloat(t) ? 1 : 0)
     for (const step of [1, MAP]) {
       const out = new Float32Array(MAP * MAP)
       for (let i = 0; i < MAP * MAP; i++) out[i] = ((lake[i - step] ?? 0) + lake[i] + (lake[i + step] ?? 0)) / 3
@@ -251,7 +256,9 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const wet = (low(a, b) + low(c, b) + low(a, d) + low(c, d)) / 4
       if (wet) {
         const near = (full(a, b) + full(c, b) + full(a, d) + full(c, d)) / 4 + (hash(i, j, 9) - .5) * .12, deep = wet * Math.max(0, Math.min(1, (near - .3) / .42))
-        v = Math.min(v, .02) - deep * (.38 + hash(i >> 2, j >> 2) * .2)
+        // nel guado il fondo è a un palmo, coi sassi che quasi affiorano
+        const shoal = (ford(a, b) + ford(c, b) + ford(a, d) + ford(c, d)) / 4
+        v = Math.min(v, .02) - deep * ((.38 + hash(i >> 2, j >> 2) * .2) * (1 - shoal) + (.17 + hash(i, j, 31) * .09) * shoal)
       }
       h[j * n + i] = v
     }
@@ -259,7 +266,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, n, n, 0, gl.RED, gl.FLOAT, h)
     if (groundOf !== g.terrain) {
       const k = new Uint8Array(MAP * MAP * 4)
-      g.terrain.forEach((t, i) => { k[i * 4] = t === 'bosco' ? 255 : 0; k[i * 4 + 1] = t === 'roccia' ? 255 : 0; k[i * 4 + 2] = t === 'acqua' ? 255 : 0; k[i * 4 + 3] = t === 'oasi' ? 255 : 0 })
+      g.terrain.forEach((t, i) => { k[i * 4] = t === 'bosco' ? 255 : 0; k[i * 4 + 1] = t === 'roccia' ? 255 : 0; k[i * 4 + 2] = afloat(t) ? 255 : 0; k[i * 4 + 3] = t === 'oasi' ? 255 : 0 })
       gl.bindTexture(gl.TEXTURE_2D, kinds)
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MAP, MAP, 0, gl.RGBA, gl.UNSIGNED_BYTE, k)
     }
@@ -323,7 +330,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         const name = g.s.desert ? 'palma' + Math.floor(hash(x, y, 4) * 3) : hash(x, y, 4) < .25 ? 'quercia' + Math.floor(hash(x, y, 5) * 2) : 'pino' + Math.floor(hash(x, y, 6) * 4)
         home.push({ x: x + (hash(x, y, 1) - .5) * .45, y: y + (hash(x, y, 2) - .5) * .45, name, scale: .9 + hash(x, y, 3) * .3, turn, sway: 1, loose: false })
       } else if (k === 'roccia') home.push({ x: x + (hash(x, y, 5) - .5) * .3, y: y + (hash(x, y, 6) - .5) * .3, name: 'roccia' + Math.floor(hash(x, y, 7) * 3), scale: .8 + hash(x, y, 9) * .4, turn, sway: 0, loose: false })
-      else if (k !== 'acqua' && !(g.s.desert && k === 'erba')) {
+      else if (!afloat(k) && !(g.s.desert && k === 'erba')) {
         const shore = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([dx, dy]) => inside(x + dx, y + dy) && g.terrain[idx(x + dx, y + dy)] === 'acqua'), h = hash(x, y, 21)
         if (h > (shore ? .6 : .11)) continue
         home.push({ x: x + (shore ? shore[0] * .4 : hash(x, y, 22) - .5), y: y + (shore ? shore[1] * .4 : hash(x, y, 23) - .5), name: (shore ? 'canna' : 'cespuglio') + Math.floor(hash(x, y, 24) * 3), scale: .8 + hash(x, y, 25) * .4, turn, sway: 1.6, loose: true })
@@ -361,9 +368,9 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   const rgb = (s: string) => parseColour(s).slice(0, 3).map(v => v ** 1) as [number, number, number]
   const y0 = (x: number, z: number, lift = 0) => (rise(x, z) + lift) / LIFT
 
-  function add(name: string, x: number, z: number, o: { turn?: number; scale?: number; sink?: number; sway?: number; alpha?: number; lift?: number } = {}) {
+  function add(name: string, x: number, z: number, o: { turn?: number; /** Verso di chi ha organi mobili: lì `turn` è il tempo di lavoro. */ heading?: number; scale?: number; sink?: number; sway?: number; alpha?: number; lift?: number } = {}) {
     if (!model(name)) return false
-    put(into(solid, name), x, y0(x, z, o.lift), z, o.turn ?? 0, o.scale ?? 1, o.sink ?? 0, o.sway ?? 0, o.alpha ?? 1)
+    put(into(solid, name), x, y0(x, z, o.lift), z, o.turn ?? 0, o.scale ?? 1, o.sink ?? 0, o.sway ?? 0, o.heading === undefined ? o.alpha ?? 1 : 2 + ((o.heading % 6.28318) + 6.28318) % 6.28318)
     return true
   }
   /** Una figura tra due pose. */
@@ -618,7 +625,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     ghostly.n = 0
     for (const m of troops.values()) m.n = 0
     marks.n = puffs.n = waters.n = chunks.n = 0
-    const state = stage(), frost = frostOf(g, t), real = !!g.s.rules?.tactics, air = airOf(g, t, effects.weather)
+    const state = stage(), frost = frostNow = frostOf(g, t), real = !!g.s.rules?.tactics, air = airOf(g, t, effects.weather)
     const dusk = air.dusk < .004 ? 0 : air.dusk, rain = air.rain
 
     shadeNow = Math.max(dusk, rain * .4)
@@ -815,10 +822,43 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       for (let i = 0; i < 5 * r.n; i++) add('roccia' + i % 3, r.x - .4 + hash(i, r.x, 2) * (r.n - .2), r.y - .4 + hash(i, r.y, 3) * (r.n - .2), { scale: .16 + hash(i, r.x, 4) * .14, turn: i })
     }
     for (const r of g.s.rubble ?? []) { const x = r.i % MAP, y = (r.i / MAP) | 0; if (shown(x, y)) add('macerie' + Math.floor(hash(x, y, 31) * 3), x, y, { alpha: Math.max(0, Math.min(1, (r.t - g.s.time) / 6)) }) }
-    if (redo) for (const s of g.s.sites ?? []) if (shaded(s.x, s.y) && model(s.kind)) put(into(cast, s.kind), s.x, y0(s.x, s.y), s.y, 0, 1, 0, 0, 1)
+    if (redo) for (const s of g.s.sites ?? []) if (shaded(s.x, s.y) && s.kind !== 'passo' && model(s.kind)) put(into(cast, s.kind), s.x, y0(s.x, s.y), s.y, 0, 1, 0, 0, 1)
     for (const s of g.s.sites ?? []) if (shown(s.x, s.y, 3)) {
-      add(s.kind, s.x, s.y)
-      flag(s.x + 1.35, y0(s.x + 1.35, s.y - .35) + 1.3, s.y - .35, s.owner >= 0 && !unseen(s.x, s.y) ? colorOf(s.owner) : '#b9b2a0', 1.3)
+      const span = s.kind === 'passo' && bridgesOf(g.terrain).find(b => b.x === s.x && b.y === s.y), [fx, fz] = span ? span.way === 'x' ? [4.37, -1.34] : [-1.34, 4.37] : [1.35, -.35]
+      if (!span) add(s.kind, s.x, s.y)
+      flag(s.x + fx, y0(s.x + fx, s.y + fz) + (span ? 1.7 : 1.3), s.y + fz, s.owner >= 0 && !unseen(s.x, s.y) ? colorOf(s.owner) : '#b9b2a0', 1.3)
+    }
+
+    // ponti di pietra, pontili, ruote e barche
+    for (const b of bridgesOf(g.terrain)) {
+      const turn = b.way === 'x' ? 0 : Math.PI / 2
+      if (redo && shaded(b.x, b.y) && model('arcata')) put(into(cast, 'arcata'), b.x, y0(b.x, b.y), b.y, turn, 1, 0, 0, 1)
+      if (shown(b.x, b.y, 6)) add('arcata', b.x, b.y, { turn })
+    }
+    const wave = (n: number) => -.12 * LIFT + Math.sin(t * 1.1 + n) * .5
+    for (const b of g.s.buildings) if ((b.kind === 'porto' || b.kind === 'mulino') && shown(b.x, b.y, 9) && !(g.foes(viewer, b.owner) && unknown(b.x, b.y))) {
+      const wheel = b.kind === 'mulino' ? wheelOf(g, b) : null
+      if (wheel) add('ruota', wheel.x, wheel.y, { turn: working(b, b.active && !b.fire && g.wheel(b), 0, false), heading: wheel.turn })
+      if (b.kind !== 'porto') continue
+      for (const p of quayOf(g, b)?.pier ?? []) add('molo', p.x, p.y, { turn: p.turn })
+      const boat = frostNow > .5 || unseen(b.x, b.y) ? null : fisher(g, b, t)
+      if (boat) {
+        add('barchino', boat.x, boat.y, { turn: boat.face, lift: wave(b.id) })
+        const c = Math.cos(boat.face), s = Math.sin(boat.face)
+        stand('popolo_uomo', boat.x - c * .16, boat.y - s * .16, wave(b.id) - 1, boat.face, 0, 0, 0, MAN * FOLK / 1.2, .12 + Math.sin(t * 1.4 + b.id) * .1, 1, 0, -1, b.id)
+      }
+    }
+    for (const b of g.s.boats ?? []) {
+      const p = boatOf(g, b)
+      if (!shown(p.x, p.y, 3) || (g.foes(viewer, b.owner) && unseen(p.x, p.y))) continue
+      const up = wave(b.id), c = Math.cos(p.face), s = Math.sin(p.face), ship = b.kind === 'mercante', go = b.path.length ? t : 0
+      add(ship ? 'nave' : 'barca', p.x, p.y, { turn: go, heading: p.face, lift: up })
+      const aboard = (kind: string, a: number, o: number, low: number, n: number, whose: number) => stand(kind, p.x + c * a - s * o, p.y + s * a + c * o, up + low * LIFT, p.face, 0, 0, 0, MAN, 0, 1, 0, whose, n)
+      if (ship) for (const [i, a] of [-.42, 1.02].entries()) aboard(i ? 'popolo_uomo' : 'popolo_donna', a, 0, -.04, b.id + i, -1)
+      else seats(b.men?.length ?? 0).forEach(([a, o], i) => aboard(dress(g, b.men![i].kind, b.owner), a, o, -.03, b.men![i].id, b.owner))
+      flag(p.x - c * (ship ? 1.5 : 1.22), y0(p.x, p.y, up) + (ship ? 1.15 : 1), p.y - s * (ship ? 1.5 : 1.22), colorOf(b.owner), .8)
+      // la scia si apre dietro la poppa
+      if (b.path.length) for (let i = 0; i < 6; i++) { const k = (t * .5 + i / 6) % 1, side = i % 2 ? 1 : -1, a = -.9 - k * 1.3, o = side * (.2 + k * .5); mark(2, p.x + c * a - s * o, p.y + s * a + c * o, .1 + k * .2, .06 + k * .1, '#cfe0e2', .3 * (1 - k), .05, -.1 * LIFT) }
     }
 
     for (const me of g.s.players) { const at = me.feast && g.s.buildings.find(b => b.id === me.feast!.at); if (!at || !shown(at.x, at.y, 4) || unseen(at.x, at.y)) continue; if (me.feast!.spot) stageplay(g, g.s.players.indexOf(me), t); if (me.feast!.v !== 'piazza') { garland(at, t); continue }
@@ -829,7 +869,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const ring = g.s.duel
     if (ring && !unseen(ring.x, ring.y)) { mark(2, ring.x, ring.y, 2.1, 2.1, '#8a6b3e', .35); mark(1, ring.x, ring.y, 2.4, 2.4, '#f0cd7a', .8, .05) }
     for (const u of g.s.units) {
-      const spot = placeOf(g, u), deep = g.dry.size ? sunk(g, spot.x, spot.y) : 0, p = deep ? { ...spot, lift: spot.lift - deep * LIFT } : spot
+      const spot = placeOf(g, u), deep = sunk(g, spot.x, spot.y), p = deep ? { ...spot, lift: spot.lift - deep * LIFT } : spot
       if (u.under || !shown(p.x, p.y) || (g.foes(viewer, u.owner) && (unseen(u.x, u.y) || g.hidden(u, viewer)))) continue
       const tr = state.tracks.get(u.id), d = UNITS[u.kind], pick = selected.has(u.id), r = d.machine ? .38 : d.mounted ? .27 : .17
       const [a, b, f] = posture(g, u, dt)
@@ -867,7 +907,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       if (parade.has(p.owner ?? -1)) { const cx = p.gx + Math.cos(p.face) * .13, cz = p.gy + Math.sin(p.face) * .13, Y = y0(cx, cz) + .42; ribbon([cx, Y - .12, cz], [cx, Y, cz], .011, '#f0e6cc'); ball(cx, Y + .03, cz, .03 + Math.sin(t * 11 + p.luck * 9) * .004, [1, .7, .28], -.9) }
       // chi è alla festa guarda il palco; se è allegra, saltella
       const face = watch ? Math.atan2(watch[1] + .5 - p.gy, watch[0] + .5 - p.gx) : p.face, hop = watch && show!.v !== 'processione' && (show!.v !== 'piazza' || show!.until - g.s.time < 4.7) ? Math.max(0, Math.sin(t * (5 + p.luck * 3) + p.luck * 20)) * 2.6 : 0
-      stand(name, p.gx, p.gy, hop, face, v < 0 ? 0 : 1 + Math.floor(v), v < 0 ? 0 : 1 + (Math.floor(v) + 1) % 16, v < 0 ? 0 : v % 1, MAN * FOLK / 1.2 * (.94 + .1 * p.luck), p.digs ? .3 + Math.sin(t * 3 + p.luck * 20) * .22 : 0, 1, 0, -1, p.luck * 97)
+      stand(name, p.gx, p.gy, hop + footing(g, p.gx, p.gy), face, v < 0 ? 0 : 1 + Math.floor(v), v < 0 ? 0 : 1 + (Math.floor(v) + 1) % 16, v < 0 ? 0 : v % 1, MAN * FOLK / 1.2 * (.94 + .1 * p.luck), p.digs ? .3 + Math.sin(t * 3 + p.luck * 20) * .22 : 0, 1, 0, -1, p.luck * 97)
       if (p.digs) {
         // affonda la pala, solleva, e la terra vola di lato
         const w = Math.sin(t * 3 + p.luck * 20), up = Math.max(0, -w), cx = Math.cos(face), cz = Math.sin(face), Y = y0(p.gx, p.gy), tip = [p.gx + cx * .46, Y - .04 + up * .34, p.gy + cz * .46]

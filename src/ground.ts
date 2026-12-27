@@ -64,7 +64,8 @@ function weigh(terrain: Terrain[], x: number, y: number, desert: boolean, out: W
   out[0] = desert ? step(.6, .85, noise(x * .5 + 9, y * .5)) * .5 : step(.52, .8, noise(x * .42 + 9, y * .42) + fine * .25 + (n2 - .5) * .3) * .85
   out[1] = desert ? step(.2, .7, weight('oasi', ex, ey)) : 0
   out[2] = step(.1, .8, weight('bosco', ex, ey)) * (desert ? .35 : .9)
-  const wet = weight('acqua', ex, ey)
+  // sotto i ponti c'è acqua; nel guado affiorano i ciottoli
+  const wet = weight('acqua', ex, ey) + weight('arcata', ex, ey) + weight('guado', ex, ey) * .41
   out[3] = step(.1, .3, wet)
   out[4] = step(.15, .65, weight('roccia', ex, ey))
   out[5] = step(.26, .44, wet) * .5

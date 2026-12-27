@@ -124,11 +124,22 @@ async function main() {
         await page.waitForFunction(() => document.querySelector('.plate img').naturalWidth > 100)
         await shot('enciclopedia')
         await press(page, /^Indietro/); await press(page, /^Gioca/); await press(page, /^Campagna/)
-        await page.locator('.stop').getByText('1. Le prime pietre').waitFor()
+        await page.locator('.stop').getByText('1. Le mura di San Benedetto').waitFor()
         await press(page, /^Indietro/); await press(page, /^Indietro/)
         await press(page, /^Subito in battaglia/)
         const s = await begun(page)
         assert.deepEqual(s.bots.map(b => b.lord), ['fango'])
+        return page
+      },
+      'si guida un altro popolo, con le sue reclute': async () => {
+        const page = await open()
+        await press(page, /^Gioca/); await press(page, /^Nuova conquista/); await press(page, /^Uomini del Nord/)
+        assert.equal(await page.locator('.folk.on').getAttribute('aria-pressed'), 'true')
+        await press(page, /^Inizia/)
+        assert.equal((await begun(page)).players[0].people, 'nord')
+        await press(page, /^Esercito/)
+        await page.locator('#cat-esercito button').filter({ hasText: 'Huscarlo' }).waitFor()
+        assert.equal(await page.locator('#cat-esercito button:visible').filter({ hasText: 'Spadaccino' }).count(), 0)
         return page
       },
       'coda di reclute, velocità e pausa con ordini': async () => {
@@ -594,7 +605,7 @@ async function main() {
         await press(other, /^Usate il codice/)
         await other.waitForFunction(() => !window.prima && document.querySelector('#card button'))
         await press(other, /^Gioca/)
-        await other.locator('#card').getByText('5/23 missioni').waitFor()
+        await other.locator('#card').getByText('5/26 missioni').waitFor()
         await press(other, /^Sfida della settimana/)
         await other.locator('#card').getByText('ancora').first().waitFor()
         return other

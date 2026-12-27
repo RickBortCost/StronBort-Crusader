@@ -1,6 +1,6 @@
 import { depth } from './acque'
 import { JOUST, riders } from './joust'
-import { DRENCH, BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, LORDS, BKind, People, UKind, UDef } from './data'
+import { RUIN, DRENCH, BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, LORDS, BKind, People, UKind, UDef } from './data'
 import { Game, Building, Unit, SHOT_TIME, isFlat, onGrid, rankOf } from './game'
 import { fullHp } from './state'
 import { idx, inside } from './path'
@@ -314,6 +314,17 @@ export function advance(g: Game, t: number) {
 export const stage = () => ({ tracks, particles, corpses, stains, ruins, rest: REST })
 
 export const seedOf = (b: Building) => hash(b.x, b.y)
+/** Il secchio di chi corre a spegnere, e l'acqua che vola. */
+function pail(c: C, x: number, y: number, full: boolean, toss?: number) {
+  const k = toss === undefined ? 0 : Math.min(1, toss / .8)
+  const px = x + 2.6, py = y - 7.5 - Math.sin(k * Math.PI) * 4
+  line(c, [px - 1.5, py], [px, py - 1.7], '#2a2622', .4); line(c, [px + 1.5, py], [px, py - 1.7], '#2a2622', .4)
+  c.fillStyle = '#4b3420'; c.fillRect(px - 1.6, py, 3.2, 1.5); c.fillRect(px - 1.3, py + 1.5, 2.6, 1.3)
+  if (full) { c.fillStyle = '#7c969e'; c.fillRect(px - 1.4, py, 2.8, .6) }
+  if (k) { c.fillStyle = `rgba(150,185,200,${.8 * (1 - k)})`; for (let i = 0; i < 9; i++) c.fillRect(px + k * (8 + hash(i, 3) * 14), py - k * (10 + hash(i, 5) * 12) + k * k * 16, 1, 1) }
+}
+/** Quale dei tre ruderi. */
+export const ruinOf = (r: { x: number; y: number }) => 'rudere' + Math.floor(hash(r.x, r.y, 5) * 3)
 /** Quanto è sollevato chi sta in quella casella. */
 function liftAt(g: Game, x: number, y: number) {
   const k = g.occ.get(idx(Math.round(x), Math.round(y)))?.kind
@@ -781,7 +792,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   for (const p of people) {
     const { gx, gy } = p
     if (!visible(gx, gy)) continue
-    items.push([gx + gy, () => sprite(c, p.name, p.x, p.y, CITIZEN_SCALE)])
+    items.push([gx + gy, () => { sprite(c, p.name, p.x, p.y, CITIZEN_SCALE); if (p.pail) pail(c, p.x, p.y, p.pail === 'pieno', p.toss) }])
     if (p.say) items.push([1e6, () => bubble(c, p.x, p.y - 46, p.say!)])
   }
 
@@ -837,6 +848,12 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
       c.globalAlpha = 1
     }])
   }
+  for (const r of g.s.ruins ?? []) if (visible(r.x, r.y) && !(g.foes(viewer, r.owner) && unknown(r.x, r.y))) items.push([r.x + r.y + r.n - 1.4, () => {
+    const [px, py] = toWorld(r.x, r.y), age = g.s.time - r.t
+    c.save(); c.globalAlpha = .38; ellipse(c, px, py + 16, 46, 23, '#120c07'); c.globalAlpha = .28; ellipse(c, px + 9, py + 20, 30, 14, '#120c07'); c.restore()
+    sprite(c, ruinOf(r), px, py)
+    if (age < RUIN.smoke && effects.ambience) { c.save(); c.globalAlpha = 1 - age / RUIN.smoke; smoke(c, px, py + 6, t, r.x * .13 % 1, true); c.restore() }
+  }])
   for (const k of corpses) if (!unseen(k.x, k.y))
     items.push([k.x + k.y - .2, () => {
       const [x, y] = toWorld(k.x, k.y)

@@ -111,7 +111,10 @@ export interface UDef {
 /** Edifici di legno: prendono fuoco sotto il tiro delle macchine e le fiamme si propagano. */
 export const FLAMMABLE: BKind[] = ['casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'taverna', 'arcaio', 'lanciaio',
   'fabbro', 'miniera', 'fattoria', 'forno', 'mercato', 'mulino', 'orto', 'palizzata', 'pali', 'tenda']
-export const FIRE = { time: 12, dps: 7, spread: .05, ignite: .3 }
+/** Un incendio: quanto dura, quanto brucia al secondo, quanto salta al secondo a chi è attaccato e fin dove arrivano le scintille; quanto spegne una secchiata, quanti corrono, da quanto lontano. */
+export const FIRE = { time: 24, dps: 5.5, spread: .045, reach: 3, ignite: .3, bucket: 3, hands: 6, near: 26, fill: 1.2 }
+/** Quel che resta di un edificio bruciato: quanti se ne ricordano, quanto si va piano a scavalcarlo, quanto si risparmia a rifarlo sulle sue fondamenta, quanto fuma. */
+export const RUIN = { most: 60, slow: .5, save: .5, smoke: 40 }
 
 /** Stagioni: quanto rendono campi e orti. */
 export const SEASON_TIME = 150
@@ -127,6 +130,8 @@ export const WHEEL = { rate: 2 }
 /** Alleanze: dono per stringerle, durata, rinnovo; tributi a rate; assedio congiunto: raduno e durata. */
 export const LEAGUE = { gift: 120, time: 480, renew: 80, due: 20, every: 30, years: 300, fear: 1.35, joint: 70, hold: 260, offer: 60 }
 /** Guerra sull'acqua. Galea: scafo, tiro, danni a barche, uomini e porti; quante; quanto lontano caccia. Brulotto: danno, raggio, secondi di fuoco. Catena: quanto regge, a che distanza dal porto, colpi di sega. */
+/** Uomini di una galea, di una nave mercantile e per ogni uomo che va a sbarcare; quanti colpi si scambiano a ogni battito; distanza per agganciare e a cui ci si affianca; quanti uomini e quanto scafo si rifanno in porto a ogni battito; quanto si voga più forte per agganciare. */
+export const BOARD = { crew: 10, sailors: 3, soldier: 1.2, blow: .1, grip: 1.8, side: .95, rest: .25, mend: 3, oars: 1.2 }
 export const FLEET = { hp: 560, range: 7, near: 5, dmg: 15, men: 7, sack: 7, most: 3, hunt: 26, blast: 360, spread: 2.8, burn: 9, chain: 420, reach: 7, saw: 14, speed: 3 }
 /** Vassalli: sotto quale parte della rocca giurano, quanto dev'essere più forte chi li assedia, quanto si rimette la rocca; fedeltà di partenza, ogni quanto si paga, decime e umore che danno; leva, doni, soglie. */
 export const VASSAL = { /** A guerra logora: quanto più forte dev'essere l'altro perché ci si inchini. */ tired: 1.7, hp: .4, fear: 2.5, mend: .45, faith: 55, ever: 1e9, every: 30, tithe: [0, 12, 26], mood: [3, 0, -5], men: 5, levy: 14, again: 180, gift: 60, glad: 18, thanks: 60, low: 25, revolt: 12 }
@@ -303,6 +308,8 @@ export const TOWER_BONUS = 2
 /** Gittata in più per chi tira da una torre (dalle mura: TOWER_BONUS). */
 export const KEEP_BONUS = 3
 
+/** Chi perde due volte di fila la stessa missione trova, a ogni nuovo tentativo e fino a tre volte, nemici meno forti e più lenti e scorte più ricche. */
+export const HELP = { after: 2, most: 3, force: .13, wait: 60, rich: .25 }
 export type Difficulty = 'facilissimo' | 'facile' | 'normale' | 'difficile'
 export const DIFFICULTY: Record<Difficulty, {
   name: string; about: string; enemies: number; firstWave: number; gap: number; res: number

@@ -1,12 +1,12 @@
 /** Porti e barche: la nave mercantile che va e torna, e gli uomini sbarcati sull'altra riva. */
-import { FLEET, KEEP_BONUS, MAP, PORT, UNITS } from './data'
+import { BOARD, FLEET, KEEP_BONUS, MAP, PORT, UNITS } from './data'
 import type { Boat, Building, Game, Unit } from './game'
 import { SHOT_TIME } from './state'
 import { afloat, basins } from './fiumi'
 import { findPath, idx, inside } from './path'
 import { allies } from './leghe'
 import { note } from './world'
-import { chained, cruise, warship } from './flotta'
+import { chained, cruise, gripped, warship } from './flotta'
 
 const FOUR = [[1, 0], [-1, 0], [0, 1], [0, -1]]
 const far = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -163,6 +163,7 @@ export function tickBoats(g: Game, dt: number) {
       delete b.until; delete b.call
       b.path = row(g, idx(Math.round(b.x), Math.round(b.y)), b.to!)
     }
+    if (gripped(g, b, beat)) continue
     if (warship(b) && cruise(g, b, beat)) { gone.add(b); continue }
     // una catena tesa ferma tutti: chi doveva sbarcare scende prima
     if (b.path.length && chained(g, b, b.path[0])) {
@@ -170,7 +171,7 @@ export function tickBoats(g: Game, dt: number) {
       note(g, b.owner, 'Una catena chiude il porto: si sbarca prima')
       b.path = []
     }
-    for (let go = (b.kind === 'guerra' ? FLEET.speed : PORT.speed) * dt; go > 0 && b.path.length;) {
+    for (let go = (b.kind === 'guerra' ? FLEET.speed * (s.players[b.owner].board ? BOARD.oars : 1) : PORT.speed) * dt; go > 0 && b.path.length;) {
       const i = b.path[0], dx = i % MAP - b.x, dy = ((i / MAP) | 0) - b.y, len = Math.hypot(dx, dy)
       if (len <= go) { b.x = i % MAP; b.y = (i / MAP) | 0; go -= len; b.path.shift() } else { b.x += dx / len * go; b.y += dy / len * go; go = 0 }
     }

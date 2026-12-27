@@ -186,6 +186,8 @@ export function renderMenu() {
     paragraph('Porte e torri si possono mettere anche sopra un muro già in piedi. Ogni costruzione si annulla per dodici secondi, con rimborso pieno: pulsante Annulla, o Ctrl+Z.')
     paragraph('“Accerchia” dispone gli uomini in cerchio attorno alla rocca nemica: ne servono tredici. A fine partita “Rivedi la partita” mostra mappa e grafici.')
     paragraph('Acqua: nelle mappe “Il fiume” e “Le coste” si passa dai guadi, piano, o dai ponti di pietra; chi tiene un ponte incassa e rallenta i nemici. Il porto pesca, manda navi mercantili e sbarca dieci uomini per barca: scegliete “Sbarco” e toccate la riva d’arrivo.')
+    paragraph('Incendi: le scintille saltano da un tetto all’altro, più lontano sottovento. Con un pozzo o una riva vicini i popolani fanno la spola coi secchi. Di ciò che brucia fino in fondo resta un rudere nero: rifare lì lo stesso edificio costa la metà.')
+    paragraph('Abbordaggi: dal porto, “All’abbordaggio” manda le galee a lanciare i rampini invece che a tirare. Dieci uomini per galea, tre su una nave mercantile, più quelli che una barca sta sbarcando: chi resta in piedi si prende la barca e il carico. In porto uomini e scafo si rifanno.')
     paragraph('Leghe: da “Trattative” ci si allea a tempo, si riscuote o si paga un tributo a rate, e con un alleato si decide la rocca da assediare insieme. Due cerchie di mura una dentro l’altra danno un cortile in cui ripiegare quando cade quella di fuori.')
     paragraph('Ogni popolo ha una manovra, nel riquadro dei soldati scelti (tasto M): carica dei cavalieri, muro di scudi del Nord, finta fuga della steppa, mezzaluna ottomana. Le picche e gli scudi serrati fermano la carica.')
     paragraph('Duello: scegliete il vostro signore, portatelo davanti alle mura avversarie e sfidate il loro. Nessuno s’intromette; chi perde torna a casa ferito, i suoi si perdono d’animo e paga un riscatto. Chi rifiuta ci rimette la faccia.')
@@ -232,6 +234,7 @@ export function renderMenu() {
     half(from)
     heading('Partita')
     from = card.childElementCount
+    choice('Aiuto dopo due sconfitte', settings.help ? 'sì: nella campagna, stessa missione più mite' : 'no', () => { settings.help = !settings.help; saveSettings() })
     if (!app.net) menuButton('Velocità', () => { setSpeed(app.speed === 1 ? 2 : app.speed === 2 ? .5 : 1); renderMenu() }, `×${app.speed}`)
     menuButton('Minimappa', () => { app.showMap = !app.showMap; $('minimap').hidden = !app.showMap; renderMenu() }, app.showMap ? 'visibile' : 'nascosta')
     half(from)

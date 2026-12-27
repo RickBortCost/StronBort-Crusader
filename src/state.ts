@@ -77,7 +77,7 @@ export interface Rules { war?: boolean; world?: boolean; fog?: boolean; tactics?
 export interface Site { x: number; y: number; kind: SiteKind; /** -2: di nessuno. */ owner: number; by: number; grip: number }
 export interface Offer { id: number; from: number; to: number; kind: 'tregua' | 'resa' | 'duello' | 'lega' | 'vassallo'; oro: number; until: number }
 /** Una barca. mercante: va e torna con l'oro. sbarco: aspetta chi è chiamato a bordo, poi lo porta all'altra riva. guerra: caccia le barche nemiche attorno a `post`. brulotto: va contro la prima e brucia. */
-export interface Boat { id: number; owner: number; kind: 'mercante' | 'sbarco' | 'guerra' | 'brulotto'; /** Dove sta di guardia; fino a quando brucia. */ post?: number; burn?: number; x: number; y: number; hp: number; path: number[]; home: number; back?: boolean; gold?: number; /** Chi deve salire, fin quando si aspetta, chi è a bordo. */ call?: number[]; until?: number; men?: Unit[]; to?: number }
+export interface Boat { id: number; owner: number; kind: 'mercante' | 'sbarco' | 'guerra' | 'brulotto'; /** Dove sta di guardia; fino a quando brucia. */ post?: number; burn?: number; /** Equipaggio di una galea; la barca a cui è agganciata. */ crew?: number; grip?: number; /** Verso delle due barche affiancate. */ bow?: number; x: number; y: number; hp: number; path: number[]; home: number; back?: boolean; gold?: number; /** Chi deve salire, fin quando si aspetta, chi è a bordo. */ call?: number[]; until?: number; men?: Unit[]; to?: number }
 /** Un tributo a rate: finché si paga vale la tregua. */
 export interface Due { from: number; to: number; oro: number; next: number; until: number }
 /** Assedio congiunto: contro chi, di quale squadra, quando si parte e fino a quando. */
@@ -100,6 +100,8 @@ export interface Player { /** Il popolo che si è scelto di guidare. */ people?:
   siege?: number; sortie?: number
   /** Il siniscalco costruisce da sé: quando guarda la prossima volta. */
   steward?: number
+  /** Le galee vanno all'abbordaggio invece di tirare. */
+  board?: boolean
   /** Quando si potrà ripetere: manovra, sfida, festa; prossimo giorno di mercato; festa in corso. */
   drillBack?: number; duelBack?: number; feastBack?: number; fair?: number; feast?: Feast
   /** Ordini agli edifici: regole, tetti di magazzino e vendite del di più, attese delle azioni, effetti in corso. */
@@ -162,6 +164,10 @@ export interface State {
   lesson?: number
   /** Macerie delle mura: casella e scadenza. */
   rubble?: { i: number; t: number }[]
+  /** Aiuto a chi ha già perso questa missione. */
+  ease?: number
+  /** Edifici distrutti dal fuoco: restano i muri neri finché non si ricostruisce lì. */
+  ruins?: { kind: BKind; x: number; y: number; n: number; owner: number; t: number }[]
   rules?: Rules
   /** L'episodio storico della missione, dopo che è accaduto: quando e dove. */
   episode?: { at: number; x: number; y: number }
@@ -237,6 +243,7 @@ export type Command =
   | { k: 'joint'; on: number }
   | { k: 'sail'; ids: number[]; x: number; y: number }
   | { k: 'fleet'; x: number; y: number }
+  | { k: 'board'; on: boolean }
   | { k: 'vassal'; to: number; v: VassalAct; n?: number }
   | { k: 'fallback'; auto?: boolean }
   | { k: 'steward'; on: boolean }

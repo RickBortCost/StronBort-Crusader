@@ -234,6 +234,8 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       add(grid, `${art('spadaccino')}Sbarco<small>poi toccate la riva d’arrivo · ${price(PORT.boat)} ogni ${PORT.room} uomini</small>`, () => { h.embark(b); close() })
       if (G().s.rules?.tactics) {
         const go = add(grid, `${art('galea')}Rotta delle galee<small>poi toccate l’acqua da sorvegliare</small>`, () => { h.course(); close() })
+        const hook = add(grid, `${art('spadaccino')}All’abbordaggio<small>le galee agganciano invece di tirare: chi vince si prende la barca</small>`, () => act({ k: 'board', on: !G().s.players[me()].board }))
+        popupLive.push(() => { hook.hidden = !G().s.boats?.some(o => o.owner === me() && o.kind === 'guerra'); hook.classList.toggle('on', !!G().s.players[me()].board) })
         popupLive.push(() => { go.hidden = !G().s.boats?.some(o => o.owner === me() && o.kind === 'guerra') })
         text(() => cur().chain ? `Catena tesa: regge al ${Math.ceil(cur().chain! / FLEET.chain * 100)}%. Le vostre barche passano.` : '')
       }
@@ -359,7 +361,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     if (b.kind === 'caserma' || b.kind === 'officina' || b.kind === 'campo')
       add(grid, 'Punto di raduno<small>poi clicca sulla mappa</small>', () => { h.rally(); close(); toast('Scegli dove si raduneranno le reclute') })
     add(grid, art('officina') + 'Ripara', () => act({ k: 'repair', x: bx, y: by }), () => !G().repairError(bx, by, me()))
-    text(() => cur().fire ? 'In fiamme! Ripara per spegnere.' : cur().hp < fullHp(cur()) ? `Riparazione: ${price(G().repairCost(cur())) || 'gratis'}` : '')
+    text(() => cur().fire ? (n => n ? `In fiamme! ${n === 1 ? 'Un popolano corre' : `${n} popolani corrono`} coi secchi; Ripara spegne subito.` : 'In fiamme! Ripara spegne subito; con un pozzo o una riva vicini la gente corre coi secchi.')((G().s.folk ?? []).filter(p => p.mode === 'secchi' && p.job === cur().id).length) : cur().hp < fullHp(cur()) ? `Riparazione: ${price(G().repairCost(cur())) || 'gratis'}` : '')
   }
   if (mine && b.kind === 'rocca') add(grid, `${art('muro')}Mura<small>tutta la cerchia, con porte e torri</small>`, () => h.walls())
   if (b.kind !== 'rocca') add(grid, art('demolisci') + 'Demolisci', () => { act({ k: 'demolish', x: bx, y: by }); close() })

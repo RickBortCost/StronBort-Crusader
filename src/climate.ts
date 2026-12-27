@@ -19,6 +19,11 @@ export function storm(t: number) {
 export const winter = (t: number) => Math.floor(t / SEASON_TIME) % 4 === 3
 
 export interface Sky { dark: number; rain: number; ice: boolean }
+/** Il vento gira piano: dove soffia, e quanto (da .2 a 1). */
+export function windOf(t: number) {
+  const a = .3 + 1.2 * Math.sin(t / 97) + .8 * Math.sin(t / 41 + 2), force = .6 + .4 * Math.sin(t / 61)
+  return { x: Math.cos(a), y: Math.sin(a), force }
+}
 const CLEAR: Sky = { dark: 0, rain: 0, ice: false }
 /** Il cielo che conta per la battaglia: sereno se le regole non lo prevedono. Nel deserto piove sabbia e non gela. */
 export const skyOf = (s: State): Sky => !s.rules?.tactics ? CLEAR

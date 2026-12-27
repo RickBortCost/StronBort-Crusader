@@ -3,14 +3,14 @@ import { JOUST, riders } from '../joust'
 import { settings } from '../settings'
 import { bubble } from '../bubble'
 import { NOD, orders, SPEECH, standing, TINT, wall } from '../orders'
-import { trains, People, BKind, BUILDINGS, DRENCH, FIELD, MAP, MINE, setMap, SIEGE, UNITS } from '../data'
+import { BOARD, RUIN, trains, People, BKind, BUILDINGS, DRENCH, FIELD, MAP, MINE, setMap, SIEGE, UNITS } from '../data'
 import type { Building, Game, Unit } from '../game'
 import { isFlat, onGrid, rankOf, SHOT_TIME } from '../game'
 import { fullHp } from '../state'
 import { idx, inside } from '../path'
 import { hash, rise } from '../draw'
 import { type Air, airOf } from '../air'
-import { crests, foliage, height } from '../climate'
+import { crests, foliage, height, windOf } from '../climate'
 import { depth as waterAt } from '../acque'
 import { parseColour } from '../glcanvas'
 import { carriers, folkWalkers, walkerOn } from '../citizens'
@@ -18,10 +18,10 @@ import { torchOn } from '../weather'
 import { unknown, unseen, veilBits } from '../fog'
 import { afloat, bridgesOf } from '../fiumi'
 import { fisher, quayOf, seats, wading, wheelOf } from '../rive'
-import { boom, HULLS } from '../flotta'
+import { boom, crewOf, HULLS } from '../flotta'
 import { ahead, boatOf, footing, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
 import { form, shape } from '../land'
-import { advance, buildingName, canal, mounted, WAYS, Camera, colorOf, common, DUST, effects, FLUE, folkOf, frostOf, Ghost, HEIGHT, look, MAST, OWNER_COLOR, seedOf, stairName, stage, stainSize, variant } from '../render'
+import { advance, buildingName, canal, mounted, WAYS, Camera, colorOf, common, DUST, effects, FLUE, folkOf, frostOf, Ghost, HEIGHT, look, MAST, OWNER_COLOR, ruinOf, seedOf, stairName, stage, stainSize, variant } from '../render'
 import { aim, at, axes, eye, LIFT, lookFrom, M4, multiply, project, vp } from './eye'
 import { catalogue, Figure, GL, instanced, loadFigure, loadModel, Model, picture, Program, programs } from './gl'
 import { createSqueezer } from './squeeze'
@@ -391,11 +391,13 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     put(puffs, x, y - .14, z, .27, .52 * Math.cos(.6), 0, -.52 * Math.sin(.6), 3, (grey + (r - grey) * .72) * light, (grey + (v - grey) * .72) * light, (grey + (b - grey) * .72) * light, 1)
   }
   /** Fumo: chiaro dai camini, nero di fuliggine e acceso dal basso sopra un incendio (`soot`). */
+  /** Il vento di adesso: piega fumo e scintille. */
+  let gust = windOf(0)
   function smoke(x: number, y: number, z: number, t: number, seed: number, thick = 1, soot = 0) {
     const N = soot ? 7 : 6, light = 1 - .45 * shadeNow, [r, v, b] = soot ? [.13, .115, .105] : [.62, .6, .57]
     for (let i = 0; i < N; i++) {
       const f = (t * (soot ? .26 : .3) + i / N + seed) % 1, up = soot ? 1.9 : 1.05
-      put(puffs, x + f * (.4 + soot * .25) + Math.sin((f + seed) * 9) * .06, y + f * up, z + f * .12, .1 + f * (.28 + soot * .34),
+      put(puffs, x + f * (.45 + soot * .5) * gust.x * gust.force + Math.sin((f + seed) * 9) * .06, y + f * up, z + f * (.45 + soot * .5) * gust.y * gust.force, .1 + f * (.28 + soot * .34),
         (i * .37 + seed) % 1, f, soot, 5, r * light, v * light, b * light, (soot ? .62 : .5) * Math.min(1, f * (soot ? 3.5 : 7)) * (1 - f) * thick)
     }
   }
@@ -644,6 +646,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   }
   let own = false
   function draw(g: Game, cam: Camera, w: number, h: number, dpr: number, selected: Set<number>, ghosts: Ghost[], t: number, focus: Building | null = null, viewer = 0) {
+    gust = windOf(g.s.time)
     setMap(g.s.size); viewerOf = viewer
     // con i ritocchi finali la tela resta intera e si disegna in piccolo; senza, si rimpicciolisce la tela
     own = !!post && !post.broken()
@@ -856,6 +859,16 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       for (let i = 0; i < 5 * r.n; i++) add('roccia' + i % 3, r.x - .4 + hash(i, r.x, 2) * (r.n - .2), r.y - .4 + hash(i, r.y, 3) * (r.n - .2), { scale: .16 + hash(i, r.x, 4) * .14, turn: i })
     }
     for (const r of g.s.rubble ?? []) { const x = r.i % MAP, y = (r.i / MAP) | 0; if (shown(x, y)) add('macerie' + Math.floor(hash(x, y, 31) * 3), x, y, { alpha: Math.max(0, Math.min(1, (r.t - g.s.time) / 6)) }) }
+    // i ruderi: muri neri, e per un po' fumo dalla cenere
+    for (const r of g.s.ruins ?? []) {
+      const mid = (r.n - 1) / 2, k = hash(r.x, r.y, 5), name = ruinOf(r), age = g.s.time - r.t
+      if (redo && shaded(r.x, r.y) && model(name)) put(into(cast, name), r.x, y0(r.x, r.y), r.y, 0, 1, 0, 0, 1)
+      if (!shown(r.x, r.y, 3) || (g.foes(viewer, r.owner) && unknown(r.x, r.y))) continue
+      add(name, r.x, r.y)
+      // terra bruciata a chiazze, non un cerchio
+      for (let i = 0; i < 4; i++) { const w = hash(i, r.x, r.y) * 6.28, o = r.n * .34 * hash(i, r.y, 8), size = r.n * (.42 + .3 * hash(i, r.x, 4)); put(marks, r.x + mid + Math.cos(w) * o, r.y + mid + Math.sin(w) * o, size, size, .025, .02, .016, .62, 4, hash(i, r.x, 6), 0, 0) }
+      if (age < RUIN.smoke && effects.ambience) { const thick = 1 - age / RUIN.smoke; smoke(r.x + mid - .2, y0(r.x, r.y) + .2, r.y + mid, t, k, .8 * thick, .6); if (age < RUIN.smoke * .5) fire(r.x + mid + .3, y0(r.x, r.y) + .08, r.y + mid + .2, t, k, .35 * (1 - 2 * age / RUIN.smoke)) }
+    }
     if (redo) for (const s of g.s.sites ?? []) if (shaded(s.x, s.y) && s.kind !== 'passo' && model(s.kind)) put(into(cast, s.kind), s.x, y0(s.x, s.y), s.y, 0, 1, 0, 0, 1)
     for (const s of g.s.sites ?? []) if (shown(s.x, s.y, 3)) {
       const span = s.kind === 'passo' && bridgesOf(g.terrain).find(b => b.x === s.x && b.y === s.y), [fx, fz] = span ? span.way === 'x' ? [4.37, -1.34] : [-1.34, 4.37] : [1.35, -.35]
@@ -889,7 +902,15 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       add(HULLS[b.kind], p.x, p.y, { turn: go, heading: p.face, lift: up })
       const aboard = (kind: string, a: number, o: number, low: number, n: number, whose: number) => stand(kind, p.x + c * a - s * o, p.y + s * a + c * o, up + low * LIFT, p.face, 0, 0, 0, MAN, 0, 1, 0, whose, n)
       if (ship) for (const [i, a] of [-.42, 1.02].entries()) aboard(i ? 'popolo_uomo' : 'popolo_donna', a, 0, -.04, b.id + i, -1)
-      else if (war) for (const [i, a] of [-1.1, -.55, -.1, .45, 1.18].entries()) aboard(dress(g, i === 4 ? 'balestriere' : 'lanciere', b.owner), a, i % 2 ? .12 : i === 4 ? -.1 : -.12, i === 4 ? .34 : .06, b.id + i, b.owner)
+      else if (war) {
+        const left = Math.min(5, Math.ceil(crewOf(b) / BOARD.crew * 5)), mate = b.grip === undefined ? undefined : g.s.boats!.find(o => o.id === b.grip)
+        if (mate) {
+          // agganciate: ci si batte di bordo in bordo, coi rampini tesi
+          const q = boatOf(g, mate), side = Math.sign((q.x - p.x) * -s + (q.y - p.y) * c) || 1, way = p.face + side * Math.PI / 2
+          for (const [i, a] of [-1, -.5, 0, .5, 1].slice(0, left).entries()) { const v = (t * 1.5 + i * .37 + b.id * .13) % 1 * 8, n = Math.floor(v); stand(dress(g, i % 2 ? 'lanciere' : 'spadaccino', b.owner), p.x + c * a - s * side * .24, p.y + s * a + c * side * .24, up + .08 * LIFT, way, 17 + n, 17 + (n + 1) % 8, v % 1, MAN, 0, 1, 0, b.owner, b.id + i) }
+          if (b.id < mate.id) for (const a of [-.75, .1, .8]) { const Y = y0(p.x, p.y, up) + .34, m = [(p.x + q.x) / 2 + c * a, Y - .12 + Math.sin(t * 2 + a) * .02, (p.y + q.y) / 2 + s * a]; ribbon([p.x + c * a - s * side * .2, Y, p.y + s * a + c * side * .2], m, .012, '#a58d62'); ribbon(m, [q.x + c * a + s * side * .2, Y, q.y + s * a - c * side * .2], .012, '#a58d62') }
+        } else for (const [i, a] of [-1.1, -.55, -.1, .45, 1.18].slice(0, left).entries()) aboard(dress(g, i === 4 ? 'balestriere' : 'lanciere', b.owner), a, i % 2 ? .12 : i === 4 ? -.1 : -.12, i === 4 ? .34 : .06, b.id + i, b.owner)
+      }
       else seats(b.men?.length ?? 0).forEach(([a, o], i) => aboard(dress(g, b.men![i].kind, b.owner), a, o, -.03, b.men![i].id, b.owner))
       const aft = war ? 1.72 : ship ? 1.5 : 1.22
       flag(p.x - c * aft, y0(p.x, p.y, up) + (ship || war ? 1.15 : 1), p.y - s * aft, colorOf(b.owner), .8)
@@ -953,6 +974,16 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       // chi è alla festa guarda il palco; se è allegra, saltella
       const face = watch ? Math.atan2(watch[1] + .5 - p.gy, watch[0] + .5 - p.gx) : p.face, hop = watch && show!.v !== 'processione' && (show!.v !== 'piazza' || show!.until - g.s.time < 4.7) ? Math.max(0, Math.sin(t * (5 + p.luck * 3) + p.luck * 20)) * 2.6 : 0
       stand(name, p.gx, p.gy, hop + footing(g, p.gx, p.gy), face, v < 0 ? 0 : 1 + Math.floor(v), v < 0 ? 0 : 1 + (Math.floor(v) + 1) % 16, v < 0 ? 0 : v % 1, MAN * FOLK / 1.2 * (.94 + .1 * p.luck), p.digs ? .3 + Math.sin(t * 3 + p.luck * 20) * .22 : 0, 1, 0, -1, p.luck * 97)
+      if (p.pail) {
+        // il secchio in mano; quando arriva alle fiamme lo svuota in avanti
+        const cx = Math.cos(face), cz = Math.sin(face), Y = y0(p.gx, p.gy), k = p.toss === undefined ? 0 : Math.min(1, p.toss / .8), up = k ? Math.sin(Math.min(1, k * 2.2) * Math.PI) : 0
+        const hx = p.gx + cx * (.1 + up * .2) - cz * .13, hz = p.gy + cz * (.1 + up * .2) + cx * .13, hy = Y + .13 + up * .22
+        const lip = [hx + cx * up * .07, hy + .085, hz + cz * up * .07]
+        ribbon([hx, hy, hz], [(hx + lip[0]) / 2, hy + .045, (hz + lip[2]) / 2], .026, '#3d2a18'); ribbon([(hx + lip[0]) / 2, hy + .043, (hz + lip[2]) / 2], lip, .031, '#46301b'); ribbon([hx, hy + .036, hz], [hx, hy + .046, hz], .031, '#26262a')
+        ribbon([lip[0] - cz * .03, lip[1], lip[2] + cx * .03], [lip[0], lip[1] + .09, lip[2]], .004, '#2a2a2c'); ribbon([lip[0] + cz * .03, lip[1], lip[2] - cx * .03], [lip[0], lip[1] + .09, lip[2]], .004, '#2a2a2c')
+        if (p.pail === 'pieno') ribbon([lip[0], lip[1] - .004, lip[2]], [lip[0], lip[1] + .006, lip[2]], .028, '#5f7d86')
+        if (k) for (let i = 0; i < 22; i++) { const far = k * (.7 + hash(i, 3) * .7), side = (hash(i, 5) - .5) * .5 * k; ball(hx + cx * far - cz * side, hy + .1 + far * (.9 + hash(i, 7) * .5) - far * far * .75, hz + cz * far + cx * side, .008 + hash(i, 9) * .014, [.42, .52, .56], .7 * (1 - k * .8), 0) }
+      }
       if (p.digs) {
         // affonda la pala, solleva, e la terra vola di lato
         const w = Math.sin(t * 3 + p.luck * 20), up = Math.max(0, -w), cx = Math.cos(face), cz = Math.sin(face), Y = y0(p.gx, p.gy), tip = [p.gx + cx * .46, Y - .04 + up * .34, p.gy + cz * .46]

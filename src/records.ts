@@ -1,5 +1,6 @@
 /** Medaglia e tempo migliore di ogni missione e di ogni signore. */
 import { FAME } from './fame'
+import { HELP } from './data'
 const RECORDS = 'regni-di-brace-primati'
 /** Secondi entro cui vale l'oro; fino al doppio l'argento. */
 const PAR = [240, 360, 420, 720, 660, 600, 900, 540, 900, 1200, 1200, 1500, 540, 1200, 1200, 1200, 2700, 1200, 1500, 1200, 900, 900, 1500, 1800, 1200, 1800]
@@ -28,3 +29,13 @@ export function carriedFame() {
   try { const v = Number(localStorage.getItem(RENOWN)); return Number.isFinite(v) ? Math.round(Math.max(-100, Math.min(100, v)) * FAME.carry) : 0 } catch { return 0 }
 }
 export function keepFame(v: number) { try { localStorage.setItem(RENOWN, String(Math.round(v))) } catch { /* archivio non disponibile */ } }
+
+/** Sconfitte di fila in ogni missione (`m3`, `o3`): dopo due, il gioco viene incontro. */
+const LOSSES = 'regni-di-brace-sconfitte'
+const losses = (): Record<string, number> => { try { return JSON.parse(localStorage.getItem(LOSSES) ?? '{}') ?? {} } catch { return {} } }
+export function keepLoss(key: string, lost: boolean) {
+  const all = losses()
+  if (lost) all[key] = (Number(all[key]) || 0) + 1; else delete all[key]
+  try { localStorage.setItem(LOSSES, JSON.stringify(all)) } catch { /* archivio non disponibile */ }
+}
+export const easeOf = (key: string) => Math.max(0, Math.min(HELP.most, (Number(losses()[key]) || 0) - HELP.after + 1))

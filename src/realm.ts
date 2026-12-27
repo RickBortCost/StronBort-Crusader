@@ -1,6 +1,6 @@
 import { drawn, FAME, fameOf, renown } from './fame'
 import { BASE, boon, capped, ration, ruleOf, saving, temperOf, toil } from './bylaws'
-import { FLEET, People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, DITCH, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res, PORT, WHEEL } from './data'
+import { HELP, RUIN, FLEET, People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, DITCH, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res, PORT, WHEEL } from './data'
 import { basins } from './fiumi'
 import { quaySite } from './porti'
 import type { Game } from './game'
@@ -10,7 +10,7 @@ import { BOASTS, Mood } from './boasts'
 import { chooseSites } from './world'
 import { decodePlan } from './plan'
 import { SKILL, SkillId, skilled } from './skills'
-import { Sky, reliefOf, skyOf } from './climate'
+import { Sky, reliefOf, skyOf, windOf } from './climate'
 import type { QuickState } from './quick'
 import { castle } from './castle'
 import { dryDitches } from './moat'
@@ -38,6 +38,8 @@ export interface Options {
   quick?: QuickState; week?: number; seed?: number
   /** Forza, attesa e mura dei signori, missione per missione. */
   force?: number[]; wait?: number[]; open?: boolean
+  /** Quanto si viene incontro a chi ha già perso qui: da 0 a 3. */
+  ease?: number
   aim?: Aim
   /** Lato della mappa: 128 se non detto. */
   size?: number
@@ -56,6 +58,8 @@ export class Realm {
   protected enemyField: Float64Array | null = null
   /** Caselle ingombre di macerie: ci si passa piano. */
   debris = new Set<number>()
+  /** Caselle coi muri neri di un incendio: ci si scavalca a fatica. */
+  charred = new Set<number>()
   /** Caselle dei luoghi contesi: non ci si passa e non ci si costruisce. */
   protected landmarks = new Set<number>()
   /** Le scale agibili: la casella in cima, sulle mura, e quella ai piedi. */
@@ -77,7 +81,7 @@ export class Realm {
       : [opts.lord ?? (Object.keys(LORDS) as LordId[]).find(k => LORDS[k].level === difficulty) ?? 'fango']
     const easy = difficulty === 'facilissimo'
     if (lords.length && !easy) difficulty = LORDS[lords[0]].level
-    const d = DIFFICULTY[difficulty], rich = d.res * (1 + (opts.treasure ?? 0) * TREASURE) * (opts.training ? 3 : 1)
+    const mild = opts.ease ?? 0, d = DIFFICULTY[difficulty], rich = d.res * (1 + mild * HELP.rich) * (1 + (opts.treasure ?? 0) * TREASURE) * (opts.training ? 3 : 1)
     const humans = opts.humans ?? (mode === 'coop' || mode === 'sfida' ? 2 : 1)
     const keeps = layout(mode, humans + lords.length), usual = keeps === KEEPS[mode]
     const player = (): Player => ({
@@ -88,11 +92,11 @@ export class Realm {
     this.s = state ?? {
       v: 5, mode, players: keeps.map(player), humans, size: opts.size, keeps: usual && !opts.size ? undefined : keeps, training: opts.training,
       bots: lords.length ? lords.map((lord, i) => ({ p: humans + i, lord, think: i * .35,
-        attack: opts.training ? 1e9 : LORDS[lord].firstAttack * (easy ? EASE.wait : 1) + i * 90 + (opts.wait?.[i] ?? 0), force: opts.force?.[i], open: opts.open })) : undefined,
+        attack: opts.training ? 1e9 : LORDS[lord].firstAttack * (easy ? EASE.wait : 1) + i * 90 + (opts.wait?.[i] ?? 0) + mild * HELP.wait, force: mild ? (opts.force?.[i] ?? 1) * (1 - mild * HELP.force) : opts.force?.[i], open: opts.open })) : undefined,
       springs: opts.rules?.tactics || undefined, time: 0, lord: lords[0], desert: opts.desert, mission: opts.mission, tale: opts.mission === undefined ? undefined : TALE, map: opts.map, sky: opts.sky,
       stats: keeps.map(() => ({ recruited: 0, lost: 0, razed: 0 })),
-      buildings: [], units: [], wave: 0, timer: d.firstWave, nextId: 1, over: null, difficulty,
-      rules: opts.rules, aim: opts.aim, province: opts.province, waves: opts.waves, other: opts.other, stand: opts.stand, quick: opts.quick && structuredClone(opts.quick), week: opts.week, seed: opts.seed,
+      buildings: [], units: [], wave: 0, timer: d.firstWave * (1 + mild * HELP.rich), nextId: 1, over: null, difficulty,
+      ease: opts.ease || undefined, rules: opts.rules, aim: opts.aim, province: opts.province, waves: opts.waves, other: opts.other, stand: opts.stand, quick: opts.quick && structuredClone(opts.quick), week: opts.week, seed: opts.seed,
       // chi arriva tardi non si lascia trascinare da una lega
       league: opts.wait ? Math.max(...opts.wait) + 420 : undefined,
       arrivals: opts.army?.length ? opts.army : undefined, fort: lords.length ? opts.fort : undefined,
@@ -233,6 +237,7 @@ export class Realm {
     // il ponte di pietra si attraversa: gli altri luoghi ingombrano
     this.landmarks = new Set(this.s.sites?.filter(w => w.kind !== 'passo').flatMap(w => [idx(w.x, w.y), idx(w.x + 1, w.y), idx(w.x, w.y + 1), idx(w.x + 1, w.y + 1)]))
     this.debris = new Set(this.s.rubble?.map(r => r.i))
+    this.charred = new Set(this.s.ruins?.flatMap(r => Array.from({ length: r.n * r.n }, (_, k) => idx(Math.floor(r.x) + k % r.n, Math.floor(r.y) + ((k / r.n) | 0)))))
     this.occ.clear()
     for (const b of this.s.buildings) {
       const n = BUILDINGS[b.kind].size, [bx, by] = corner(b)
@@ -342,11 +347,17 @@ export class Realm {
   protected add(kind: BKind, x: number, y: number, owner: number) {
     const n = BUILDINGS[kind].size
     if (this.s.rubble) this.s.rubble = this.s.rubble.filter(r => r.i % MAP < Math.floor(x) || r.i % MAP >= x + n || Math.floor(r.i / MAP) < Math.floor(y) || Math.floor(r.i / MAP) >= y + n)
+    if (this.s.ruins) { this.s.ruins = this.s.ruins.filter(r => x >= r.x + r.n || r.x >= x + n || y >= r.y + r.n || r.y >= y + n); if (!this.s.ruins.length) delete this.s.ruins }
     this.s.buildings.push({ id: this.s.nextId++, kind, x, y, hp: BUILDINGS[kind].hp, active: true, owner })
     this.reindex()
   }
 
   canAfford(c: Cost, p = 0) { return Object.entries(c).every(([r, n]) => this.s.players[p].res[r as Res] >= n) }
+  /** Quanto costa lì: sulle fondamenta di un proprio edificio bruciato si spende la metà. */
+  costAt(kind: BKind, x: number, y: number, p = 0): Cost {
+    const cost = BUILDINGS[kind].cost
+    return this.s.ruins?.some(r => r.kind === kind && r.owner === p && r.x === x && r.y === y) ? Object.fromEntries(Object.entries(cost).map(([r, n]) => [r, Math.ceil(n * RUIN.save)])) : cost
+  }
   spend(c: Cost, p: number) { this.pay(c, p) }
   protected pay(c: Cost, p: number) { for (const [r, n] of Object.entries(c)) this.s.players[p].res[r as Res] -= n }
 
@@ -464,7 +475,7 @@ export class Realm {
       if (whose !== undefined && !this.foes(whose, p)) return 'Ai piedi di una scala'
     }
     if (STONY.includes(kind) && this.pressed(x, y, p)) return 'Nemici troppo vicini'
-    if (!this.canAfford(d.cost, p)) return 'Risorse insufficienti'
+    if (!this.canAfford(this.costAt(kind, x, y, p), p)) return 'Risorse insufficienti'
     return null
   }
 
@@ -495,7 +506,7 @@ export class Realm {
 
   build(kind: BKind, x: number, y: number, p = 0) {
     if (this.s.over || kind === 'rocca' || this.buildError(kind, x, y, p)) return false
-    this.pay(BUILDINGS[kind].cost, p)
+    this.pay(this.costAt(kind, x, y, p), p)
     const old = this.swapped(kind, x, y, p)
     if (old.length) {
       // le pietre del muro si riusano; chi c'era sopra resta dov'è
@@ -525,6 +536,7 @@ export class Realm {
         if (this.occ.get(u.tile) === b && !this.foes(u.owner, b.owner)) u.hp -= UNITS[u.kind].hp * 0.3
     if (b.hp <= 0) this.s.stats[b.owner].razed++
     if (b.hp <= 0 && (b.kind === 'muro' || b.kind === 'porta' || b.kind === 'torre')) this.crumble(b)
+    if (b.hp <= 0 && b.fire) this.scorch(b)
     this.s.buildings = this.s.buildings.filter(o => o !== b)
     // tolta la chiusa resta il fossato; se l'ha abbattuta il nemico, l'argine è rotto
     if (b.kind === 'chiusa') { this.add('fossato', b.x, b.y, b.owner); if (b.hp <= 0) this.s.buildings[this.s.buildings.length - 1].leak = FOREVER }
@@ -769,18 +781,35 @@ export class Realm {
     if (FLAMMABLE.includes(b.kind) && !b.fire && this.sky.rain < .4) b.fire = FIRE.time
   }
 
-  /** Le fiamme consumano l'edificio e saltano a quelli di legno accanto. */
+  /** Le fiamme consumano l'edificio; le scintille saltano ai vicini, lontano solo sottovento. */
   protected blaze(dt: number) {
-    for (const b of this.s.buildings.filter(b => b.fire)) {
-      b.hp -= FIRE.dps * (1 - this.sky.rain * .7) * dt
-      if ((b.fire! -= dt * (1 + this.sky.rain * 3) * (this.s.buildings.some(w => w.kind === 'pozzo' && w.owner === b.owner && Math.hypot(w.x - b.x, w.y - b.y) < DITCH.douse) ? 2 : 1)) <= 0) delete b.fire
+    const burning = this.s.buildings.filter(b => b.fire)
+    if (!burning.length) return
+    const wind = windOf(this.s.time), dry = 1 - this.sky.rain * .7
+    for (const b of burning) {
+      b.hp -= FIRE.dps * dry * dt
+      const left = b.fire! - dt * (1 + this.sky.rain * 3) * (this.s.buildings.some(w => w.kind === 'pozzo' && w.owner === b.owner && Math.hypot(w.x - b.x, w.y - b.y) < DITCH.douse) ? 1.4 : 1)
+      if (left > 0 || b.hp <= 0) b.fire = Math.max(.01, left); else delete b.fire
       const n = BUILDINGS[b.kind].size
       for (const o of this.s.buildings) {
-        const m = BUILDINGS[o.kind].size
-        if (o !== b && !o.fire && b.x - o.x < m + 1 && o.x - b.x < n + 1 && b.y - o.y < m + 1 && o.y - b.y < n + 1 && this.random() < FIRE.spread * dt) this.ignite(o)
+        if (o === b || o.fire || !FLAMMABLE.includes(o.kind)) continue
+        const m = BUILDINGS[o.kind].size, gap = Math.max(b.x - o.x - m, o.x - b.x - n, b.y - o.y - m, o.y - b.y - n)
+        if (gap >= FIRE.reach) continue
+        // sottovento le scintille volano, controvento quasi no
+        const dx = o.x + m / 2 - b.x - n / 2, dy = o.y + m / 2 - b.y - n / 2, along = (dx * wind.x + dy * wind.y) / (Math.hypot(dx, dy) || 1) * wind.force
+        const luck = gap < 1 ? 1 + along * .6 : Math.max(0, along) * (1 - gap / FIRE.reach)
+        if (luck > 0 && this.random() < FIRE.spread * luck * dt) this.ignite(o)
       }
       if (b.hp <= 0) this.remove(b)
     }
+  }
+  /** Bruciato fino in fondo: restano i muri neri. */
+  private scorch(b: Building) {
+    const n = BUILDINGS[b.kind].size
+    if (n !== 2 || b.kind === 'tenda' || b.kind === 'orto') return
+    this.s.ruins = [...(this.s.ruins ?? []), { kind: b.kind, x: b.x, y: b.y, n, owner: b.owner, t: this.s.time }].slice(-RUIN.most)
+    const me = this.s.players[b.owner]
+    if (me && !this.isBot(b.owner)) me.note = { n: (me.note?.n ?? 0) + 1, text: `${BUILDINGS[b.kind].name}: resta un rudere. Ricostruire lì costa la metà` }
   }
 
   /** Il caso, per incendi e carestie: nei test si può sostituire. */

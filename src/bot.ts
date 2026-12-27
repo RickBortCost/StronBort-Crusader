@@ -1,4 +1,5 @@
 /** L'avversario comandato dal computer: usa gli stessi comandi di un giocatore. */
+import { rivalOf } from './intrigue'
 import { BUILDINGS, EASE, LORDS, MAP, SEASON_TIME, SIEGE, UNITS, WORKS, BKind, UKind } from './data'
 import type { Bot, Building, Game } from './game'
 import { fullHp } from './state'
@@ -354,7 +355,8 @@ export function think(g: Game, bot: Bot, dt: number) {
     if (site) g.order(idleHome.slice(0, 3).map(u => u.id), site.x, site.y + 2, p, 'attacca')
   }
   // la preda: vicina, ma anche debole; finché cade non si cambia idea
-  const ease = (b: Building) => Math.hypot(b.x - keep.x, b.y - keep.y) + Math.min(60, might(g, b.owner) * 1.5) - (b.owner === bot.prey ? 25 : 0)
+  const rival = rivalOf(g, bot)
+  const ease = (b: Building) => Math.hypot(b.x - keep.x, b.y - keep.y) + Math.min(60, might(g, b.owner) * 1.5) - (b.owner === bot.prey ? 25 : 0) - (b.owner === rival ? 90 : 0)
   const prey = s.buildings.filter(b => b.kind === 'rocca' && g.hostile(p, b.owner)).sort((a, b) => ease(a) - ease(b))[0]
   if (!prey) return
   if (prey.hp < BUILDINGS.rocca.hp / 2 && bot.said !== 'winning') g.say(bot, 'winning')

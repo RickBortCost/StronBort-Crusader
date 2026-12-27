@@ -48,6 +48,20 @@ export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: nu
     c.fillStyle = '#17130f'; c.fillRect(w.x + 1 - 2.5 * k, w.y + 1 - 2.5 * k, 5 * k, 5 * k)
     c.fillStyle = w.owner >= 0 && !unseen(w.x, w.y) ? colorOf(w.owner) : '#f4efe2'; c.fillRect(w.x + 1 - 1.7 * k, w.y + 1 - 1.7 * k, 3.4 * k, 3.4 * k)
   }
+  // leghe e guerre tra i signori: oro se marciano insieme, rosso a tratti se si combattono
+  for (const o of g.s.bonds ?? []) {
+    const [p, q] = [o.a, o.b].map(who => g.s.buildings.find(b => b.kind === 'rocca' && b.owner === who))
+    if (!o.state || !p || !q || unknown(p.x, p.y) || unknown(q.x, q.y)) continue
+    const war = o.state === 'guerra', dx = q.x - p.x, dy = q.y - p.y, mx = (p.x + q.x) / 2 + 1.5, my = (p.y + q.y) / 2 + 1.5, n = Math.max(6, Math.round(Math.hypot(dx, dy) / (5 * k)))
+    c.fillStyle = war ? '#ff4a35' : '#ffd45c'
+    // un punto alla volta: due se è una lega, uno sì e uno no se è una guerra, col segno in mezzo
+    for (let i = 0; i <= n; i++) if (!war || (i + Math.floor(performance.now() / 350)) % 2) c.fillRect(p.x + 1.5 + dx * i / n - .7 * k, p.y + 1.5 + dy * i / n - .7 * k, 1.4 * k, 1.4 * k)
+    c.fillStyle = '#17130f'; c.fillRect(mx - 3.4 * k, my - 3.4 * k, 6.8 * k, 6.8 * k)
+    c.fillStyle = war ? '#ff4a35' : '#ffd45c'
+    c.beginPath()
+    if (war) { for (const s of [-1, 1]) { c.moveTo(mx - 2.2 * k * s, my - 2.2 * k); c.lineTo(mx + 2.2 * k * s, my + 2.2 * k) } c.strokeStyle = '#ff4a35'; c.lineWidth = 1.3 * k; c.stroke() }
+    else { c.arc(mx, my, 2.1 * k, 0, Math.PI * 2); c.fill() }
+  }
   for (const u of g.s.units) {
     if (g.foes(me, u.owner) && (unseen(u.x, u.y) || g.hidden(u, me))) continue
     c.fillStyle = colorOf(u.owner)

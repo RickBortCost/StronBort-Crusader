@@ -1,3 +1,4 @@
+import { JOUST, riders } from './joust'
 import { BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, LORDS, BKind, People, UKind, UDef } from './data'
 import { Game, Building, Unit, SHOT_TIME, isFlat, onGrid, rankOf } from './game'
 import { fullHp } from './state'
@@ -474,6 +475,21 @@ function stageplay(c: C, g: Game, p: number, t: number): [number, () => void][] 
     sprite(c, name, 0, 0, UNIT_SCALE, dye); c.restore()
   }]
   if (f.v === 'processione') return [[mid, () => sprite(c, 'sacello', ...toWorld(x, y))]]
+  if (f.joust) {
+    const j = f.joust, now = g.s.time, at = (dx: number, dy: number, up = 0): [number, number] => { const [px, py] = toWorld(x + dx, y + dy); return [px, py - up] }
+    return [[x + y, () => {
+      for (let i = -3; i <= 3; i++) line(c, at(i, 0), at(i, 0, 12), '#4a3820', 2)
+      for (const h of [5, 11]) for (let i = -3; i < 3; i++) line(c, at(i, 0, h), at(i + 1, 0, h), i % 2 ? '#8c2f22' : '#d8c9a2', 2.4)
+      for (const s of [-1, 1]) for (const d of [-1, 1]) { const px = s * (JOUST.half + .5), [a, b] = at(px, d, 48); line(c, at(px, d), [a, b], '#4c3820', 1.6); poly(c, [[a, b], [a + 15, b + 4], [a, b + 9]], s > 0 ? dye : '#c9992f') }
+    }], ...riders(j, now).map((r, i): [number, () => void] => {
+      const dx = r.x * JOUST.half, dy = i ? .42 : -.42, step = Math.floor(r.gallop * 2.75) % 8, broken = j.step === 'fine' || (j.step === 'corsa' && !!j.last?.[i] && JOUST.run - (j.until - now) > JOUST.hit), len = broken ? .45 : 1.25
+      return [x + y + dx + dy, () => {
+        sprite(c, `cavaliere_${r.way > 0 ? 0 : 4}_${r.gallop ? 'w' + step : 'i'}`, ...at(dx, dy), UNIT_SCALE, i ? '#8d8478' : dye)
+        line(c, at(dx - r.way * .2, dy, 20), at(dx + r.way * (.1 + len * r.low), dy * (1 - r.low * .5), 21 + len * (1 - r.low) * 30), i ? '#cfcabb' : '#e3c98a', 1.8)
+        if (r.fall > .5) sprite(c, `spadaccino_${has('spadaccino_dead') ? 'dead' : '2_i'}`, ...at(dx - r.way * .9, dy + (i ? .4 : -.4)), UNIT_SCALE, i ? '#8d8478' : dye)
+      }]
+    })]
+  }
   if (f.v !== 'piazza') {
     const a = t * 1.7, step = Math.floor(t * 10) % 8
     return [[mid - .5, () => sprite(c, 'tavolata', ...toWorld(x, y))], man(mid - 1.9, `geniere_2_${beat(2.4)}`, -1.35, -.5),

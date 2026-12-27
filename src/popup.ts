@@ -10,6 +10,7 @@ import { DEED_ART, ruleArt } from './orderart'
 import { ACTS, actError, actWait, capped, DeedId, LIMITS, RuleId, RULES, ruleOf, saving, BASE } from './bylaws'
 import { epithet, fameNote, fameOf } from './fame'
 import { FEASTS, FeastId, feastError } from './feasts'
+import { RIVALS, STAKES, champions, joustError, worth } from './joust'
 
 export const TAXES = ['nessuna', 'basse', 'medie', 'alte']
 
@@ -36,6 +37,8 @@ export interface Host {
   about(kind: string): void
 }
 
+/** Le ultime scelte per la giostra. */
+const pick = { hero: 0, to: 0, bet: 1 }
 let popupKey = '', popupTab = 'Regole'
 let popupLive: (() => void)[] = []
 function fillPopup(popup: HTMLElement, b: Building, h: Host) {
@@ -126,6 +129,15 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       break
     case 'campo':
       feast('torneo')
+      if (G().s.rules?.world) {
+        const men = champions(G(), me()), ready = () => men[pick.hero] && !joustError(G(), me(), STAKES[pick.bet])
+        if (men.length) {
+          row('Il campione', men.map(u => `${UNITS[u.kind].name}${'★'.repeat(G().rank(u))}`), () => pick.hero = Math.min(pick.hero, men.length - 1), i => pick.hero = i, () => { const w = worth(G(), men[pick.hero]); return w > .5 ? 'temibile in lizza' : w > .4 ? 'se la cava' : 'non ha mai giostrato' }, men.map(u => art(u.kind)))
+          row('Contro', RIVALS.map(r => r.name), () => pick.to, i => pick.to = i, () => `${RIVALS[pick.to].about}; vincendo ${pick.to === 0 ? 'metà posta' : pick.to === 1 ? 'altrettanto' : 'il doppio'} in più`)
+          row('Posta', STAKES.map(n => n ? String(n) : 'Niente'), () => pick.bet, i => pick.bet = i, () => STAKES[pick.bet] ? `${STAKES[pick.bet]} oro, persi se il campione è battuto` : 'si corre per l’onore')
+          add(grid, `${art('cavaliere')}In lizza<small>tre corse, la lancia la guidate voi</small>`, () => { act({ k: 'joust', hero: men[pick.hero].id, to: pick.to, bet: STAKES[pick.bet] }); close() }, () => !!ready())
+        }
+      }
       text(() => `Soldati: ${G().soldiers(me()).length}. Le reclute si schierano qui.`)
       add(grid, art('stendardo') + 'Adunata<small>tutto l’esercito qui</small>', () =>
         act({ k: 'order', ids: G().soldiers(me()).map(u => u.id), x: bx + 2, y: by + 2 }))

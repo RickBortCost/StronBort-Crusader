@@ -391,6 +391,80 @@ async function main() {
         await next.locator('#lord').getByText('Accetto').waitFor()
         return next
       },
+      'giostra: campione, posta, tre lance e il conto': async () => {
+        const s = JSON.parse(state), [kx, ky] = [s.buildings[0].x, s.buildings[0].y]
+        s.buildings.push({ id: s.nextId++, kind: 'campo', x: kx + 5, y: ky + 2, hp: 200, active: true, owner: 0 })
+        s.rules = { ...s.rules, world: true, tactics: true }
+        for (const u of s.units) u.hp = 200
+        const page = await open({}, JSON.stringify(s)), panel = page.locator('#council')
+        await press(page, /^Continua/)
+        await page.waitForTimeout(800)
+        const [x, y] = await page.evaluate(() => [innerWidth / 2 + (7 - 4) * 32 * 1.2, innerHeight / 2 + (7 + 4 - 2) * 16 * 1.2])
+        await page.mouse.click(x, y)
+        const popup = page.locator('#popup')
+        await popup.getByRole('heading', { name: 'Campo di Marte' }).waitFor()
+        await popup.getByRole('button', { name: /Il campione: Cavaliere/ }).click()
+        await popup.getByRole('button', { name: /Posta: 100/ }).click()
+        const gold = (await read(page)).players[0].res.oro
+        await popup.getByRole('button', { name: /^In lizza/ }).click()
+        await panel.getByText(/Ser Baldo/).waitFor()
+        if (process.env.SHOTS) { await page.waitForTimeout(500); await page.screenshot({ path: `${process.env.SHOTS}/giostra.png` }) }
+        assert.ok((await read(page)).players[0].res.oro <= gold - 140, 'posta non pagata')
+        // si corre finché c'è da correre: al più cinque volte
+        for (let i = 0; i < 5; i++) {
+          await panel.getByRole('button', { name: /^Scudo/ }).or(panel.getByText(/è battuto|vince\.|è resa/)).first().waitFor()
+          if (!await panel.getByRole('button', { name: /^Scudo/ }).isVisible()) break
+          await panel.getByRole('button', { name: /^Scudo/ }).click()
+          await panel.getByText('Al galoppo!').waitFor()
+        }
+        await panel.getByText(/è battuto|vince\.|è resa/).waitFor()
+        assert.equal((await read(page)).players[0].feast.joust.step, 'fine')
+        return page
+      },
+      'le città: porte aperte, rivolta e doni': async () => {
+        const page = await open()
+        const march = m => page.evaluate(m => { localStorage.setItem('regni-di-brace-province', JSON.stringify(m)) }, m)
+        const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('regni-di-brace-province')))
+        const base = { own: ['brace', 'colle'], army: [], gold: 200, battles: 2, xp: 0, skills: [], touched: [] }
+        await march({ ...base, fame: 70, faith: { colle: 60 }, gate: 'guado' })
+        await press(page, /^Gioca/); await press(page, /^Le dodici province/)
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/porte.png` })
+        await press(page, /^Entrate a Guado/)
+        assert.deepEqual((await stored()).own, ['brace', 'colle', 'guado'])
+        await page.locator('[data-province=colle]').click()
+        await press(page, /^Fate riparare le case/)
+        assert.equal((await stored()).faith.colle, 85)
+        await press(page, /^Raddoppiate le tasse/)
+        await page.getByText('prossima battaglia').waitFor()
+        await march({ ...base, fame: -70, faith: { colle: 10 }, unrest: 'colle' })
+        await press(page, /^Indietro/); await press(page, /^Le dodici province/)
+        await page.locator('#card').getByText('Colle Alto si ribella').waitFor()
+        await press(page, /^Domate Colle Alto/)
+        const s = await begun(page)
+        assert.equal(s.waves, 3); assert.equal(s.players[0].fame, -42)
+        return page
+      },
+      'tra i signori: chi si odia, chi si allea, e la zizzania': async () => {
+        const s = JSON.parse(state), [kx, ky] = [s.buildings[0].x, s.buildings[0].y]
+        s.mode = 'conquista'; s.humans = 1; s.rules = { war: true, world: true, tactics: true }; s.time = 100
+        const blank = () => ({ ...structuredClone(s.players[0]), res: { ...s.players[0].res } })
+        s.players = [s.players[0], blank(), blank()]; s.stats = [0, 1, 2].map(() => ({ recruited: 0, lost: 0, razed: 0 }))
+        s.bots = ['volpe', 'corvo'].map((lord, i) => ({ p: i + 1, lord, think: 1e9, attack: 1e9 }))
+        for (const [i, dx, dy] of [[1, 40, 0], [2, 40, 40]]) s.buildings.push({ id: s.nextId++, kind: 'rocca', x: kx + dx, y: ky + dy, hp: 1500, active: true, owner: i })
+        s.bonds = [{ a: 1, b: 2, v: 70, base: 70, state: 'lega', until: 400 }]
+        const page = await open({}, JSON.stringify(s))
+        await press(page, /^Continua/)
+        if (process.env.SHOTS) { await page.waitForTimeout(800); await page.locator('#minimap').screenshot({ path: `${process.env.SHOTS}/lega.png` }) }
+        await page.locator('#menu').getByRole('button', { name: 'Menu' }).click()
+        await press(page, /^Trattative/)
+        await page.locator('#card').getByText(/alleati: attaccano insieme/).first().waitFor()
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/trattative.png` })
+        await press(page, /^Seminate zizzania/)
+        await page.waitForTimeout(600)
+        const now = await read(page)
+        assert.ok(now.bonds[0].v !== 70 && now.players[0].res.oro <= 462)
+        return page
+      },
       'una pianta si salva, si copia e si espugna': async () => {
         const page = await open({}, state)
         await press(page, /^Continua/)

@@ -494,6 +494,8 @@ export class Realm {
     this.s.players[b.owner].out = true
     const left = new Set(this.s.buildings.filter(o => o.kind === 'rocca').map(o => this.team(o.owner)))
     if (left.size <= 1) { this.s.over = 'vittoria'; this.s.winner = [...left][0]; return }
+    // caduti tutti i giocatori, i signori che restano hanno vinto anche se si fanno guerra
+    if (this.s.bots?.length && this.s.players.every((o, p) => o.out || this.isBot(p))) { this.s.over = 'vittoria'; this.s.winner = [...left][0]; return }
     for (const u of this.s.units) if (u.owner === b.owner) u.hp = 0
     this.s.buildings = this.s.buildings.filter(o => o.owner !== b.owner)
     this.reindex()

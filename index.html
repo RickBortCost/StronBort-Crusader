@@ -147,12 +147,14 @@
   #council h2 { font: 16px Georgia, serif; color: #f0cd7a; }
   #council p { margin: 3px 0 6px; font-size: 13px; }
   #council button { width: 100%; margin-top: 3px; min-height: 38px; }
+  #council .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; } #council .trio button { padding: 4px 2px; min-height: 44px; } #council .trio small { font-size: 10px; }
   .march { width: 100%; flex: none; background: #2a3a2466; border: 1px solid #8b7243; border-radius: 4px; }
   .march .roads { stroke: #cbb27a88; stroke-width: 2; stroke-dasharray: 5 4; }
   .march text { fill: #f4e7c3; font-size: 12px; text-anchor: middle; pointer-events: none; }
   .march circle { stroke: #17130f; stroke-width: 2; }
   .march .own circle { fill: #3f7fb8; } .march .open circle { fill: #b0452f; } .march .far circle { fill: #5a5146; }
   .march .threat circle { fill: #c98a1e; }
+  .march .sour circle { fill: #7a6a9a; stroke: #d9822b; } .march .gate circle { fill: #4f8a4a; stroke: #ffe66d; } .march .own, .march .gate { cursor: pointer; }
   .march .open, .march .threat { cursor: pointer; }
   .march .open circle, .march .threat circle { stroke: #ffe66d; }
   #card.wide { width: min(700px, 100%); }

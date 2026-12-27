@@ -2,6 +2,7 @@ import { tickFolk } from './folk'
 import { feigning, impact, manoeuvre, stick, stride } from './manoeuvres'
 import { challenge, duelling, mayStrike, station } from './duel'
 import { FEASTS, celebrate } from './feasts'
+import { AIMS3, enter, strike } from './joust'
 import { trains, RIDERS, BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, MISSIONS, RAID, JAIL, QUEUE, RUBBLE, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY } from './data'
 import { distanceField, findPath, nextStep, walked, idx, inside, DIRS } from './path'
 import { think } from './bot'
@@ -89,6 +90,12 @@ export class Game extends Realm {
       case 'feast':
         if (!Object.hasOwn(FEASTS, c.v)) break
         return celebrate(this, p, c.v)
+      case 'joust':
+        if (![c.hero, c.to, c.bet].every(Number.isInteger)) break
+        return enter(this, p, c.hero, c.to, c.bet)
+      case 'lance':
+        if (!Object.hasOwn(AIMS3, c.v)) break
+        return strike(this, p, c.v)
       case 'rule':
         if (!Object.hasOwn(RULES, c.id) || !Number.isInteger(c.v)) break
         return decree(this, p, c.id, c.v)
@@ -162,7 +169,7 @@ export class Game extends Realm {
         if (!Number.isInteger(c.v)) break
         return decide(this, p, c.v)
       case 'talk':
-        if (!Number.isInteger(c.to) || !(['tregua', 'tributo', 'pretendi', 'aiuto', 'rompi', 'resa'] as Talk[]).includes(c.v)) break
+        if (!Number.isInteger(c.to) || !(['tregua', 'tributo', 'pretendi', 'aiuto', 'rompi', 'resa', 'zizzania'] as Talk[]).includes(c.v)) break
         return talk(this, p, c.to, c.v)
       case 'reply':
         return reply(this, p, c.id, !!c.yes)

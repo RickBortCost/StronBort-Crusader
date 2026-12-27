@@ -1,4 +1,5 @@
 /** Attrezzi per WebGL2 e caricamento dei modelli scritti da tools/export3d.py ed export3d_men.py. */
+import { unknit } from './knit'
 import { marked } from '../mark'
 import { Cast, forge, gunzip, WIDE } from './forge'
 import type { Squeezer } from './squeeze'
@@ -70,20 +71,20 @@ export function instanced(gl: GL, vao: WebGLVertexArrayObject, buffer: WebGLBuff
 }
 
 export async function loadModel(gl: GL, name: string, buffer: WebGLBuffer): Promise<Model> {
-  const raw = await unpack(name + '.rdb'), h = new DataView(raw), points = h.getUint32(4, true), count = h.getUint32(8, true), big = h.getUint32(12, true), scale = h.getFloat32(16, true)
-  const vao = gl.createVertexArray()!, body = new Uint8Array(raw, 20, points * 20)
+  const { points, scale, body, index: whole, low } = unknit(await unpack(name + '.rdb')), count = whole.length, few = low.length, big = points > 65535
+  const vao = gl.createVertexArray()!
   gl.bindVertexArray(vao)
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
-  gl.bufferData(gl.ARRAY_BUFFER, body, gl.STATIC_DRAW)
+  gl.bufferData(gl.ARRAY_BUFFER, body as Uint8Array<ArrayBuffer>, gl.STATIC_DRAW)
   for (let i = 0; i < 5; i++) gl.enableVertexAttribArray(i)
   gl.vertexAttribPointer(0, 3, gl.SHORT, true, 20, 0)
   gl.vertexAttribIPointer(1, 1, gl.UNSIGNED_SHORT, 20, 6)
   gl.vertexAttribPointer(2, 4, gl.BYTE, false, 20, 8)
   gl.vertexAttribPointer(3, 2, gl.UNSIGNED_SHORT, false, 20, 12)
   gl.vertexAttribPointer(4, 4, gl.UNSIGNED_BYTE, true, 20, 16)
-  // dopo la maglia intera può esserci quella ridotta, scritta da tools/riduci3d.mjs
-  const wide = big ? 4 : 2, start = 20 + points * 20, end = start + count * wide, few = raw.byteLength > end ? new DataView(raw.slice(end, end + 4)).getUint32(0, true) : 0
-  const index = new Uint8Array((count + few) * wide); index.set(new Uint8Array(raw, start, count * wide)); if (few) index.set(new Uint8Array(raw, end + 4, few * wide), count * wide)
+  // dopo la maglia intera quella ridotta, fatta da tools/riduci3d.mjs
+  const wide = big ? 4 : 2, index = new (big ? Uint32Array : Uint16Array)(count + few)
+  index.set(whole); index.set(low, count)
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer())
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW)
   instanced(gl, vao, buffer, 5, 2)

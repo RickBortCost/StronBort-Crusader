@@ -50,9 +50,10 @@ async function main() {
       page.loads = []
       page.on('load', () => page.loads.push(Math.round(performance.now()))); page.on('crash', () => page.errors.push('finestra caduta'))
       await page.addInitScript(([s, o]) => {
+        if (!('avviso' in o)) localStorage.setItem('regni-di-brace-avviso', '1')
         if (s) localStorage.setItem('regni-di-brace', s)
-        if (o) localStorage.setItem('regni-di-brace-opzioni', o)
-      }, [state, JSON.stringify({ view: '2d', ...JSON.parse(options ?? '{}') })])
+        localStorage.setItem('regni-di-brace-opzioni', JSON.stringify(o))
+      }, [state, { view: '2d', ...JSON.parse(options ?? '{}') }])
       await page.goto(URL)
       return page
     }
@@ -836,6 +837,31 @@ async function main() {
         for (let i = 0; i < 20 && !(await read(lega)).joint; i++) await lega.waitForTimeout(250)
         assert.equal((await read(lega)).joint.on, 2)
         return lega
+      },
+      'avviso di copyright: all’avvio, da tastiera, anche a 320 punti': async () => {
+        const page = await open({ viewport: { width: 320, height: 640 } }, null, '{"avviso":1}')
+        const box = page.getByRole('dialog', { name: 'Avviso di copyright' }), focus = () => page.evaluate(() => document.activeElement.id || document.activeElement.tagName)
+        await box.waitFor()
+        assert.equal(await focus(), 'avvisotitolo')
+        assert.match(await box.innerText(), /Tutti i diritti riservati/)
+        // niente scorrimento di lato, bersagli comodi, testo leggibile
+        assert.ok(await page.evaluate(() => ['avviso', 'avvisotesto'].every(i => { const e = document.getElementById(i); return e.scrollWidth <= e.clientWidth && e.getBoundingClientRect().right <= innerWidth })))
+        assert.ok((await box.getByRole('button').boundingBox()).height >= 44 && (await box.locator('label').boundingBox()).height >= 44)
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-avviso-320.png` })
+        // dietro è tutto fermo, e il giro dei tasti resta dentro
+        assert.equal(await page.evaluate(() => { const b = document.querySelector('#card button'); b.focus(); return document.activeElement === b }), false)
+        const met = []
+        for (let i = 0; i < 4; i++) { await page.keyboard.press('Tab'); met.push(await focus()) }
+        assert.deepEqual(met, ['avvisotesto', 'A', 'INPUT', 'BUTTON'])
+        await page.keyboard.press('Escape'); await box.waitFor({ state: 'hidden' })
+        await press(page, /^© 2026 RickBortCost/); await box.waitFor()
+        await box.getByRole('button', { name: /^Ho letto/ }).click(); await box.waitFor({ state: 'hidden' })
+        // torna a ogni avvio, finché non si chiede di non mostrarlo più
+        await page.reload(); await box.waitFor()
+        await box.getByRole('checkbox').check(); await box.getByRole('button', { name: /^Ho letto/ }).click()
+        await page.reload(); await page.getByRole('button', { name: /^Gioca/ }).waitFor()
+        assert.equal(await box.count(), 0)
+        return page
       },
       'ordini agli edifici: razioni, limiti e piazza': async () => {
         const s = JSON.parse(state), keep = s.buildings[0], me = s.players[0]

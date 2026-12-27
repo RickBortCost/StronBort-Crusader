@@ -288,9 +288,9 @@ def tangent(P, T, uv, N3, side):
 
 def livery(n):
     """Le stoffe che nel gioco prendono il colore del signore."""
-    return n.startswith('panno') and n[5:] in FOOT + HORSE and n[5:] not in ('medico', 'sabotatore') or n == 'pannogualdrappa' or n.startswith('scudo') and not n.startswith('scudosegno') or n in LIVERY
+    return n.startswith(('pannolivrea', 'asse livrea')) or n == 'pannogualdrappa' or n.startswith('scudo') and not n.startswith('scudosegno') or n in LIVERY
 
-LIVERY = ('asse blu', 'asse rossa', 'clothpurple', 'clothorange', 'clothtelo mangano', 'clothred')
+LIVERY = ('clothpurple', 'clothorange', 'clothtelo mangano', 'clothred')
 SWITCH = []       # per ogni materiale: che cosa mostrare (colore, verso, materiale)
 DONE = set()
 def glow(m):

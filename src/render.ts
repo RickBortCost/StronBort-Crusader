@@ -437,9 +437,9 @@ function unit(c: C, g: Game, u: Unit, t: number, selected: boolean, mine: boolea
     // si piega dalla parte opposta a dove guarda
     const k = Math.sin(Math.min(1, p.hurt / .38) * Math.PI) * .2 * ([7, 0, 1].includes(dir) || dir === 6 ? -1 : 1)
     c.save(); c.translate(x, y); c.transform(1, 0, -k, 1, 0, 0)
-    sprite(c, `${look(u.kind)}_${dir}_${frame}`, 0, 0, UNIT_SCALE)
+    sprite(c, `${look(u.kind)}_${dir}_${frame}`, 0, 0, UNIT_SCALE, colorOf(u.owner))
     c.restore()
-  } else sprite(c, `${look(u.kind)}_${dir}_${frame}`, x, y, UNIT_SCALE)
+  } else sprite(c, `${look(u.kind)}_${dir}_${frame}`, x, y, UNIT_SCALE, colorOf(u.owner))
   if (mine && selected) vantage(c, g, u, x + 15, y - barHeight(u.kind, d) - 3)
   if (u.hp < d.hp) bar(c, x, y - barHeight(u.kind, d), u.hp / d.hp)
   if (u.kind === 'signore') {
@@ -706,7 +706,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
       const [x, y] = toWorld(k.x, k.y)
       c.globalAlpha = Math.min(1, (REST - k.age) / 3)
       const folk = k.kind.startsWith('popolo')
-      sprite(c, `${look(k.kind)}_${FALL[k.way][folk || k.age > .34 ? 2 : k.age < .16 ? 0 : 1]}`, x, y, UNIT_SCALE)
+      sprite(c, `${look(k.kind)}_${FALL[k.way][folk || k.age > .34 ? 2 : k.age < .16 ? 0 : 1]}`, x, y, UNIT_SCALE, k.owner === undefined ? undefined : colorOf(k.owner))
       c.globalAlpha = 1
     }])
   // sangue per terra: chiazze irregolari, sotto a tutto il resto

@@ -1614,7 +1614,7 @@ def scaled(f, k, offset=(0, 0, 0)):
 
 COATS = {'cavaliere': ('grigio', (132, 126, 118), (70, 66, 62)), 'incursore': ('baio', (92, 52, 32), (26, 19, 15)), 'arcierecavallo': ('sauro', (130, 76, 42), (104, 60, 34)),
          'sipahi': ('morello', (44, 36, 32), (18, 15, 14)), 'keshik': ('falbo', (138, 108, 70), (36, 28, 22)), 'nomade': ('baio', (100, 58, 34), (28, 20, 15))}
-BARDING = {'cavaliere': (34, 44, 88), 'sipahi': (112, 30, 34)}
+BARDING = {'cavaliere': (46, 64, 108), 'sipahi': (122, 34, 32)}       # come persone.DYES
 
 def horse(coat, barding, pose, phase):
     import cavallo

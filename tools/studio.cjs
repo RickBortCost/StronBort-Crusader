@@ -38,7 +38,7 @@ function portraits() {
   for (const m of PIC) out.push({ ...shot(m, 1.5), bare: true, res: /^(trappola|braciere|stendardo|pali|gogna|giardino|scala|palizzata|macerie|ponte|porta)/.test(m) ? 6 : 3.4 })
   for (const [k, g] of [['muro', ''], ['merli', 'm'], ['beccatelli', 'b']]) out.push({ name: k, model: `muro5${g}`, beside: [[`muro4${g}`, -1, 0], [`muro1${g}`, 1, 0]], res: 5, wide: 130, high: 150, deep: 110, bare: true })
   const way = { yaw: Math.PI / 4, pitch: .16, turn: .35, bare: true }
-  for (const m of men) if (!m.startsWith('popolo')) { const e = MACHINE.includes(m), h = MOUNTED.includes(m); out.push({ ...way, turn: h || e ? .1 : .35, pitch: e ? .4 : .16, name: m, figure: m, a: e ? 1 : 0, b: e ? 1 : 0, res: e ? 5 : h ? 9 : 13, wide: e ? 125 : h ? 60 : 40, high: e ? 145 : h ? 72 : 60, deep: e ? 75 : 24 }) }
+  for (const m of men) if (!m.startsWith('popolo')) { const e = MACHINE.includes(m), h = MOUNTED.includes(m); out.push({ ...way, turn: h || e ? .1 : .35, pitch: e ? .4 : .16, name: m, figure: m, owner: /giannizzero|azap|deli|sipahi|pascia/.test(m) ? 1 : /huscarlo|berserker|jarl/.test(m) ? 2 : /keshik|nomade|khan/.test(m) ? 3 : 0, a: e ? 1 : 0, b: e ? 1 : 0, res: e ? 5 : h ? 9 : 13, wide: e ? 125 : h ? 60 : 40, high: e ? 145 : h ? 72 : 60, deep: e ? 75 : 24 }) }
   return out
 }
 ;(async () => {

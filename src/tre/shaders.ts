@@ -343,11 +343,11 @@ void main() {
   // stoffe tinte nei colori del signore; cuoio e legno restano com'erano
   float who = floor(vLast.z), luck = fract(vLast.z);
   if (who >= 0.) { vec3 dye = dyes[int(who)]; dye /= max(.04, dot(dye, vec3(.3, .5, .2))); float lum = dot(c, vec3(.3, .5, .2)); c = mix(c, mix(vec3(1), dye, .72) * lum / (1. + lum * 8.) * 1.6, livery * .88); }
-  // nessuno è uguale all'altro: panni più o meno vecchi, pelli più o meno scure
+  // un esercito veste uguale: cambia solo quanto il panno è logoro. Le tinte di casa sono dei popolani; le pelli sono più o meno scure
   float l2 = fract(luck * 7.3), l3 = fract(luck * 31.7);
   // lane tinte in casa: grigie, brune, ocra, verdastre
   vec3 wool = l2 < .25 ? vec3(.78, .82, .9) : l2 < .5 ? vec3(1.1, .92, .76) : l2 < .75 ? vec3(1.18, 1.05, .74) : vec3(.86, .98, .78);
-  c *= mix(vec3(1), mix(vec3(1), wool, .75) * (.74 + .4 * l3), cloth) * mix(vec3(1), mix(vec3(.72, .62, .55), vec3(.5, .4, .33), l3 * l3) * (.85 + .25 * l2), flesh);
+  c *= mix(vec3(1), who < 0. ? mix(vec3(1), wool, .45) * (.82 + .26 * l3) : vec3(.93 + .1 * l3), cloth) * mix(vec3(1), mix(vec3(.72, .62, .55), vec3(.5, .4, .33), l3 * l3) * (.85 + .25 * l2), flesh);
   // barbe e capelli, sul viso della posa ferma
   if (tall > 0. && vRest.y > .84 && vRest.y < 1.02) {
     float l4 = fract(luck * 53.1), l5 = fract(luck * 91.3);
@@ -355,9 +355,9 @@ void main() {
     float jaw = smoothstep(.862, .872, vRest.y) * (1. - smoothstep(.893, .905, vRest.y)) * smoothstep(.0, .02, vRest.x);
     c = mix(c, hair, jaw * flesh * (1. - robe) * (l5 < .35 ? 0. : l5 < .6 ? .3 : .78));
   }
-  // i popolani vestono quel che hanno: robbia, guado, erba, noce, o lana com'è
+  // i popolani vestono quel che hanno, in tinte di terra: robbia, guado, erba e noce sbiaditi, o lana com'è
   if (tall > 0. && who < 0. && vRest.y > mix(.3, .05, robe) && vRest.y < .84) {
-    float l6 = fract(luck * 29.9); vec3 dye = l6 < .22 ? vec3(1.) : l6 < .4 ? vec3(1.75, .62, .42) : l6 < .58 ? vec3(.6, .84, 1.35) : l6 < .74 ? vec3(.75, 1.02, .5) : l6 < .88 ? vec3(1.6, 1.1, .4) : vec3(.72, .52, .4);
+    float l6 = fract(luck * 29.9); vec3 dye = l6 < .22 ? vec3(1.) : l6 < .4 ? vec3(1.42, .78, .6) : l6 < .55 ? vec3(.78, .9, 1.1) : l6 < .7 ? vec3(.9, .98, .7) : l6 < .86 ? vec3(1.25, 1.02, .66) : vec3(.8, .64, .52);
     c *= mix(vec3(1), dye, cloth * .72);
   }
   c = mix(c, vec3(.075, .055, .036), (1. - smoothstep(.0, .2, vTall)) * .55 * (.5 + noise(vUv * 90.)));   // fango sulle gambe

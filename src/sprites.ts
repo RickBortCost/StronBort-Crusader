@@ -1,7 +1,7 @@
 /** Sprite pre-renderizzati (vedi tools/render_sprites.py). */
 import atlas from './atlas.json'
 import { C } from './draw'
-import { marked } from './mark'
+import { KEY, marked } from './mark'
 import { settings } from './settings'
 
 const frames = atlas as unknown as Record<string, number[]>
@@ -63,15 +63,44 @@ export async function fetchSheets() {
 /** Se lo sprite esiste nell'atlante. */
 export const has = (name: string) => name in frames
 
+const tinted = new Map<string, HTMLCanvasElement>()
+/** Senza WebGL la figura si tinge una volta e si tiene da parte. */
+function dyed(sheet: HTMLImageElement, key: string, sx: number, sy: number, w: number, h: number, dye: string) {
+  let g = tinted.get(key)
+  if (g) { tinted.delete(key); tinted.set(key, g); return g }
+  g = document.createElement('canvas'); g.width = Math.max(1, Math.round(w)); g.height = Math.max(1, Math.round(h))
+  const c = g.getContext('2d')!, [r, q, b] = [1, 3, 5].map(i => parseInt(dye.slice(i, i + 2), 16) / 255)
+  c.drawImage(sheet, sx, sy, w, h, 0, 0, g.width, g.height)
+  const im = c.getImageData(0, 0, g.width, g.height), d = im.data
+  for (let i = 0; i < d.length; i += 4) {
+    if (!d[i + 3]) continue
+    let k = ((d[i + 2] - Math.max(d[i], d[i + 1])) / Math.max(1, d[i + 2]) - KEY.from) / (KEY.to - KEY.from)
+    if (k <= 0) continue
+    k = Math.min(1, k); k *= k * (3 - 2 * k)
+    const l = (d[i] * .3 + d[i + 1] * .5 + d[i + 2] * .2) * KEY.lift
+    d[i] += (r * l - d[i]) * k; d[i + 1] += (q * l - d[i + 1]) * k; d[i + 2] += (b * l - d[i + 2]) * k
+  }
+  c.putImageData(im, 0, 0)
+  tinted.set(key, g)
+  if (tinted.size > 700) tinted.delete(tinted.keys().next().value!)
+  return g
+}
+
 /** Disegna lo spicchio verticale `i` di `n` dello sprite, con l'origine in (x, y). */
-export function spriteSlice(c: C, name: string, x: number, y: number, i: number, n: number, scale = 1) {
+export function spriteSlice(c: C, name: string, x: number, y: number, i: number, n: number, scale = 1, dye?: string) {
   const f = frames[name]
   if (!f) return
   // gli sprite sono a 2×, i soldati a 3× (ultimo valore dell'atlante)
   const [sx, sy, w, h, ox, oy, page = 0, res = 1] = f, k = scale / 2 / res, m = half ? .5 : 1
   const sheet = sheetOf(page)
-  if (sheet.complete && sheet.naturalWidth)
+  if (!sheet.complete || !sheet.naturalWidth) return
+  const gl = c as C & { dye?: string | null }
+  if (dye && gl.dye === undefined) c.drawImage(dyed(sheet, name + dye + half, sx * m, sy * m, w * m, h * m, dye), x - ox * k, y - oy * k, w * k, h * k)
+  else {
+    if (dye) gl.dye = dye
     c.drawImage(sheet, (sx + w * i / n) * m, sy * m, w / n * m, h * m, x - ox * k + w * k * i / n, y - oy * k, w * k / n, h * k)
+    if (dye) gl.dye = null
+  }
 }
 
-export const sprite = (c: C, name: string, x: number, y: number, scale = 1) => spriteSlice(c, name, x, y, 0, 1, scale)
+export const sprite = (c: C, name: string, x: number, y: number, scale = 1, dye?: string) => spriteSlice(c, name, x, y, 0, 1, scale, dye)

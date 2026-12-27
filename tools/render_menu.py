@@ -544,6 +544,7 @@ def signori():
     P.mailed = mailed
     if not far:
         P.OUTFIT['signore'] = (dye, body, tone, hair, beard)
+        P.livery = lambda own, dark=1.0: P.cloth('mantosignore' if dark < 1 else 'veste', dye)      # nel ritratto ogni signore ha i suoi panni
         cloth, helmet, collar = P.cloth, P.helmet, P.fur_collar
         P.cloth = lambda name, c: cloth(name, mantle if name == 'mantosignore' else (206, 194, 164) if name == 'turbante' else c)
         P.helmet = lambda w, p, kind, m=None: P.turban(w, p) if who == 'visir' else velo(w, p) if helm == 'velo' else berretto(w, p) if helm == 'berretto' else helmet(w, p, helm, P.leather('elmo', (78, 52, 34), .5) if helm == 'cuoio' else None) if helm else None

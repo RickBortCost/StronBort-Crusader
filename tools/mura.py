@@ -183,7 +183,7 @@ def porta_nord(axis, grade=0, opened=False):
             for y in (-1, 1): beam((*G_(ax, x * w, y * d), Q - .1), (*G_(ax, x * w, y * d), Q + .34), .055, rs.wood(1))
         for q in (-1, 1): fence(ax, -w, w, q * d, Q - .04, Q + .15, grade, .1, .045)
         x, y = G_(ax, w + .1, d + .1); ed.hiproof(-x, -y, x, y, Q + .32, .5, 'wood')
-        for q in (-1, 1): dragon((*G_(ax, 0, q * (d - .12)), Q + .72), (*G_(ax, 0, q), 0), .5)
+        for q in (-1, 1): dragon((*G_(ax, 0, q * .07), Q + .79), (*G_(ax, 0, q), 0), .5)
     ed.flanks(ax, tower)
     for d in (-1, 1): ed.windlass(ax, d * D)
     slab(*G_(ax, -.5, -D), *G_(ax, .5, D), 1.04, 'assi'); slab(*G_(ax, -.5, -D), *G_(ax, .5, D), T, 'assi'); soffit(ax)

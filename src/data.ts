@@ -17,12 +17,16 @@ export type UKind =
   | 'predone' | 'fromboliere' | 'incursore' | 'bruto' | 'ariete' | 'torreassedio' | 'mangano' | 'geniere' | 'minatore' | 'scalatore' | 'carovana' | 'signore' | 'esploratore'
   | 'pavese' | 'medico' | 'arcierecavallo' | 'sabotatore' | 'salmeria'
   | 'giannizzero' | 'azap' | 'deli' | 'sipahi' | 'huscarlo' | 'berserker' | 'keshik' | 'nomade'
-/** Popoli lontani: le loro truppe le arruolano solo i loro signori. */
+/** Popoli lontani: le loro truppe le arruolano solo i loro signori, o chi gioca con quel popolo. */
 export type People = 'ottomani' | 'nord' | 'steppa'
-export const PEOPLES: Record<People, { name: string; about: string }> = {
-  ottomani: { name: 'Ottomani', about: 'arcieri di mestiere, sciabole veloci, cavalieri corazzati e tende a perdita d’occhio' },
-  nord: { name: 'Uomini del Nord', about: 'pochi, grandi e corazzati; quando corrono, è tardi' },
-  steppa: { name: 'Popolo della steppa', about: 'tutti a cavallo: colpiscono, spariscono, tornano' },
+/** `gift`: il vantaggio di chi li guida. `instead`: chi non sanno addestrare, e chi ne fa le veci. */
+export const PEOPLES: Record<People, { name: string; about: string; gift: string; instead: Partial<Record<UKind, UKind>> }> = {
+  ottomani: { name: 'Ottomani', about: 'arcieri di mestiere, sciabole veloci, cavalieri corazzati e tende a perdita d’occhio',
+    gift: 'reclute quasi due volte più svelte', instead: { spadaccino: 'deli', lanciere: 'azap', cavaliere: 'sipahi', balestriere: 'giannizzero' } },
+  nord: { name: 'Uomini del Nord', about: 'pochi, grandi e corazzati; quando corrono, è tardi',
+    gift: 'boscaioli più produttivi di un terzo, e campi che rendono anche d’inverno', instead: { spadaccino: 'huscarlo', cavaliere: 'berserker', balestriere: 'arciere', arcierecavallo: 'esploratore' } },
+  steppa: { name: 'Popolo della steppa', about: 'tutti a cavallo: colpiscono, spariscono, tornano',
+    gift: 'la gente mangia un terzo di pane in meno', instead: { cavaliere: 'keshik', spadaccino: 'keshik', arcierecavallo: 'nomade', balestriere: 'nomade', picchiere: 'lanciere' } },
 }
 
 export interface BDef {
@@ -211,6 +215,14 @@ export const UNITS: Record<UKind, UDef> = {
   mangano: { ...foe, name: 'Mangano', hp: 130, dmg: 40, range: 8, speed: 0.6, cooldown: 4.5, siege: 2, machine: true, structures: true },
 }
 
+/** Se chi guida quel popolo (o nessuno in particolare) può addestrare questa truppa. */
+export const trains = (kind: UKind, people?: People) => {
+  const u = UNITS[kind]
+  return !u.enemy && !!u.from && (u.people ? u.people === people : !people || !(kind in PEOPLES[people].instead))
+}
+/** I vantaggi dei popoli: tempo delle reclute, legna, pane mangiato. */
+export const GIFT = { drill: .55, wood: 1.33, bread: .67 }
+
 /** Nemici dell'ondata n (senza il moltiplicatore di difficoltà). */
 export const WAVE_PLAN: [UKind, (n: number) => number][] = [
   ['predone', n => 3 + n * 1.5 + n * n / 8],
@@ -387,55 +399,73 @@ export interface Bonus { text: string; time?: number; lost?: number; razed?: num
 export interface Mission { name: string; brief: string; goal: Goal; bonus: Bonus; lords?: LordId[]; difficulty?: Difficulty; desert?: boolean; map?: string
   /** Notte o inverno per tutta la missione. */ sky?: 'notte' | 'inverno'
   /** Il castello avversario è già in piedi. */ walled?: boolean
+  /** Da dove vengono i razziatori delle ondate. */ raiders?: People
+  /** Per ogni signore: quanto è forte il suo esercito (1 = come sempre) e quanti secondi in più aspetta. Tarati con tools/prova.ts. */ force?: number[]; wait?: number[]
+  /** Un campo senza mura. */ open?: boolean
   /** Uomini già ai vostri ordini. */ army?: Partial<Record<UKind, number>> }
 /** Risorse di partenza in più per ogni obiettivo secondario già raggiunto. */
 export const TREASURE = .04
 
+/** I fatti veri dietro ogni missione stanno in history.ts, nello stesso ordine. */
+/** Chi prende il posto dei razziatori comuni quando le ondate sono di un popolo lontano. */
+export const RAID: Record<People, Partial<Record<UKind, UKind>>> = {
+  nord: { predone: 'berserker', incursore: 'berserker', bruto: 'huscarlo' },
+  steppa: { predone: 'nomade', fromboliere: 'nomade', incursore: 'keshik', bruto: 'keshik' },
+  ottomani: { predone: 'azap', fromboliere: 'giannizzero', incursore: 'sipahi', bruto: 'deli' },
+}
+/** Edizione della campagna: cresce quando gli obiettivi cambiano posto. */
+export const TALE = 2
 export const MISSIONS: Mission[] = [
-  { name: 'Le prime pietre', brief: 'Fate crescere il borgo: case, boscaioli e orti.', goal: { pop: 20, pane: 120 }, difficulty: 'facile',
+  { name: 'Le mura di San Benedetto', brief: 'Fate crescere il borgo sotto l’abbazia: case, boscaioli e orti.', goal: { pop: 20, pane: 120 }, difficulty: 'facile',
     bonus: { text: 'finite in meno di 5 minuti', time: 300 } },
-  { name: 'Grano e farina', brief: 'Fattoria, mulino e forno: il pane abbonda solo così.', goal: { pop: 26, pane: 220 }, difficulty: 'facile',
+  { name: 'I poderi del re', brief: 'Fattoria, mulino e forno: il pane abbonda solo così.', goal: { pop: 26, pane: 220 }, difficulty: 'facile',
     bonus: { text: 'mettete da parte 100 monete', oro: 100 } },
-  { name: 'I razziatori', brief: 'Reclutate soldati e respingete tre ondate.', goal: { waves: 3 }, difficulty: 'facile',
+  { name: 'Vele sul Reno', brief: 'Reclutate soldati e respingete tre ondate di uomini del Nord.', goal: { waves: 3 }, raiders: 'nord', difficulty: 'facile',
     bonus: { text: 'non perdete edifici', razed: 0 } },
-  { name: 'Il fortino nel fango', brief: 'Abbattete la rocca del Barone Fango.', goal: { conquest: true }, lords: ['fango'],
-    bonus: { text: 'perdete al massimo 15 soldati', lost: 15 } },
-  { name: 'Lame per il re', brief: 'Miniera e fabbro: forgiate dieci spade.', goal: { spade: 10 }, difficulty: 'normale',
-    bonus: { text: 'arrivate a 30 abitanti', pop: 30 } },
-  { name: 'Il prezzo del deserto', brief: 'Accumulate oro: tasse e mercato.', goal: { oro: 500 }, difficulty: 'normale', desert: true,
-    bonus: { text: 'finite in meno di 12 minuti', time: 720 } },
-  { name: 'La Dama di Ferro', brief: 'Portate le macchine sotto le sue mura.', goal: { conquest: true }, lords: ['ferro'],
-    bonus: { text: 'catturate una sua macchina', catture: 1 } },
-  { name: 'L’ombra del Corvo', brief: 'Resistete ai suoi cavalieri e colpite la sua rocca.', goal: { conquest: true }, lords: ['corvo'],
-    bonus: { text: 'perdete al massimo 5 edifici', razed: 5 } },
-  { name: 'Le sabbie del Visir', brief: 'Il primo grande assedio.', goal: { conquest: true }, lords: ['visir'], desert: true,
-    bonus: { text: 'finite in meno di 30 minuti', time: 1800 } },
-  { name: 'Le celle vuote', brief: 'Costruite una prigione e fate dieci prigionieri: si prendono solo in mischia.', goal: { waves: 3, prigionieri: 10 }, difficulty: 'normale',
-    bonus: { text: 'non perdete edifici', razed: 0 } },
-  { name: 'Il fiume conteso', brief: 'Due guadi soltanto: difendeteli, poi passate.', goal: { conquest: true }, lords: ['ferro'], map: 'fiume',
-    bonus: { text: 'prendete cinque prigionieri', prigionieri: 5 } },
-  { name: 'Macchine altrui', brief: 'Danneggiate le macchine d’assedio in mischia: sotto il 40% passano a voi.', goal: { waves: 5, catture: 3 }, difficulty: 'normale',
-    bonus: { text: 'catturatene sei', catture: 6 } },
-  { name: 'Due baroni', brief: 'Fango e Corvo si sono alleati. Non aspettateli insieme.', goal: { conquest: true }, lords: ['fango', 'corvo'],
-    bonus: { text: 'finite in meno di 35 minuti', time: 2100 } },
-  { name: 'Inverno di fame', brief: 'Quaranta abitanti e quattrocento pani, mentre i razziatori premono.', goal: { pop: 40, pane: 400, waves: 6 }, difficulty: 'normale',
+  { name: 'Il re nella palude', brief: 'Uscite dagli acquitrini e abbattete la rocca del capo danese.', goal: { conquest: true }, lords: ['jarl'], difficulty: 'facilissimo', army: { lanciere: 8, arciere: 6 }, force: [.8], open: true,
     bonus: { text: 'perdete al massimo 20 soldati', lost: 20 } },
-  { name: 'Le gole', brief: 'Pochi passi tra le rocce: chi li tiene comanda.', goal: { conquest: true }, lords: ['corvo', 'ferro'], map: 'gole',
-    bonus: { text: 'prendete dieci prigionieri', prigionieri: 10 } },
-  { name: 'Oro e sabbia', brief: 'Mille monete sotto assedio.', goal: { oro: 1000, waves: 7 }, difficulty: 'difficile', desert: true,
+  { name: 'Parigi assediata', brief: 'Reggete cinque ondate e catturate tre macchine: danneggiatele in mischia, sotto il 40% passano a voi.', goal: { waves: 5, catture: 3 }, raiders: 'nord', map: 'fiume', difficulty: 'normale',
+    bonus: { text: 'catturatene sei', catture: 6 } },
+  { name: 'Nove anni di tregua', brief: 'Miniera e fabbro: forgiate dieci spade, poi fermate due scorrerie dalla steppa.', goal: { spade: 10, waves: 2 }, raiders: 'steppa', difficulty: 'normale',
+    bonus: { text: 'arrivate a 30 abitanti', pop: 30 } },
+  { name: 'Il ponte sul porto', brief: 'Portate le macchine sotto le mura della città bizantina.', goal: { conquest: true }, lords: ['ferro'],
+    bonus: { text: 'catturate una sua macchina', catture: 1 } },
+  { name: 'Il sigillo d’oro', brief: 'Accumulate oro: tasse e mercato.', goal: { oro: 500 }, difficulty: 'normale',
+    bonus: { text: 'finite in meno di 12 minuti', time: 720 } },
+  { name: 'L’inverno di Antiochia', brief: 'Quaranta abitanti e quattrocento pani, mentre le sortite premono.', goal: { pop: 40, pane: 400, waves: 6 }, difficulty: 'normale', desert: true,
+    bonus: { text: 'perdete al massimo 20 soldati', lost: 20 } },
+  { name: 'La torre delle Due Sorelle', brief: 'Buio fino alla fine: si vede e si tira meno. Avvicinatevi lontano dai bracieri, con le scale.', goal: { conquest: true }, lords: ['visir'], sky: 'notte', walled: true, desert: true, army: { spadaccino: 8, scalatore: 4, arciere: 6, sabotatore: 2 }, force: [.6], wait: [240],
+    bonus: { text: 'perdete al massimo 25 soldati', lost: 25 } },
+  { name: 'I pozzi chiusi', brief: 'Niente acqua e poca legna: fate in fretta le macchine e prendete la città.', goal: { conquest: true }, lords: ['visir'], walled: true, desert: true,
+    bonus: { text: 'finite in meno di 40 minuti', time: 2400 } },
+  { name: 'La città di paglia', brief: 'Fango e tende: rompete l’assedio abbattendo le rocche degli assedianti.', goal: { conquest: true }, lords: ['fango', 'corvo'], force: [.75, .8], wait: [60, 240],
+    bonus: { text: 'finite in meno di 35 minuti', time: 2100 } },
+  { name: 'Il Carroccio', brief: 'Costruite una prigione e fate dieci prigionieri: si prendono solo in mischia.', goal: { waves: 3, prigionieri: 10 }, difficulty: 'normale',
+    bonus: { text: 'non perdete edifici', razed: 0 } },
+  { name: 'Il riscatto', brief: 'Mille monete sotto assedio: ogni pugno d’oro libera qualcuno.', goal: { oro: 1000, waves: 7 }, difficulty: 'difficile', desert: true,
     bonus: { text: 'perdete al massimo 10 edifici', razed: 10 } },
-  { name: 'La selva nera', brief: 'Il Visir si nasconde oltre la foresta.', goal: { conquest: true }, lords: ['visir'], map: 'selva',
+  { name: 'La Cattiva Vicina', brief: 'Le mura di Acri sono già in piedi: avete due trabucchi, usateli.', goal: { conquest: true }, lords: ['visir'], walled: true, desert: true, army: { trabucco: 2, picchiere: 8, balestriere: 6 },
     bonus: { text: 'catturate due macchine', catture: 2 } },
-  { name: 'Tre corone', brief: 'Ferro, Corvo e Visir insieme.', goal: { conquest: true }, lords: ['ferro', 'corvo', 'visir'],
+  { name: 'Il castello orgoglioso', brief: 'I vostri sono genieri: selezionatene uno, premete Mina e toccate un muro.', goal: { conquest: true }, lords: ['ferro'], walled: true, army: { geniere: 6, lanciere: 8, arciere: 6 },
+    bonus: { text: 'fate crollare le mura con cinque mine', mine: 5 } },
+  { name: 'Tre bandiere a Bouvines', brief: 'Tre signori insieme contro di voi. Non aspettateli tutti e tre.', goal: { conquest: true }, lords: ['ferro', 'corvo', 'volpe'], force: [.6, .5, .45], wait: [150, 600, 900],
     bonus: { text: 'finite in meno di un’ora', time: 3600 } },
-  { name: 'Notte senza luna', brief: 'Buio fino alla fine: si vede e si tira meno. Avvicinatevi dai boschi, lontano dai bracieri.', goal: { conquest: true }, lords: ['ferro'], sky: 'notte', walled: true,
-    army: { spadaccino: 8, scalatore: 4, arciere: 6, sabotatore: 2 }, bonus: { text: 'perdete al massimo 25 soldati', lost: 25 } },
-  { name: 'Il fossato di ghiaccio', brief: 'L’acqua è gelata: i fossati del Visir si passano a piedi. Anche i vostri.', goal: { conquest: true }, lords: ['visir'], sky: 'inverno', walled: true,
-    army: { picchiere: 8, balestriere: 6, medico: 2 }, bonus: { text: 'finite in meno di 35 minuti', time: 2100 } },
-  { name: 'Sotto le fondamenta', brief: 'Il castello è già in piedi e i vostri sono genieri: selezionatene uno, premete Mina e toccate un muro.', goal: { conquest: true }, lords: ['ferro'], walled: true,
-    army: { geniere: 6, lanciere: 8, arciere: 6 }, bonus: { text: 'fate crollare le mura con cinque mine', mine: 5 } },
-  { name: 'Campi di cenere', brief: 'La Badessa brucia gli orti e aspetta la fame: granai pieni, poi la sua rocca.', goal: { conquest: true }, lords: ['cenere'],
+  { name: 'La pietra di Tolosa', brief: 'Vi bruciano i campi e aspettano la fame: granai pieni, poi la rocca.', goal: { conquest: true }, lords: ['cenere'], force: [1.95],
     bonus: { text: 'perdete al massimo 6 edifici', razed: 6 } },
-  { name: 'La tana della Volpe', brief: 'Spie, incendi e mercenari. Una taverna aiuta a scoprire le spie.', goal: { conquest: true }, lords: ['volpe', 'corvo'], map: 'selva',
+  { name: 'Il lago ghiacciato', brief: 'L’acqua è gelata: il lago in mezzo al campo si passa a piedi, nei due sensi.', goal: { conquest: true }, lords: ['corvo'], map: 'lago', sky: 'inverno', army: { picchiere: 8, balestriere: 6, medico: 2 }, force: [1.75],
+    bonus: { text: 'finite in meno di 35 minuti', time: 2100 } },
+  { name: 'Vittoria, che perse', brief: 'L’imperatore è a caccia: bruciate la sua città d’assedio.', goal: { conquest: true }, lords: ['volpe'], force: [1.4],
     bonus: { text: 'mettete da parte 300 monete', oro: 300 } },
+  { name: 'La sorgente di Golia', brief: 'Pochi passi tra le rocce: attirateli e chiudeteli.', goal: { conquest: true }, lords: ['khan'], map: 'gole', desert: true, army: { arcierecavallo: 6, lanciere: 6 }, force: [1.6],
+    bonus: { text: 'prendete cinque prigionieri', prigionieri: 5 } },
+  { name: 'I Vespri', brief: 'Reggete sei assalti dal mare e catturate due macchine.', goal: { waves: 6, catture: 2 }, difficulty: 'difficile',
+    bonus: { text: 'perdete al massimo 25 soldati', lost: 25 } },
+  { name: 'Il passo di Morgarten', brief: 'Pochi passi tra le rocce: chi li tiene comanda.', goal: { conquest: true }, lords: ['corvo', 'ferro'], map: 'gole', force: [.7, .65], wait: [90, 480],
+    bonus: { text: 'perdete al massimo 25 soldati', lost: 25 } },
+  { name: 'Il campo dei beccaccini', brief: 'Due guadi e due nemici: colpite il Khan prima che si muova l’altro.', goal: { conquest: true }, lords: ['khan', 'volpe'], map: 'fiume', force: [.8, .5], wait: [60, 660],
+    bonus: { text: 'prendete dieci prigionieri', prigionieri: 10 } },
+  { name: 'Il bosco di Torvioll', brief: 'Foreste fitte tra i due campi: nascondete la cavalleria.', goal: { conquest: true }, lords: ['pascia'], map: 'selva', army: { cavaliere: 8, arciere: 6 }, force: [1],
+    bonus: { text: 'finite in meno di 40 minuti', time: 2400 } },
+  { name: 'Le chiavi di Croia', brief: 'Il Sultano davanti alle mura, e chi prova a comprarle. Resistete e scacciateli.', goal: { conquest: true }, lords: ['pascia', 'volpe'], army: { balestriere: 8, picchiere: 8, cavaliere: 4 }, force: [.8, .6], wait: [120, 420],
+    bonus: { text: 'perdete al massimo 10 edifici', razed: 10 } },
 ]

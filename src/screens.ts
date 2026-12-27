@@ -1,0 +1,189 @@
+/** Trattative, piante, province e le scelte prima di una battaglia. */
+import { lastPortrait } from './saves'
+import { provinceOf, readMarch, marchMap, PROVINCES, CARRY, spare, storeMarch, conquered, reachable, RECRUITS, newMarch } from './province'
+import { MISSIONS, LORDS, BIG, SMALL, setMap, LordId, AIMS, Aim, People, PEOPLES, SPY, PACT, UNITS, UKind } from './data'
+import { OTHERS } from './otherside'
+import { QUICK } from './quick'
+import { art } from './miniature'
+import { PRESETS, customMaps, sideOf, encode, clearKeeps, decode as decodeMap, presetTerrain } from './maps'
+import { layoutFor } from './state'
+import { records, clockText } from './records'
+import { settings, saveSettings } from './settings'
+import { truce, might, realmName, Talk } from './world'
+import { colorOf } from './render'
+import { spyError } from './tactics'
+import { savedPlans, encodePlan, decodePlan, storePlans } from './plan'
+import { keepsOf } from './game'
+import { levelOf, nextStep, SKILLS, SkillId } from './skills'
+import { $, menuButton, paragraph, heading, toast, field } from './ui'
+import { app, me } from './app'
+import { act } from './session'
+import { show, fill, challenge, fight } from './launch'
+import { renderMenu } from './menu'
+import { editor } from './editor'
+
+/** "Continua", con il castello com'era. */
+export function resumeCard() {
+  const s = app.game.s, image = lastPortrait(), b = document.createElement('button')
+  const where = s.province ? provinceOf(s.province)?.name : s.mission !== undefined ? MISSIONS[s.mission].name : s.other !== undefined ? OTHERS[s.other].name : s.quick ? QUICK[s.quick.id].name : s.training ? s.mode === 'solo' ? 'Prima partita' : 'Addestramento' : ''
+  const against = s.bots?.length ? 'contro ' + s.bots.map(o => LORDS[o.lord].name).join(', ') : 'assedio a ondate'
+  b.className = 'resume'
+  b.innerHTML = `${image ? `<img src="${image}" alt="">` : art('rocca')}<span class="label">Continua<small>${[where, against].filter(Boolean).join(' · ')}</small><small>${Math.floor(s.time / 60)} min · ${app.game.season()[0].toLowerCase()} · ${app.game.owned(0).length} edifici · soldati ${app.game.soldiers(0).filter(u => u.kind !== 'signore').length}</small></span>`
+  b.onclick = () => show(null)
+  $('card').append(b)
+}
+export function choice(text: string, sub: string, next: () => void) {
+  menuButton(text, () => { next(); renderMenu() }, sub)
+}
+
+export const mapList = () => [...PRESETS.map(p => ({ id: p.id, name: p.name })), ...customMaps().map(m => ({ id: 'tua:' + m.name, name: m.name }))]
+/** La mappa scelta, in forma compatta, e il suo lato; la pianura è quella di sempre e non serve scriverla. */
+export function ground(realms: number): { map?: string; size?: number } {
+  const own = app.mapChoice.startsWith('tua:') ? customMaps().find(m => 'tua:' + m.name === app.mapChoice) : undefined
+  const side = own ? sideOf(own.data) : app.wide ? BIG : SMALL, size = side > SMALL ? side : undefined
+  setMap(side)
+  const where = layoutFor(app.newMode, realms)
+  if (own) return { size, map: encode(clearKeeps(decodeMap(own.data), where)) }
+  if (app.mapChoice === 'pianura' || app.mapChoice.startsWith('tua:')) return { size }
+  return { size, map: encode(presetTerrain(app.mapChoice, where, app.desert)) }
+}
+
+export const terrainName = () => app.desert ? 'deserto: orti solo nelle oasi' : 'prateria'
+
+/** Quali signori affrontare. */
+export function lordChoices(list: LordId[], max: number) {
+  paragraph(max > 1 ? `Avversari: toccate le carte, fino a ${max}.` : 'Toccate la carta dell’avversario.')
+  fill((m, box) => m.lordCards(box, list, max, renderMenu, l => { const t = records()[l]; return t && !app.net ? `<small>Record ${clockText(t)}</small>` : '' }))
+}
+
+export function aimChoice() {
+  const all = Object.keys(AIMS) as Aim[]
+  choice('Vittoria', `${AIMS[app.aim].name.toLowerCase()}: ${AIMS[app.aim].about}`, () => app.aim = all[(all.indexOf(app.aim) + 1) % all.length])
+}
+/** Chi guidare: un guerriero e un vantaggio per ogni popolo. */
+export function peopleChoice() {
+  heading('Il vostro popolo')
+  const row = (p: People | undefined, name: string, gift: string, picture: string) => {
+    menuButton(name, () => { app.people = p; renderMenu() }, gift, picture)
+    const b = $('card').lastElementChild!
+    b.classList.add('half', 'folk')
+    b.classList.toggle('on', app.people === p)
+    b.setAttribute('aria-pressed', String(app.people === p))
+  }
+  row(undefined, 'Il borgo', 'tutte le truppe comuni', 'spadaccino')
+  for (const p of Object.keys(PEOPLES) as People[]) row(p, PEOPLES[p].name, PEOPLES[p].gift, Object.values(PEOPLES[p].instead)[0]!)
+}
+export function supplyChoice() {
+  choice('Viveri e stanchezza', settings.supply ? 'sì, dalle difficoltà medie in su' : 'no', () => { settings.supply = !settings.supply; saveSettings() })
+}
+
+export function fogChoice() {
+  choice('Nebbia di guerra', settings.fog ? 'sì: si vede solo attorno ai propri uomini' : 'no', () => { settings.fog = !settings.fog; saveSettings() })
+}
+
+/** Tregue, tributi, aiuti e tradimenti. */
+export function renderTalks() {
+  const s = app.game.s, mine = s.players[me()]
+  const rows = s.players.map((_, p) => p).filter(p => p !== me() && !s.players[p].out)
+  if (!rows.length || !s.players.some((_, p) => app.game.foes(me(), p))) paragraph('Non c’è nessuno con cui trattare.')
+  for (const p of rows) {
+    const pact = truce(app.game, me(), p), bot = app.game.isBot(p), side = s.sides?.[p]
+    const strength = might(app.game, p) / Math.max(.1, might(app.game, me()))
+    const until = (t: number) => `ancora ${Math.max(0, Math.ceil(t - s.time))} s`
+    const h = document.createElement('h3')
+    h.textContent = realmName(app.game, p)
+    h.style.color = colorOf(p)
+    $('card').append(h)
+    if (!app.game.foes(me(), p)) { paragraph(side ? `Combatte con voi, ${until(side.until)}.` : 'Alleato.'); continue }
+    paragraph((pact ? `In tregua, ${until(pact.until)}.` : 'In guerra.') + ` Esercito ${strength > 1.3 ? 'più forte del vostro' : strength < .7 ? 'più debole del vostro' : 'pari al vostro'}.` +
+      (s.players[p].grudge?.includes(me()) ? ' Non si fida più di voi.' : ''))
+    const news = mine.news?.to === p
+    if (news) paragraph(`La spia riferisce: ${(['oro', 'pane', 'legno', 'pietra'] as const).map(r => `${Math.floor(s.players[p].res[r])} ${r}`).join(', ')}; ${app.game.soldiers(p).length} soldati. ${until(mine.news!.until)}.`)
+    if (mine.spy) paragraph(`Una spia è in viaggio, ${until(mine.spy.until)}.`)
+    else for (const v of ['spia', 'sabota'] as const) {
+      const err = spyError(app.game, me(), p, v)
+      menuButton(v === 'spia' ? 'Mandate una spia' : 'Fate sabotare', () => { act({ k: 'spy', to: p, v }); show(null) }, `${SPY[v]} oro: ${v === 'spia' ? 'vedete il suo regno per un minuto' : 'incendia o guasta il pane'}${err ? ` · ${err.toLowerCase()}` : ''}`)
+    }
+    const ask = (v: Talk, text: string, sub: string) => menuButton(text, () => { act({ k: 'talk', to: p, v }); show(null) }, sub)
+    if (pact) {
+      if (bot && s.bots!.length > 1) ask('aiuto', 'Chiedete aiuto', `${PACT.help} oro: combatte con voi per 5 minuti`)
+      ask('rompi', 'Rompete la tregua', 'l’animo cala e non si fiderà più')
+    } else if ((mine.talk ?? 0) > s.time) paragraph(`I messi sono in viaggio, ${until(mine.talk!)}.`)
+    else {
+      ask('tregua', 'Proponete una tregua', bot ? 'accetta se vi teme' : 'l’altro giocatore può rifiutare')
+      ask('tributo', 'Offrite un tributo', `${PACT.gift} oro per una tregua`)
+      if (bot) ask('pretendi', 'Pretendete un tributo', 'serve un esercito molto più forte')
+    }
+  }
+  menuButton('Chiudi', () => show(null))
+}
+
+/** Piante: conservare, ricostruire, condividere, espugnare. */
+let planCode = ''
+export function renderPlans() {
+  const inGame = app.hasGame && !editor && app.back !== 'crea'
+  const list = savedPlans()
+  if (inGame) {
+    const plan = app.game.s.players[me()].plan
+    if (plan) { paragraph(`Pianta in costruzione: mancano ${plan.length} pezzi. Si costruisce da sola, quando ci sono le risorse.`); menuButton('Interrompete', () => { act({ k: 'plan', code: '' }); show(null) }) }
+    menuButton('Salvate il castello attuale', () => {
+      const [x, y] = keepsOf(app.game.s)[me()], code = encodePlan(app.game.owned(me()), { x, y })
+      if (!decodePlan(code, { x, y })) return toast('Non c’è ancora nulla da salvare')
+      const n = 1 + Math.max(0, ...list.map(p => Number(/^Castello (\d+)$/.exec(p.name)?.[1]) || 0))
+      planCode = code
+      toast(storePlans([...list, { name: `Castello ${n}`, code }]) ? `Salvato come “Castello ${n}”` : 'Archivio non disponibile')
+      renderMenu()
+    })
+  } else paragraph('Una pianta è il castello di qualcuno, ridotto a un codice. Potete espugnarla, o ricostruirla in partita dal riquadro della rocca.')
+  for (const p of list) {
+    menuButton(p.name, () => { planCode = p.code; renderMenu() }, planCode === p.code ? 'scelta' : 'tocca per scegliere')
+    if (planCode === p.code) menuButton(`Cancellate ${p.name}`, () => { storePlans(list.filter(o => o !== p)); planCode = ''; renderMenu() })
+  }
+  field('Codice, da copiare o incollare:', planCode, false, v => planCode = v.trim())
+  if (inGame) menuButton('Ricostruite questa pianta', () => { act({ k: 'plan', code: planCode }); show(null) }, 'un pezzo alla volta, pagando le risorse')
+  if (!app.net) menuButton('Espugnate questo castello', () => challenge(planCode), 'nuova partita contro chi lo difende')
+  if (planCode && !list.some(p => p.code === planCode) && decodePlan(planCode, { x: 0, y: 0 }))
+    menuButton('Conservate il codice', () => { storePlans([...list, { name: `Ricevuta ${list.length + 1}`, code: planCode }]); renderMenu() })
+  menuButton('Indietro', () => show(inGame ? null : 'crea'))
+}
+
+/** La mappa delle province. */
+let picked = ''
+export function renderMarch() {
+  const m = readMarch()
+  $('card').classList.add('wide')
+  $('card').insertAdjacentHTML('beforeend', marchMap(m))
+  for (const g of $('card').querySelectorAll<SVGGElement>('[data-province]')) {
+    const pick = () => { picked = g.dataset.province!; renderMenu() }
+    g.onclick = pick
+    g.onkeydown = e => { if (e.key === 'Enter') pick() }
+  }
+  const count = new Map<string, number>()
+  for (const a of m.army) count.set(UNITS[a.kind].name, (count.get(UNITS[a.kind].name) ?? 0) + 1)
+  paragraph(`Province ${m.own.length}/${PROVINCES.length} · tesoro ${m.gold} · esercito ${m.army.length}/${CARRY.men}${count.size ? ': ' + [...count].map(([k, n]) => `${n} ${k.toLowerCase()}`).join(', ') : ''}`)
+  const level = levelOf(m.xp), next = nextStep(m.xp)
+  paragraph(`Il vostro signore: livello ${level + 1}${next ? `, esperienza ${m.xp}/${next}` : ''}${m.skills.length ? ' · ' + m.skills.map(k => SKILLS[k].name).join(', ') : ''}.`)
+  if (spare(m)) {
+    heading('Una nuova dote')
+    for (const k of (Object.keys(SKILLS) as SkillId[]).filter(k => !m.skills.includes(k)))
+      menuButton(SKILLS[k].name, () => { storeMarch({ ...m, skills: [...m.skills, k] }); renderMenu() }, SKILLS[k].about)
+    return void menuButton('Indietro', () => show('gioca'))
+  }
+  if (conquered(m)) paragraph('Tutte le province sono vostre. La corona di Brace ha un solo capo.')
+  const now = m.threat ?? picked, p = provinceOf(now)
+  if (m.threat) {
+    paragraph(`${p!.name} è sotto attacco: difendetela o la perderete.`)
+    menuButton(`Difendete ${p!.name}`, () => fight(now), 'quattro ondate')
+    menuButton('Abbandonatela', () => { storeMarch({ ...m, own: m.own.filter(o => o !== now), threat: undefined }); renderMenu() })
+  } else if (p && reachable(m, now)) {
+    menuButton(`Attaccate ${p.name}`, () => fight(now), `${p.lords.map(l => LORDS[l].name).join(' e ')}${p.desert ? ' · deserto' : ''}${p.gold ? ` · bottino ${p.gold} oro` : ''}`)
+  } else if (!conquered(m)) paragraph(p && !m.own.includes(now) ? `${p.name} è troppo lontana.` : 'Scegliete una provincia rossa confinante.')
+  if (!m.threat && m.army.length < CARRY.men) menuButton('Assoldate due spadaccini', () => {
+    if (m.gold < RECRUITS.cost) return toast('Oro insufficiente')
+    storeMarch({ ...m, gold: m.gold - RECRUITS.cost, army: [...m.army, ...Array.from({ length: RECRUITS.men }, () => ({ kind: 'spadaccino' as UKind, kills: 0 }))].slice(0, CARRY.men) })
+    renderMenu()
+  }, `${RECRUITS.cost} oro del tesoro`)
+  paragraph('I superstiti e l’oro avanzato passano alla battaglia successiva. Chi perde resta senza esercito.')
+  if (m.battles) menuButton('Ricominciate da capo', () => { if (confirm('Cancellare la conquista in corso?')) { storeMarch(newMarch()); picked = ''; renderMenu() } })
+  menuButton('Indietro', () => show('gioca'))
+}

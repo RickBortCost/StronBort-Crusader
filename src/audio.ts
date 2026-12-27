@@ -2,6 +2,7 @@
 import type { Teller } from './story'
 import { settings } from './settings'
 import type { Ambience } from './ambience'
+import type { LordId, People } from './data'
 import lines from './voci.json'
 import { marked } from './mark'
 
@@ -185,22 +186,35 @@ let battle = false
 export function setBattle(on: boolean) { battle = on }
 
 /** I brani registrati. Un lettore solo: due musiche insieme non possono suonare. Si sfuma, si cambia brano, si riprende. */
-const TRACKS = { pace: ['pace1', 'pace2'], guerra: ['guerra'] }
+const TRACKS = { pace: ['pace1', 'pace2'], guerra: ['guerra'], festa: ['festa-banchetto'] }
 type Mood = keyof typeof TRACKS
-const LOUD: Record<Mood, number> = { pace: .24, guerra: .3 }
+const LOUD: Record<Mood, number> = { pace: .24, guerra: .3, festa: .27 }
 let player: HTMLAudioElement | null = null, fader: GainNode, on: Mood | null = null, turnOf = Math.floor(Math.random() * 2)
 let broken = false, calm = 0, level = 0
 /** Fino a quando suona una fanfara: la musica tace. */
 let fanfare = 0
+/** Di chi è la musica: ogni signore ha un tema d'assedio, i popoli lontani anche uno di quiete (tools/temi.py). */
+/** Il brano della festa in corso: banchetto, processione o piazza. */
+let party: string | null = null
+export function setFeast(v: string | null) { party = v && `festa-${v === 'processione' || v === 'piazza' ? v : 'banchetto'}` }
+let theme: { lord?: LordId; folk?: People } = {}
+export function setTheme(lord?: LordId, folk?: People) { if (theme.lord !== lord || theme.folk !== folk) theme = { lord, folk } }
+export const tracksOf = (k: Mood, t = theme) => k === 'festa' ? [party ?? 'festa-banchetto'] : k === 'guerra' && t.lord ? [`tema-${t.lord}`, 'guerra'] : k === 'pace' && t.folk ? [`quiete-${t.folk}`, ...TRACKS.pace] : TRACKS[k]
+let lastTheme = theme
 function cue(k: Mood) {
+  // a ogni avversario nuovo si comincia dal suo tema
+  if (lastTheme !== theme) { lastTheme = theme; turnOf = 0 }
   on = k
-  player!.src = `./suoni/${TRACKS[k][turnOf++ % TRACKS[k].length]}.mp3`
+  const list = tracksOf(k)
+  // anche a ogni battaglia: gli altri brani vengono dopo
+  player!.src = `./suoni/${list[(k === 'guerra' && theme.lord ? wars++ : turnOf++) % list.length]}.mp3`
 }
+let wars = 0
 function band() {
   if (broken) return
   // qualche secondo di quiete prima di tornare alla musica di pace
   calm = battle ? 0 : calm + .1
-  const wanted: Mood | null = !settings.music || ac!.state !== 'running' || document.hidden || ac!.currentTime < fanfare ? null : battle || (calm < 6 && on === 'guerra') ? 'guerra' : 'pace'
+  const wanted: Mood | null = !settings.music || ac!.state !== 'running' || document.hidden || ac!.currentTime < fanfare ? null : battle || (calm < 6 && on === 'guerra') ? 'guerra' : party ? 'festa' : 'pace'
   if (!player) {
     if (!wanted) return
     player = new Audio()
@@ -212,7 +226,7 @@ function band() {
     player.onerror = () => { broken = true; player!.pause() }
   }
   // finché il brano sbagliato non tace, quello giusto aspetta
-  if (wanted && wanted !== on && level <= 0) { player.pause(); cue(wanted) }
+  if (wanted && wanted !== on && level <= 0) { player.pause(); wars = 0; cue(wanted) }
   const goal = wanted && wanted === on ? LOUD[wanted] * hush : 0
   level = level > goal ? Math.max(goal, level - .02) : Math.min(goal, level + .012)
   fader.gain.setTargetAtTime(level, ac!.currentTime, .05)

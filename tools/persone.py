@@ -106,6 +106,26 @@ def cloth(name, c):
 def leather(name, c, rough=.55): return stuff('cuoio' + name, c, 'brown_leather', 2.6, .8, .0015, rough, folds=.004)
 def iron(): return stuff('ferro', (98, 96, 94), 'rust_coarse_01', 1.2, .6, .001, .5, 1.0)
 
+# --- il guardaroba comune: il colore dice di chi è l'uomo, l'armatura dice che mestiere fa ---
+FOLK = dict.fromkeys(('giannizzero', 'azap', 'deli', 'sipahi', 'pascia'), 'ottomani') | dict.fromkeys(('huscarlo', 'berserker', 'jarl'), 'nord') | dict.fromkeys(('keshik', 'nomade', 'khan'), 'steppa')
+DYES = {'': (46, 64, 108), 'ottomani': (122, 34, 32), 'nord': (48, 78, 70), 'steppa': (128, 86, 36)}
+HIRED = ('predone', 'fromboliere', 'bruto', 'incursore', 'arcierecavallo', 'sabotatore', 'berserker')       # chi serve a paga: lana grezza e una fusciacca del signore
+def livery(own, dark=1.0):
+    """La stoffa del signore: nel gioco prende il suo colore (export3d_men.livery)."""
+    f = FOLK.get(own, '')
+    return cloth(f'livrea {f}{dark}', [c * dark for c in DYES[f]])
+def raw(): return cloth('grezzo', (150, 134, 106))
+def wool(): return cloth('lana', (98, 78, 58))
+def hose(): return cloth('brache', (74, 63, 50))
+def edging(): return cloth('orlo', (178, 162, 128))
+def planks(own):
+    f = FOLK.get(own, '')
+    return stuff('asse livrea ' + f, [c * .62 + 14 for c in DYES[f]], 'rough_wood', 1.0, .7, .002, .8)
+def some(faces, keep):
+    """Solo le facce scelte, coi punti rinumerati."""
+    fs = [x for x, k in zip(faces, keep) if k]; used = sorted({i for x in fs for i in x}); at = {i: j for j, i in enumerate(used)}
+    return used, [[at[i] for i in x] for x in fs]
+
 def good(kind, name, end):
     d = os.path.join(U.GOODS, kind, name)
     return os.path.join(d, next(f for f in sorted(os.listdir(d)) if f.endswith(end)))
@@ -293,7 +313,7 @@ def flesh(who, pose, tone='young_caucasian_male', bare=False, gloves=False):
     place(mesh('pelle', co[used], f, t, base['vt']), tex, ('SUBSURF', {'render_levels': 1, 'levels': 0}))
     e, vt, ef, W = b.fit(good('eyes', 'high-poly', '.mhclo'))
     place(mesh('occhi', pose.skin(e, W), [x[0] for x in ef], [x[1] for x in ef], vt),
-          pictured('occhi', os.path.join(U.GOODS, 'eyes', 'materials', 'brown_eye.png'), .15))
+          pictured('occhi', os.path.join(U.GOODS, 'eyes', 'materials', 'brown_eye.png'), .1, True))      # la cornea è trasparente: senza, copre l'iride di nero
     return co, hand, head
 
 def attach(who, pose, kind, name, tint=None, push=0.0, under=0.0):
@@ -408,31 +428,88 @@ def tufts(points, dirs, length, m, width=.0016, fall=.5, spread=.35, seed=1):
         f += [(a + i, b + i, e + i, c + i) for i in range(n)]
     return place(mesh('peli', co, f), m)
 
-HAIRS = {'br': (74, 48, 28), 'bk': (30, 24, 20), 'bl': (148, 108, 58), 'gr': (128, 124, 116), 'rd': (120, 58, 26)}
+HAIRS = {'br': (74, 48, 28), 'bk': (50, 39, 31), 'bl': (148, 108, 58), 'gr': (128, 124, 116), 'rd': (120, 58, 26)}
+# lunghezza, taglio, peli: ognuno la sua, i soldati di leva la portano corta
+BEARDS = {'predone': (.042, 'piena', 2600), 'deli': (.05, 'baffi', 1200), 'bruto': (.034, 'piena', 2600), 'signore': (.026, 'piena', 2400), 'geniere': (.026, 'piena', 2000), 'operaio': (.02, 'piena', 1800),
+          'pascia': (.075, 'lunga', 2800), 'jarl': (.085, 'forcuta', 2800), 'khan': (.06, 'baffi', 1400), 'huscarlo': (.06, 'forcuta', 2600), 'berserker': (.07, 'lunga', 2800), 'giannizzero': (.045, 'baffi', 1000),
+          'azap': (.03, 'baffi', 900), 'keshik': (.045, 'baffi', 1000), 'nomade': (.035, 'baffi', 900), 'sipahi': (.028, 'piena', 1800), 'picchiere': (.022, 'piena', 1800), 'spadaccino': (.018, 'piena', 1600)}
 def strands(c): return rs.mat('pelo' + c, HAIRS[c], rough=.45, noise=.5, scale=60, bump=.1)
 def fur(): return rs.mat('pelliccia', (92, 70, 48), rough=.8, noise=.6, scale=30, bump=.1)
 
 FINE = False
-def beard(who, pose, colour, length=.035, count=2600):
-    b = body(who)
-    v, h = b.v, b.head['jaw']
-    head = group(b, 'head', 'jaw', 'oris', 'levator', 'risorius')
-    lips = b.v[U.base()['order'] and [i for f, _ in U.base()['g']['helper-lower-teeth'] for i in f]].mean(0)
-    front = v[:, 0] - h[0]
-    zone = (head > .5) & (v[:, 2] < lips[2] + .028) & (front > .0) & (v[:, 2] > lips[2] - .075)
-    mouth = (np.abs(v[:, 1]) < .024) & (np.abs(v[:, 2] - lips[2]) < .0085)
-    used, f, _ = U.part(U.base()['g']['body'], zone & ~mouth)
-    co = pose.skin(v[used], b.W[used])
-    n = U.normals(co, f)
-    rnd = np.random.default_rng(5)
-    q = np.array([x if len(x) == 4 else [*x, x[-1]] for x in f])[rnd.integers(0, len(f), count)]
-    w = rnd.dirichlet((1, 1, 1, 1), count)[..., None]
-    pts, out = (co[q] * w).sum(1), (n[q] * w).sum(1)
-    if FINE:                                      # da vicino: peli sottili, pettinati in giù
-        out = out * .55 - [0, 0, .8]
-        return tufts(pts, out, length, strands(colour), .00038, .35, .13)
-    out[:, 2] -= .5
-    tufts(pts, out, length, strands(colour), .0011, .6, .22)
+def whiskers_at(q, lips, jaw):
+    """Dove cresce la barba, da 0 a 1, sul volto a riposo: basette, guance, baffi e mento, non le labbra."""
+    f = np.clip((q[:, 0] - jaw[0]) / (lips[0] - jaw[0]), 0, 1.2); y = np.abs(q[:, 1]); dz = q[:, 2] - lips[2]
+    high = np.interp(f, [0, .25, .55, .8, 1], [.04, .016, -.007, -.002, .0135]); low = np.interp(f, [0, .4, 1], [-.055, -.075, -.075])
+    w = 1 / (1 + np.exp(np.clip((dz - high) / .003, -50, 50))) / (1 + np.exp(np.clip((low - dz) / .006, -50, 50))) * (q[:, 0] > jaw[0] - .004)
+    mouth = np.exp(-(((y / .027) ** 2 + ((dz + .001) / .0115) ** 2) ** 2)); return w * (1 - np.clip(mouth * 1.6, 0, 1))
+
+def mat_beard(c):
+    """Fascio di peli: righe sottili per il lungo, chiare sul colmo delle ciocche e scure nei solchi."""
+    name = 'barba' + c
+    if name in rs.MATS: return rs.MATS[name]
+    m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; b = nt.nodes['Principled BSDF']; new, join = nt.nodes.new, nt.links.new
+    uv, k = new('ShaderNodeVertexColor'), []; uv.layer_name = 'verso'
+    for fine, lengthy in ((190, 5), (55, 3)):
+        g, n = new('ShaderNodeMapping'), new('ShaderNodeTexNoise'); g.inputs['Scale'].default_value = (fine, lengthy, fine); join(uv.outputs['Color'], g.inputs['Vector']); join(g.outputs['Vector'], n.inputs['Vector']); n.inputs['Detail'].default_value = 3; n.inputs['Scale'].default_value = 1; k.append(n.outputs['Fac'])
+    add = new('ShaderNodeMath'); add.operation = 'ADD'; join(k[0], add.inputs[0]); join(k[1], add.inputs[1])
+    r = new('ShaderNodeValToRGB'); join(add.outputs[0], r.inputs['Fac']); add.use_clamp = False
+    half = new('ShaderNodeMath'); half.operation = 'MULTIPLY'; half.inputs[1].default_value = .5; join(add.outputs[0], half.inputs[0]); join(half.outputs[0], r.inputs['Fac'])
+    base = np.array(HAIRS[c]) / 255
+    for e, (at, d) in zip([r.color_ramp.elements[0], r.color_ramp.elements[1], r.color_ramp.elements.new(.5)], ((.32, .34), (.68, 1.5), (.5, .85))): e.position, e.color = at, (*np.minimum(1, (base * d)) ** 2.2, 1)
+    join(r.outputs['Color'], b.inputs['Base Color']); b.inputs['Roughness'].default_value = .48
+    u = new('ShaderNodeBump'); u.inputs['Strength'].default_value, u.inputs['Distance'].default_value = .8, .003 * UNIT; join(half.outputs[0], u.inputs['Height']); join(u.outputs['Normal'], b.inputs['Normal'])
+    rs.MATS[name] = m
+    return m
+
+def beard(who, pose, colour, length=.035, count=2600, style='piena'):
+    """Barba con un corpo suo: il volume segue il volto e scende dal mento, sopra ci sono ciocche staccate e peli sottili.
+
+    style: piena, lunga, forcuta (due punte), baffi (coi lati che scendono e un ciuffo sul mento), corta (rasata da giorni)."""
+    b = body(who); v = b.v; lips = v[[i for f, _ in U.base()['g']['helper-lower-teeth'] for i in f]].mean(0); jaw = b.head['jaw']
+    grown = whiskers_at(v, lips, jaw) * (group(b, 'head', 'jaw', 'oris', 'levator', 'risorius', 'neck') > .4); y, dz = v[:, 1], v[:, 2] - lips[2]
+    if style == 'baffi': grown = grown * np.where((np.abs(y) < .036) & (dz > .001), 1, np.where((np.abs(y) < .015) & (dz < -.012), .9, .0))
+    used, f, _ = U.part(U.base()['g']['body'], grown > .06); q, W, w = v[used], b.W[used], grown[used]
+    n = U.relax(U.normals(q, f), f, 3, .5); n /= np.linalg.norm(n, axis=1, keepdims=True); yy, zz = q[:, 1], q[:, 2] - lips[2]; rnd = np.random.default_rng(5); lip = zz > .002
+    hide_ = np.clip(w * 1.6 - .1, 0, 1)
+    side = np.clip((q[:, 0] - jaw[0]) / (lips[0] - jaw[0]), 0, 1)                    # 0 alle basette, 1 al mento
+    if style != 'corta':
+        chin = np.clip(1 - np.abs(yy) / .058, 0, 1) ** .7 * np.clip((-.008 - zz) / .03, 0, 1) * side
+        reach = length * (.18 * side + chin * (1 + .25 * np.cos(yy * 210)))
+        if style == 'forcuta': reach = reach * (.62 + .55 * np.exp(-((np.abs(yy) - .017) / .009) ** 2))
+        if style == 'baffi': reach = reach * .6
+        fat = np.where(lip, .0075, .006 + .009 * side) * hide_ * (1 + .22 * np.sin(yy * 520 + zz * 60) + .12 * np.sin(yy * 1130 + 2))
+        core = q + n * fat[:, None] + np.stack([.22 * reach, -yy * reach * 5, -reach], 1) * hide_[:, None] - n * ((1 - hide_) * .0015)[:, None]
+    else:
+        core = q + n * (.0022 * hide_ - .0006)[:, None]
+    co, fs, WW, way = [core], list(f), [W], [np.stack([yy, -zz, q[:, 0]], 1)]; at = len(core); base = len(fs)
+    def lock(i, d, L, wide):
+        """Una ciocca: lamina spessa, curva, che finisce a punta."""
+        nonlocal at
+        d = unit(d); o = unit(np.cross(d, n[i])); up = np.cross(o, d); r = []; ph = rnd.uniform(0, 9)
+        for t, k in ((-.15, .8), (.3, 1), (.68, .72), (1, .06)):
+            c = core[i] - n[i] * .003 + d * L * t + np.array([0, 0, -1.]) * L * .3 * t * t + o * .12 * L * math.sin(ph + 2.4 * t)
+            r += [c - o * wide * k, c + up * wide * .75 * k, c + o * wide * k, c - up * wide * .3 * k]
+        co.append(np.array(r)); WW.append(np.repeat(W[i:i + 1], 16, 0)); way.append(np.array([[yy[i] + (.0 if s % 2 else .006 * (s - 1)) + ph, j * .3 * L * 3, ph] for j in range(4) for s in range(4)]))
+        fs.extend([at + j * 4 + s, at + j * 4 + (s + 1) % 4, at + j * 4 + 4 + (s + 1) % 4, at + j * 4 + 4 + s] for j in range(3) for s in range(4)); at += 16
+    if style != 'corta':
+        def spread(mask, k):                          # punti ben distanziati
+            i = np.flatnonzero(mask); got = [i[np.abs(yy[i]).argmin()]] if len(i) else []
+            while len(i) and len(got) < k: got.append(i[np.min([np.linalg.norm(core[i] - core[g], axis=1) for g in got], 0).argmax()])
+            return got
+        for i in spread(lip & (np.abs(yy) > .003) & (np.abs(yy) < .034) & (hide_ > .7), 8): lock(i, np.array([.35, np.sign(yy[i]) * (.4 + abs(yy[i]) * 12), -.85]), .02 if style != 'baffi' else length * (.3 + abs(yy[i]) * 16), .0034)
+        if style != 'baffi':
+            for i in spread(~lip & (hide_ > .6) & (side > .25), 26 if length > .03 else 18):
+                c = np.clip(1 - abs(yy[i]) / .055, 0, 1); lock(i, np.array([.3, (yy[i] * 7 if style != 'forcuta' else (yy[i] - np.sign(yy[i]) * .017) * -14), -1.]) + n[i] * .35, length * (.3 + .55 * c) * rnd.uniform(.75, 1.2), rnd.uniform(.0045, .0075))
+        else:
+            for i in spread(~lip & (hide_ > .5), 5): lock(i, np.array([.25, -yy[i] * 10, -1.]), length * .75, .005)
+    co, WW, way = np.concatenate(co), np.concatenate(WW), np.concatenate(way)
+    me = mesh('barba', pose.skin(co, WW), fs); a = me.color_attributes.new('verso', 'FLOAT_COLOR', 'POINT'); a.data.foreach_set('color', np.concatenate([way, np.ones((len(way), 1))], 1).astype('f').ravel())
+    place(me, mat_beard(colour), ('SUBSURF', {'render_levels': 1, 'levels': 0}))
+    # peli sottili: sfumano il bordo sulla pelle e rompono il profilo
+    fa = np.array([x if len(x) == 4 else [*x, x[-1]] for x in f]); weight = np.clip(w[fa].mean(1) - .12, 0, 1); pick = fa[rnd.choice(len(fa), count, p=weight / weight.sum())]; u = rnd.dirichlet((1, 1, 1, 1), count)[..., None]
+    posed = pose.skin(core, W); nn = U.normals(posed, f); pts, out = (posed[pick] * u).sum(1), (nn[pick] * u).sum(1); edge = (w[pick] * u[..., 0]).sum(1)
+    tufts(pts - out * .001, out * .28 + np.stack([0 * edge, np.sign(pts[:, 1]) * 0, -1 + 0 * edge], 1), np.where(edge < .5, .006, min(.02, max(.007, length * .5)))[:, None], strands(colour), .0005, .3, .13)
 
 def fur_collar(pose, r=(.13, .2), z=.0, count=2600, length=.06, at=None):
     if FINE: count *= 7
@@ -626,7 +703,7 @@ def maul():
     for x in (-.09, .09):
         rs.box(x, 0, .67, .022, .165, .18, rs.dark(), bevel=.004)
 
-def heater(paint, sign, emblem='croce', w=.56, h=.72):
+def heater(paint, sign, emblem='scaglione', w=.56, h=.72):
     """Scudo da cavaliere, incurvato; x verso il nemico."""
     nx, nz = 30, 38
     def half(v):                               # v da 0 (alto) a 1 (punta)
@@ -638,20 +715,20 @@ def heater(paint, sign, emblem='croce', w=.56, h=.72):
             u = i / nx * 2 - 1
             y = u * w / 2 * max(.01, half(v))
             co.append((.05 - y * y * 1.5 - .03 * v * v, y, h * (.48 - v)))
-    face, mark = [], []
+    face = []
     for j in range(nz):
         for i in range(nx):
             q = (j * (nx + 1) + i, j * (nx + 1) + i + 1, (j + 1) * (nx + 1) + i + 1, (j + 1) * (nx + 1) + i)
             face.append(q)
-            c = np.mean([co[k] for k in q], 0)
-            y, z = c[1] / w, c[2] / h
-            hit = (abs(y) < .085 or abs(z - .17) < .07) if emblem == 'croce' else (abs(abs(y) * .9 - (.2 - z)) < .075) if emblem == 'scaglione' else (y * y + (z - .1) ** 2 < .045)
-            if hit:
-                mark.append(q)
     place(mesh('scudo', co, face), paint, ('SOLIDIFY', {'thickness': .014, 'offset': -1}))
-    used = sorted({k for q in mark for k in q})
-    new = {k: n for n, k in enumerate(used)}
-    place(mesh('stemma', [(co[k][0] + .0025, co[k][1], co[k][2]) for k in used], [tuple(new[k] for k in q) for q in mark]), sign)
+    on = lambda y, z: (.05 - y * y * 1.5 - .03 * (.48 - z / h) ** 2 + .003, y, z)       # l'insegna: contorni netti, stesi sulla curva
+    if emblem == 'scaglione':
+        n = 24; sign_ = [on(y, h * (.2 - abs(y / w) * .9 + k)) for y in np.linspace(-.41 * w, .41 * w, n + 1) for k in (.07, 0, -.07)]
+        spots = [(a * 3 + k, a * 3 + 3 + k, a * 3 + 4 + k, a * 3 + 1 + k) for a in range(n) for k in (0, 1)]
+    else:
+        n = 36; sign_ = [on(q * .125 * math.cos(a * math.tau / n), h * .1 + q * .125 * math.sin(a * math.tau / n)) for q in (.02, .5, 1) for a in range(n)]
+        spots = [(k * n + a, k * n + (a + 1) % n, k * n + n + (a + 1) % n, k * n + n + a) for k in (0, 1) for a in range(n)]
+    place(mesh('stemma', sign_, [q[::-1] for q in spots]), sign)
     rim = [co[i] for i in range(nx + 1)] + [co[j * (nx + 1) + nx] for j in range(1, nz + 1)] + [co[j * (nx + 1)] for j in range(nz - 1, -1, -1)]
     tube(rim, .009, iron(), 8)
 
@@ -722,7 +799,7 @@ def dropped(kind):
             make()
     if kind in ('lanciere', 'predone', 'incursore'):
         with On(at=(.35, .62, .06), up=(1, .2, 0), front=(.1, .05, 1)):
-            buckler(stuff('asse blu' if kind == 'lanciere' else 'asse rossa', (60, 76, 112) if kind == 'lanciere' else (124, 52, 36), 'rough_wood', 1.0, .7, .002, .8), .32)
+            buckler(planks(own), .32)
     bpy.context.view_layer.update()
     m = rs.Matrix.Scale(UNIT, 4)
     for o in rs.OBJS[start:]:
@@ -961,13 +1038,13 @@ def build(kind, pose, phase, mounted, carry):
         if kind == 'sabotatore':
             swing_arm(p, 'L', sw)
         elif kind == 'incursore':
-            guard(shield_at, lambda: buckler(leather('scudo', (104, 64, 40)), .24) if own != 'keshik' else buckler(leather('scudo keshik', (56, 60, 70)), .3, False), facing)
+            guard(shield_at, lambda: buckler(planks(own), .24 if own != 'keshik' else .3, own != 'keshik'), facing)
         elif kind == 'predone':
-            guard(shield_at, lambda: buckler(stuff('asse' + own, {'huscarlo': (52, 74, 104), 'deli': (96, 70, 40)}.get(own, (124, 52, 36)), 'rough_wood', 1.0, .7, .002, .8), .4 if own == 'huscarlo' else .33), facing)
+            guard(shield_at, lambda: roundel(own, .3) if own == 'deli' else buckler(planks(own), .4 if own == 'huscarlo' else .33), facing)
         else:
-            paint, sign, e = {'cavaliere': ((44, 54, 100), (176, 140, 62), 'scaglione'), 'spadaccino': ((158, 150, 132), (138, 30, 28), 'croce'), 'signore': ((74, 32, 92), (186, 146, 58), 'tondo')}[kind]
+            e = 'tondo' if kind == 'signore' else 'scaglione'
             if own != kind: guard(shield_at, lambda: roundel(own), facing)
-            else: guard(shield_at, lambda: heater(stuff('scudo' + kind, paint, 'rough_wood', 1.0, .45, .001, .6), stuff('scudosegno' + kind, sign, 'rough_wood', 1.0, .45, .001, .6), e), facing)
+            else: guard(shield_at, lambda: heater(stuff('scudo livrea', [c * .75 + 10 for c in DYES['']], 'rough_wood', 1.0, .45, .001, .6), stuff('scudosegno', (186, 168, 128), 'rough_wood', 1.0, .45, .001, .6), e), facing)
     elif kind == 'lanciere':
         if pose == 'stagger':
             wield(sR + [.08, -.34, -.1], (.3, -.5, 1), (1, 0, 0), lambda: spear(1.1, .85))
@@ -979,7 +1056,7 @@ def build(kind, pose, phase, mounted, carry):
             wield(goal, (1, .03, .02 - .06 * f), (0, 0, 1), lambda: spear(.75, 1.15), (-.5, -.6, -.2))
         else:
             wield(sR + [.24 - sw * .3, -.12, -.2], (.1, -.04, 1), (1, 0, 0), lambda: spear(1.1, .85))
-        guard(shield_at, (lambda: buckler(stuff('asse blu', (60, 76, 112), 'rough_wood', 1.0, .7, .002, .8), .34)) if own == kind else (lambda: roundel(own, .28)), facing)
+        guard(shield_at, (lambda: buckler(planks(own), .34)) if own == kind else (lambda: roundel(own, .28)), facing)
     elif kind == 'picchiere':
         if pose == 'parry':
             goal, up = sR + [.34, .06, -.16], unit((.3, .45, 1))
@@ -1105,7 +1182,7 @@ def build(kind, pose, phase, mounted, carry):
     legs = (group(b, 'upperleg', 'lowerleg', 'foot', 'toe', 'pelvis', 'root') > .5) & (z < .56 * height) & (z > .1 * height) & (group(b, 'foot', 'toe') < .3)
     skirted = kind == 'donna'
     if not skirted:
-        shell(who, co, legs, mailed() if armoured else cloth('hose' + str(sum(dye) % 3), ((74, 58, 44), (58, 52, 46), (92, 78, 58))[sum(dye) % 3]), .007, 5, wrinkle=.014)
+        shell(who, co, legs, mailed() if armoured else hose(), .007, 5, wrinkle=.014)
     footwear(who, co, z / height * 1.8, steel=kind in ('cavaliere', 'signore'))
     if armoured or kind == 'bruto':
         shell(who, co, hand > .3, hide(), .006, 1, .003)
@@ -1126,9 +1203,18 @@ def build(kind, pose, phase, mounted, carry):
         top = drape(cut, p, belt=.16, collider=solid, gap=.022)
     else:
         long = {'donna': .1, 'uomo': .62, 'operaio': .62, 'bruto': .66, 'medico': .3}.get(kind, .26 if own == 'giannizzero' else .56)
-        cut = garment(who, long, .62 if kind in ('bruto', 'operaio') else .98, .024 if padded else .03, 1.7 if skirted else 1.3 if padded else 1.45, quilt=.009 if padded else 0)
+        cut = garment(who, long, .62 if kind in ('bruto', 'operaio') else .98, .024 if padded else .022, 1.7 if skirted else 1.3 if padded else 1.36, quilt=.009 if padded else 0)
         top = drape(cut, p, belt=.13, collider=solid, stiff=2 if padded else .35)
-    place(mesh('tunica', top, cut['faces']), cloth(own, dye), ('SOLIDIFY', {'thickness': .005}), ('SUBSURF', {'render_levels': 1, 'levels': 0}))
+    done = ('SOLIDIFY', {'thickness': .005}), ('SUBSURF', {'render_levels': 1, 'levels': 0})
+    if civil: place(mesh('tunica', top, cut['faces']), cloth(own, dye), *done)
+    else:                                                                      # sopravveste del signore, maniche grezze, orlo chiaro: uguali per tutti
+        out, rest = U.normals(top, cut['faces']), cut['co'][:, 2]; foot = rest[cut['arm'] < .5].min()
+        sleeve = [max(cut['arm'][i] for i in x) > .5 for x in cut['faces']]; body_ = [min(cut['arm'][i] for i in x) < .5 for x in cut['faces']]
+        hem = [b_ and np.mean([rest[i] for i in x]) < foot + .042 for x, b_ in zip(cut['faces'], body_)]
+        plain = own in HIRED or own == 'medico'; main = raw() if own == 'medico' else wool() if plain else livery(own)
+        for name, keep, m, up in (('maniche', sleeve, wool() if own in HIRED else raw(), 0), ('tunica', [b_ and not h for b_, h in zip(body_, hem)], main, 0 if plain else .006), ('orlo', hem, edging() if not plain else main, 0 if plain else .006)):
+            used, fs = some(cut['faces'], keep)
+            if fs: place(mesh(name, (top + out * up)[used], fs), m, *done)
 
     # cintura, borsa, fodero
     waist = p.at('spine05') * .5 + p.at('spine04') * .5
@@ -1141,14 +1227,14 @@ def build(kind, pose, phase, mounted, carry):
         rs.box(0, 0, -.055, .05, .11, .12, hide(), bevel=.018)
         rs.box(.028, 0, .0, .01, .1, .06, hide(), bevel=.006)
         rs.sphere(.036, 0, .004, .008, brass())
-    if own in ('giannizzero', 'pascia', 'sipahi', 'azap'):             # fusciacca a più giri
-        sash = cloth('fusciacca' + own, {'giannizzero': (176, 150, 84), 'pascia': (172, 128, 52), 'sipahi': (150, 40, 36), 'azap': (150, 56, 40)}[own])
+    if FOLK.get(own) == 'ottomani' or own in HIRED or own == 'medico':             # fusciacca a più giri
+        sash = livery(own) if own in HIRED or own == 'medico' else cloth('fusciacca', (176, 150, 92))
         for k in range(3): band(top[cut['arm'] < .02], waist[2] + .035 - k * .032, sash, .038, .012 + .004 * (k % 2), .12 * (k - 1))
     if armoured or kind == 'incursore' or own == 'giannizzero':
         q = on(math.radians(100), .03)
         tube([q + [.06, 0, .03], q + [-.16, .03, -.36], q + [-.36, .05, -.74]], [.026, .024, .012], leather('fodero', (44, 28, 20), .45), 8, .5)
     if kind in ('arciere', 'balestriere', 'predone', 'scalatore', 'geniere', 'fromboliere', 'lanciere', 'picchiere', 'medico', 'sabotatore'):
-        strap(p, C)
+        strap(p, C, top, cut['faces'])
     for x in after:
         x()
 
@@ -1156,7 +1242,8 @@ def build(kind, pose, phase, mounted, carry):
     if kind != 'cavaliere' or own != kind:
         attach(who, p, 'eyebrows', 'eyebrow001' if who != 'donna' else 'eyebrow005', TINT[whiskers or (hair[1] if hair else 'br')])
         if whiskers and not civil or kind == 'operaio':
-            beard(who, p, whiskers, {'predone': .075, 'bruto': .06, 'signore': .045, 'geniere': .05, 'arciere': .014, 'spadaccino': .016, 'scalatore': .016}.get(kind, .03))
+            long, cut_, hairs_ = BEARDS.get(own) or BEARDS.get(kind) or (.012, 'corta', 1500)
+            beard(who, p, whiskers, long, hairs_, cut_)
     if hair:
         attach(who, p, 'hair', hair[0], TINT[hair[1]], under=.08 if kind in ('uomo', 'operaio') else 0)
     if kind in ARMOURED[:2] or own in ('huscarlo', 'keshik'):
@@ -1169,9 +1256,9 @@ def build(kind, pose, phase, mounted, carry):
     elif helm:
         helmet(who, p, helm, leather('elmo', (78, 52, 34), .5) if helm == 'cuoio' else None)
     if own == 'arciere':
-        coif(who, p, co, cloth('cappuccio', (58, 66, 42)), .014, 1.36)
+        coif(who, p, co, livery(own, .8), .014, 1.36)
     if kind == 'scalatore':
-        coif(who, p, co, cloth('cappuccio2', (92, 74, 52)), .014, 1.38)
+        coif(who, p, co, livery(own, .8), .014, 1.38)
     if kind in ('uomo', 'operaio'):
         (x, _, tip), rx, ry = skull(who)
         with On(p, 'head'):
@@ -1185,9 +1272,9 @@ def build(kind, pose, phase, mounted, carry):
         coif(who, p, co, cloth('velo', (176, 160, 130)), .02, 1.36, .062)
         apron(top, cut, cloth('grembiule', (182, 172, 150)))
     if kind == 'medico':
-        coif(who, p, co, cloth('cuffia', (186, 178, 158)), .014, 1.4)
+        coif(who, p, co, edging(), .014, 1.4)
     if kind == 'sabotatore':
-        coif(who, p, co, cloth('cappuccio nero', (30, 31, 35)), .018, 1.36)
+        coif(who, p, co, cloth('scuro', (52, 46, 42)), .018, 1.36)
     if own in ('incursore', 'arcierecavallo', 'pascia'):
         turban(who, p, *((1.5, (190, 184, 170)) if own == 'pascia' else ()))
     if (kind in ('predone', 'bruto', 'signore') and own != 'pascia') or own == 'nomade':
@@ -1204,9 +1291,8 @@ def build(kind, pose, phase, mounted, carry):
             c = p.at(f'upperarm01.{s}')
             with On(at=c + [0, 0, .03], up=unit(c - p.at('spine01') + [0, 0, .1]), front=(1, 0, 0)):
                 lathe([(.004, .05), (.025, .048), (.05, .04), (.082, .008), (.095, -.04)], polished(), n=28)
-    if (kind in ('arciere', 'cavaliere', 'signore', 'incursore', 'sabotatore') or own == 'huscarlo') and own != 'giannizzero':
-        dyec = {'sipahi': (120, 32, 34), 'pascia': (40, 74, 60), 'jarl': (60, 48, 40), 'khan': (70, 40, 34), 'keshik': (40, 48, 70), 'huscarlo': (92, 44, 36)}.get(own) or {'sabotatore': (34, 34, 40), 'arciere': (50, 58, 38), 'cavaliere': (132, 32, 30), 'signore': (124, 22, 26), 'incursore': (48, 32, 36)}[kind]
-        cape(who, p, cloth('manto' + own, dyec), .62 if mounted else 1.12 if kind == 'signore' else .92, .56 if kind == 'signore' else .48, .22 if walk or mounted else .12 if hit else 0, solid)
+    if kind in ('signore', 'sabotatore') or own == 'huscarlo':                # il mantello è un segno di rango (o serve a nascondersi)
+        cape(who, p, cloth('scuro', (52, 46, 42)) if kind == 'sabotatore' else livery(own, .7), 1.12 if kind == 'signore' else .92, .56 if kind == 'signore' else .48, .22 if walk or mounted else .12 if hit else 0, solid)
     if kind in ('arciere', 'arcierecavallo'):
         quiver(p, C)
     if own == 'berserker':                                # la pelle sulle spalle
@@ -1214,7 +1300,7 @@ def build(kind, pose, phase, mounted, carry):
 
 def composite(pull=None):
     """Arco composito corto: corno e tendine, punte rovesciate in avanti. `pull` è dove la mano tiene la corda."""
-    m, n = stuff('corno', (84, 52, 30), 'rough_wood', 1.4, .5, .001, .4), cloth('fascia arco', (150, 44, 34))
+    m, n = stuff('corno', (84, 52, 30), 'rough_wood', 1.4, .5, .001, .4), hide()
     b = 0 if pull is None else min(.12, -pull[0] * .2)
     side = lambda k: [(0, 0, 0), (.035, 0, .1 * k), (.03 - b * .4, 0, .24 * k), (-.05 - b, 0, .4 * k), (-.075 - b * 1.2, 0, (.49 - b * .5) * k), (-.03 - b, 0, (.57 - b * .5) * k)]
     for k in (-1, 1):
@@ -1239,15 +1325,14 @@ def mace():
 
 def roundel(own, r=.31):
     """Scudo tondo: di giunco intrecciato con l'umbone per gli ottomani, di tavole per gli altri."""
-    if own in ('sipahi', 'pascia', 'azap'):
-        a, c = ((132, 34, 32), (190, 150, 70)) if own != 'azap' else ((46, 76, 100), (170, 140, 84))
+    if own in ('sipahi', 'pascia', 'azap', 'deli'):
         with On(at=(-.03, 0, 0), up=(1, 0, 0), front=(0, 0, 1)):
-            m, n = cloth('giunco' + own, a), cloth('giunco chiaro' + own, c)
+            m, n = livery(own), cloth('fusciacca', (176, 150, 92))
             lathe([(.001, .07), (r * .3, .062), (r * .62, .044), (r * .9, .01), (r, -.012)], m, n=36, thick=.01, bumps=lambda g, z: .012 * math.sin(z * 300))
             for q, h in ((.42, .058), (.74, .034)): tube([(math.cos(g) * r * q, math.sin(g) * r * q, h) for g in np.linspace(0, math.tau, 33)], .011, n, 6, .6)
             lathe([(.001, .11), (.03, .102), (.06, .08), (.085, .06)], brass(), n=20)
             tube([(math.cos(g) * r, math.sin(g) * r, -.01) for g in np.linspace(0, math.tau, 37)], .012, brass(), 6)
-    else: buckler(stuff('asse' + own, {'jarl': (40, 48, 60), 'khan': (112, 70, 34)}.get(own, (90, 60, 40)), 'rough_wood', 1.0, .7, .002, .8), r + .05)
+    else: buckler(planks(own), r + .05)
 
 ARMS = {'deli': kilij, 'sipahi': kilij, 'pascia': mace, 'huscarlo': lambda: axe(.8, 1.2), 'jarl': lambda: axe(.8, 1.25), 'keshik': scimitar, 'khan': mace}
 
@@ -1257,14 +1342,14 @@ def exotic(who, p, own):
     with On(p, 'head'):
         at = (x, 0, top - .085)
         if own == 'giannizzero':                          # il berretto di feltro bianco, che ricade dietro
-            felt = cloth('feltro bianco', (196, 188, 168))
+            felt = edging()
             lathe([(R * .93, .19), (R * 1.0, .1), (R * 1.03, .02), (R * 1.02, -.02)], felt, at, sq, thick=.008)
             tube([(x + .01, 0, top + .1), (x - .05, 0, top + .16), (x - .13, 0, top + .12), (x - .19, 0, top - .02), (x - .2, 0, top - .2), (x - .19, 0, top - .3)], [.095, .098, .088, .08, .085, .06], felt, 16, .62)
             tube([(x + math.cos(a) * R * 1.05 * sq[0], math.sin(a) * R * 1.05, top - .09) for a in np.linspace(0, math.tau, 33)], .016, stuff('oro', (170, 130, 60), 'rust_coarse_01', 1.2, .4, .0006, .4, 1.0), 8)
             tube([(x + R, 0, top - .1), (x + R + .015, 0, top - .02), (x + R - .005, 0, top + .07)], [.012, .016, .01], brass(), 8)
         elif own == 'azap':                               # berretto rosso con la fascia
-            lathe([(.001, .13), (R * .55, .125), (R * .85, .09), (R * 1.03, .01)], cloth('berretto rosso', (140, 34, 30)), at, sq, thick=.006, bumps=lambda a, z: .02 * math.sin(a * 5))
-            for j in range(2): tube([(x + math.cos(a) * (R + .014) * sq[0], math.sin(a) * (R + .014), top - .092 + j * .026 + .008 * math.sin(a * 2 + j)) for a in np.linspace(0, math.tau, 33)], .018, cloth('fascia', (184, 172, 146)), 8)
+            lathe([(.001, .13), (R * .55, .125), (R * .85, .09), (R * 1.03, .01)], livery(own), at, sq, thick=.006, bumps=lambda a, z: .02 * math.sin(a * 5))
+            for j in range(2): tube([(x + math.cos(a) * (R + .014) * sq[0], math.sin(a) * (R + .014), top - .092 + j * .026 + .008 * math.sin(a * 2 + j)) for a in np.linspace(0, math.tau, 33)], .018, edging(), 8)
         elif own == 'deli':                               # colbacco di pelo e un ciuffo di penne
             m = stuff('lana bruna', (58, 42, 30), 'rough_linen', 1.4, .95, .004, .9)
             lathe([(.001, .15), (R * .7, .145), (R * 1.05, .1), (R * 1.12, .02), (R * 1.06, -.02)], m, at, sq, thick=.01, bumps=lambda a, z: .035 * math.sin(a * 11 + z * 60))
@@ -1276,7 +1361,7 @@ def exotic(who, p, own):
             tube([(x + math.cos(a) * R * 1.05 * sq[0], math.sin(a) * R * 1.05, top - .108) for a in np.linspace(0, math.tau, 33)], .011, brass(), 8)
             tube([(x + R * sq[0] + .002, 0, top - .098), (x + R * sq[0] + .014, 0, top - .165)], [.007, .011], brass(), 6, .5)
             for k in (-1, 1): plateau([(x + .055, k * (R + .004), top - .11), (x + .05, k * (R + .002), top - .2), (x + .02, k * (R - .012), top - .25), (x - .02, k * (R + .002), top - .2), (x - .03, k * (R + .006), top - .11)], m)
-            if own == 'sipahi': tube([(x, 0, top + .2), (x - .02, 0, top + .3), (x - .09, 0, top + .34), (x - .15, 0, top + .24)], [.006, .02, .026, .004], cloth('pennacchio', (150, 34, 32)), 8, .5)
+            if own == 'sipahi': tube([(x, 0, top + .2), (x - .02, 0, top + .3), (x - .09, 0, top + .34), (x - .15, 0, top + .24)], [.006, .02, .026, .004], livery(own), 8, .5)
             else: tufts([np.array([x - .004, 0, top + .2 - i % 5 * .004]) for i in range(260)], [np.array([-.5 + .4 * math.cos(i * 2.4), .5 * math.sin(i * 2.4), .5]) for i in range(260)], .2, strands('bk' if own == 'keshik' else 'rd'), .002, .9)
         elif own in ('huscarlo', 'jarl'):                 # elmo a calotta con costole, sopracciglia di ottone e paraguance
             m = iron() if own == 'huscarlo' else polished()
@@ -1294,7 +1379,7 @@ def exotic(who, p, own):
             for k in (-1, 1): rs.sphere(x - .02, k * .085, top + .07, .034, m, .8); rs.sphere(x + .1, k * .04, top + .048, .009, rs.dark())
             for k in range(4): tube([(x + .16 - k * .02, (-1) ** k * .028, top - .02), (x + .165 - k * .02, (-1) ** k * .03, top - .055)], [.007, .001], rs.mat('zanna', (206, 196, 170)), 6)
         elif own == 'nomade':                             # cappello di feltro con l'orlo di pelo
-            lathe([(.001, .2), (.02, .185), (R * .55, .12), (R * .95, .04)], cloth('feltro nomade', (150, 52, 36)), at, sq, thick=.006)
+            lathe([(.001, .2), (.02, .185), (R * .55, .12), (R * .95, .04)], livery(own), at, sq, thick=.006)
             tube([(x + math.cos(a) * (R + .01) * sq[0], math.sin(a) * (R + .01), top - .075) for a in np.linspace(0, math.tau, 33)], .032, fur(), 10)
 
 def plateau(outline, m):
@@ -1358,13 +1443,19 @@ def footwear(who, co, z, steel=False):
         sole = np.array([at(a, y, 0) for a, y in rim] + [at(a, y, .016) for a, y in rim])
         place(mesh('suola', sole, [tuple(range(e)), tuple(reversed(range(e, 2 * e)))] + [(i, (i + 1) % e, e + (i + 1) % e, e + i) for i in range(e)], smooth=False), leather('suola', (22, 16, 12), .8))
 
-def strap(p, C):
+def strap(p, C, top, faces):
     """Bandoliera dalla spalla sinistra al fianco destro, appoggiata sul busto."""
     a, c = p.at('upperarm01.L') * .55 + p.at('spine01', 'tail') * .45 + [0, 0, .05], p.at('spine05') + C @ np.array([0, -.17, .02])
     m = (a + c) / 2
     front, back = C @ np.array([.155, 0, .03]), C @ np.array([-.15, 0, .03])
     ring = [a, lerp(a, m, .5) + front * .82, m + front, lerp(m, c, .5) + front * .85, c, lerp(m, c, .5) + back * .8, m + back, lerp(a, m, .5) + back * .85, a]
     pts = [np.asarray(rs.Vector(ring[i]).lerp(rs.Vector(ring[i + 1]), t)) for i in range(8) for t in (0, .5)] + [ring[-1]]
+    # sta sopra la tunica, dovunque la stoffa l'abbia gonfiata
+    out = U.normals(top, faces)
+    for _ in range(3):
+        for k, q in enumerate(pts):
+            v = np.argmin(((top - q) ** 2).sum(1)); d = (q - top[v]) @ out[v]
+            if d < .014: pts[k] = q + out[v] * (.014 - d)
     tube(pts, .017, hide(), 8, .35)
 
 def quiver(p, C):
@@ -1394,7 +1485,7 @@ def turban(who, p, big=1.0, colour=None):
         lathe([(R * (1.0 + fat * math.sin(math.pi * min(1, t * .8 + .1)) ** .8 - .62 * max(0, t - .62) ** 1.2 / .32), h * t) for t in rows], m, (x - .004, 0, top - .088), sq, n=120, thick=.006, bumps=rolls)
         # l'orlo gira sotto, così non si vede il vuoto
         tube([(x - .004 + math.cos(a) * R * 1.04 * sq[0], math.sin(a) * R * 1.04, top - .086) for a in np.linspace(0, math.tau, 49)], .013, m, 8)
-        lathe([(.001, .05), (R * .4, .046), (R * .7, .03), (R * .86, .0)], cloth('berretto del turbante', (112, 28, 30)), (x - .004, 0, top - .088 + h * .9), sq)
+        lathe([(.001, .05), (R * .4, .046), (R * .7, .03), (R * .86, .0)], livery('incursore'), (x - .004, 0, top - .088 + h * .9), sq)
         tube([(x - ry, .03, top - .08), (x - ry - .05, .04, top - .2), (x - ry - .04, .05, top - .34)], [.02, .024, .012], m, 8, .5)
 
 def apron(top, cut, m):

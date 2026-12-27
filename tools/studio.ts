@@ -99,7 +99,7 @@ async function shoot(o: Shot): Promise<{ w: number; h: number; ox: number; oy: n
   const stand = async (name: string, x: number, z: number) => things.push({ m: await once(models, name, () => loadModel(gl, name, stream)), name, data: new Float32Array([X + x, 0, Z + z, o.time ?? o.turn ?? 0, o.scale ?? 1, 0, 0, 1]), at: 0 })
   if (o.model) await stand(o.model, 0, 0)
   for (const [n, x, z] of o.beside ?? []) await stand(n, x, z)
-  if (o.figure) { const m = await once(men, o.figure, () => loadFigure(gl, o.figure!, stream, 1024, squeeze)); things.push({ m, name: o.figure, fig: m, data: new Float32Array([X, 0, Z, o.turn ?? 0, Math.min(o.a ?? 0, m.poses - 1), Math.min(o.b ?? o.a ?? 0, m.poses - 1), o.f ?? 0, o.scale ?? .95, 0, 1, 0, o.owner ?? -1]), at: 0 }) }
+  if (o.figure) { const m = await once(men, o.figure, () => loadFigure(gl, o.figure!, stream, 1024, squeeze)); things.push({ m, name: o.figure, fig: m, data: new Float32Array([X, 0, Z, o.turn ?? 0, Math.min(o.a ?? 0, m.poses - 1), Math.min(o.b ?? o.a ?? 0, m.poses - 1), o.f ?? 0, o.scale ?? .95, 0, 1, 0, o.owner ?? (o.figure.startsWith('popolo') ? -1 : 0)]), at: 0 }) }
   let total = 0; for (const t of things) { t.at = total * 4; total += t.data.length }
   const all = new Float32Array(total); for (const t of things) all.set(t.data, t.at / 4)
   gl.bindBuffer(gl.ARRAY_BUFFER, stream); gl.bufferData(gl.ARRAY_BUFFER, all, gl.STREAM_DRAW)
@@ -145,6 +145,8 @@ async function shoot(o: Shot): Promise<{ w: number; h: number; ox: number; oy: n
     const rest = i ? [0, 0, 0] : DAY.sky.map(v => v * .4), low = i ? [0, 0, 0] : DAY.earth
     draw(P.model, P.figure, p => {
       gl.uniformMatrix4fv(p.u.vp, false, vp); gl.uniformMatrix4fv(p.u.sun, false, sun); gl.uniform3fv(p.u.eye, eye); gl.uniform3fv(p.u.toSun, l.way); gl.uniform3fv(p.u.sunColour, l.colour); gl.uniform3fv(p.u.skyColour, rest); gl.uniform3fv(p.u.earthColour, low)
+      // 0: l'azzurro che il gioco tinge (KEY in src/mark.ts), poi i colori dei tre popoli per le icone
+      if (p.u['dyes[0]']) gl.uniform3fv(p.u['dyes[0]'], new Float32Array([.02, .07, .62, .3, .012, .014, .03, .1, .07, .3, .13, .02, ...Array(12).fill(.2)]))
       gl.uniform2f(p.u.far, 1e5, 2e5); gl.uniform1f(p.u.side, 256); gl.uniform1i(p.u.shadows, 1); gl.uniform1i(p.u.lamps, 2); gl.uniform1i(p.u.cover, 2); gl.uniform1i(p.u.veil, 2); gl.uniform1i(p.u.grain, 3)
       gl.uniform3fv(p.u.watch, watch); gl.uniform2f(p.u.lite, .5, 1e6); gl.uniform1f(p.u.soft, .5); gl.uniform1f(p.u.mossy, 1)
     })

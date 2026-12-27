@@ -90,8 +90,35 @@ const ART: Step[] = [
   { text: 'La breccia è aperta e per ora nessuno può rialzare il muro: ci siete troppo vicini. Dentro tutti insieme, fino alla rocca.', done: g => !!g.s.over },
 ]
 
+/** Quarta lezione: ordini agli edifici, feste, prigionieri, manovre e duelli. */
+export const FOURTH_ARMY = { spadaccino: 6, lanciere: 6, cavaliere: 8 }
+/** Il borgo già in piedi, coi magazzini pieni e due prigionieri. */
+export function furnish(g: Game) {
+  g.s.lesson = 4
+  const me = g.s.players[0], keep = mine(g, 'rocca')[0]
+  const fill = () => { for (const r of Object.keys(me.res) as (keyof typeof me.res)[]) me.res[r] = Math.max(me.res[r], 500) }
+  let turn = 0
+  for (const kind of ['granaio', 'taverna', 'prigione', 'casa', 'casa', 'orto', 'orto', 'casa', 'cappella'] as BKind[]) for (; turn < 400; turn++) {
+    const a = turn * 2.4, r = 5 + Math.sqrt(turn) * .9
+    fill()
+    if (!g.command(0, { k: 'build', kind, x: Math.round(keep.x + 1 + Math.cos(a) * r), y: Math.round(keep.y + 1 + Math.sin(a) * r) })) { turn += 3; break }
+  }
+  me.pop = 24; me.prisoners = 2
+  delete me.recent
+}
+const RULING: Step[] = [
+  { text: 'Agli edifici si danno ordini. Toccate il granaio e, tra le Regole, scegliete razioni Doppie: più pane, più animo.', done: g => g.s.players[0].rules?.razioni === 3 },
+  { text: 'Tutte le regole stanno anche in una schermata sola: Rapporto → Governo. Apritela e mettete una scorta intoccabile, per i giorni d’assedio.', done: g => !!g.s.players[0].rules?.scorta },
+  { text: 'Toccate la taverna e, tra le Azioni, date un Banchetto. La gente si raduna attorno alla tavolata e l’animo sale.', done: g => !!g.s.players[0].feast || !!g.s.players[0].feastBack },
+  { text: 'In prigione ci sono due uomini. Accoglierli dà abitanti e buona fama; giustiziarne uno in piazza infiamma i vostri e spaventa il nemico, ma vi rende più temuto che amato. A voi la scelta.', done: g => (g.s.players[0].prisoners ?? 0) < 2 },
+  { text: 'Toccate la rocca: in alto c’è la vostra fama. Il giusto ottiene tregue e nuovi abitanti, il crudele tributi e paura.', least: 9, done: () => true },
+  { text: 'Le manovre. Selezionate i cavalieri, portateli in vista degli uomini del Barone e premete Carica (tasto M): il primo urto travolge chi non ha picche.', tab: 'esercito', done: g => g.s.units.some(u => u.owner === 0 && u.drill) },
+  { text: 'Il duello. Portate il signore vicino alle mura del Barone e, dal riquadro dell’esercito, sfidatelo: può accettare o vergognarsi davanti ai suoi.', done: g => !!g.s.duel || g.s.players[0].duelBack !== undefined },
+  { text: 'Sapete governare e farvi rispettare. Finite l’opera: tutti alla rocca del Barone.', tab: 'esercito', done: g => !!g.s.over },
+]
+
 let steps: Step[] = FIRST, step = 0, moved = 0, since = 0, owner: Game | null = null
-export function startTutorial(g: Game) { owner = g; step = 0; moved = 0; since = g.s.time; steps = !g.s.training ? FIRST : g.s.mode === 'solo' ? INTRO : g.s.rules?.tactics ? ART : g.s.rules?.war ? SIEGE_LESSON : FULL }
+export function startTutorial(g: Game) { owner = g; step = 0; moved = 0; since = g.s.time; steps = !g.s.training ? FIRST : g.s.lesson === 4 ? RULING : g.s.mode === 'solo' ? INTRO : g.s.rules?.tactics ? ART : g.s.rules?.war ? SIEGE_LESSON : FULL }
 export function stopTutorial() { owner = null }
 export const tutorialMoved = (d: number) => { moved += d }
 

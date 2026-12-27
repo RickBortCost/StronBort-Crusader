@@ -1,12 +1,17 @@
 import { tickFolk } from './folk'
-import { RIDERS, BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, JAIL, QUEUE, RUBBLE, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY } from './data'
+import { feigning, impact, manoeuvre, stick, stride } from './manoeuvres'
+import { challenge, duelling, mayStrike, station } from './duel'
+import { FEASTS, celebrate } from './feasts'
+import { trains, RIDERS, BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, MISSIONS, RAID, JAIL, QUEUE, RUBBLE, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY } from './data'
 import { distanceField, findPath, nextStep, walked, idx, inside, DIRS } from './path'
 import { think } from './bot'
 import { Realm, Options } from './realm'
+import { tickEpisode } from './episodes'
 import { quickStart, tickQuick } from './quick'
 import { SKILL, skilled } from './skills'
 import { skyOf, HILL, MUD } from './climate'
 import { drill, enlist } from './queue'
+import { ACTS, cap, decree, perform, RULES, saving, schooled, wrath } from './bylaws'
 import { manPosts } from './posts'
 import { STEWARD, tickSteward } from './steward'
 import { callRelief, edge, follow, hiddenFrom, load, loose, mine, sendSpy, stack, topple, wear } from './tactics'
@@ -75,6 +80,24 @@ export class Game extends Realm {
       case 'steward':
         if (c.on === true) this.s.players[p].steward = this.s.time; else delete this.s.players[p].steward
         return null
+      case 'drill':
+        if (!Array.isArray(c.ids) || c.ids.length > 500 || !this.s.rules?.tactics) break
+        return manoeuvre(this, p, c.ids)
+      case 'duel':
+        if (!Number.isInteger(c.to)) break
+        return challenge(this, p, c.to)
+      case 'feast':
+        if (!Object.hasOwn(FEASTS, c.v)) break
+        return celebrate(this, p, c.v)
+      case 'rule':
+        if (!Object.hasOwn(RULES, c.id) || !Number.isInteger(c.v)) break
+        return decree(this, p, c.id, c.v)
+      case 'cap':
+        if (!Object.hasOwn(this.s.players[p].res, c.res)) break
+        return cap(this, p, c.res, c.v, c.sell === true)
+      case 'deed':
+        if (!Object.hasOwn(ACTS, c.v) || !Number.isInteger(c.x) || !Number.isInteger(c.y) || !inside(c.x, c.y)) break
+        return perform(this, p, c.v, this.occ.get(idx(c.x, c.y)))
       case 'surround':
         if (!Array.isArray(c.ids) || c.ids.length > 500) break
         return this.surround(c.ids, c.to, p)
@@ -127,10 +150,10 @@ export class Game extends Realm {
         if (c.v !== 'riscatto' && c.v !== 'accogli') break
         return this.freePrisoners(c.v, p)
       case 'recruit':
-        if (!Object.hasOwn(UNITS, c.kind) || UNITS[c.kind].enemy || UNITS[c.kind].people || !UNITS[c.kind].from) break
+        if (!Object.hasOwn(UNITS, c.kind) || !trains(c.kind, this.s.players[p].people)) break
         return this.recruit(c.kind, p)
       case 'queue':
-        if (!Object.hasOwn(UNITS, c.kind) || UNITS[c.kind].enemy || UNITS[c.kind].people || !UNITS[c.kind].from || !Number.isInteger(c.n) || c.n < 0 || c.n > QUEUE.most) break
+        if (!Object.hasOwn(UNITS, c.kind) || !trains(c.kind, this.s.players[p].people) || !Number.isInteger(c.n) || c.n < 0 || c.n > QUEUE.most) break
         return enlist(this, c.kind, c.n, p)
       case 'hire':
         if (!Object.hasOwn(HIRE.cost, c.kind)) break
@@ -213,7 +236,7 @@ export class Game extends Realm {
     let foe: Unit | null = null, best = d.range + KEEP_BONUS
     for (const o of this.s.units) {
       const dist = Math.hypot(o.x - x, o.y - y)
-      if (o.hp > 0 && dist <= best && this.hostile(b.owner, o.owner)) { best = dist; foe = o }
+      if (o.hp > 0 && dist <= best && this.hostile(b.owner, o.owner) && !(this.s.duel && duelling(this, o))) { best = dist; foe = o }
     }
     if (!foe) return
     const wall = this.wallAt(foe.tile, foe.owner)
@@ -233,8 +256,10 @@ export class Game extends Realm {
     if (!this.canAfford(d.cost, p)) return 'Risorse insufficienti'
     const spot = this.freeAround(barracks)
     if (spot === null) return `${BUILDINGS[from].name}: uscita bloccata`
+    if (d.cost.pane && saving(this.s.players[p])) return 'La scorta di pane non si tocca'
     this.pay(d.cost, p)
     const u = this.spawn(kind, spot % MAP, (spot / MAP) | 0, p)
+    schooled(this, p, u)
     this.s.stats[p].recruited++
     // le reclute vanno a schierarsi al campo di Marte
     const field = this.owned(p).find(b => b.kind === 'campo')
@@ -271,14 +296,14 @@ export class Game extends Realm {
 
   /** Casella a terra libera per chiunque: niente edifici tranne porte e campo. */
   walkCost = (i: number) => {
-    if (this.blockedTerrain(i)) return Infinity
+    if (this.blockedTerrain(i, true)) return Infinity
     const b = this.occ.get(i)
     return !b || b.kind === 'porta' || this.open(b) ? 1 : Infinity
   }
 
   /** Costo per i razziatori: possono sfondare, a caro prezzo. */
   private raidCost = (i: number) => {
-    if (this.blockedTerrain(i)) return Infinity
+    if (this.blockedTerrain(i, true)) return Infinity
     const b = this.occ.get(i)
     return !b || b.ramp || this.open(b) || (b.ajar ?? 0) > this.s.time ? (this.debris.has(i) ? 1.6 : 1) : 4 + b.hp / 25
   }
@@ -321,7 +346,7 @@ export class Game extends Realm {
     // una scala si imbocca dai piedi o dalla cima, mai di lato
     const own = (i: number) => { const w = this.stairs.get(i); return w && !this.foes(u.owner, this.occ.get(i)!.owner) ? w : undefined }
     return (from: number, to: number) => {
-      if (this.blockedTerrain(to)) return Infinity
+      if (this.blockedTerrain(to, true)) return Infinity
       const leaving = own(from), taking = own(to)
       if (leaving && to !== leaving.foot && to !== leaving.head) return Infinity
       if (taking) return climb && (from === taking.foot || from === taking.head) ? 1.5 : Infinity
@@ -407,7 +432,7 @@ export class Game extends Realm {
     if (!inside(x, y)) return false
     const target = idx(x, y)
     const b = this.occ.get(target)
-    if (this.blockedTerrain(target)) return false
+    if (this.blockedTerrain(target, true)) return false
     const chosen = new Set(ids)
     const units = this.s.units.filter(u => u.owner === p && chosen.has(u.id))
     if (!units.length) return true
@@ -504,11 +529,13 @@ export class Game extends Realm {
     const side = n % 4
     const army = WAVE_PLAN.filter(([kind]) => d.foes.includes(kind)).flatMap(([kind, count]) =>
       Array<UKind>(Math.floor(count(kind === 'predone' ? n : n + d.early) * d.enemies * Math.min(1, .4 + n * .15))).fill(kind))
+    // dei predoni comuni ne cambia uno su sei
+    const from = this.s.mission === undefined ? undefined : MISSIONS[this.s.mission].raiders, raid = from && RAID[from]
     army.forEach((kind, i) => {
       const a = -13 + (i % 28), edge = 28 + ((i / 28) | 0)
       const [x, y] = [[a, -edge], [edge, a], [a, edge], [-edge, a]][side]
       const free = this.freeNear(kx + 1 + x, ky + 1 + y, new Set(this.s.units.map(u => u.tile)))
-      this.spawn(kind, free % MAP, (free / MAP) | 0)
+      this.spawn((kind === 'predone' && i % 6 !== 1 ? undefined : raid?.[kind]) ?? kind, free % MAP, (free / MAP) | 0, RAIDERS)
     })
   }
 
@@ -534,6 +561,7 @@ export class Game extends Realm {
     s.players.forEach((_, p) => this.economy(p, dt))
     for (const b of s.bots ?? []) if (!s.players[b.p].out) think(this, b, dt)
     tickWorld(this, dt)
+    tickEpisode(this, dt)
     drill(this, dt)
     tickSteward(this)
     if (s.rubble?.some(r => r.t < s.time)) { s.rubble = s.rubble.filter(r => r.t >= s.time); this.reindex() }
@@ -569,6 +597,8 @@ export class Game extends Realm {
     s.units = s.units.filter(u => u.hp > 0)
 
     if (s.quick) return tickQuick(this, dt)
+    // dall'altra parte della storia basta reggere fino all'ora stabilita
+    if (s.stand !== undefined && s.time >= s.stand && !s.over && !s.players[0].out) { s.over = 'vittoria'; s.winner = this.team(0); return }
     const raided = s.wave >= this.waveCount && !s.units.some(u => u.owner === RAIDERS)
     // le missioni di conquista finiscono solo abbattendo la rocca
     if (waves && !s.over && raided && gathered()) s.over = 'vittoria'
@@ -585,6 +615,20 @@ export class Game extends Realm {
     const range = !ranged ? 1.5 : (d.range + (!high || d.machine ? 0 : high.kind === 'torre' ? KEEP_BONUS : TOWER_BONUS) + (hill && !high ? FIELD.hillRange : 0)) * (1 - FIELD.nightRange * this.sky.dark)
     const look = (sight(d) + (high ? TOWER_BONUS : hill ? FIELD.hillView : 0)) * (d.machine ? 1 : 1 - FIELD.nightView * this.sky.dark)
 
+    if (this.s.duel && duelling(this, u)) {
+      if (this.settle(u, dt)) return
+      const at = station(this, u), foe = this.s.duel.step === 1 && this.s.units.find(o => o !== u && duelling(this, o))
+      if (this.s.duel.step === 2) { if (u.goal !== null) this.travel(u, u.goal, dt) }
+      else if (at !== null) this.travel(u, at, dt, true)
+      else if (foe && u.cd === 0) { this.strike(u, foe); u.cd = d.cooldown * (.85 + this.random() * .5) }
+      return
+    }
+    if (feigning(this, u) && u.rout === undefined) {
+      const prey = RIDERS.includes(u.kind) && u.cd === 0 && this.s.units.find(o => o.hp > 0 && this.hostile(u.owner, o.owner) && Math.hypot(o.x - u.x, o.y - u.y) <= d.range && mayStrike(this, u, o))
+      if (prey) { this.strike(u, prey); u.cd = d.cooldown }
+      if (!this.settle(u, dt) && u.goal !== null) this.travel(u, u.goal, dt)
+      return
+    }
     if (u.rout !== undefined) {
       if (!this.settle(u, dt)) this.travel(u, u.post, dt, true)
       return
@@ -594,7 +638,7 @@ export class Game extends Realm {
     let seen: Unit | null = null, seenAt = look
     if (!d.structures)
       for (const o of this.s.units) {
-        if (o.hp <= 0 || !this.hostile(u.owner, o.owner)) continue
+        if (o.hp <= 0 || !this.hostile(u.owner, o.owner) || (this.s.duel && duelling(this, o))) continue
         const dist = Math.hypot(o.x - u.x, o.y - u.y)
         // da terra, corpo a corpo, non si arriva a chi sta sulle mura
         if (!ranged && !high && this.wallAt(o.tile, o.owner)) continue
@@ -614,7 +658,7 @@ export class Game extends Realm {
         if (u.cd === 0) { this.strike(u, foe); u.cd = d.cooldown }
         for (const turn of [0, .8, -.8, 1.5, -1.5]) {
           const a = Math.atan2(dy, dx) + turn, x = Math.round(u.x + Math.cos(a) * 4), y = Math.round(u.y + Math.sin(a) * 4)
-          if (inside(x, y) && !this.blockedTerrain(idx(x, y)) && !this.occ.has(idx(x, y))) return this.travel(u, idx(x, y), dt, true)
+          if (inside(x, y) && !this.blockedTerrain(idx(x, y), true) && !this.occ.has(idx(x, y))) return this.travel(u, idx(x, y), dt, true)
         }
       }
     }
@@ -676,7 +720,7 @@ export class Game extends Realm {
   /** Velocità, contando terreno, pioggia, stanchezza e dottrina. */
   private pace(u: Unit) {
     const d = UNITS[u.kind], heavy = d.machine || d.mounted
-    let v = d.speed * (1 - SUPPLY.tired * (u.tired ?? 0) / 100)
+    let v = d.speed * (1 - SUPPLY.tired * (u.tired ?? 0) / 100) * stride(this, u)
     if (d.mounted && this.s.players[u.owner]?.doctrine === 'cavalleria') v *= DOCTRINE.ride
     if (heavy && this.relief) v *= this.relief[u.tile] === MUD && !this.sky.ice ? FIELD.mud : this.sky.rain > .4 ? FIELD.wet : 1
     return Math.min(v, u.march ?? 9)
@@ -706,6 +750,14 @@ export class Game extends Realm {
     this.taken.set(i, u)
     u.tile = i
     u.wait = 0
+    return true
+  }
+
+  /** Spinto via: cede il posto, se quello dietro è libero. */
+  yieldTo(o: Unit, to: number) {
+    if (this.taken.get(o.tile) !== o || !this.claim(o, to)) return false
+    if (o.goal === null) o.post = to
+    this.paths.delete(o.id)
     return true
   }
 
@@ -826,12 +878,14 @@ export class Game extends Realm {
     const d = UNITS[u.kind]
     const high = !!this.wallAt(u.tile, u.owner)
     const hit = (o: Unit) => {
+      if (!mayStrike(this, u, o)) return
       const t = UNITS[o.kind]
       // le mura riparano; dall'alto, in mischia, si colpisce a metà
       const wall = this.wallAt(o.tile, o.owner)
       const cover = wall && !high ? (wall.kind === 'torre' ? 0.35 : 0.5) + WEARY.cover * this.worn() : d.range < 2 && high && !wall ? 0.5 : 1
       const alive = o.hp > 0, hand = d.range <= 2 && !d.machine && !!this.s.players[u.owner]
-      const dmg = d.dmg * edge(this, u, o) * (1 + RANK_BONUS * rankOf(u)) * cover * (this.inspired.has(u.id) ? LORD.edge + (skilled(this.s.players[u.owner], 'stendardo') ? SKILL.edge : 0) : 1) * ((this.s.players[u.owner]?.sortie ?? 0) > this.s.time ? SIEGE.edge : 1) * (d.pierce ? 1 : 1 - (t.armor ?? 0)) * (t.mounted ? d.antiCavalry ?? 1 : 1)
+      stick(this, u, o)
+      const dmg = d.dmg * edge(this, u, o) * impact(this, u, o) * wrath(this, u.owner, d.range <= 2) * (1 + RANK_BONUS * rankOf(u)) * cover * (this.inspired.has(u.id) ? LORD.edge + (skilled(this.s.players[u.owner], 'stendardo') ? SKILL.edge : 0) : 1) * ((this.s.players[u.owner]?.sortie ?? 0) > this.s.time ? SIEGE.edge : 1) * (d.pierce ? 1 : 1 - (t.armor ?? 0)) * (t.mounted ? d.antiCavalry ?? 1 : 1)
       // una macchina malridotta, raggiunta a piedi, cambia padrone
       if (alive && hand && t.machine && o.kind !== 'carovana' && o.hp - dmg <= t.hp * SEIZE && this.hands(u.owner) >= (t.crew ?? 1)) return this.seize(u, o)
       o.hp -= dmg

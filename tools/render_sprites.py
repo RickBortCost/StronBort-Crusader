@@ -8,7 +8,7 @@ rocce sono scansioni CC0 di Poly Haven (vedi assets.py); il resto è modellato q
     --shard i/n   rende solo una parte, per lavorare in parallelo (SPRITE_DIR in comune)
     --pack        impacchetta soltanto
 """
-import json, math, os, random, sys, tempfile
+import json, math, os, random, re, sys, tempfile
 import bpy
 from mathutils import Vector, Matrix
 from PIL import Image
@@ -1614,7 +1614,7 @@ def scaled(f, k, offset=(0, 0, 0)):
 
 COATS = {'cavaliere': ('grigio', (132, 126, 118), (70, 66, 62)), 'incursore': ('baio', (92, 52, 32), (26, 19, 15)), 'arcierecavallo': ('sauro', (130, 76, 42), (104, 60, 34)),
          'sipahi': ('morello', (44, 36, 32), (18, 15, 14)), 'keshik': ('falbo', (138, 108, 70), (36, 28, 22)), 'nomade': ('baio', (100, 58, 34), (28, 20, 15))}
-BARDING = {'cavaliere': (34, 44, 88), 'sipahi': (112, 30, 34)}
+BARDING = {'cavaliere': (46, 64, 108), 'sipahi': (122, 34, 32)}       # come persone.DYES
 
 def horse(coat, barding, pose, phase):
     import cavallo
@@ -2098,14 +2098,24 @@ def jobs():
         add(f'quercia{i}', 320, 230, 106, 170, lambda i=i: m_quercia(i))
     for i in range(3):
         add(f'roccia{i}', 240, 150, 82, 88, lambda i=i: m_roccia(i))
+    import popoli                                       # le rocche, le case e le caserme dei popoli lontani
+    for n, f in popoli.jobs().items():
+        add(n, *((700, 500, 220, 260) if n.startswith('rocca') else (480, 360, 116, 220)), f, margin=140)
+        RUINED[n] = RUINED[re.match('rocca|caserma|casa', n)[0]]
+    import mura                                         # e le loro mura, con le misure di quelle comuni
+    size = {j[0]: j[1:5] for j in out}
+    for n, (common, f) in mura.jobs().items():
+        add(n, *size[common], f, margin=90)
+        if common in ('muro5', 'muro10', 'muro5m', 'muro10m', 'muro5b', 'muro10b') or common[:5] in ('torre', 'porta') and common[-1] != 'A': RUINED[n] = RUINED[common]
     for j in [j for j in out if j[0] in RUINED]:
         out.append((j[0] + 'Rotto', *j[1:]))
     # unità: 8 direzioni. d = angolo nel piano di gioco, 0 = +gx, 2 = +gy
     frames = [('i', 'idle', 0)] + [(f'w{i}', 'walk', i / 8) for i in range(8)] + [(f'a{i}', 'attack', v) for i, v in enumerate((0, .45, 1, .7))]
     # le pose di mezzo: il passo ne ha sedici, il colpo otto
     frames += [(f'w{8 + i}', 'walk', (i + .5) / 8) for i in range(8)] + [(f'a{4 + i}', 'attack', v) for i, v in enumerate((.22, .75, .85, .35))]
-    for kind in ('arciere', 'balestriere', 'lanciere', 'picchiere', 'spadaccino', 'predone', 'fromboliere', 'bruto', 'geniere', 'scalatore', 'signore', 'medico', 'sabotatore'):
-        k = 1.18 if kind == 'bruto' else 1.1 if kind == 'signore' else 1.0
+    for kind in ('arciere', 'balestriere', 'lanciere', 'picchiere', 'spadaccino', 'predone', 'fromboliere', 'bruto', 'geniere', 'scalatore', 'signore', 'medico', 'sabotatore',
+                 'giannizzero', 'azap', 'deli', 'huscarlo', 'berserker'):
+        k = 1.18 if kind in ('bruto', 'berserker') else 1.1 if kind == 'signore' else 1.0
         for d in range(8):
             for code, pose, ph in [f for f in frames if f[1] != 'attack'] if kind == 'medico' else frames:
                 add(f'{kind}_{d}_{code}', 230, 190, 100, 140,
@@ -2116,7 +2126,7 @@ def jobs():
         for way in (1, 2):
             for code, v in ((f'f{way * 2}', .3), (f'f{way * 2 + 1}', .68), (f'dead{way}', 1)):
                 add(f'{kind}_{code}', 280, 240, 130, 150, lambda kind=kind, v=v, way=way: lying(kind, v, way), margin=25, res=MAN)
-    for kind in ('cavaliere', 'incursore', 'arcierecavallo'):
+    for kind in ('cavaliere', 'incursore', 'arcierecavallo', 'sipahi', 'keshik', 'nomade'):
         for d in range(8):
             for code, pose, ph in frames:
                 add(f'{kind}_{d}_{code}', 280, 260, 130, 170,
@@ -2361,7 +2371,7 @@ def pack(tmp, todo):
             print('TAGLIATO', name, bb, (w, h))
         items.append((name, im.crop(bb), ox - bb[0], oy - bb[1], res))
     # un foglio (o più) per famiglia: si caricano solo le truppe in campo. Le famiglie piccole stanno insieme.
-    family = lambda n: n.split('_')[0] if '_' in n else ''
+    family = lambda n: n.split('_')[0] if '_' in n else (re.search('Ottomani|Nord|Steppa', n) or [''])[0]
     size = {}
     for i in items:
         size[family(i[0])] = size.get(family(i[0]), 0) + i[1].width * i[1].height

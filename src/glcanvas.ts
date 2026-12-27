@@ -3,6 +3,7 @@
  * Sprite, riquadri di terreno e figure piene finiscono nello stesso buffer, nell'ordine di disegno.
  */
 import type { C } from './draw'
+import { KEY } from './mark'
 
 const UNITS = 16, STRIDE = 9, MAX = 6 * 12000
 type Colour = [number, number, number, number]
@@ -22,8 +23,13 @@ in vec2 vUv; in vec4 vColour; flat in int vUnit;
 uniform sampler2D tex[${UNITS}];
 out vec4 out_;
 void main() {
-  vec4 t = vec4(1);
-  ${Array.from({ length: UNITS }, (_, i) => `if (vUnit == ${i}) t = texture(tex[${i}], vUv); else`).join(' ')} {}
+  vec4 t = vec4(1); int unit = vUnit % 16;
+  ${Array.from({ length: UNITS }, (_, i) => `if (unit == ${i}) t = texture(tex[${i}], vUv); else`).join(' ')} {}
+  // figure: la stoffa del signore è azzurra nei fogli e prende qui il colore di chi comanda (come dyed() in sprites.ts)
+  if (vUnit >= 16) {
+    float k = smoothstep(${KEY.from}, ${KEY.to}, (t.b - max(t.r, t.g)) / max(t.b, .004)), l = dot(t.rgb, vec3(.3, .5, .2)) * float(${KEY.lift});
+    t.rgb = mix(t.rgb, min(vec3(t.a), vColour.rgb / max(vColour.a, .004) * l), k); out_ = t * vColour.a; return;
+  }
   out_ = t * vColour;
 }`
 
@@ -180,6 +186,8 @@ export function createGL(canvas: HTMLCanvasElement): C | null {
   const glyphs = new Map<string, HTMLCanvasElement>()
 
   const api = {
+    /** Il colore di chi comanda la prossima figura. */
+    dye: null as string | null,
     setTransform(a: number, b: number, c: number, d: number, e: number, f: number) { s.m = [a, b, c, d, e, f] },
     transform(a: number, b: number, c: number, d: number, e: number, f: number) {
       const [A, B, C_, D, E, F] = s.m
@@ -255,7 +263,7 @@ export function createGL(canvas: HTMLCanvasElement): C | null {
       let sx = 0, sy = 0, sw = w, sh = h, dx: number, dy: number, dw: number, dh: number
       if (a.length === 8) [sx, sy, sw, sh, dx, dy, dw, dh] = a
       else [dx, dy, dw = w, dh = h] = a
-      const unit = room(t, 6), c: Colour = [1, 1, 1, 1]
+      const unit = room(t, 6) + (api.dye ? UNITS : 0), c: Colour = api.dye ? parseColour(api.dye) : [1, 1, 1, 1]
       const u0 = sx / w, v0 = sy / h, u1 = (sx + sw) / w, v1 = (sy + sh) / h
       vertex(dx, dy, u0, v0, c, unit); vertex(dx + dw, dy, u1, v0, c, unit); vertex(dx + dw, dy + dh, u1, v1, c, unit)
       vertex(dx, dy, u0, v0, c, unit); vertex(dx + dw, dy + dh, u1, v1, c, unit); vertex(dx, dy + dh, u0, v1, c, unit)

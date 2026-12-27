@@ -90,7 +90,7 @@ function page(k: string): string {
   }
   if (k in UNITS) {
     const u = UNITS[k as UKind], [good, weak] = TROOPS[k as UKind] ?? ['', ''], paid = HIRE.cost[k as UKind]
-    const cost = u.people ? `solo ${PEOPLES[u.people].name.toLowerCase()}` : u.from ? price(u.cost) + ` · ${icon('abitanti')}${u.crew ?? 1}` : paid ? `${icon('oro')}${paid} da mercenario` : k === 'signore' ? 'uno per regno' : 'solo tra i razziatori'
+    const cost = u.people ? `${u.from ? price(u.cost) + ' · ' : ''}${PEOPLES[u.people].name}` : u.from ? price(u.cost) + ` · ${icon('abitanti')}${u.crew ?? 1}` : paid ? `${icon('oro')}${paid} da mercenario` : k === 'signore' ? 'uno per regno' : 'solo tra i razziatori'
     return head(u.name, `${u.from ? BUILDINGS[u.from].name + ' · ' : ''}${cost}`) + `<ul>${bar('Salute', u.hp, 260, String(u.hp))}${bar('Colpo', u.dmg, 70, `${u.dmg}`)}${
       bar('Ritmo', u.dmg ? 1 / u.cooldown : 0, 1, u.dmg ? `ogni ${String(u.cooldown).replace('.', ',')} s` : '—')}${bar('Gittata', u.range > 2 ? u.range : u.range ? .6 : 0, 12, u.range > 2 ? `${String(u.range).replace('.', ',')} caselle` : u.range ? 'mischia' : '—')}${
       bar('Passo', u.speed, 3.4, `${String(u.speed).replace('.', ',')}`)}${bar('Vista', sight(u), 17, `${Math.round(sight(u))}`)}</ul>` +

@@ -6,12 +6,16 @@ import { terrainLayer } from './minimap'
 import { realmName } from './world'
 import { clockText } from './records'
 import { lessons, moment, tally, type Moment } from './lessons'
+import type { Hero } from './manuscript'
 
 const STEP = 4, MOST = 900
 interface Frame { t: number; /** Terne x, y, padrone. */ units: Uint8Array; buildings: Uint8Array; men: number[]; gold: number[]; pop: number[]; /** Per le lezioni finali. */ mine: Moment }
 interface Mark { t: number; text: string }
 let frames: Frame[] = [], marks: Mark[] = [], owner: Game | null = null, step = STEP
-let before: { siege: boolean; fallen: boolean[]; wave: number; sites: number[]; keep: number[] } | null = null
+/** I più valorosi, anche quelli che non ci sono più. */
+const fame = new Map<number, Hero>()
+let duelSeen: number | undefined
+let before: { breach: boolean; siege: boolean; fallen: boolean[]; wave: number; sites: number[]; keep: number[] } | null = null
 
 const pack = (list: { x: number; y: number; owner: number }[]) => {
   const out = new Uint8Array(list.length * 3)
@@ -26,14 +30,17 @@ export function taught(g: Game, me: number, won: boolean): string[] {
 /** Si chiama a ogni fotogramma: annota solo quando è ora. */
 export function chronicle(g: Game, me: number) {
   const s = g.s, last = frames[frames.length - 1]
-  if (owner !== g || (last && s.time < last.t)) { owner = g; frames = []; marks = []; before = null; step = STEP }
+  if (owner !== g || (last && s.time < last.t)) { owner = g; frames = []; marks = []; before = null; step = STEP; fame.clear(); duelSeen = undefined }
   const mark = (text: string) => marks.push({ t: s.time, text })
-  const now = { siege: s.players[me].siege !== undefined, fallen: s.players.map(p => p.lordBack !== undefined), wave: s.wave, sites: (s.sites ?? []).map(w => w.owner),
+  const keep = s.buildings.find(b => b.kind === 'rocca' && b.owner === me)
+  const now = { breach: !!keep && !!s.rubble?.some(r => Math.hypot(r.i % MAP - keep.x, Math.floor(r.i / MAP) - keep.y) < 18), siege: s.players[me].siege !== undefined, fallen: s.players.map(p => p.lordBack !== undefined), wave: s.wave, sites: (s.sites ?? []).map(w => w.owner),
     keep: s.players.map(p => p.out ? 0 : 1) }
   if (before) {
     if (now.siege !== before.siege) mark(now.siege ? 'Siete accerchiati' : 'L’assedio è rotto')
     now.fallen.forEach((f, p) => { if (f && !before!.fallen[p]) mark(p === me ? 'Cade il vostro signore' : `Cade il signore di ${realmName(g, p)}`) })
     now.keep.forEach((k, p) => { if (!k && before!.keep[p]) mark(p === me ? 'Cade la vostra rocca' : `Cade la rocca di ${realmName(g, p)}`) })
+    if (now.breach && !before.breach) mark('Si apre una breccia nelle vostre mura')
+    if (s.duel?.won !== undefined && s.duel.until !== duelSeen) { duelSeen = s.duel.until; mark(s.duel.won === me ? 'Vincete il duello' : 'Perdete il duello') }
     if (now.wave > before.wave) mark(`Ondata ${now.wave}`)
     now.sites.forEach((o, i) => {
       if (o === me && before!.sites[i] !== me) mark(`${SITES[s.sites![i].kind].name} preso`)
@@ -41,6 +48,12 @@ export function chronicle(g: Game, me: number) {
     })
   }
   before = now
+  // l'elenco dei valorosi si aggiorna anche a chi cade
+  if (!last || s.time - last.t >= step || s.over) {
+    const here = new Set<number>()
+    for (const u of s.units) if (u.owner === me && u.kills) { here.add(u.id); fame.set(u.id, { id: u.id, kind: u.kind, kills: u.kills, alive: true }) }
+    for (const h of fame.values()) h.alive = here.has(h.id)
+  }
   if (last && s.time - last.t < step && !(s.over && s.time > last.t)) return
   frames.push({ t: s.time, units: pack(s.units), buildings: pack(s.buildings.flatMap(b => {
     const n = BUILDINGS[b.kind].size
@@ -49,6 +62,8 @@ export function chronicle(g: Game, me: number) {
   // le partite lunghe si annotano più di rado
   if (frames.length > MOST) { frames = frames.filter((_, i) => i % 2 === 0); step *= 2 }
 }
+/** Quel che serve per scriverne una pagina. */
+export const memoir = () => ({ marks: marks.map(m => ({ ...m })), heroes: [...fame.values()].filter(h => h.kind !== 'signore').sort((a, b) => b.kills - a.kills || a.id - b.id), duel: marks.some(m => m.text === 'Vincete il duello') ? 'vinto' as const : marks.some(m => m.text === 'Perdete il duello') ? 'perso' as const : undefined })
 export const hasChronicle = () => frames.length > 2
 
 const SERIES = [['men', 'Soldati'], ['pop', 'Abitanti'], ['gold', 'Oro']] as const
@@ -91,7 +106,7 @@ export function renderReplay(card: HTMLElement, g: Game, me: number) {
     slider.value = String(i)
     out.textContent = clockText(f.t)
     c.imageSmoothingEnabled = false
-    c.drawImage(terrainLayer(g.terrain, g.s.desert), 0, 0, 480, 480)
+    c.drawImage(terrainLayer(g.terrain, g.s.desert, g.s.sky === 'inverno'), 0, 0, 480, 480)
     c.fillStyle = '#0005'; c.fillRect(0, 0, 480, 480)
     const dots = (list: Uint8Array, size: number, edge: boolean) => {
       for (let n = 0; n < list.length; n += 3) {

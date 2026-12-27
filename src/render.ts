@@ -1,4 +1,4 @@
-import { BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, BKind, UKind, UDef } from './data'
+import { BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, LORDS, BKind, People, UKind, UDef } from './data'
 import { Game, Building, Unit, SHOT_TIME, isFlat, onGrid, rankOf } from './game'
 import { fullHp } from './state'
 import { idx, inside } from './path'
@@ -17,7 +17,7 @@ import { unknown, unseen } from './fog'
 import { ahead, GATE_TOP, glide, placeOf, TOWER_TOP, WALL_TOP } from './smooth'
 
 import { shape } from './land'
-import { eye, ground } from './tre/eye'
+import { eye, ground, LIFT } from './tre/eye'
 export { toWorld }
 export interface Camera { x: number; y: number; zoom: number }
 export interface Ghost { kind: BKind; x: number; y: number; ok: boolean; /** Un capo da afferrare. */ end?: boolean }
@@ -49,9 +49,6 @@ export const HEIGHT: Record<BKind, number> = {
 /** I disegni sono ritratti dei modelli 3D, già nella loro misura (tools/studio.cjs). */
 const UNIT_SCALE = 1
 /** I minatori nemici hanno l'aspetto dei genieri. */
-/** Nella vista 2D i popoli lontani vestono come i guerrieri a cui somigliano. */
-const LIKE: Record<string, string> = { giannizzero: 'arciere', azap: 'lanciere', deli: 'predone', sipahi: 'cavaliere', huscarlo: 'spadaccino', berserker: 'bruto', keshik: 'incursore', nomade: 'arcierecavallo' }
-const flat = (k: string) => LIKE[k] ?? look(k)
 export const look = (k: string) => k === 'minatore' ? 'geniere' : k === 'esploratore' ? 'incursore' : k === 'salmeria' ? 'carovana' : k
 const CITIZEN_SCALE = 1
 /** Quanti effetti disegnare: lo decide la qualità grafica e il tipo di dispositivo. */
@@ -62,8 +59,10 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
 /** Parapetto liscio, merli, beccatelli. */
 const GRADES = ['', 'm', 'b']
-export function buildingName(b: Building, links: boolean[], way?: { dx: number; dy: number; tower: boolean }) {
-  const grade = GRADES[b.up ?? 0]
+export function buildingName(b: Building, links: boolean[], way?: { dx: number; dy: number; tower: boolean }, folk?: People) {
+  if (folk && (b.kind === 'rocca' || b.kind === 'casa' || b.kind === 'caserma')) return b.kind + FOLK[folk]
+  // mura, porte e torri dei popoli lontani: tools/mura.py
+  const grade = GRADES[b.up ?? 0] + (folk ? FOLK[folk] : '')
   if (b.kind === 'muro') return 'muro' + links.reduce((m, on, i) => m | (on ? 1 << i : 0), 0) + grade
   if (b.kind === 'porta') return 'porta' + (links[0] || links[2] || !(links[1] || links[3]) ? 0 : 1) + grade
   if (b.kind === 'torre') return 'torre' + grade
@@ -71,6 +70,8 @@ export function buildingName(b: Building, links: boolean[], way?: { dx: number; 
   if (b.kind === 'scala') return stairName(way)
   return b.kind
 }
+/** Il disegno comune al posto di quello di un popolo, finché il suo non è arrivato. */
+export const common = (name: string) => name.replace(/^(muro\d+[mb]?|porta\d[mb]?|torre[mb]?)(Ottomani|Nord|Steppa)/, '$1')
 /** Case e tratti di mura diversi, scelti dal posto: `has` dice quali disegni esistono. */
 export function variant(b: Building, name: string, hurt: boolean, has: (n: string) => boolean) {
   const v = Math.floor(hash(b.x, b.y, 61) * 3), other = b.kind === 'casa' ? name + v : hurt ? '' : name + 'v' + v
@@ -79,16 +80,29 @@ export function variant(b: Building, name: string, hurt: boolean, has: (n: strin
 /** Verso quale lato sale, e se porta a una torre. */
 export const stairName = (way?: { dx: number; dy: number; tower: boolean } | null) => way ? `scala${way.dx > 0 ? 0 : way.dx < 0 ? 1 : way.dy > 0 ? 2 : 3}${way.tower ? 't' : ''}` : 'scala2'
 
+/** Rocche, case e caserme dei popoli lontani hanno forme loro (tools/popoli.py). */
+const FOLK: Record<People, string> = { ottomani: 'Ottomani', nord: 'Nord', steppa: 'Steppa' }
+export const folkOf = (g: Game, owner: number) => { const lord = g.s.bots?.find(b => b.p === owner)?.lord; return lord ? LORDS[lord].people : g.s.players[owner]?.people }
+/** Dove sventola la bandiera: da ovest a est, da nord a sud, quota. */
+export const MAST: Record<'rocca' | 'caserma', Record<People | 'noi', [number, number, number]>> = {
+  rocca: { noi: [1, 1, 3.78], ottomani: [1, 1, 3.3], nord: [1, 1, 3.8], steppa: [1, .84, 2.86] },
+  caserma: { noi: [1.16, -.12, 1.66], ottomani: [-.4, .9, 1.2], nord: [-.26, .66, 1.5], steppa: [.66, .8, 1.5] },
+}
+/** La bocca del camino. */
+export const FLUE: Record<People | 'noi', [number, number, number]> = { noi: [.7, .3, 1.5], ottomani: [.2, .3, 1.75], nord: [.6, .4, 1.3], steppa: [.7, .22, 1.3] }
+
 /** Parti animate di un edificio. */
-function decorate(c: C, b: Building, t: number, duo: boolean) {
+function decorate(c: C, b: Building, t: number, duo: boolean, folk?: People) {
   const seed = hash(b.x, b.y)
   const team = duo ? OWNER_COLOR[b.owner] : null
   switch (b.kind) {
     case 'rocca':
-      flag(c, ...at(b.x + 1, b.y + 1, 148), t, team ?? '#8c3b22')
+      if (folk) { const [x, y, z] = MAST.rocca[folk]; flag(c, ...at(b.x + x, b.y + y, z * LIFT), t, team ?? '#8c3b22') }
+      else flag(c, ...at(b.x + 1, b.y + 1, 148), t, team ?? '#8c3b22')
       break
     case 'caserma':
-      flag(c, ...at(b.x + .5, b.y + .5, 90), t + seed * 9, team ?? '#5d3f66')
+      if (folk) { const [x, y, z] = MAST.caserma[folk]; flag(c, ...at(b.x + x, b.y + y, z * LIFT), t + seed * 9, team ?? '#5d3f66') }
+      else flag(c, ...at(b.x + .5, b.y + .5, 90), t + seed * 9, team ?? '#5d3f66')
       break
     case 'torre':
       flag(c, ...at(b.x - .2, b.y - .2, 116), t + seed * 9, team ?? '#8c3b22')
@@ -113,7 +127,7 @@ export interface Stain { x: number; y: number; r: number; age: number; life: num
 interface Corpse { kind: string; x: number; y: number; age: number; /** Come cade: in avanti, sulla schiena, sul fianco. */ way: number; /** Dov'era voltato. */ face: number; owner?: number; /** Di quanto l'urto lo trascina. */ slide?: [number, number] }
 /** Per quanto i caduti restano a terra. */
 const REST = 12
-const corpseOf = (kind: string, x: number, y: number, face = Math.random() * 6, way = Math.floor(Math.random() * 3)): Corpse => ({ kind, x, y, age: 0, face, way: has(`${flat(kind)}_dead2`) ? way : 0 })
+const corpseOf = (kind: string, x: number, y: number, face = Math.random() * 6, way = Math.floor(Math.random() * 3)): Corpse => ({ kind, x, y, age: 0, face, way: has(`${look(kind)}_dead2`) ? way : 0 })
 /** Chi ha colpito: il nemico vicino che ha appena menato il fendente. */
 function striker(g: Game, u: Unit) {
   let best: Unit | null = null, near = 9
@@ -254,7 +268,7 @@ function update(g: Game, dt: number) {
     burst(cx, cy, 14 * n, 1.6, HEIGHT[b.kind], '#8d877b')
     burst(cx, cy, 10 * n, 1, 10, DUST)
     if (!unseen(cx, cy)) play('crumble')
-    if (!isFlat(b.kind)) ruins.push({ x: b.x, y: b.y, n, age: 0, name: b.kind === 'scala' ? 'scala2' : b.kind === 'muro' ? 'muro0' : b.kind === 'palizzata' ? 'palizzata5' : b.kind === 'porta' ? 'porta0' : b.kind })
+    if (!isFlat(b.kind)) ruins.push({ x: b.x, y: b.y, n, age: 0, name: b.kind === 'scala' ? 'scala2' : b.kind === 'muro' ? 'muro0' : b.kind === 'palizzata' ? 'palizzata5' : b.kind === 'porta' ? 'porta0' : buildingName(b, [], undefined, folkOf(g, b.owner)) })
   }
   for (const r of ruins) r.age += dt
   ruins = ruins.filter(r => r.age < 1.2 || !g.occ.has(idx(Math.floor(r.x), Math.floor(r.y)))).slice(-60)
@@ -418,14 +432,14 @@ function unit(c: C, g: Game, u: Unit, t: number, selected: boolean, mine: boolea
   else if (u.cd > 0 && u.cd < .4 && engaged && !walking) frame = ['a5', 'a1', 'a4', 'a0'][Math.floor(u.cd * 10)]
   else if (walking) { const k = Math.floor(p.walk * 2.4) % 16; frame = 'w' + (k % 2 ? 8 + (k >> 1) : k >> 1) } else frame = 'i'
   // le macchine e chi non ha le pose di mezzo usano quelle accanto
-  if (!has(`${flat(u.kind)}_${dir}_${frame}`)) frame = frame[0] === 'w' ? 'w' + (Number(frame.slice(1)) & 7) : 'a' + (Number(frame[1]) & 3)
+  if (!has(`${look(u.kind)}_${dir}_${frame}`)) frame = frame[0] === 'w' ? 'w' + (Number(frame.slice(1)) & 7) : 'a' + (Number(frame[1]) & 3)
   if (p?.hurt) {
     // si piega dalla parte opposta a dove guarda
     const k = Math.sin(Math.min(1, p.hurt / .38) * Math.PI) * .2 * ([7, 0, 1].includes(dir) || dir === 6 ? -1 : 1)
     c.save(); c.translate(x, y); c.transform(1, 0, -k, 1, 0, 0)
-    sprite(c, `${flat(u.kind)}_${dir}_${frame}`, 0, 0, UNIT_SCALE)
+    sprite(c, `${look(u.kind)}_${dir}_${frame}`, 0, 0, UNIT_SCALE, colorOf(u.owner))
     c.restore()
-  } else sprite(c, `${flat(u.kind)}_${dir}_${frame}`, x, y, UNIT_SCALE)
+  } else sprite(c, `${look(u.kind)}_${dir}_${frame}`, x, y, UNIT_SCALE, colorOf(u.owner))
   if (mine && selected) vantage(c, g, u, x + 15, y - barHeight(u.kind, d) - 3)
   if (u.hp < d.hp) bar(c, x, y - barHeight(u.kind, d), u.hp / d.hp)
   if (u.kind === 'signore') {
@@ -497,6 +511,15 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   const form = shape(g, 'mesh' in c)
   drawGround(c, g.terrain, cam.x - w / 2 / cam.zoom, cam.y - h / 2 / cam.zoom, w / cam.zoom, h / cam.zoom, g.s.desert, cam.zoom, g.relief, form)
   const frost = frostOf(g, t)
+  if (g.s.sky === 'inverno' && frost > 0) {      // i laghi gelati
+    c.beginPath()
+    for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) if (g.terrain[idx(x, y)] === 'acqua') {
+      const [px, py] = toWorld(x, y)
+      if (Math.abs(px - cam.x) > w / 2 / cam.zoom + TW || Math.abs(py - cam.y) > h / 2 / cam.zoom + TH) continue
+      c.moveTo(px, py - TH / 2); c.lineTo(px + TW / 2, py); c.lineTo(px, py + TH / 2); c.lineTo(px - TW / 2, py); c.closePath()
+    }
+    c.globalAlpha = .72 * frost; c.fillStyle = '#b9cdd6'; c.fill(); c.globalAlpha = 1
+  }
   const hiddenBuilding = (b: Building) => g.foes(viewer, b.owner) && unknown(b.x, b.y)
   for (const b of g.s.buildings)
     if (hiddenBuilding(b)) continue
@@ -592,7 +615,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
         for (const [px, py] of [at(x0, y0), at(x0 + n, y0), at(x0 + n, y0 + n), at(x0, y0 + n)]) c.lineTo(px, py)
         c.closePath(); c.stroke()
       }
-      const top = fullHp(b), name = variant(b, buildingName(b, links, b.kind === 'scala' ? g.stairs.get(idx(b.x, b.y)) : undefined), b.hp < top * .55, has), broken = b.hp < top * .55 && has(name + 'Rotto')
+      const top = fullHp(b), name = variant(b, buildingName(b, links, b.kind === 'scala' ? g.stairs.get(idx(b.x, b.y)) : undefined, folkOf(g, b.owner)), b.hp < top * .55, has), broken = b.hp < top * .55 && has(name + 'Rotto')
       sprite(c, broken ? name + 'Rotto' : b.kind === 'porta' && ajar(b) ? name + 'A' : name, ox, oy)
       if (dusk > .12 && torchOn(b)) torch(c, ...at(b.x + (b.kind === 'porta' ? .42 : .2), b.y + (b.kind === 'porta' ? .42 : .2), b.kind === 'porta' ? 44 : 60), t, seedOf(b))
       if (b.oil) {
@@ -601,7 +624,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
         ellipse(c, px, py, 9, 6, '#2a2622'); ellipse(c, px, py - 3, 7, 3, '#c9781f')
         if (b.burn !== undefined) { fire(c, ox - 12, oy + 4, t, hash(b.x, b.y)); fire(c, ox + 12, oy + 6, t, hash(b.y, b.x)) }
       }
-      decorate(c, b, t, duo)
+      decorate(c, b, t, duo, folkOf(g, b.owner))
       if (b.rocks) for (let i = 0; i < Math.min(4, b.rocks.left); i++) {
         const [px, py] = at(b.x + (n - 1) / 2 + (i - 1.5) * .17, b.y + (n - 1) / 2 + .1, b.kind === 'torre' ? TOWER_TOP : b.kind === 'porta' ? GATE_TOP : WALL_TOP)
         ellipse(c, px, py - 3, 5, 4.2, '#6d675c'); ellipse(c, px - 1.4, py - 4.6, 2.4, 1.6, '#a39b8b')
@@ -683,7 +706,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
       const [x, y] = toWorld(k.x, k.y)
       c.globalAlpha = Math.min(1, (REST - k.age) / 3)
       const folk = k.kind.startsWith('popolo')
-      sprite(c, `${flat(k.kind)}_${FALL[k.way][folk || k.age > .34 ? 2 : k.age < .16 ? 0 : 1]}`, x, y, UNIT_SCALE)
+      sprite(c, `${look(k.kind)}_${FALL[k.way][folk || k.age > .34 ? 2 : k.age < .16 ? 0 : 1]}`, x, y, UNIT_SCALE, k.owner === undefined ? undefined : colorOf(k.owner))
       c.globalAlpha = 1
     }])
   // sangue per terra: chiazze irregolari, sotto a tutto il resto

@@ -11,7 +11,8 @@ const COLOR = { erba: '#5d7f3a', oasi: '#5d7f3a', acqua: '#2f6690', bosco: '#2c5
 
 /** Il terreno non cambia: si disegna una volta sola. */
 const layers = new WeakMap<Terrain[], HTMLCanvasElement>()
-export function terrainLayer(terrain: Terrain[], desert?: boolean) {
+const WINTER = { erba: '#dfe3e6', oasi: '#dfe3e6', acqua: '#8fb0c0', bosco: '#5f7466', roccia: '#9a9a98' }
+export function terrainLayer(terrain: Terrain[], desert?: boolean, winter?: boolean) {
   let cv = layers.get(terrain)
   if (cv) return cv
   cv = document.createElement('canvas')
@@ -20,7 +21,7 @@ export function terrainLayer(terrain: Terrain[], desert?: boolean) {
   for (let y = 0; y < MAP; y++)
     for (let x = 0; x < MAP; x++) {
       const k = terrain[idx(x, y)]
-      c.fillStyle = desert && k === 'erba' ? '#c2a06a' : COLOR[k]
+      c.fillStyle = desert && k === 'erba' ? '#c2a06a' : (winter ? WINTER : COLOR)[k]
       c.fillRect(x, y, 1, 1)
     }
   layers.set(terrain, cv)
@@ -35,7 +36,7 @@ export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: nu
   // i segni restano grandi uguali sul foglietto
   const k = MAP / 128
   c.setTransform(w / (MAP * 2), h / (MAP * 2), -w / (MAP * 2), h / (MAP * 2), w / 2, 0)
-  c.drawImage(terrainLayer(g.terrain, g.s.desert), 0, 0)
+  c.drawImage(terrainLayer(g.terrain, g.s.desert, g.s.sky === 'inverno'), 0, 0)
   for (const b of g.s.buildings) {
     // le fosse di pece nemiche non si vedono
     if (b.kind === 'pece' || b.kind === 'trappola' || (g.foes(me, b.owner) && unknown(b.x, b.y))) continue

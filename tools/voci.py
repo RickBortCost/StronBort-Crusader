@@ -63,6 +63,16 @@ def lines():
     return out
 
 
+def figure(n):
+    """718 -> settecentodiciotto: chi riascolta scrive gli anni in cifre."""
+    ones = 'zero uno due tre quattro cinque sei sette otto nove dieci undici dodici tredici quattordici quindici sedici diciassette diciotto diciannove'.split()
+    tens = '- - venti trenta quaranta cinquanta sessanta settanta ottanta novanta'.split()
+    if n < 20: return ones[n]
+    if n < 100: t, o = tens[n // 10], n % 10; return (t[:-1] if o in (1, 8) else t) + (ones[o] if o else '')
+    if n < 1000: return (ones[n // 100] if n > 199 else '') + 'cento' + (figure(n % 100) if n % 100 else '')
+    return ('mille' if n < 2000 else figure(n // 1000) + 'mila') + (figure(n % 1000) if n % 1000 else '')
+
+
 def main():
     import numpy as np, torch, librosa, soundfile as sf
     torch.set_num_threads(int(os.environ.get('FILI', 4)))
@@ -81,9 +91,12 @@ def main():
     OUT.mkdir(exist_ok=True)
     who = sys.argv[1:] or list(LORDS)
     model = ChatterboxMultilingualTTS.from_pretrained(device=torch.device('cpu'))
+    # a volte il modello divaga fino al limite: oltre il tempo di una battuta lenta si tronca, e si riprova
+    speak, most = model.t3.inference, [1000]
+    model.t3.inference = lambda **k: speak(**{**k, 'max_new_tokens': most[0]})
     ear = WhisperModel('small', device='cpu', compute_type='int8', cpu_threads=4)
     # si confrontano le lettere: apostrofi, h mute, cifre e parole attaccate non sono errori
-    plain = lambda t: re.sub(r'[^a-zàèéìòù]', '', t.lower().replace('80', 'ottanta')).replace('h', '')
+    plain = lambda t: re.sub(r'[^a-zàèéìòù]', '', re.sub(r'\d{1,4}', lambda m: figure(int(m[0])), t.lower())).replace('h', '')
     for lord in who:
         voice, pace, drama, hold, sample = LORDS[lord]
         ref = TMP / f'ref-{lord}.wav'
@@ -95,6 +108,7 @@ def main():
             if lord not in lords or dst.exists():
                 continue
             words, best = SPOKEN.get(text, text), None
+            most[0] = int((len(words) * .13 + 2) * 25)
             for take in range(int(os.environ.get('RIPRESE', 4))):
                 torch.manual_seed(take * 100 + int(os.environ.get('SEME', 7)))
                 w = model.generate(words.replace('’', "'"), language_id='it', audio_prompt_path=str(ref), exaggeration=drama, cfg_weight=hold).squeeze(0).numpy()

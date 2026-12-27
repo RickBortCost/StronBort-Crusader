@@ -36,10 +36,14 @@ let missing = Object.keys(MEAN).length
 const plates = Object.fromEntries(Object.keys(MEAN).map(k => {
   const img = new Image()
   img.onload = img.onerror = () => { missing-- }
-  img.src = marked(`terra-${k}${half ? '-lo' : ''}.webp`)
   return [k, img]
 })) as Record<Soil, HTMLImageElement>
-export const groundReady = () => missing === 0
+let asked = false
+/** Le lastre si chiedono la prima volta che serve la vista fissa. */
+export function groundReady() {
+  if (!asked) { asked = true; for (const [k, img] of Object.entries(plates)) img.src = marked(`terra-${k}${half ? '-lo' : ''}.webp`) }
+  return missing === 0
+}
 
 /** Strati sopra il fondo, nell'ordine in cui si stendono; `ombra` scurisce la riva bagnata. */
 const LAYERS = ['secca', 'erba', 'bosco', 'riva', 'roccia', 'ombra', 'acqua'] as const

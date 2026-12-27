@@ -1,5 +1,6 @@
 /** Consigli per costruire: quel che serve adesso, visto quel che c'è, le scorte e quanto è cresciuto il castello. */
-import { BUILDINGS, BKind, Cost, MAP, Res, UKind, UNITS } from './data'
+import { BASE, capped, ration, ruleOf } from './bylaws'
+import { PEOPLES, BUILDINGS, BKind, Cost, MAP, Res, UKind, UNITS } from './data'
 import type { Building, Game, Unit } from './game'
 import { fullHp } from './state'
 import { ENOUGH, odds, realmName, times } from './world'
@@ -43,12 +44,12 @@ export function growth(g: Game, p: number): Growth {
 /** Pane al secondo, in più o in meno. */
 export function breadFlow(g: Game, p: number) {
   const s = g.s.players[p], zeal = g.zeal(p)
-  let flow = -s.pop * .08
+  let flow = -s.pop * .08 * BASE.eat[ration(g, p)]
   for (const b of g.owned(p)) {
     if (!b.active) continue
     if (b.kind === 'orto') flow += BUILDINGS.orto.rate! * zeal * g.season()[1]
-    if (b.kind === 'forno' && s.res.farina > 1) flow += BUILDINGS.forno.rate! * zeal
-    if (b.kind === 'taverna') flow -= .2
+    if (b.kind === 'forno' && s.res.farina > 1) flow += BUILDINGS.forno.rate! * zeal * BASE.loaf[ruleOf(s, 'farina')]
+    if (b.kind === 'taverna') flow -= .2 * BASE.ale[ruleOf(s, 'mescita')]
   }
   return flow
 }
@@ -116,12 +117,14 @@ export function advise(g: Game, p: number, most = 6): Advice[] {
   if (s.out) return []
   const out: (Advice & { score: number })[] = []
   const say = (kind: BKind | UKind, score: number, why: string, instead?: Advice['instead'], at?: [number, number]) => {
+    // chi guida un altro popolo addestra i suoi
+    if (isUnit(kind) && s.people) kind = PEOPLES[s.people].instead[kind] ?? kind
     if (out.some(a => a.kind === kind && a.instead === instead)) return
     const cost: Cost = instead === 'ripara' ? g.repairCost(g.occ.get(at![1] * MAP + at![0])!) : instead ? {} : isUnit(kind) ? UNITS[kind].cost : BUILDINGS[kind as BKind].cost
     const lacks = Object.entries(cost).filter(([k, c]) => r[k as Res] < c).map(([k, c]) => [k as Res, Math.ceil(c - r[k as Res])] as [Res, number])
     out.push({ kind, why, urgent: score >= 80, lacks, instead, at, score })
   }
-  const room = g.housing(p), stuck = g.owned(p).filter(b => BUILDINGS[b.kind].workers && !b.active && b.kind !== 'taverna').length
+  const room = g.housing(p), stuck = g.owned(p).filter(b => BUILDINGS[b.kind].workers && !b.active && b.kind !== 'taverna' && !capped(s, b)).length
   const full = s.pop >= room - 1, flow = breadFlow(g, p), left = flow < -.02 ? r.pane / -flow : Infinity
 
   // prima ciò che ferma il regno

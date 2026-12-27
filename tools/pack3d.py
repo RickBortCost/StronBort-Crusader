@@ -41,6 +41,11 @@ def main():
         if name not in sheets: sheets.append(name)
         return sheets.index(name)
     for k in () if only else SOIL: number('suolo-' + k)
+    if not only:                                       # le lastre tengono il numero di prima: i modelli non rifatti restano uguali
+        file = lambda n: n.replace(':', '_').replace('/', '_') + '.webp'
+        old = [k['file'] for k in json.load(open(os.path.join(OUT, 'indice.json')))['sheets']] if os.path.exists(os.path.join(OUT, 'indice.json')) else []
+        used = sorted({n for f in os.listdir(models) if f.endswith('.bin') for n in json.load(open(os.path.join(models, f[:-4] + '.json')))['lastre']} | set(sheets))
+        sheets = [n for k in old for n in used if file(n) == k]
     for f in () if only else sorted(os.listdir(models)):
         if not f.endswith('.bin'): continue
         name = f[:-4]; raw = bytearray(open(os.path.join(models, f), 'rb').read()); points = struct.unpack_from('<I', raw, 4)[0]

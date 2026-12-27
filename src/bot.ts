@@ -68,7 +68,9 @@ function pitch(g: Game, bot: Bot, keep: Building, prey: Building, free: Unit[]) 
   const p = bot.p, walls = g.s.buildings.filter(b => b.owner === prey.owner && STONES.includes(b.kind))
   // il tratto più vicino a casa, lontano dalle torri
   const towers = walls.filter(b => b.kind === 'torre')
-  const score = (b: Building) => far(b, keep) - Math.min(6, ...towers.map(t => far(t, b))) * 1.5 + (b.kind === 'torre' ? 12 : 0)
+  // dove è già andata male non si ritenta: si cambia lato
+  const burnt = (b: Building) => bot.lost?.some(([x, y]) => far(b, { x, y }) < 12) ? 40 : 0
+  const score = (b: Building) => burnt(b) + far(b, keep) - Math.min(6, ...towers.map(t => far(t, b))) * 1.5 + (b.kind === 'torre' ? 12 : 0)
   const wall = walls.sort((a, b) => score(a) - score(b))[0]
   if (!wall) return false
   const c = { x: prey.x + 1, y: prey.y + 1 }, len = far(wall, c) || 1
@@ -99,6 +101,15 @@ function rally(g: Game, bot: Bot, keep: Building, prey: Building, free: Unit[]) 
   return true
 }
 
+/** Qualche uomo svelto fa rumore dall'altra parte, per portarci i difensori. Poi torna da sé con gli altri. */
+export function feint(g: Game, bot: Bot, prey: Building, free: Unit[]) {
+  if (!g.s.rules?.tactics || LORDS[bot.lord].level === 'facile' || g.s.difficulty === 'facilissimo' || free.length < 14 || g.random() > .6) return false
+  const camp = bot.camp!, c = { x: prey.x + 1, y: prey.y + 1 }, len = far(camp, c) || 1
+  const men = free.filter(u => !breaker(u) && !UNITS[u.kind].machine && !helpers.includes(u.kind)).sort((a, b) => UNITS[b.kind].speed - UNITS[a.kind].speed).slice(0, 5)
+  const at = [14, 16, 12, 18].map((r): Spot => [Math.round(c.x - (camp.x - c.x) / len * r), Math.round(c.y - (camp.y - c.y) / len * r)]).find(([x, y]) => inside(x, y) && g.walkCost(idx(x, y)) === 1)
+  return men.length === 5 && !!at && !!g.order(men.map(u => u.id), at[0], at[1], bot.p, 'attacca')
+}
+
 /** Un passo dell'assedio: raduno, breccia, assalto. Torna false quando è finito. */
 function besiege(g: Game, bot: Bot, prey: Building, free: Unit[], open: boolean, size: number): boolean {
   const s = g.s, p = bot.p, camp = bot.camp!, here = { x: camp.x, y: camp.y }
@@ -123,6 +134,7 @@ function besiege(g: Game, bot: Bot, prey: Building, free: Unit[], open: boolean,
     if (camp.tries && free.length < size * .6) return false
     camp.step = 1; camp.until = s.time + CAMP.breach
     if (camp.wall !== undefined) g.say(bot, 'camp')
+    feint(g, bot, prey, free)
   }
   let wall = s.buildings.find(b => b.id === camp.wall)
   if (!wall) {
@@ -208,7 +220,8 @@ const helpers: UKind[] = ['medico', 'pavese']
 export function think(g: Game, bot: Bot, dt: number) {
   const s = g.s, p = bot.p, easy = s.difficulty === 'facilissimo'
   const level = easy ? { ...LORDS[bot.lord], income: 0, army: Math.ceil(LORDS[bot.lord].army * EASE.army),
-    think: LORDS[bot.lord].think * EASE.think, gap: LORDS[bot.lord].gap * EASE.wait } : LORDS[bot.lord]
+    think: LORDS[bot.lord].think * EASE.think, gap: LORDS[bot.lord].gap * EASE.wait } : { ...LORDS[bot.lord] }
+  if (bot.force) { level.army = Math.max(4, Math.round(level.army * bot.force)); level.income *= bot.force }
   const wallet = s.players[p].res
   for (const r of ['legno', 'pietra', 'oro'] as const) wallet[r] += level.income * dt
   bot.attack -= dt
@@ -223,7 +236,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   if (!keep) return
   const count = (k: BKind) => own.filter(b => b.kind === k).length
   const planned = s.fort && bot === s.bots![0] ? decodePlan(s.fort, keep)?.filter(i => i.kind === 'muro' || i.kind === 'torre' || i.kind === 'porta' || i.kind === 'scala') : null
-  const walls = planned ?? castle(bot.lord, keep)
+  const walls = planned ?? (bot.open ? [] : castle(bot.lord, keep))
   const reserved = new Set(walls.flatMap(w => w.kind === 'torre'
     ? [idx(w.x, w.y), idx(w.x + 1, w.y), idx(w.x, w.y + 1), idx(w.x + 1, w.y + 1)] : [idx(w.x, w.y)]))
   // a borgo finito, con le scorte che traboccano, boscaioli e cavatori prendono le armi; se le scorte calano si riapre
@@ -360,13 +373,14 @@ export function think(g: Game, bot: Bot, dt: number) {
   if (bot.camp) {
     const gone = !s.buildings.some(b => b.id === prey.id && b.owner === bot.prey)
     if (!gone && besiege(g, bot, prey, free, !!s.rubble?.some(r => near2({ x: r.i % MAP, y: Math.floor(r.i / MAP) }, 16)), size)) return
-    if (!gone) bot.beaten = (bot.beaten ?? 0) + 1
+    if (!gone) { bot.beaten = (bot.beaten ?? 0) + 1; bot.lost = [...(bot.lost ?? []), bot.camp.at].slice(-3) }
     delete bot.camp
     bot.attack = Math.max(bot.attack, level.gap)
     if (!gone) {
       delete bot.sent
       g.order(free.map(u => u.id), Math.floor(keep.x) + 1, Math.floor(keep.y) + 5, p)
-      g.say(bot, 'retreat')
+      // chi ha retto alla breccia si merita un riconoscimento, una volta
+      g.say(bot, bot.told?.tenuta === undefined && !g.isBot(prey.owner) ? 'tenuta' : 'retreat')
     }
     return
   }

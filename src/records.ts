@@ -1,7 +1,7 @@
 /** Medaglia e tempo migliore di ogni missione e di ogni signore. */
 const RECORDS = 'regni-di-brace-primati'
 /** Secondi entro cui vale l'oro; fino al doppio l'argento. */
-const PAR = [240, 360, 420, 600, 600, 540, 900, 900, 1200, 540, 1200, 660, 1500, 900, 1500, 1200, 1500, 2700, 1200, 1500, 1200]
+const PAR = [240, 360, 420, 720, 660, 600, 900, 540, 900, 1200, 1200, 1500, 540, 1200, 1200, 1200, 2700, 1200, 1500, 1200, 900, 900, 1500, 1800, 1200, 1800]
 export function records(): Record<string, number> {
   try { return JSON.parse(localStorage.getItem(RECORDS) ?? '{}') } catch { return {} }
 }

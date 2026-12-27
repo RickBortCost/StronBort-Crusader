@@ -1,9 +1,13 @@
+import type { Boon, DeedId, RuleId } from './bylaws'
 import { Folk } from './folk'
-import { BUILDINGS, WORKS, RANKS, MAP, SMALL, onMap, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind, Ammo, Doctrine, Aim } from './data'
+import { People, BUILDINGS, WORKS, RANKS, MAP, SMALL, onMap, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind, Ammo, Doctrine, Aim } from './data'
 import type { PlanItem } from './plan'
 import type { Talk } from './world'
 import type { SkillId } from './skills'
 import type { QuickState } from './quick'
+import type { Drill } from './manoeuvres'
+import type { Duel } from './duel'
+import type { Feast, FeastId } from './feasts'
 import { idx } from './path'
 
 export const SHOT_TIME = 0.3
@@ -50,12 +54,16 @@ export interface Unit {
   dig?: { to: number; t: number }
   /** Secondi di sabotaggio. */
   work?: number
+  /** Manovra in corso: quando ci si volta (finta fuga), e chi sta sulle ali. */
+  drill?: { v: Drill; until: number; turn?: number; back?: boolean; wing?: boolean }
+  /** Frecce piantate addosso. */
+  stuck?: number
 }
 /** Le parti che si possono spegnere: guerra (signori, coraggio, accerchiamenti), mondo (luoghi ed eventi), nebbia,
  * tattica (notte, meteo, rilievo) e viveri (rifornimenti e stanchezza). */
 export interface Rules { war?: boolean; world?: boolean; fog?: boolean; tactics?: boolean; supply?: boolean }
 export interface Site { x: number; y: number; kind: SiteKind; /** -2: di nessuno. */ owner: number; by: number; grip: number }
-export interface Offer { id: number; from: number; to: number; kind: 'tregua' | 'resa'; oro: number; until: number }
+export interface Offer { id: number; from: number; to: number; kind: 'tregua' | 'resa' | 'duello'; oro: number; until: number }
 export interface Shot { x1: number; y1: number; x2: number; y2: number; t: number; max: number; kind: UKind }
 
 /** solo: assedio a ondate. conquista: contro uno o più signori. coop: alleati contro il computer. sfida: tutti contro tutti. */
@@ -64,16 +72,22 @@ export type Formation = 'blocco' | 'linea' | 'largo'
 export type Mode = 'solo' | 'conquista' | 'coop' | 'sfida'
 export interface Stats { recruited: number; lost: number; razed: number; /** Macchine catturate e prigionieri presi. */ seized?: number; jailed?: number; /** Mine riuscite. */ mines?: number }
 /** Un avversario comandato dal computer: `said` è l'ultima battuta. */
-export interface Bot { p: number; lord: LordId; think: number; attack: number; /** Assedi falliti: la volta dopo si parte in più. */ beaten?: number; said?: string; /** Quando può partire la prossima razzia. */ raid?: number; /** Quando l'accerchiamento diventa assalto, e quanti erano a partire. */ ring?: number; sent?: number; /** L'ultima battuta di ogni gruppo, e quando fa due chiacchiere. */ told?: Record<string, number>; chat?: number; prey?: number; /** Assedio in corso: campo, muro da aprire, momento (0 raduno, 1 breccia, 2 assalto) e scadenza. */ camp?: Camp }
+export interface Bot { /** Dove gli assedi sono falliti. */ lost?: Spot[]; /** Quanto è forte rispetto al solito; se sta in un campo senza mura. */ force?: number; open?: boolean; p: number; lord: LordId; think: number; attack: number; /** Assedi falliti: la volta dopo si parte in più. */ beaten?: number; said?: string; /** Quando può partire la prossima razzia. */ raid?: number; /** Quando l'accerchiamento diventa assalto, e quanti erano a partire. */ ring?: number; sent?: number; /** L'ultima battuta di ogni gruppo, e quando fa due chiacchiere. */ told?: Record<string, number>; chat?: number; prey?: number; /** Assedio in corso: campo, muro da aprire, momento (0 raduno, 1 breccia, 2 assalto) e scadenza. */ camp?: Camp }
 export interface Camp { x: number; y: number; wall?: number; at: Spot; step: 0 | 1 | 2; until: number; /** Uomini al via. */ men: number; /** Assalti già respinti. */ tries?: number }
 export type Spot = [number, number]
 /** `done` su `n`; `t`: secondi alla prossima; `wait`: cosa manca. */
 export interface Order { kind: UKind; n: number; done: number; t: number; wait?: string }
-export interface Player { res: Record<Res, number>; pop: number; morale: number; tax: number; /** Rocca caduta: è fuori dalla partita. */ out?: boolean; prisoners?: number; /** Dove vanno le reclute; altrimenti al campo di Marte. */ rally?: [number, number]
+export interface Player { /** Il popolo che si è scelto di guidare. */ people?: People; res: Record<Res, number>; pop: number; morale: number; tax: number; /** Rocca caduta: è fuori dalla partita. */ out?: boolean; prisoners?: number; /** Dove vanno le reclute; altrimenti al campo di Marte. */ rally?: [number, number]
   /** Secondi di accerchiamento, fine dell'ultima sortita. */
   siege?: number; sortie?: number
   /** Il siniscalco costruisce da sé: quando guarda la prossima volta. */
   steward?: number
+  /** Quando si potrà ripetere: manovra, sfida, festa; prossimo giorno di mercato; festa in corso. */
+  drillBack?: number; duelBack?: number; feastBack?: number; fair?: number; feast?: Feast
+  /** Ordini agli edifici: regole, tetti di magazzino e vendite del di più, attese delle azioni, effetti in corso. */
+  rules?: Partial<Record<RuleId, number>>; caps?: Partial<Record<Res, number>>; sells?: Partial<Record<Res, boolean>>
+  /** Da crudele (−100) a giusto (100). */ fame?: number
+  acts?: Record<string, number>; boons?: Partial<Record<Boon, number>>
   /** Quando torna il signore caduto. */
   lordBack?: number
   moods?: { name: string; v: number; until: number }[]
@@ -120,10 +134,17 @@ export interface State {
   keeps?: Spot[]
   /** Partita di addestramento: l'avversario non attacca. */
   training?: boolean
+  /** La lezione di governo, che ha il borgo già pronto. */
+  lesson?: number
   /** Macerie delle mura: casella e scadenza. */
   rubble?: { i: number; t: number }[]
   rules?: Rules
+  /** L'episodio storico della missione, dopo che è accaduto: quando e dove. */
+  episode?: { at: number; x: number; y: number }
   sites?: Site[]
+  duel?: Duel
+  /** Missione giocata dall'altra parte, e fino a quando resistere. */
+  other?: number; stand?: number
   /** Tregue, offerte e signori passati per un po' dall'altra parte. */
   pacts?: { a: number; b: number; until: number }[]
   offers?: Offer[]
@@ -145,6 +166,8 @@ export interface State {
   map?: string
   /** Indice della missione della campagna. */
   mission?: number
+  /** Edizione della campagna (TALE). */
+  tale?: number
   /** Cielo fisso, voluto dalla missione. */
   sky?: 'notte' | 'inverno'
   desert?: boolean
@@ -178,6 +201,12 @@ export type Command =
   | { k: 'undo' }
   | { k: 'steward'; on: boolean }
   | { k: 'posts' }
+  | { k: 'drill'; ids: number[] }
+  | { k: 'duel'; to: number }
+  | { k: 'feast'; v: FeastId }
+  | { k: 'rule'; id: RuleId; v: number }
+  | { k: 'cap'; res: Res; v: number; sell?: boolean }
+  | { k: 'deed'; v: DeedId; x: number; y: number }
   | { k: 'surround'; ids: number[]; to: number }
   | { k: 'arm'; x: number; y: number }
   | { k: 'oil'; x: number; y: number }
@@ -313,4 +342,10 @@ export function makeTerrain(where: Mode | Spot[] = 'solo', desert = false): Terr
   oasis(mid, mid - 18, 9); oasis(mid, mid + 16, 9)
   if (MAP > SMALL) for (const [x, y] of [[60, 40], [40, 90], [100, 30]]) { oasis(x, y, 10); oasis(MAP - 1 - x, MAP - 1 - y, 10) }
   return t
+}
+
+/** Le rocche per tanti regni: con quelli soliti basta la modalità. */
+export const layoutFor = (mode: Mode, n: number) => {
+  const spots = layout(mode, n)
+  return spots === layout(mode, mode === 'coop' ? 3 : mode === 'solo' ? 1 : 2) ? mode : spots
 }

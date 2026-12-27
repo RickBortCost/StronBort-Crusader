@@ -4,7 +4,7 @@ const { spawn } = require('node:child_process')
 const assert = require('node:assert/strict')
 const { AsyncLocalStorage } = require('node:async_hooks')
 const WINTER = 460   // secondi: il primo inverno
-const PORT = 5199, URL = `http://localhost:${PORT}`
+const PORT = +(process.env.PORTA || 5199), URL = `http://localhost:${PORT}`
 
 /** Partita preparata: borgo con mercato, ponte, porta, torre ferita e nove soldati. */
 const prepare = () => {
@@ -124,11 +124,22 @@ async function main() {
         await page.waitForFunction(() => document.querySelector('.plate img').naturalWidth > 100)
         await shot('enciclopedia')
         await press(page, /^Indietro/); await press(page, /^Gioca/); await press(page, /^Campagna/)
-        await page.locator('.stop').getByText('1. Le prime pietre').waitFor()
+        await page.locator('.stop').getByText('1. Le mura di San Benedetto').waitFor()
         await press(page, /^Indietro/); await press(page, /^Indietro/)
         await press(page, /^Subito in battaglia/)
         const s = await begun(page)
         assert.deepEqual(s.bots.map(b => b.lord), ['fango'])
+        return page
+      },
+      'si guida un altro popolo, con le sue reclute': async () => {
+        const page = await open()
+        await press(page, /^Gioca/); await press(page, /^Nuova conquista/); await press(page, /^Uomini del Nord/)
+        assert.equal(await page.locator('.folk.on').getAttribute('aria-pressed'), 'true')
+        await press(page, /^Inizia/)
+        assert.equal((await begun(page)).players[0].people, 'nord')
+        await press(page, /^Esercito/)
+        await page.locator('#cat-esercito button').filter({ hasText: 'Huscarlo' }).waitFor()
+        assert.equal(await page.locator('#cat-esercito button:visible').filter({ hasText: 'Spadaccino' }).count(), 0)
         return page
       },
       'coda di reclute, velocità e pausa con ordini': async () => {
@@ -579,7 +590,88 @@ async function main() {
         await press(end, /^Continua/)
         await end.locator('#end').waitFor()
         assert.match(await end.locator('#endtext').innerText(), /fallito/)
+        // la pagina miniata
+        await press(end, /^La cronaca miniata/)
+        await end.locator('canvas.page').waitFor()
+        assert.match(await end.locator('canvas.page').getAttribute('aria-label'), /Si narra che/)
+        if (process.env.PAGINA) require('fs').writeFileSync(process.env.PAGINA, Buffer.from((await end.evaluate(() => document.querySelector('canvas.page').toDataURL('image/jpeg', .9))).split(',')[1], 'base64'))
+        await end.getByRole('button', { name: /^Salva la pagina/ }).waitFor()
         return end
+      },
+      'dall’altra parte: Antiochia si difende da dentro, con la manovra pronta': async () => {
+        const page = await open()
+        await page.evaluate(() => { localStorage.setItem('regni-di-brace-campagna', '10'); localStorage.setItem('regni-di-brace-primati', '{"m9":77}') })
+        await page.reload()
+        await press(page, /^Gioca/); await press(page, /^Campagna/)
+        await page.locator('.journey [data-stop="9"]').click()
+        await press(page, /^Dall’altra parte: Dentro Antiochia/)
+        await page.waitForTimeout(2500)
+        assert.match(await page.locator('#stats').innerText(), /Dentro Antiochia: reggete ancora (20|19):/)
+        const s = await read(page)
+        assert.equal(s.other, 9)
+        assert.ok(s.buildings.filter(b => b.owner === 0 && b.kind === 'muro').length > 20)
+        // la manovra del popolo, coi soldati scelti
+        s.units.filter(u => u.owner === 0 && u.kind !== 'signore').slice(0, 4).forEach(u => { u.kind = 'cavaliere' })
+        const one = s.units.find(u => u.owner === 0 && u.kind === 'cavaliere')
+        s.units.push({ ...one, id: s.nextId++, kind: 'lanciere', owner: 1, hp: 500, y: one.y + 9, tile: one.tile + 9 * 128, post: one.tile + 9 * 128, goal: null })
+        const play = await open({}, JSON.stringify(s))
+        await press(play, /^Continua/)
+        await play.getByRole('button', { name: /^Esercito/ }).first().click()
+        await press(play, /^Tutti/)
+        await play.locator('#army [data-do="manovra"]').click()
+        for (let i = 0; i < 20; i++) { if ((await read(play)).units.some(u => u.drill?.v === 'carica')) return play; await play.waitForTimeout(250) }
+        assert.fail('nessuno carica')
+      },
+      'ordini agli edifici: razioni, limiti e piazza': async () => {
+        const s = JSON.parse(state), keep = s.buildings[0], me = s.players[0]
+        s.buildings = [keep]; s.rules = { ...s.rules, tactics: true, world: true }
+        const add = (kind, dx, dy) => s.buildings.push({ id: s.nextId++, kind, x: keep.x + dx, y: keep.y + dy, hp: 200, active: true, owner: 0 })
+        add('granaio', -4, 0); add('forno', 0, 5); add('prigione', 5, 0)
+        Object.assign(me, { pop: 14, prisoners: 2 }); Object.assign(me.res, { pane: 300, oro: 200, farina: 80 })
+        const page = await open({}, JSON.stringify(s))
+        await press(page, /^Continua/)
+        const popup = page.locator('#popup'), rules = async () => (await read(page)).players[0]
+        const pick = async (dx, dy, name) => {
+          const shut = popup.getByRole('button', { name: 'Chiudi' })
+          if (await shut.isVisible()) await shut.click()
+          await page.mouse.click(...await page.evaluate(([x, y]) => { const z = 1.2; return [innerWidth / 2 + (x - y) * 32 * z, innerHeight / 2 + ((x + y - 2) * 16 - 16) * z] }, [dx, dy]))
+          await popup.getByRole('heading', { name }).waitFor()
+          if (process.env.SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.SHOTS}/ordini-${name}.png` }) }
+        }
+        const until = async test => { for (let i = 0; i < 20; i++) { if (test(await rules())) return true; await page.waitForTimeout(200) } return false }
+        await pick(-3.5, .5, 'Granaio')
+        await popup.getByRole('button', { name: 'Razioni: Mezze' }).click()
+        assert.ok(await until(p => p.rules?.razioni === 1), 'razioni')
+        await pick(.5, 5.5, 'Forno')
+        await popup.getByRole('button', { name: 'Limite di pane: 200' }).click()
+        await popup.getByRole('button', { name: 'Che pane: Bianco' }).click()
+        assert.ok(await until(p => p.caps?.pane === 200 && p.rules.farina === 2), 'forno')
+        await popup.getByText('Fermo: magazzino pieno').waitFor()
+        await pick(5.5, .5, 'Prigione')
+        await popup.getByRole('button', { name: /^Esecuzione in piazza/ }).click()
+        assert.ok(await until(p => p.prisoners === 1 && p.boons?.odio), 'piazza')
+        assert.ok((await rules()).fame < 0, 'la fama non se ne accorge')
+        // tutto il regno in una schermata sola
+        await press(page, /^Rapporto/); await page.locator('#card').getByRole('button', { name: /^Governo/ }).click()
+        await page.locator('.govern').getByRole('button', { name: 'Razioni: Doppie' }).click()
+        assert.ok(await until(p => p.rules.razioni === 3), 'governo')
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/governo.png` })
+        // sul telefono il riquadro ha due schede
+        const phone = await open({ viewport: { width: 430, height: 900 }, hasTouch: true, isMobile: true }, JSON.stringify(s))
+        await press(phone, /^Continua/)
+        await phone.waitForTimeout(700)
+        const box = phone.locator('#popup')
+        for (const lift of [0, 16, 32, -16]) {
+          await phone.touchscreen.tap(...await phone.evaluate(up => { const z = window.innerWidth < 700 ? .9 : 1.2; return [innerWidth / 2 + -4 * 32 * z, innerHeight / 2 + (-5 * 16 - up) * z] }, lift))
+          await phone.waitForTimeout(500)
+          if (await box.isVisible()) break
+        }
+        await box.getByRole('heading', { name: 'Granaio' }).waitFor()
+        await box.getByRole('button', { name: 'Azioni', exact: true }).tap()
+        await box.getByRole('button', { name: /^Aprite i granai/ }).waitFor()
+        assert.equal(await box.getByRole('button', { name: 'Razioni: Mezze' }).isVisible(), false)
+        if (process.env.SHOTS) await phone.screenshot({ path: `${process.env.SHOTS}/ordini-telefono.png` })
+        return page
       },
       'altro dispositivo: il codice porta i progressi': async () => {
         const page = await open()
@@ -594,7 +686,7 @@ async function main() {
         await press(other, /^Usate il codice/)
         await other.waitForFunction(() => !window.prima && document.querySelector('#card button'))
         await press(other, /^Gioca/)
-        await other.locator('#card').getByText('5/23 missioni').waitFor()
+        await other.locator('#card').getByText('5/26 missioni').waitFor()
         await press(other, /^Sfida della settimana/)
         await other.locator('#card').getByText('ancora').first().waitFor()
         return other

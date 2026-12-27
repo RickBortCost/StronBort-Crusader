@@ -94,7 +94,7 @@ void main() {
   if (forest > .01) c = mix(c, lay(2, p).rgb, forest);
   c *= 1. + year * (.6 + .8 * noise(p * .5 + 21.));   // i colori della stagione, a chiazze
   float steep = 1. - normalize(vN).y;
-  // terra calpestata: attorno agli edifici e lungo i sentieri, a chiazze, più scura e bagnata dove si passa di più
+  // terra calpestata: attorno agli edifici, a chiazze, più scura e bagnata dove si passa di più
   float trod = texture(worn, (p + w * .35 + .5) / side).r;
   if (trod > .02) trod = smoothstep(.22, .62, trod + (noise(p * 3.7) - .5) * .3 + (noise(p * 13.) - .5) * .22);
   if (trod > .01) { vec4 m = lay(desert > .5 ? 1 : 5, p * 1.3); c = mix(c, m.rgb * mix(.8, 1.12, noise(p * 1.1 + 3.)), trod * (desert > .5 ? .5 : .92)); rough = mix(rough, m.a, trod); }
@@ -168,13 +168,14 @@ void main() {
   vec4 water = shade(mix(vec3(.014, .026, .024), vec3(.075, .078, .05) * (.7 + .6 * noise(p * 6.)), low * .8), n, 1., 0., 1., .9);
   water.rgb = mix(water.rgb, sqrt(sky) * (1. - texture(veil, (p + .5) / side).a), f * .8);
   water.rgb = mix(water.rgb, vec3(.62, .66, .66) * (.35 + .65 * max(0., toSun.y)), lap * low * .5);
-  if (vIce > .0) {
+  float cold = vIce < 0. ? -1. - vIce : vIce;                             // i laghi: da -1, aperti, a -2, gelati
+  if (cold > .0) {
     float cloud = noise(p * 1.6) * .6 + noise(p * 5.) * .3 + noise(p * 17.) * .1;
     float a = abs(noise(p * 2.7 + cloud) - .5), b = abs(noise(p * 6.1 + 9. - cloud) - .5), crack = smoothstep(.016, .0, a) * .8 + smoothstep(.02, .0, b) * .45;
     vec3 c = mix(vec3(.10, .19, .24), vec3(.33, .46, .52), cloud); c = mix(c, vec3(.72, .8, .85), clamp(crack, 0., 1.) * .7);
     c = mix(c, vec3(.72, .76, .82), smoothstep(.52, .72, cloud + noise(p * 40.) * .08));
     vec4 ice = shade(c, normalize(vec3((noise(p * 8.) - .5) * .1, 1, (noise(p * 8. + 5.) - .5) * .1)), 1., 0., .7, .97);
-    water = mix(water, ice, smoothstep(cloud * .8, cloud * .8 + .2, vIce * 1.05));
+    water = mix(water, ice, smoothstep(cloud * .8, cloud * .8 + .2, cold * 1.05));
   }
   colour = water;
 }`
@@ -182,7 +183,7 @@ void main() {
 // --- edifici, alberi, sassi ---
 const STATIC_IN = `
 layout(location=0) in vec3 pos; layout(location=1) in uint sheet; layout(location=2) in vec4 side4; layout(location=3) in vec2 uv; layout(location=4) in vec4 tint;
-layout(location=5) in vec4 where; layout(location=6) in vec4 more;    // x y z verso | ampiezza, quanto è crollato, quanto si piega al vento (se negativo: quanto è malconcio), trasparenza
+uniform float cut; layout(location=5) in vec4 where; layout(location=6) in vec4 more;    // x y z verso | ampiezza, quanto è crollato (se negativo: fin dove è già costruito), quanto si piega al vento (se negativo: quanto è malconcio), trasparenza
 uniform float scale; uniform vec2 lite; uniform vec3 watch;
 // organi mobili (tools/edifici.py, moving): perno e tipo, asse e quantità, ritmo fase pausa. In questi modelli where.w è il tempo di lavoro, o l'apertura.
 uniform int moves, only; uniform vec4 pivot[8], hinge[8], pace[8];
@@ -218,7 +219,7 @@ out vec3 vAt; out vec4 vSun; out vec3 vN; out vec2 vUv; out vec4 vTint; flat out
 void main() {
   vHurt = max(0., -more.z);
   vec3 n; vAt = stand(n); vN = n; vUv = uv / 4096.; vTint = vec4(tint.rgb * tint.rgb, tint.a);
-  vSheet = int(sheet & 63u); vContrast = sheet >= 32768u ? -1. : float((sheet >> 8) & 127u) / 100.; vAlpha = more.w; vHigh = pos.z * scale;
+  vSheet = int(sheet & 63u); vContrast = sheet >= 32768u ? -1. : float((sheet >> 8) & 127u) / 100.; vAlpha = more.w; vHigh = pos.z * scale + (more.y < 0. ? cut + more.y : 0.);
   vec2 seed = floor(where.xz + .5); vLuck = fract(sin(dot(seed, vec2(12.99, 78.23)) + vec4(0, 1.7, 3.1, 5.3)) * 43758.5);
   if ((sheet & 128u) != 0u) vContrast -= 10.;   // metallo
   if ((sheet & 64u) != 0u && sheet < 32768u) {   // lastra a colori: la trama scorre col posto, così i muri vicini combaciano
@@ -304,7 +305,7 @@ void main() {
 }`
 export const STATIC_SHADOW_V = `uniform mat4 sun; uniform float time; uniform vec3 eye;${STATIC_IN}
 out vec2 vUv; flat out int vSheet; flat out float vCut; out float vHigh;
-void main() { vec3 n; vec3 p = stand(n); vUv = uv / 4096.; vSheet = int(sheet & 63u); vCut = sheet >= 32768u ? 1. : 0.; vHigh = pos.z * scale; if (more.w < .7 || (only == 1 && side4.w > 3.5) || (only == 2 && side4.w < 3.5)) p.y -= 100.; gl_Position = sun * vec4(p, 1); }`
+void main() { vec3 n; vec3 p = stand(n); vUv = uv / 4096.; vSheet = int(sheet & 63u); vCut = sheet >= 32768u ? 1. : 0.; vHigh = pos.z * scale + (more.y < 0. ? cut + more.y : 0.); if (more.w < .7 || (only == 1 && side4.w > 3.5) || (only == 2 && side4.w < 3.5)) p.y -= 100.; gl_Position = sun * vec4(p, 1); }`
 export const STATIC_SHADOW_F = `in vec2 vUv; flat in int vSheet; flat in float vCut; in float vHigh; uniform sampler2DArray sheets; uniform float cut;
 void main() { if (vHigh > cut) discard; if (vCut > .5 && texture(sheets, vec3(vUv.x, 1. - vUv.y, vSheet)).a < .42) discard; }`
 
@@ -342,11 +343,11 @@ void main() {
   // stoffe tinte nei colori del signore; cuoio e legno restano com'erano
   float who = floor(vLast.z), luck = fract(vLast.z);
   if (who >= 0.) { vec3 dye = dyes[int(who)]; dye /= max(.04, dot(dye, vec3(.3, .5, .2))); float lum = dot(c, vec3(.3, .5, .2)); c = mix(c, mix(vec3(1), dye, .72) * lum / (1. + lum * 8.) * 1.6, livery * .88); }
-  // nessuno è uguale all'altro: panni più o meno vecchi, pelli più o meno scure
+  // un esercito veste uguale: cambia solo quanto il panno è logoro. Le tinte di casa sono dei popolani; le pelli sono più o meno scure
   float l2 = fract(luck * 7.3), l3 = fract(luck * 31.7);
   // lane tinte in casa: grigie, brune, ocra, verdastre
   vec3 wool = l2 < .25 ? vec3(.78, .82, .9) : l2 < .5 ? vec3(1.1, .92, .76) : l2 < .75 ? vec3(1.18, 1.05, .74) : vec3(.86, .98, .78);
-  c *= mix(vec3(1), mix(vec3(1), wool, .75) * (.74 + .4 * l3), cloth) * mix(vec3(1), mix(vec3(.72, .62, .55), vec3(.5, .4, .33), l3 * l3) * (.85 + .25 * l2), flesh);
+  c *= mix(vec3(1), who < 0. ? mix(vec3(1), wool, .45) * (.82 + .26 * l3) : vec3(.93 + .1 * l3), cloth) * mix(vec3(1), mix(vec3(.72, .62, .55), vec3(.5, .4, .33), l3 * l3) * (.85 + .25 * l2), flesh);
   // barbe e capelli, sul viso della posa ferma
   if (tall > 0. && vRest.y > .84 && vRest.y < 1.02) {
     float l4 = fract(luck * 53.1), l5 = fract(luck * 91.3);
@@ -354,9 +355,9 @@ void main() {
     float jaw = smoothstep(.862, .872, vRest.y) * (1. - smoothstep(.893, .905, vRest.y)) * smoothstep(.0, .02, vRest.x);
     c = mix(c, hair, jaw * flesh * (1. - robe) * (l5 < .35 ? 0. : l5 < .6 ? .3 : .78));
   }
-  // i popolani vestono quel che hanno: robbia, guado, erba, noce, o lana com'è
+  // i popolani vestono quel che hanno, in tinte di terra: robbia, guado, erba e noce sbiaditi, o lana com'è
   if (tall > 0. && who < 0. && vRest.y > mix(.3, .05, robe) && vRest.y < .84) {
-    float l6 = fract(luck * 29.9); vec3 dye = l6 < .22 ? vec3(1.) : l6 < .4 ? vec3(1.75, .62, .42) : l6 < .58 ? vec3(.6, .84, 1.35) : l6 < .74 ? vec3(.75, 1.02, .5) : l6 < .88 ? vec3(1.6, 1.1, .4) : vec3(.72, .52, .4);
+    float l6 = fract(luck * 29.9); vec3 dye = l6 < .22 ? vec3(1.) : l6 < .4 ? vec3(1.42, .78, .6) : l6 < .55 ? vec3(.78, .9, 1.1) : l6 < .7 ? vec3(.9, .98, .7) : l6 < .86 ? vec3(1.25, 1.02, .66) : vec3(.8, .64, .52);
     c *= mix(vec3(1), dye, cloth * .72);
   }
   c = mix(c, vec3(.075, .055, .036), (1. - smoothstep(.0, .2, vTall)) * .55 * (.5 + noise(vUv * 90.)));   // fango sulle gambe
@@ -469,11 +470,12 @@ void main() {
 // --- ritocchi finali ---
 const DEEP = `uniform sampler2D deep; uniform vec4 lens; uniform float shift;
 float away(vec2 q) { return lens.w / (textureLod(deep, q, 0.).r * 2. - 1. + lens.z); }
-vec3 place(vec2 q) { return vec3((q * 2. - 1. + vec2(0, shift)) * lens.xy, -1.) * away(q); }
+// il punto è quello del centro della casella letta: altrimenti, a misure diverse, i piani si rigano d'ombra
+vec3 place(vec2 o) { vec2 n = vec2(textureSize(deep, 0)), q = (floor(o * n) + .5) / n; return vec3((q * 2. - 1. + vec2(0, shift)) * lens.xy, -1.) * away(q); }
 `
 export const AO_F = `${DEEP}in vec2 vP; out vec4 colour;
 void main() {
-  vec2 q = vP * .5 + .5, e = 1. / vec2(textureSize(deep, 0)); vec3 p = place(q);
+  vec2 e = 1. / vec2(textureSize(deep, 0)), q = (floor((vP * .5 + .5) / e + .01) + .5) * e; vec3 p = place(q);     // dal centro di una casella: sul confine i vicini si confondono
   // dei due vicini si prende quello sulla stessa superficie
   vec3 l = p - place(q - vec2(e.x, 0)), r = place(q + vec2(e.x, 0)) - p, b = p - place(q - vec2(0, e.y)), t = place(q + vec2(0, e.y)) - p;
   vec3 n = normalize(cross(abs(l.z) < abs(r.z) ? l : r, abs(b.z) < abs(t.z) ? b : t));

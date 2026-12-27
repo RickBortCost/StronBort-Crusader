@@ -33,13 +33,21 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Comandi militari:** riquadro a destra con i selezionati; doppio clic per tutti quelli di un tipo; `Ctrl+1…5` salva un gruppo, `1…5` lo richiama; `T` avanza attaccando (con le macchine nel gruppo si marcia **in colonna**, al loro passo, finché non si vede il nemico), `G` pattuglia, `X` ferma; formazioni a blocco, linea o larga; `V` porta dove siete attaccati; **Ai posti!** (`B`, o il pulsante che compare col nemico vicino) manda i tiratori sulle mura dal lato minacciato e la fanteria dietro alla porta. Il riquadro confronta le **forze** con quelle della rocca nemica più debole: per un assalto ne servono circa due volte e mezzo. Da caserma, officina e campo si fissa il **punto di raduno**. Chi abbatte 3 e poi 7 nemici diventa veterano (★) e colpisce più forte. In LAN, se cade il collegamento si ritenta da soli e l'host può riprendere l'ultima partita. Senza pane o con tasse alte la gente se ne va.
 
-**Avversari:** Barone Fango (facile), Dama di Ferro (mura e catapulte), Conte Corvo (cavalleria, assalti continui), Visir delle Sabbie (difficile, ricco, trabucchi e pece), Badessa Cenere (razzia i campi e affama), Mastro Volpe (spie, sabotatori e mercenari). Attaccati, mandano i tiratori sulle mura. I due difficili si radunano prima di ogni assalto, abbattono per prime le torri con balista e dopo un assedio fallito tornano più numerosi. Non si ripara con i nemici a ridosso o sotto il tiro delle loro macchine.
+**Avversari:** Barone Fango (facile), Dama di Ferro (mura e catapulte), Conte Corvo (cavalleria, assalti continui), Visir delle Sabbie (difficile, ricco, trabucchi e pece), Badessa Cenere (razzia i campi e affama), Mastro Volpe (spie, sabotatori e mercenari), Pascià Orhan (ottomani), Jarl Ketil (uomini del Nord), Khan Arslan (steppa). Attaccati, mandano i tiratori sulle mura. I due difficili si radunano prima di ogni assalto, abbattono per prime le torri con balista e dopo un assedio fallito tornano più numerosi. Non si ripara con i nemici a ridosso o sotto il tiro delle loro macchine.
+
+**Popoli:** in «Nuova conquista» e nell'assedio a ondate si sceglie chi guidare. Ottomani (reclute quasi due volte più rapide), uomini del Nord (più legno, orti anche d'inverno) e popolo della steppa (un terzo di pane in meno) hanno unità, case, mura e musica proprie.
+
+**Campagna:** 26 missioni su fatti storici dal 773 al 1450; vinte, otto si rigiocano dalla parte opposta (`src/otherside.ts`); in quasi tutte accade a metà partita un **episodio** vero (Firuz che apre la torre di Antiochia, i massi di Morgarten). Forza e attesa degli avversari sono in `src/data.ts`, tarate con `tools/prova.ts`, un giocatore automatico. I temi musicali si rifanno con `tools/temi.py`.
 
 **Assedi:** le mura abbattute feriscono chi è sotto e lasciano una **breccia** che si attraversa piano finché restano le macerie; ricostruirci sopra la chiude. Una **macchina nemica** sotto il 40% di resistenza, colpita in mischia, passa a voi se avete abitanti liberi. Con una **prigione** la mischia può fare **prigionieri**: aumentano la produzione, oppure si riscattano o si accolgono tra gli abitanti.
 
 **Guerra:** ogni regno ha un **signore** in campo che dà forza e coraggio a chi gli sta vicino; se cade, l'animo crolla per due minuti. I soldati circondati e in minoranza **fuggono**; veterani e uomini sulle mura resistono. Una dozzina di uomini in cerchio **accerchia** un castello: niente carovane, raccolti quasi fermi. Chi è dentro resiste col **granaio**, tenta una **sortita** o tratta; i signori affamati offrono la resa.
 
 **Arte della guerra:** di **notte** si vede e si tira meno lontano, la **pioggia** spegne gli incendi, l'**inverno** gela i fossati; le **colline**, in rilievo vero, allungano il tiro, il **bosco** nasconde. Chi assedia ha pavesi, mine, tre munizioni per i trabucchi, medici, accampamenti e sabotatori; chi difende ha palizzate, pali, trappole, massi, bracieri per le frecce di fuoco, contromine e soccorsi. Lontano da casa servono **viveri** (accampamento o salmeria, che viaggia da sola) e riposo: si disattiva nelle opzioni ed è spento nei gradi facili. Dal quarto minuto si sceglie una **dottrina**; dalla taverna partono le **spie**; al signore caduto succede un **erede**. Oltre alla rocca si può vincere per oro, prestigio o luoghi contesi. Con i nemici a ridosso non si alzano mura; chi cade manca al borgo e, dopo un quarto d'ora, la **guerra logora** entrambi. Il computer pianta il campo fuori tiro, concentra le macchine su un tratto, mina, e assalta dalla breccia. Tutto si impara nella **terza lezione**.
+
+**Governo e fama:** *Rapporto → Governo* riunisce razioni, scorte, limiti, dazi, feste e azioni di tutti gli edifici (`src/govern.ts`). Ogni scelta muove la **fama** (`src/fame.ts`): il giusto ha più abitanti e tregue più facili, il crudele tributi e nemici impauriti. Banchetti, processioni ed esecuzioni hanno palco, tamburi, folla e musica propri. Si impara nella **quarta lezione**.
+
+**Codice dell'interfaccia:** lo stato sta in `src/app.ts`; `launch`, `menu`, `panel`, `input`, `hud`, `session` e gli altri moduli lo leggono, `src/main.ts` tiene solo il giro dei fotogrammi. Le battute si scrivono in `tools/battute.ts`; `node tools/incise.mjs` porta nel gioco quelle già incise.
 
 **Mondo:** villaggi, dogane e scavi rendono a chi li tiene. Ogni pochi minuti un **evento** chiede una scelta. Dal menu di pausa si **tratta**: tregue, tributi, aiuto di un signore contro un altro, tradimenti. Dalla rocca si assoldano **mercenari**, pagati in oro e subito pronti. La **nebbia di guerra** è facoltativa; l'esploratore vede lontano.
 
@@ -69,7 +77,13 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Economia:** il pane viene dagli orti o dalla catena fattoria → mulino → forno. Le truppe chiedono armi: arcaio (archi), lanciaio (lance), miniera e fabbro (spade). Il **mercato** compra e vende a lotti e attira **carovane** cariche d'oro, da difendere lungo la strada. Le **stagioni** cambiano i raccolti; in autunno può arrivare una carestia.
 
-**Campagna:** 23 missioni in sequenza, raccontate dai signori e dal siniscalco, di raccolta, difesa e conquista, ognuna con un obiettivo secondario che dà il 4% di scorte in più nelle missioni. I progressi restano nel browser, con medaglia e tempo migliore.
+**Manovre, duelli, vita del castello:** ogni popolo ha una manovra (`src/manoeuvres.ts`); i signori si sfidano davanti alle mura (`src/duel.ts`) e commentano come si gioca (`src/remarks.ts`); feste e fiere in `src/feasts.ts`.
+
+**Ordini agli edifici:** razioni, scorte, limiti di produzione, tipi di pane, mescita, dazi, lavoro dei prigionieri, addestramento e una dozzina di azioni a tempo, in `src/bylaws.ts`.
+
+**Cronaca miniata:** a fine partita una pagina con i momenti e i nomi, da salvare (`src/manuscript.ts`).
+
+**Campagna:** 26 missioni in sequenza, raccontate dai signori e dal siniscalco, di raccolta, difesa e conquista, ognuna con un obiettivo secondario che dà il 4% di scorte in più nelle missioni. I progressi restano nel browser, con medaglia e tempo migliore.
 
 **Per cominciare:** *Prima partita* dura cinque minuti e spiega tutto giocando; *Addestramento* è una guida completa contro un avversario che non attacca; il grado *Contadino* e l'opzione *molto facile* rallentano gli avversari.
 
@@ -101,7 +115,7 @@ python tools/render_menu.py fregio; python tools/render_menu.py ritratti
 unset OUT_DIR; python tools/render_menu.py miniature; python tools/render_menu.py chiudi
 ```
 
-Figure dell'enciclopedia e ritratti dei signori (`public/figure`): `GRANDE=4 python tools/render_menu.py ritratti` e `LORD=nome python tools/render_menu.py signori`, con la stessa `OUT_DIR`, poi `figure`. La pergamena della campagna è disegnata da `tools/mappa.py`; le tappe sono in `src/menu/tappe.json`.
+Figure dell'enciclopedia e ritratti dei signori (`public/figure`): `GRANDE=4 python tools/render_menu.py ritratti` e `ALTA=1 python tools/signori.py` (volti, peli e panni a mezzo busto), con la stessa `RENDER_DIR`, poi `figure`. La pergamena della campagna è disegnata da `tools/mappa.py`; le tappe sono in `src/menu/tappe.json`.
 
 ## Multigiocatore (2-4 giocatori)
 

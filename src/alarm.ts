@@ -1,6 +1,7 @@
 /** Avvisi: attacchi, carestie e carovane. */
-import { play, setBattle } from './audio'
-import { BUILDINGS, UNITS } from './data'
+import { play, setBattle, setFeast, setTheme } from './audio'
+import { foeOf } from './foe'
+import { BUILDINGS, LORDS, UNITS } from './data'
 import type { Building, Game, Unit } from './game'
 
 /** Un avviso ancora caldo; toccandolo la vista va lì. */
@@ -61,7 +62,10 @@ export function watch(game: Game, me: number, toast: (text: string) => void) {
     last.delete(id); health.delete(id)
   }
   if (now - hitAt > 8000) ping = null
+  const foe = foeOf(game, me)
+  setTheme(foe, foe && LORDS[foe].people)
   setBattle(now - hitAt < 8000)
+  setFeast(game.s.players[me]?.feast?.v ?? null)
   const s = game.s
   if (s.famine && s.famine !== famineSeen) { famineSeen = s.famine; toast('Carestia: i raccolti si dimezzano') }
   const cart = s.units.find(u => u.kind === 'carovana' && u.owner === me)

@@ -1,4 +1,6 @@
-import { THAW, WORKS, PRESSED, STONY, WEARY, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
+import { drawn, FAME, fameOf, renown } from './fame'
+import { BASE, boon, capped, ration, ruleOf, saving, temperOf, toil } from './bylaws'
+import { People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res } from './data'
 import { DIRS, idx, inside } from './path'
 import { decode } from './maps'
 import { BOASTS, Mood } from './boasts'
@@ -14,6 +16,8 @@ export interface Options {
   lord?: LordId; lords?: LordId[]
   /** Giocatori umani (di norma due in cooperativa e sfida). */
   humans?: number
+  /** Popolo di chi gioca da solo. */
+  people?: People
   desert?: boolean; mission?: number; map?: string; training?: boolean
   /** Obiettivi secondari già raggiunti nella campagna. */
   treasure?: number
@@ -25,11 +29,15 @@ export interface Options {
   /** Cielo fisso; castelli avversari già in piedi. */
   sky?: 'notte' | 'inverno'; walled?: boolean
   quick?: QuickState; week?: number; seed?: number
+  /** Forza, attesa e mura dei signori, missione per missione. */
+  force?: number[]; wait?: number[]; open?: boolean
   aim?: Aim
   /** Lato della mappa: 128 se non detto. */
   size?: number
   /** Il giocatore parte dentro il castello di quel signore. */
   stronghold?: LordId
+  /** Missione dall'altra parte, e dopo quanti secondi si è resistito. */
+  other?: number; stand?: number
 }
 
 export interface Stair { head: number; foot: number; /** Verso il muro. */ dx: number; dy: number; /** Porta a una torre. */ tower: boolean }
@@ -73,19 +81,24 @@ export class Realm {
     this.s = state ?? {
       v: 5, mode, players: keeps.map(player), humans, size: opts.size, keeps: usual && !opts.size ? undefined : keeps, training: opts.training,
       bots: lords.length ? lords.map((lord, i) => ({ p: humans + i, lord, think: 0,
-        attack: opts.training ? 1e9 : LORDS[lord].firstAttack * (easy ? EASE.wait : 1) + i * 90 })) : undefined,
-      time: 0, lord: lords[0], desert: opts.desert, mission: opts.mission, map: opts.map, sky: opts.sky,
+        attack: opts.training ? 1e9 : LORDS[lord].firstAttack * (easy ? EASE.wait : 1) + i * 90 + (opts.wait?.[i] ?? 0), force: opts.force?.[i], open: opts.open })) : undefined,
+      time: 0, lord: lords[0], desert: opts.desert, mission: opts.mission, tale: opts.mission === undefined ? undefined : TALE, map: opts.map, sky: opts.sky,
       stats: keeps.map(() => ({ recruited: 0, lost: 0, razed: 0 })),
       buildings: [], units: [], wave: 0, timer: d.firstWave, nextId: 1, over: null, difficulty,
-      rules: opts.rules, aim: opts.aim, province: opts.province, waves: opts.waves, quick: opts.quick && structuredClone(opts.quick), week: opts.week, seed: opts.seed,
+      rules: opts.rules, aim: opts.aim, province: opts.province, waves: opts.waves, other: opts.other, stand: opts.stand, quick: opts.quick && structuredClone(opts.quick), week: opts.week, seed: opts.seed,
+      // chi arriva tardi non si lascia trascinare da una lega
+      league: opts.wait ? Math.max(...opts.wait) + 420 : undefined,
       arrivals: opts.army?.length ? opts.army : undefined, fort: lords.length ? opts.fort : undefined,
     }
+    if (!state && opts.people && Object.hasOwn(PEOPLES, opts.people)) this.s.players[0].people = opts.people
     if (!state && opts.gold) this.s.players[0].res.oro += opts.gold
     if (!state && opts.skills?.length) {
       const me = this.s.players[0]
       me.skills = [...opts.skills]
       if (me.skills.includes('capomastro')) { me.res.legno += SKILL.stock; me.res.pietra += SKILL.stock }
     }
+    // partite di una campagna precedente: continuano come partite libere, gli obiettivi non sono più quelli
+    if (this.s.mission !== undefined && this.s.tale !== TALE) this.s.mission = undefined
     const old = this.s.v as number
     if (old === 2) enlarge(this.s)
     // salvataggi senza le risorse nuove
@@ -115,7 +128,8 @@ export class Realm {
     if (!state && opts.training && opts.rules?.war) this.s.players[1].res.pane = 30
     if (!state && opts.stronghold) {
       const keep = this.s.buildings.find(b => b.kind === 'rocca')!
-      for (const w of castle(opts.stronghold, keep)) this.add(w.kind, w.x, w.y, 0)
+      this.reindex()
+      for (const w of castle(opts.stronghold, keep)) if (!this.buildError(w.kind, w.x, w.y, 0)?.startsWith('Spazio')) this.add(w.kind, w.x, w.y, 0)
     }
     this.reindex()
     if (old < 4) this.widenTowers()
@@ -185,6 +199,8 @@ export class Realm {
   say(bot: Bot, key: Mood) {
     if (key === 'start' || key === 'attack' || key === 'threatened' || key === 'winning' || key === 'losing') bot.said = key
     const all = BOASTS[bot.lord][key], n = (this.s.say?.n ?? 0) + bot.p * 5 + Math.floor(this.s.time / 7)
+    // una battuta non ancora incisa si tace, ma l'occasione è passata
+    if (!all.length) { bot.told = { ...bot.told, [key]: 0 }; return }
     // la stessa battuta non torna due volte di fila
     let i = n % all.length
     if (all.length > 1 && bot.told?.[key] === i) i = (i + 1) % all.length
@@ -198,7 +214,7 @@ export class Realm {
     this.s.say = { n: (this.s.say?.n ?? 0) + 1, text: `${LORDS[bot.lord].name}: «${text}»`, lord: bot.lord }
   }
 
-  protected reindex() {
+  reindex() {
     this.landmarks = new Set(this.s.sites?.flatMap(w => [idx(w.x, w.y), idx(w.x + 1, w.y), idx(w.x, w.y + 1), idx(w.x + 1, w.y + 1)]))
     this.debris = new Set(this.s.rubble?.map(r => r.i))
     this.occ.clear()
@@ -501,6 +517,7 @@ export class Realm {
     const take = Math.min(n, Math.floor(this.housing(p) - me.pop), Math.floor(me.res.pane / JAIL.bread))
     if (take < 1) return me.res.pane < JAIL.bread ? 'Serve pane' : 'Mancano case'
     me.pop += take
+    renown(this, p, 'accolti')
     me.prisoners = n - take
     me.res.pane -= take * JAIL.bread
     return null
@@ -696,7 +713,10 @@ export class Realm {
     return ((t ^ t >>> 14) >>> 0) / 4294967296
   }
 
-  season() { return SEASONS[Math.floor(this.s.time / SEASON_TIME) % 4] }
+  season(): readonly [string, number] {
+    // un inverno che non finisce: ci si è attrezzati, e i campi rendono qualcosa di più
+    return this.s.sky === 'inverno' ? ['Inverno', .8] : SEASONS[Math.floor(this.s.time / SEASON_TIME) % 4]
+  }
 
   /** null se la porta alla casella può ricevere l'olio, altrimenti il motivo. */
   oilError(x: number, y: number, p = 0): string | null {
@@ -717,7 +737,8 @@ export class Realm {
   }
   workers(p = 0) { return this.owned(p).reduce((n, b) => n + (b.active ? BUILDINGS[b.kind].workers ?? 0 : 0), 0) }
 
-  blockedTerrain(i: number) { return this.terrain[i] === 'acqua' || this.terrain[i] === 'roccia' || this.landmarks.has(i) }
+  /** `foot`: d'inverno perenne i laghi reggono chi cammina, ma non ci si costruisce. */
+  blockedTerrain(i: number, foot = false) { return (this.terrain[i] === 'acqua' && !(foot && this.s.sky === 'inverno')) || this.terrain[i] === 'roccia' || this.landmarks.has(i) }
   /** Granai che contano: al massimo due. */
   granaries(p: number) { return Math.min(2, this.owned(p).filter(b => b.kind === 'granaio').length) }
 
@@ -734,6 +755,9 @@ export class Realm {
       if (this.counted(p, k)) list.push([BUILDINGS[k].name, this.counted(p, k) * MOOD[k].each])
     if (siege !== undefined) list.push(['Assedio', SIEGE.mood + this.granaries(p) * SIEGE.granary])
     for (const m of moods ?? []) list.push([m.name, m.v])
+    list.push(...temperOf(this, p))
+    const known = Math.round(fameOf(this, p) / FAME.mood)
+    if (known) list.push(['Fama', known])
     return list
   }
 
@@ -741,42 +765,45 @@ export class Realm {
   moraleTarget(p = 0) { return Math.max(0, Math.min(100, this.mood(p).reduce((n, [, v]) => n + v, 0))) }
 
   /** Fattore paura: le gogne fanno lavorare di più, i giardini di meno. */
-  zeal(p = 0) { return 1 + this.counted(p, 'giardino') * FEAR.giardino + this.counted(p, 'gogna') * FEAR.gogna + (this.s.players[p].prisoners ?? 0) * JAIL.zeal }
+  zeal(p = 0) { return 1 + this.counted(p, 'giardino') * FEAR.giardino + this.counted(p, 'gogna') * FEAR.gogna + (this.s.players[p].prisoners ?? 0) * JAIL.zeal * BASE.zeal[ruleOf(this.s.players[p], 'lavori')] + toil(this, p) }
 
   protected economy(p: number, dt: number) {
     const s = this.s.players[p]
     if (s.out) return
     if (s.prisoners) {
       s.prisoners = Math.min(s.prisoners, this.jailRoom(p))
-      s.res.pane = Math.max(0, s.res.pane - s.prisoners * JAIL.eat * dt)
+      s.res.pane = Math.max(0, s.res.pane - s.prisoners * JAIL.eat * (ruleOf(s, 'lavori') ? 1 : .5) * dt)
     }
     let free = s.pop - this.crewUsed(p)
     const zeal = this.zeal(p)
-    const harvest = this.season()[1] * ((this.s.famine ?? 0) > this.s.time ? .5 : 1)
+    const harvest = (s.people === 'nord' ? Math.max(1, this.season()[1]) : this.season()[1]) * ((this.s.famine ?? 0) > this.s.time ? .5 : 1)
     const shut = s.siege !== undefined, reach = this.reach[p]
+    const thrift = !!s.rules && this.granaries(p) > 0 && saving(s), loaf = BASE.loaf[ruleOf(s, 'farina')]
     for (const b of this.owned(p)) {
       const d = BUILDINGS[b.kind]
       if (!d.workers) continue
-      b.active = free >= d.workers && (b.kind !== 'taverna' || s.res.pane > 0)
+      b.active = free >= d.workers && (b.kind !== 'taverna' || (s.res.pane > 0 && !thrift)) && !(s.caps && capped(s, b))
       if (!b.active) continue
       free -= d.workers
       if (d.produces) {
         // senza materia prima si produce solo quanto ce n'è
-        let out = d.rate! * zeal * dt * (b.kind === 'orto' || b.kind === 'fattoria' ? harvest * (shut ? SIEGE.harvest : 1) : 1)
+        let out = d.rate! * zeal * dt * (b.kind === 'orto' || b.kind === 'fattoria' ? harvest * (shut ? SIEGE.harvest : 1) : b.kind === 'boscaiolo' && s.people === 'nord' ? GIFT.wood : 1)
         // fuori dal cerchio non si lavora
         if (shut && reach && !reach[idx(Math.floor(b.x), Math.floor(b.y))]) out = 0
         if (d.needs) {
           out = Math.min(out, s.res[d.needs.res] / d.needs.per)
           s.res[d.needs.res] -= out * d.needs.per
         }
+        if (b.kind === 'forno') out *= loaf
+        if (boon(this, p, d.produces)) out *= 2
         s.res[d.produces] += out
-      } else if (b.kind === 'taverna') s.res.pane -= 0.2 * dt
+      } else if (b.kind === 'taverna') s.res.pane -= 0.2 * BASE.ale[ruleOf(s, 'mescita')] * dt
     }
-    s.res.pane = Math.max(0, s.res.pane - s.pop * 0.08 * (shut ? 1 - this.granaries(p) * SIEGE.ration : 1) * dt)
+    s.res.pane = Math.max(0, s.res.pane - s.pop * 0.08 * BASE.eat[s.rules ? ration(this, p) : 2] * (s.people === 'steppa' ? GIFT.bread : 1) * (shut ? 1 - this.granaries(p) * SIEGE.ration : 1) * dt)
     s.res.oro = Math.max(0, s.res.oro + (s.pop * s.tax * 0.06 * (skilled(s, 'esattore') ? SKILL.tax : 1) - this.crewUsed(p) * 0.04) * dt)
     const target = this.moraleTarget(p)
     s.morale += Math.sign(target - s.morale) * Math.min(Math.abs(target - s.morale), 2 * dt)
-    if (s.morale >= 50 && s.pop < this.housing(p) && !shut) s.pop = Math.min(this.housing(p), s.pop + 0.25 * this.weary() * dt)
+    if (s.morale >= 50 && s.pop < this.housing(p) && !shut) s.pop = Math.min(this.housing(p), s.pop + 0.25 * this.weary() * drawn(this, p) * dt)
     else if (s.morale < 30) s.pop = Math.max(this.crewUsed(p), s.pop - 0.2 * dt)
   }
 

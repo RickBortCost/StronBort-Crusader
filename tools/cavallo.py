@@ -334,9 +334,9 @@ def horse(coat, barding, pose, phase):
     me.attributes.new('zone', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', zones(r['P']).astype('f').ravel())
     me.attributes.new('tono', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', tones(r['P']).astype('f').ravel())
     strap = P.leather('finimenti', (58, 34, 20), .42)
-    tack(skin, strap, P.brass(), None if barding else P.cloth('sottosella' + name, (112, 40, 34)), bob, P)
+    tack(skin, strap, P.brass(), None if barding else P.wool(), bob, P)
     if barding:
-        blue, gold = P.cloth('gualdrappa', barding), P.cloth('gualdrappa oro', (168, 132, 58))
+        blue, gold = P.cloth('gualdrappa', barding), P.edging()
         caparison(blue, gold, bob, math.sin(phase * math.tau) if walk else 0)
         w = lambda *k: r['W'][:, [r['names'].index(x) for x in k]].sum(1); Q = r['P']
         cover(skin, (w('neck1', 'neck2', 'neck3') + w('chest', 'scapL', 'scapR') * (Q[:, 0] > .12) * (Q[:, 2] > .44) > .55) & (Q[:, 0] < .405) & (Q[:, 2] < .755), .009, blue)

@@ -49,6 +49,7 @@ def grab():
     for o in rs.OBJS:                               # i panni restano un foglio solo: alleggeriti, il rovescio affiorerebbe
         for m in list(o.modifiers):
             if m.type == 'SOLIDIFY' and abs(m.thickness) < .0065 and 'corona' not in o.name: o.modifiers.remove(m)
+            elif m.type == 'SUBSURF' and o.data.name.startswith('barba'): o.modifiers.remove(m)      # le ciocche passano intere: sfoltite diventano grumi
     bpy.context.view_layer.update()
     dg, out = bpy.context.evaluated_depsgraph_get(), []
     for o in rs.OBJS:
@@ -119,7 +120,7 @@ def export(name, out, budget=0, side=1024):
     P, T, SRC, W, own, kept, at = [], [], [], [], [], [], 0
     whole = sum(math.sqrt(area[i]) for i in solid)
     for i in solid:
-        share = max(12, int(budget * 1.7 * math.sqrt(area[i]) / whole))
+        share = 950 if ref[i][0].startswith('barba') else max(12, int(budget * 1.7 * math.sqrt(area[i]) / whole))      # le ciocche fanno il profilo del volto
         p, t, s, w = simplify(ref[i][1], ref[i][2], share)
         if not len(t): continue
         P.append(p); T.append(t + at); SRC.append(s); W.append(w); own.append((i, len(p))); kept.append(t); at += len(p)
@@ -203,7 +204,7 @@ def export(name, out, budget=0, side=1024):
             bpy.ops.object.bake(type='EMIT', use_selected_to_active=True, cage_extrusion=size * .014, max_ray_distance=size * .04, margin=5, use_clear=False)
             for o in source: stage.objects.unlink(o)
         for q in range(3): cook(source, ims[q], q, (6, 4, 1)[q])
-        if what.startswith(SKIN):                   # ciglia, barba e occhi a parte: dove sono vuoti deve restare la pelle
+        if what.startswith((*SKIN, 'barba')):       # ciglia, barba e occhi a parte: dove sono vuoti deve restare la pelle
             for d in detail: cook([d], over := bpy.data.images.new('sopra', side, side), 0, 6); cook([d], mask := bpy.data.images.new('velo', side, side, is_data=True), 3, 6); hairs.append((over, mask))
         bpy.data.objects.remove(piece); bpy.data.meshes.remove(me)
     for o in set(cast):
@@ -212,13 +213,13 @@ def export(name, out, budget=0, side=1024):
         for h in homes: h.objects.link(o)
     def pixels(im):
         a = np.empty(side * side * 4, 'f'); im.pixels.foreach_get(a); return a.reshape(side, side, 4)
-    N3, M3 = pixels(ims[1])[..., :3] * 2 - 1, pixels(ims[2])[..., :3]
+    N3, M3 = pixels(ims[1])[..., :3] * 2 - 1, pixels(ims[2])[..., :3].copy()
     tilt = tangent(P[used], T, uv.reshape(-1, 3, 2), N3, side)
     save = lambda a, end: Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype('u1')[::-1]).save(os.path.join(out, name + end))
     C3 = pixels(ims[0])[..., :3]
     for over, mask in hairs:
         a = pixels(mask); a = a[..., :1] * (a[..., 3:] > 0); c = pixels(over)[..., :3]
-        C3 = C3 * (1 - a) + np.where(a > .02, np.minimum(c / np.maximum(a, .02), 1), 0) * a; M3 = np.where(a > .5, (0, .75, 0), M3)
+        C3 = C3 * (1 - a) + np.where(a > .02, np.minimum(c / np.maximum(a, .02), 1), 0) * a; M3[..., 1] = np.where(a[..., 0] > .5, .75, M3[..., 1])      # il resto rimane pelle: un salto pelle-altro, sfumato, passerebbe per panno del signore
         bpy.data.images.remove(over); bpy.data.images.remove(mask)
     save(C3, '.png')
     save(np.concatenate([tilt * .5 + .5, M3[..., 1:2]], 2), '_n.png')           # inclinazione x, y e ruvidezza
@@ -288,9 +289,9 @@ def tangent(P, T, uv, N3, side):
 
 def livery(n):
     """Le stoffe che nel gioco prendono il colore del signore."""
-    return n.startswith('panno') and n[5:] in FOOT + HORSE and n[5:] not in ('medico', 'sabotatore') or n == 'pannogualdrappa' or n.startswith('scudo') and not n.startswith('scudosegno') or n in LIVERY
+    return n.startswith(('pannolivrea', 'asse livrea')) or n == 'pannogualdrappa' or n.startswith('scudo') and not n.startswith('scudosegno') or n in LIVERY
 
-LIVERY = ('asse blu', 'asse rossa', 'clothpurple', 'clothorange', 'clothtelo mangano', 'clothred')
+LIVERY = ('clothpurple', 'clothorange', 'clothtelo mangano', 'clothred')
 SWITCH = []       # per ogni materiale: che cosa mostrare (colore, verso, materiale)
 DONE = set()
 def glow(m):
@@ -313,7 +314,7 @@ def glow(m):
     half.operation = 'MULTIPLY_ADD'; half.inputs[1].default_value = half.inputs[2].default_value = (.5, .5, .5)
     nt.links.new(b.inputs['Normal'].links[0].from_socket if b.inputs['Normal'].links else geo.outputs['Normal'], half.inputs[0])
     kind = nt.nodes.new('ShaderNodeCombineColor')
-    kind.inputs[0].default_value = float(b.inputs['Metallic'].default_value > .4 or 'ferro' in m.name); kind.inputs[2].default_value = 1 if m.name.startswith(('pelle', 'skin')) else .5 if livery(m.name) else 0
+    kind.inputs[0].default_value = float(b.inputs['Metallic'].default_value > .4 or 'ferro' in m.name); kind.inputs[2].default_value = 1 if m.name.startswith(('pelle', 'skin', 'occhi')) else .5 if livery(m.name) else 0
     rough = b.inputs['Roughness']
     if rough.links: nt.links.new(rough.links[0].from_socket, kind.inputs[1])
     else: kind.inputs[1].default_value = rough.default_value

@@ -1,6 +1,8 @@
 import { LORDS, LordId, MAP, BKind } from './data'
 import type { Building } from './state'
 
+const AROUND = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]
+
 /** Mura, porte e torri attorno alla rocca, nella forma voluta dal signore. */
 export function castle(lord: LordId, keep: Pick<Building, 'x' | 'y'>): { kind: BKind; x: number; y: number }[] {
   const shape = LORDS[lord].walls
@@ -24,7 +26,8 @@ export function castle(lord: LordId, keep: Pick<Building, 'x' | 'y'>): { kind: B
     Math.max(Math.abs(x), Math.abs(y)) <= R && (shape === 'quadrato' || Math.abs(x) + Math.abs(y) <= 18)
   for (let dy = -R; dy <= R; dy++)
     for (let dx = -R; dx <= R; dx++) {
-      if (!within(dx, dy) || (within(dx - 1, dy) && within(dx + 1, dy) && within(dx, dy - 1) && within(dx, dy + 1))) continue
+      // anche chi tocca il fuori solo di spigolo: così i lati obliqui scendono a gradini, senza varchi
+      if (!within(dx, dy) || AROUND.every(([x, y]) => within(dx + x, dy + y))) continue
       // agli spigoli le torri, a metà dei lati est e ovest le porte
       const corner = shape === 'quadrato' ? Math.abs(dx) === R && Math.abs(dy) === R
         : (Math.abs(dx) === R && Math.abs(dy) === 18 - R) || (Math.abs(dy) === R && Math.abs(dx) === 18 - R)

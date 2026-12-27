@@ -38,7 +38,7 @@ export function standing(g: Pick<Game, 's'>, now = wall()) {
 export function meaning(g: Game, p: number, x: number, y: number, stance: string | null): Call {
   if (x < 0 || y < 0 || x >= MAP || y >= MAP) return 'no'
   const i = y * MAP + x, b = g.occ.get(i), foe = !!b && g.hostile(p, b.owner)
-  if (g.blockedTerrain(i)) return 'no'
+  if (g.blockedTerrain(i, true)) return 'no'
   if (foe && b!.kind !== 'campo') return 'attacco'
   if (g.wallAt(i, p)) return 'mura'
   if (b && b.kind !== 'porta' && b.kind !== 'campo' && !g.open(b)) return 'no'

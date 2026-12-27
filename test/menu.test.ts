@@ -72,7 +72,7 @@ describe('menu', () => {
   })
   it('c’è una tappa per missione, e nessuna copre l’altra', () => {
     expect(stops.length).toBe(MISSIONS.length)
-    stops.forEach(([x, y], i) => stops.slice(i + 1).forEach(([a, b], j) => expect(Math.hypot((x - a) * 3.1, (y - b) * 4.65), `${i + 1} e ${i + j + 2}`).toBeGreaterThan(44)))
+    stops.forEach(([x, y], i) => stops.slice(i + 1).forEach(([a, b], j) => expect(Math.hypot((x - a) * 6.8, (y - b) * 6.04), `${i + 1} e ${i + j + 2}`).toBeGreaterThan(44)))
   })
   it('del ritratto si accetta solo un’immagine', async () => {
     const { safe } = await import('../src/saves')

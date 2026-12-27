@@ -475,120 +475,7 @@ def ritratti():
         rs.clear()
         print('RITRATTO', k, flush=True)
 
-LORDS = {  # tunica, corporatura, pelle, capelli, barba, elmo, mantello, pelliccia
-    'fango': ((104, 82, 48), 'bruto', 'middleage_caucasian_male', ('long01', 'br'), 'br', 'cuoio', (62, 48, 32), (92, 70, 48)),
-    'ferro': ((120, 128, 140), 'donna', 'young_caucasian_female', ('braid01', 'bl'), None, 'corona', (58, 74, 104), None),
-    'corvo': ((26, 26, 32), 'uomo', 'young_caucasian_male', ('short04', 'bk'), 'bk', None, (20, 20, 26), (24, 22, 24)),
-    'visir': ((176, 150, 96), 'uomo', 'middleage_asian_male', None, 'gr', None, (110, 34, 40), None),
-    'cenere': ((150, 146, 138), 'donna', 'middleage_caucasian_female', None, None, 'velo', (92, 90, 88), None),
-    'volpe': ((112, 62, 28), 'uomo', 'young_caucasian_male2', ('long01', 'rd'), 'rd', 'berretto', (52, 66, 44), None),
-    **{k: (None,) * 8 for k in ('pascia', 'jarl', 'khan')},          # vestiti come in campo, da persone.py
-    'siniscalco': ((44, 58, 82), 'uomo', 'middleage_caucasian_male', None, 'gr', None, (70, 48, 34), None),
-}
-
-def velo(w, p):
-    """Velo e soggolo: un guscio di panno attorno al viso, e un lino bianco sotto."""
-    import math
-    import persone as P
-    (x, _, top), rx, ry = P.skull(w)
-    dark, white = P.cloth('velo', (62, 60, 62)), P.cloth('soggolo', (222, 216, 204))
-    with P.On(p, 'head'):
-        for m, grow, low, open_ in ((white, .012, -.2, 44), (dark, .024, -.3, 58)):
-            co, f, n, rows = [], [], 64, 26
-            for j in range(rows):
-                t = j / (rows - 1)
-                # calotta, poi il panno scende e si allarga sulle spalle
-                z = .014 * (1 if m is dark else .4) + low * t ** 1.35
-                k = math.sin(min(1, t * 3.1) * math.pi / 2) ** .8 * (1 + max(0, t - .55) * (.9 if m is dark else .35))
-                for i in range(n):
-                    gap = math.radians(open_) * min(1, max(0, (t - .14) * 7))
-                    a = gap + (math.tau - 2 * gap) * i / (n - 1)
-                    fold = 1 + .035 * math.sin(a * 9) * max(0, t - .4)
-                    co.append((x - .004 + math.cos(a) * (rx + grow) * k * fold, math.sin(a) * (ry + grow) * k * fold, top + z))
-            for j in range(rows - 1):
-                for i in range(n - 1):
-                    f.append((j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i))
-            P.place(P.mesh('velo', co, f), m, ('SOLIDIFY', {'thickness': .004, 'offset': 0}))
-
-def berretto(w, p):
-    """Berretto di feltro con la penna."""
-    import math
-    import persone as P
-    (x, _, top), rx, ry = P.skull(w)
-    m, R = P.cloth('berretto', (56, 74, 44)), ry + .014
-    with P.On(p, 'head'):
-        # floscio, più alto dietro e calato sulla fronte
-        P.lathe([(.001, .128), (R * .3, .127), (R * .6, .121), (R * .85, .105), (R * 1.02, .078), (R * 1.08, .045), (R * 1.05, .016), (R * 1.04, .0), (R * 1.16, .006), (R * 1.3, .03), (R * 1.33, .046)], m, (x - .006, 0, top - .1), ((rx + .016) / R, 1), thick=.006,
-                bumps=lambda a, z: .07 * math.sin(a * 2 + 1) * max(0, z - .04) * 10 + .02 * math.sin(a * 7) * (z > .02))
-        pen = P.cloth('penna', (196, 74, 34))
-        P.tube([(x + .03 - .05 * t, -R * 1.12 - .02 * t, top - .07 + .17 * t - .06 * t * t) for t in (i / 12 for i in range(13))],
-               [.004 + .016 * math.sin(math.pi * min(1, i / 12 * .94 + .03)) for i in range(13)], pen, 8, .2)
-
-def signori():
-    """I quattro signori a mezzo busto, per le carte di scelta. LORD=nome ne fa uno solo."""
-    import numpy as np
-    import persone as P
-    import render_sprites as rs
-    P.rs, bpy, Vector = rs, rs.bpy, rs.Vector
-    who = os.environ['LORD']
-    dye, body, tone, hair, beard, helm, mantle, pelt = LORDS[who]
-    far = who in P.LIKE
-    P.FINE, whisk, mail = True, P.beard, P.mailed
-    P.beard = lambda w, p, c, n=.035, count=2600: whisk(w, p, c, n, 26000)
-    def mailed():                                 # anelli alla misura giusta per un ritratto
-        m = mail()
-        for n in m.node_tree.nodes:
-            if n.bl_idname == 'ShaderNodeTexVoronoi': n.inputs['Scale'].default_value = 150
-            if n.bl_idname == 'ShaderNodeBump': n.inputs['Distance'].default_value = .0022 * P.UNIT
-        return m
-    P.mailed = mailed
-    if not far:
-        P.OUTFIT['signore'] = (dye, body, tone, hair, beard)
-        cloth, helmet, collar = P.cloth, P.helmet, P.fur_collar
-        P.cloth = lambda name, c: cloth(name, mantle if name == 'mantosignore' else (206, 194, 164) if name == 'turbante' else c)
-        P.helmet = lambda w, p, kind, m=None: P.turban(w, p) if who == 'visir' else velo(w, p) if helm == 'velo' else berretto(w, p) if helm == 'berretto' else helmet(w, p, helm, P.leather('elmo', (78, 52, 34), .5) if helm == 'cuoio' else None) if helm else None
-        P.fur = lambda: rs.mat('pelliccia', pelt or (200, 196, 190), rough=.8, noise=.6, scale=30, bump=.1)
-        P.fur_collar = lambda *a, **k: collar(*a, **k) if pelt else None
-        # senza armi davanti al viso; il Corvo porta la barba corta
-        beard_ = P.beard
-        P.beard = lambda w, p, c, n=.035, count=2600: beard_(w, p, c, {'corvo': .012, 'volpe': .01, 'siniscalco': .02}.get(who, n), count)
-        # gente di chiesa, d'affari e di penna: panno al posto del ferro
-        sleeve = {'cenere': (70, 68, 70), 'volpe': (58, 70, 46), 'siniscalco': (92, 40, 36)}.get(who)
-        if sleeve:
-            P.mailed = lambda: cloth('manica', sleeve)
-            lathe = P.lathe
-            P.lathe = lambda profile, *a, **k: None if tuple(profile[0]) == (.004, .05) else lathe(profile, *a, **k)
-        P.sword = P.heater = lambda *a: None
-    P.sword = P.heater = P.mace = P.axe = P.roundel = lambda *a, **k: None
-    P.ARMS = {k: P.sword for k in P.ARMS}
-    # da vicino la cornea deve essere trasparente, altrimenti copre l'iride di nero
-    skin = P.pictured
-    P.pictured = lambda name, path, rough=.5, *a, **k: skin(name, path, rough, True) if name == 'occhi' else skin(name, path, rough, *a, **k)
-    rs.setup()
-    rs.LIVE, rs.STATIC = True, False
-    bpy.data.objects['ground'].hide_render = True
-    random.seed(4)
-    P.person(who if far else 'signore', 'idle')
-    bpy.context.view_layer.update()
-    top = max((o.matrix_world @ Vector(c)).z for o in rs.OBJS if o.data.name.startswith('pelle') for c in o.bound_box)
-    sc = bpy.context.scene
-    side = .5 * P.UNIT
-    sc.render.resolution_x, sc.render.resolution_y, sc.cycles.samples = 420, 480, int(os.environ.get('SAMPLES', 96))
-    look = Vector((1, -.42, .1)).normalized()
-    cam = sc.camera
-    cam.data.type, cam.data.lens = 'PERSP', 85
-    tall = who in ('pascia', 'visir', 'khan')                                  # il turbante chiede spazio in alto
-    cam.location = Vector((0, -.01, top - side * (.4 if tall else .5))) + look * (2.0 if tall else 1.75) * P.UNIT
-    cam.rotation_euler = look.to_track_quat('Z', 'Y').to_euler()
-    cam.data.clip_start = .01
-    # luce calda di lato, come da un focolare, e un controluce freddo
-    for name, way, power, tint in (('sun', (1, .7, .42), 3.8, (1, .82, .6)), ('rim', (-.6, -.8, .5), 2.6, (.6, .75, 1))):
-        o = bpy.data.objects[name]
-        o.rotation_euler = Vector(way).to_track_quat('Z', 'Y').to_euler()
-        o.data.energy, o.data.color = power, tint
-    bpy.data.worlds['w'].node_tree.nodes['Background'].inputs['Strength'].default_value = .4
-    sc.render.filepath = os.path.join(OUT, f'signore-{who}.png')
-    bpy.ops.render.render(write_still=True)
+LORDS = 'fango ferro corvo visir cenere volpe pascia jarl khan siniscalco'.split()         # ritratti di tools/signori.py
 
 def figure():
     """Un'immagine grande per ogni voce dell'enciclopedia e per ogni signore, in public/figure. RENDER_DIR: ritratti fatti con `studio.cjs ritratti`."""
@@ -606,7 +493,7 @@ def figure():
     for k in LORDS:
         if not os.path.exists(os.path.join(big, f'signore-{k}.png')):
             continue
-        Image.open(os.path.join(big, f'signore-{k}.png')).save(os.path.join(out, f'signore-{k}.webp'), quality=86, method=6)
+        Image.open(os.path.join(big, f'signore-{k}.png')).save(os.path.join(out, f'signore-{k}.webp'), quality=82, method=6)
 
 def portrait_of(src, big, k):
     """L'immagine resa di un edificio o di un soldato; delle mura un tratto di tre caselle."""

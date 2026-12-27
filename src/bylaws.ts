@@ -188,7 +188,7 @@ export function tickBylaws(g: Game, dt: number) {
     if (me.morale < 48 && !me.feast) for (const v of ['banchetto', 'processione'] as const) if (!celebrate(g, p, v)) break
     if (has(g, p, 'granaio')) decree(g, p, 'razioni', me.res.pane < 30 ? 1 : me.res.pane > 350 ? 3 : 2)
     // il magazzino pieno non serve: ci si ferma, o si vende se c'è un mercato e manca l'oro
-    for (const [r, top] of [['legno', 400], ['pietra', 400], ['grano', 100], ['farina', 100]] as const) if (me.caps?.[r] !== top || !!me.sells?.[r] !== (r in PRICES && me.res.oro < 300)) cap(g, p, r, top, r in PRICES && me.res.oro < 300)
+    for (const [r, top] of [['legno', 400], ['pietra', 400], ['grano', 100], ['farina', 100]] as const) if (me.caps?.[r] !== top || !!me.sells?.[r] !== (r in PRICES && me.res.oro < 120)) cap(g, p, r, top, r in PRICES && me.res.oro < 120)
     if (g.s.difficulty === 'facilissimo' || g.s.time < 300 || g.random() > .05) return
     const at = (k: BKind) => g.s.buildings.find(b => b.owner === p && b.kind === k)
     if (bot.lord === 'corvo' && me.prisoners) perform(g, p, 'piazza', at('prigione'))

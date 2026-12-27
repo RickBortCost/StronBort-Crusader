@@ -444,7 +444,7 @@ export const MISSIONS: Mission[] = [
     bonus: { text: 'non perdete edifici', razed: 0 } },
   { name: 'Il riscatto', brief: 'Mille monete sotto assedio: ogni pugno d’oro libera qualcuno.', goal: { oro: 1000, waves: 7 }, difficulty: 'difficile', desert: true,
     bonus: { text: 'perdete al massimo 10 edifici', razed: 10 } },
-  { name: 'La Cattiva Vicina', brief: 'Le mura di Acri sono già in piedi: avete due trabucchi, usateli.', goal: { conquest: true }, lords: ['visir'], walled: true, desert: true, army: { trabucco: 2, picchiere: 8, balestriere: 6 },
+  { name: 'La Cattiva Vicina', brief: 'Le mura di Acri sono già in piedi: avete due trabucchi, usateli.', goal: { conquest: true }, lords: ['visir'], walled: true, desert: true, army: { trabucco: 2, picchiere: 8, balestriere: 6 }, force: [.78],
     bonus: { text: 'catturate due macchine', catture: 2 } },
   { name: 'Il castello orgoglioso', brief: 'I vostri sono genieri: selezionatene uno, premete Mina e toccate un muro.', goal: { conquest: true }, lords: ['ferro'], walled: true, army: { geniere: 6, lanciere: 8, arciere: 6 },
     bonus: { text: 'fate crollare le mura con cinque mine', mine: 5 } },
@@ -466,6 +466,6 @@ export const MISSIONS: Mission[] = [
     bonus: { text: 'prendete dieci prigionieri', prigionieri: 10 } },
   { name: 'Il bosco di Torvioll', brief: 'Foreste fitte tra i due campi: nascondete la cavalleria.', goal: { conquest: true }, lords: ['pascia'], map: 'selva', army: { cavaliere: 8, arciere: 6 }, force: [1],
     bonus: { text: 'finite in meno di 40 minuti', time: 2400 } },
-  { name: 'Le chiavi di Croia', brief: 'Il Sultano davanti alle mura, e chi prova a comprarle. Resistete e scacciateli.', goal: { conquest: true }, lords: ['pascia', 'volpe'], army: { balestriere: 8, picchiere: 8, cavaliere: 4 }, force: [.8, .6], wait: [120, 420],
+  { name: 'Le chiavi di Croia', brief: 'Il Sultano davanti alle mura, e chi prova a comprarle. Resistete e scacciateli.', goal: { conquest: true }, lords: ['pascia', 'volpe'], army: { balestriere: 8, picchiere: 8, cavaliere: 4 }, force: [.75, .52], wait: [120, 480],
     bonus: { text: 'perdete al massimo 10 edifici', razed: 10 } },
 ]

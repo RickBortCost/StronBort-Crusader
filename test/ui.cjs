@@ -25,7 +25,7 @@ const prepare = () => {
 }
 
 async function main() {
-  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' })
+  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(PORT), '--strictPort', ...(process.env.SHARD ? ['--bypass-lock'] : [])], { stdio: 'ignore' })   // le parti girano insieme, ognuna col suo server
   // con la porta occupata si proverebbe un'altra versione senza accorgersene
   let gone = false
   server.on('exit', () => { gone = true })

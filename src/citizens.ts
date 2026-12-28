@@ -92,10 +92,19 @@ export function monksOf(g: Game, t: number): Monk[] {
   })
 }
 
+export interface Hound { x: number; y: number; face: number; /** Passi fatti: si ferma con lui. */ step?: number; run: boolean; owner: number; eats: boolean; bark: boolean; luck: number; hears: boolean }
+/** I cani da guardia. */
+export function houndsOf(g: Game, t: number): Hound[] {
+  return (g.s.folk ?? []).filter(p => p.dog && p.back === undefined).map((p, i) => {
+    const at = spotOf(g, p), run = p.mode === 'caccia' || p.mode === 'osso'
+    return { x: at.x, y: at.y, face: p.dir * Math.PI / 4, step: p.path.length ? t + i * .3 : undefined, run, owner: p.owner, eats: p.mode === 'osso' && !p.path.length, bark: (p.bark ?? 0) > g.s.time, luck: i * .37 % 1, hears: (p.tired ?? 0) <= g.s.time }
+  })
+}
+
 /** I popolani delle case, come li vede chi gioca: la loro vita è nella simulazione. */
 export function folkWalkers(g: Game, t: number): Walker[] {
   const holes = new Map(g.s.buildings.filter(b => b.dig !== undefined).map(b => [b.id, b]))
-  return (g.s.folk ?? []).filter(p => p.back === undefined && !p.monk && p.mode !== 'riparo').map((p, i) => {
+  return (g.s.folk ?? []).filter(p => p.back === undefined && !p.monk && !p.dog && p.mode !== 'riparo').map((p, i) => {
     const at = spotOf(g, p), [x, y] = toWorld(at.x, at.y)
     const step = p.path.length && p.chat <= 0 ? t * (p.mode === 'fuga' ? 2.5 : p.mode === 'secchi' ? 2.2 : 1.25) + i / 8 : undefined
     const code = step !== undefined ? `w${Math.floor(t * (p.mode === 'fuga' ? 20 : p.mode === 'secchi' ? 17 : 10) + i) % 8}` : 'i'

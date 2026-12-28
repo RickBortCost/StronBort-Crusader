@@ -3,7 +3,7 @@ import { drawn, FAME, fameOf, renown } from './fame'
 import { BASE, boon, capped, ration, ruleOf, saving, temperOf, toil } from './bylaws'
 import { crewWounded } from './ospedale'
 import { rocks } from './briganti'
-import { FAIR, BOROUGH, BOROUGHS, SQUAD, BELL, TILES, HELP, RUIN, FLEET, People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, DITCH, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res, PORT, WHEEL } from './data'
+import { ROADS, FAIR, BOROUGH, BOROUGHS, SQUAD, BELL, TILES, HELP, RUIN, FLEET, People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, DITCH, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res, PORT, WHEEL } from './data'
 import { basins } from './fiumi'
 import { quaySite } from './porti'
 import type { Game } from './game'
@@ -472,6 +472,10 @@ export class Realm {
       Math.max(Math.abs(b.x - x), Math.abs(b.y - y)) < 6)) return 'Troppo vicino al nemico'
     if (d.near && !this.touches(Math.floor(x), Math.floor(y), d.size, d.near)) return `Serve vicino a: ${d.near}`
     if ((kind === 'porto' || kind === 'cantiere' || kind === 'faro') && !this.basin(x, y)) return 'Serve un’acqua più grande: un fiume, un lago o il mare'
+    if (kind === 'casello') {
+      if (this.s.buildings.some(b => b.kind === 'rocca' && Math.hypot(b.x - x, b.y - y) < ROADS.away)) return `Va sulla strada, ad almeno ${ROADS.away} caselle dalle rocche`
+      if (this.s.buildings.some(b => b.kind === 'casello' && Math.hypot(b.x - x, b.y - y) < ROADS.apart)) return 'C’è già un casello qui vicino'
+    }
     if (kind === 'chiusa' && !swap.length) return 'Va messa su un tratto di fossato'
     if (kind === 'scala' && !this.stairWay(x, y, p)) return 'Serve accanto a un muro, con posto ai piedi'
     if (!isFlat(kind) && kind !== 'ponte') for (let j = 0; j < d.size; j++) for (let i = 0; i < d.size; i++) {

@@ -5,7 +5,7 @@ import { depth } from './acque'
 import { JOUST, riders } from './joust'
 import { bout, wound } from './gara'
 import { ear } from './notte'
-import { DEN, RUIN, DRENCH, BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, LORDS, BKind, People, UKind, UDef } from './data'
+import { DOG, DEN, RUIN, DRENCH, BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, LORDS, BKind, People, UKind, UDef } from './data'
 import { Game, Building, Unit, SHOT_TIME, isFlat, onGrid, rankOf } from './game'
 import { fullHp, gunSpot } from './state'
 import { idx, inside } from './path'
@@ -13,8 +13,9 @@ import { at, C, ellipse, hash, line, PEAK, poly, toLand, TW, TH, toWorld } from 
 import { has, sprite, spriteSlice } from './sprites'
 import { blaze, damage, fire, flag, smoke } from './fx'
 import { drawGround } from './ground'
-import { carriers, monksOf, folkWalkers, walkerOn } from './citizens'
-import { bubble as scroll } from './bubble'
+import { carriers, houndsOf, monksOf, folkWalkers, walkerOn } from './citizens'
+import { bark, bubble as scroll, nameplate } from './bubble'
+import { CHIEFS } from './taglie'
 import { orders, SPEECH, standing, TINT, wall } from './orders'
 import { airOf } from './air'
 import { HILL, MUD } from './climate'
@@ -54,7 +55,7 @@ export const HEIGHT: Record<BKind, number> = {
   campo: 6, taverna: 62, cappella: 96, giardino: 16, gogna: 40, pece: 4,
   fattoria: 40, mulino: 98, forno: 52, miniera: 48, arcaio: 56, lanciaio: 56, fabbro: 60, mercato: 46,
   rocca: 135, casa: 76, boscaiolo: 48, cava: 46, orto: 16, caserma: 74, officina: 62, muro: 54, porta: 72, torre: 100, fossato: 2, ponte: 6, prigione: 44, granaio: 66,
-  scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50, pozzo: 44, chiusa: 50, catino: 24, porto: 58, cantiere: 72, faro: 122, ospedale: 78, locanda: 88,
+  scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50, pozzo: 44, chiusa: 50, catino: 24, porto: 58, cantiere: 72, faro: 122, ospedale: 78, locanda: 88, casello: 84, canile: 56,
 }
 /** I disegni sono ritratti dei modelli 3D, già nella loro misura (tools/studio.cjs). */
 const UNIT_SCALE = 1
@@ -567,7 +568,7 @@ function stageplay(c: C, g: Game, p: number, t: number): [number, () => void][] 
   }]
   const z = g.s.players[p].contest
   if (z) {
-    const now = g.s.time, k = bout(z, now), other = '#8d8478', at = (dx: number, dy: number, up = 0): [number, number] => { const [px, py] = toWorld(x + dx, y + dy); return [px, py - up] }
+    const now = g.s.time, k = bout(z, now), other = z.guest === undefined ? '#8d8478' : colorOf(z.guest), at = (dx: number, dy: number, up = 0): [number, number] => { const [px, py] = toWorld(x + dx, y + dy); return [px, py - up] }
     const who = (depth: number, name: string, dx: number, dy: number, whose: string, fall = 0): [number, () => void] => [depth, () => { const [px, py] = at(dx, dy); c.save(); c.translate(px, py); if (fall) c.transform(Math.cos(fall * 1.45), -Math.sin(fall * 1.45), Math.sin(fall * 1.45), Math.cos(fall * 1.45), 0, 0); sprite(c, name, 0, 0, UNIT_SCALE, whose); c.restore() }]
     if (z.v === 'lotta') return [[x + y - .7, () => sprite(c, 'garaL', ...at(0, 0))], ...[0, 1].map(i => { const s = i ? 1 : -1, dx = s * (.42 - .26 * k.clash); return who(x + y + .1 + dx, `popolo_uomo_${i ? 4 : 0}_${k.clash ? 'w' + Math.floor(t * 9) % 8 : 'i'}`, dx, 0, i ? other : dye, k.fall[i]) })]
     const man = g.s.units.find(u => u.id === z.hero), bow = man && has(`${look(man.kind)}_4_a0`) && UNITS[man.kind].range > 2 ? look(man.kind) : 'arciere'
@@ -828,6 +829,12 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     sprite(c, `medico_${dir}_${k.step === undefined ? 'i' : 'w' + Math.floor(k.step * 8) % 8}`, ...toWorld(k.x, k.y), UNIT_SCALE, colorOf(k.owner))
     if (k.cart && cx + cy >= k.x + k.y) cart()
   }])
+  for (const k of houndsOf(g, t)) if (visible(k.x, k.y)) items.push([k.x + k.y, () => {
+    const dir = Math.round(k.face / EIGHTH) & 7, [px, py] = toWorld(k.x, k.y)
+    sprite(c, k.eats ? `canem_${dir}_i` : k.step === undefined && !k.bark ? `canes_${dir}_i` : `cane_${dir}_w${k.step === undefined ? 0 : Math.floor(k.step * (k.run ? 17 : 10)) % 4}`, px, py, 1.12 + k.luck * .16)
+    if (k.hears && g.hostile(viewer, k.owner) && g.s.units.some(u => u.sneak && selected.has(u.id))) { c.strokeStyle = '#f0b23a99'; c.lineWidth = 1.6; c.beginPath(); c.ellipse(px, py, DOG.hear * 45, DOG.hear * 22.5, 0, 0, Math.PI * 2); c.stroke() }
+  }], [1e6, () => { if (k.bark) { const [px, py] = toWorld(k.x, k.y); bark(c, px, py - 26, t) } }])
+  for (const u of g.s.units) if (u.boss !== undefined && u.den !== undefined && visible(u.x, u.y) && !unseen(u.x, u.y) && !g.hidden(u, viewer)) items.push([1e6, () => { const p = placeOf(g, u), [px, py] = toWorld(p.x, p.y); nameplate(c, CHIEFS[u.boss!].name, px, py - 58) }])
   for (const w of g.s.wounded ?? []) if (w.bed === undefined && !w.on && !g.foes(viewer, w.owner) && visible(w.x, w.y)) items.push([1e5, () => {
     const [x, y] = toWorld(w.x, w.y), Y = y - 22 + Math.sin(t * 2 + w.id)
     ellipse(c, x, Y, 6.5, 6.5, '#efe7d3'); c.fillStyle = '#b8322a'; c.fillRect(x - 1.4, Y - 4.4, 2.8, 8.8); c.fillRect(x - 4.4, Y - 1.4, 8.8, 2.8)

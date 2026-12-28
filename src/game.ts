@@ -15,6 +15,10 @@ import { drill, enlist } from './queue'
 import { escort, halt, plunder } from './carovane'
 import { buyWare } from './fiere'
 import { compete, move, PLAYS } from './gara'
+import { bait } from './cani'
+import { change, speak } from './parola'
+import { patrol } from './strade'
+import { judge, pay } from './taglie'
 import { climb, creep, foray, lights, lit } from './notte'
 import { fell } from './ospedale'
 import { ACTS, cap, decree, perform, RULES, saving, schooled, wrath } from './bylaws'
@@ -184,7 +188,7 @@ export class Game extends Realm {
         if (!Object.hasOwn(DOCTRINES, c.v)) break
         return follow(this, c.v, p)
       case 'spy':
-        if (!Number.isInteger(c.to) || (c.v !== 'spia' && c.v !== 'sabota')) break
+        if (!Number.isInteger(c.to) || (c.v !== 'spia' && c.v !== 'sabota' && c.v !== 'parola')) break
         return sendSpy(this, p, c.to, c.v)
       case 'relief':
         return callRelief(this, p)
@@ -244,6 +248,24 @@ export class Game extends Realm {
       case 'foray':
         if (!this.s.rules?.tactics) break
         return foray(this, p)
+      case 'bribe':
+        if (!Number.isInteger(c.den)) break
+        return pay(this, p, c.den)
+      case 'judge':
+        if (c.v !== 'taglia' && c.v !== 'assolda' && c.v !== 'giura') break
+        return judge(this, p, c.v)
+      case 'watch':
+        if (!tile(c.x, c.y)) break
+        return patrol(this, p, this.occ.get(idx(c.x, c.y)))
+      case 'word':
+        if (!this.s.rules?.tactics) break
+        return change(this, p)
+      case 'speak':
+        if (!Array.isArray(c.ids) || c.ids.length > 500 || !this.s.rules?.tactics) break
+        return speak(this, p, c.ids)
+      case 'bait':
+        if (!Array.isArray(c.ids) || c.ids.length > 500 || !this.s.rules?.tactics) break
+        return bait(this, p, c.ids)
       case 'bell':
         if (typeof c.on !== 'boolean') break
         return c.auto === true ? tollSelf(this, p, c.on) : toll(this, p, c.on)

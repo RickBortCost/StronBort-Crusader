@@ -1,5 +1,5 @@
 /** La guerra di notte: chi cammina piano e senza lumi, chi vegghia sulle mura, le torce, e le sortite silenziose. */
-import { BUILDINGS, FLAMMABLE, MAP, NIGHT, UKind, UNITS } from './data'
+import { BUILDINGS, FLAMMABLE, MAP, NIGHT, UKind, UNITS, WORD } from './data'
 import type { Building, Game, Unit } from './game'
 import { idx, inside } from './path'
 import { keepOf, note } from './world'
@@ -12,7 +12,7 @@ export const quiet = (kind: UKind) => !UNITS[kind].machine && !UNITS[kind].mount
 /** Torce accese sulle mura di quel regno. */
 export const lit = (g: Pick<Game, 's' | 'sky'>, p: number) => !!g.s.players[p]?.lights && dark(g)
 /** Fin dove una sentinella sente chi striscia: di più dalle mura, e ancora di più con le torce. */
-export const ear = (g: Game, u: Unit) => { const wall = g.wallAt(u.tile, u.owner); return wall ? lit(g, u.owner) ? NIGHT.torch : NIGHT.wall : u.goal === null && u.sneak === undefined ? NIGHT.post : NIGHT.walk }
+export const ear = (g: Game, u: Unit, by = -1) => { const wall = g.wallAt(u.tile, u.owner), w = by < 0 ? undefined : g.s.players[by]?.word; return (w && w.to === u.owner && w.until > g.s.time ? WORD.ease : 1) * (wall ? lit(g, u.owner) ? NIGHT.torch : NIGHT.wall : u.goal === null && u.sneak === undefined ? NIGHT.post : NIGHT.walk) }
 
 export function creep(g: Game, ids: number[], on: boolean, p: number): string | null {
   const who = new Set(ids), men = g.s.units.filter(u => u.owner === p && who.has(u.id) && quiet(u.kind))

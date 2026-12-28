@@ -32,3 +32,14 @@ export function bubble(c: CanvasRenderingContext2D, text: string, x: number, y: 
   c.drawImage(last!.image, mid - w / 2 - EDGE, top - EDGE, w + EDGE * 2, H + 10 + EDGE * 2)
   c.globalAlpha = 1
 }
+
+/** Una scritta con l'ombra, sulla testa di qualcuno. Solo `fillText`: la tela accelerata non misura e non contorna. */
+function written(c: CanvasRenderingContext2D, text: string, x: number, y: number, font: string, colour: string) {
+  c.font = font; c.textAlign = 'center'
+  c.fillStyle = '#000b'; for (const [a, b] of [[1, 1], [-1, 1], [0, -1]]) c.fillText(text, x + a, y + b)
+  c.fillStyle = colour; c.fillText(text, x, y)
+}
+/** Il nome di un capobanda. */
+export const nameplate = (c: CanvasRenderingContext2D, name: string, x: number, y: number) => written(c, name, x, y, '600 12px Georgia, serif', '#f0cfa0')
+/** Un cane che abbaia. */
+export const bark = (c: CanvasRenderingContext2D, x: number, y: number, t: number) => { const k = t * 2.4 % 1; if (k < .62) written(c, 'Bau!', x, y - k * 5, 'italic 700 14px Georgia, serif', '#ffd98a') }

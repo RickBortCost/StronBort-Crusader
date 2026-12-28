@@ -20,6 +20,8 @@ export const HOUSES: Partial<Record<BKind, string>> = {
   faro: 'In riva. Vede le navi da lontano, le brucia con la pece, guida i vostri mercanti e allunga il tiro delle torri vicine.',
   ospedale: 'Chi cade entro trentadue caselle spesso è solo ferito: i monaci lo portano dentro, e dopo un po’ torna in servizio coi suoi gradi.',
   locanda: 'A mezza strada fra il mercato e dove vanno le carovane: cambiano i cavalli, vanno più svelte e rendono di più. Lì attorno i briganti non osano.',
+  casello: 'Sulla strada, lontano dalle rocche: i viandanti pagano, e le carovane straniere pure. Più la strada è sicura più rende: mandateci una pattuglia.',
+  canile: 'Due cani girano attorno alle mura e sentono chi striscia, anche senza torce. Una spia con un pezzo di carne li inganna.',
   palizzata: 'Ferma il nemico con poco legno, ma brucia e non ci si sale.', pali: 'Fermano e feriscono la cavalleria; a piedi si passa.', trappola: 'Il nemico non la vede, se non la scopre un esploratore.',
   braciere: 'Gli arcieri vicini tirano frecce di fuoco, e la notte si vede meglio.', stendardo: 'Coraggio a chi è vicino. Sguarnito, il nemico lo prende.', tenda: 'Lontano da casa: chi è vicino mangia, riposa e guarisce, e chi cade lì attorno può essere solo ferito.',
 }

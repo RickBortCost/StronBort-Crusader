@@ -1313,6 +1313,9 @@ def m_carretta(*_): pass
 def m_bazar(): pass
 def m_locanda(): pass
 def m_covo(): pass
+def m_casello(): pass
+def m_canile(): pass
+def m_cane(pose='passo'): pass
 def m_gara(ringed=False): pass
 def m_chiusa(*_): pass
 def m_catino(): pass
@@ -2079,6 +2082,10 @@ def jobs():
     add('pozzo', 220, 190, 90, 130, m_pozzo, margin=60); add('pozzoP', 240, 230, 100, 160, lambda: m_pozzo(True), margin=60)
     add('faro', 500, 480, 130, 330, m_faro, margin=140); add('ospedale', 480, 400, 116, 250, m_ospedale, margin=140); add('portoP', 480, 380, 120, 240, lambda: m_porto(True), margin=140)
     add('bazar', 420, 320, 210, 200, m_bazar, margin=80)
+    add('casello', 500, 420, 120, 270, m_casello, margin=140); add('canile', 480, 340, 116, 200, m_canile, margin=140)
+    for n, pose in (('cane', 'passo'), ('canes', 'seduto'), ('canem', 'mangia')): add(n, 120, 100, 60, 70, lambda pose=pose: m_cane(pose), margin=40)
+    for d in range(8):                      # solo da tools/studio.cjs: il verso e il passo li dà il modello
+        for code in ('cane_%d_w0', 'cane_%d_w1', 'cane_%d_w2', 'cane_%d_w3', 'canes_%d_i', 'canem_%d_i'): add(code % d, 120, 100, 60, 70, m_cane, margin=40)
     add('locanda', 500, 420, 120, 270, m_locanda, margin=140); add('covo', 480, 380, 116, 230, m_covo, margin=140); add('gara', 640, 460, 320, 290, m_gara, margin=100); add('garaL', 460, 400, 230, 240, lambda: m_gara(True), margin=100)
     for k, y in enumerate(('', 'Y')): add('carretta' + y, 130, 110, 65, 70, lambda k=k: m_carretta(k), margin=20)
     for n, a in (('chiusa', (0, 0)), ('chiusaA', (0, 1)), ('chiusaY', (1, 0)), ('chiusaYA', (1, 1))): add(n, 220, 200, 90, 135, lambda a=a: m_chiusa(*a), margin=60)
@@ -2319,12 +2326,12 @@ def ruin(size, tall):
     return gone
 
 # nome -> (caselle, altezza): si rendono anche in rovina
-RUINED = {'rocca': (3, .95), 'casa': (2, .62), 'casa1': (2, .62), 'casa2': (2, .62), 'casaT': (2, .62), 'casaT1': (2, .62), 'casaT2': (2, .62), 'cantiere': (3, .5), 'faro': (2, 1.3), 'ospedale': (2, .75), 'locanda': (2, .65), 'portoP': (2, .6), 'boscaiolo': (2, .5), 'caserma': (2, .62), 'officina': (2, .58), 'taverna': (2, .58), 'cappella': (2, .7), 'arcaio': (2, .55),
+RUINED = {'casello': (2, .6), 'canile': (2, .4), 'rocca': (3, .95), 'casa': (2, .62), 'casa1': (2, .62), 'casa2': (2, .62), 'casaT': (2, .62), 'casaT1': (2, .62), 'casaT2': (2, .62), 'cantiere': (3, .5), 'faro': (2, 1.3), 'ospedale': (2, .75), 'locanda': (2, .65), 'portoP': (2, .6), 'boscaiolo': (2, .5), 'caserma': (2, .62), 'officina': (2, .58), 'taverna': (2, .58), 'cappella': (2, .7), 'arcaio': (2, .55),
           'lanciaio': (2, .55), 'fabbro': (2, .55), 'miniera': (2, .4), 'fattoria': (2, .4), 'forno': (2, .45), 'mercato': (2, .45), 'prigione': (2, .5), 'granaio': (2, .55), 'mulino': (2, .85)}
 RUINED |= {f'torre{q}': (2, 1.25) for q in GRADES} | {f'muro{k}{q}': (1, 1.05) for k in range(16) for q in GRADES} | {f'porta{a}{q}': (1, 1.35) for a in (0, 1) for q in GRADES} | {f'palizzata{k}': (1, .5) for k in range(16)}
 
 # edificio -> caselle per lato
-GROUNDED = {n: 2 for n in ('faro', 'ospedale', 'locanda', 'covo', 'torre', 'torrem', 'torreb', 'casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'taverna', 'arcaio', 'lanciaio',
+GROUNDED = {n: 2 for n in ('casello', 'canile', 'faro', 'ospedale', 'locanda', 'covo', 'torre', 'torrem', 'torreb', 'casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'taverna', 'arcaio', 'lanciaio',
                            'fabbro', 'miniera', 'fattoria', 'forno', 'mercato', 'mulino', 'cappella', 'prigione', 'granaio', 'villaggio', 'dogana', 'scavo')}
 
 def clutter(size):

@@ -7,7 +7,7 @@ import { findPath, idx, inside } from './path'
 import { edges } from './state'
 import { note, realmName } from './world'
 
-export interface Trip { /** Dove va e da dove è partita. */ to: number; home: number; gold: number; name: string; /** Il regno che la accoglie. */ with?: number; laden?: boolean; /** Ferma a caricare fino ad allora. */ wait?: number; tries?: number; /** La locanda dove si cambiano i cavalli, e se in questa tratta ci si è già passati; fin quando sono freschi. */ via?: number; passed?: boolean; fresh?: number }
+export interface Trip { /** Dove va e da dove è partita. */ to: number; home: number; gold: number; name: string; /** Il regno che la accoglie. */ with?: number; laden?: boolean; /** Ferma a caricare fino ad allora. */ wait?: number; tries?: number; /** La locanda dove si cambiano i cavalli, e se in questa tratta ci si è già passati; fin quando sono freschi. */ via?: number; passed?: boolean; fresh?: number; /** Caselli già pagati. */ paid?: number[] }
 const gap = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y)
 export const cartOf = (g: Pick<Game, 's'>, p: number) => g.s.units.find(u => u.kind === 'carovana' && u.owner === p && u.trip && u.hp > 0)
 
@@ -112,7 +112,7 @@ export function halt(g: Game, u: Unit) {
     return
   }
   if (!t.laden) {
-    t.laden = true; delete t.passed; t.wait = g.s.time + TRADE.load
+    t.laden = true; delete t.passed; delete t.paid; t.wait = g.s.time + TRADE.load
     if (t.with !== undefined && g.s.players[t.with]) { g.s.players[t.with].res.oro += TRADE.gift; note(g, t.with, `Una carovana di ${realmName(g, u.owner)} al vostro mercato: +${TRADE.gift} oro`) }
     return
   }

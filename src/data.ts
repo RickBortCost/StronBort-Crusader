@@ -10,7 +10,7 @@ export type Cost = Partial<Record<Res, number>>
 export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'scala' | 'fossato' | 'ponte' | 'officina' | 'campo'
   | 'taverna' | 'cappella' | 'giardino' | 'gogna' | 'pece' | 'prigione' | 'granaio'
   | 'fattoria' | 'mulino' | 'forno' | 'miniera' | 'arcaio' | 'lanciaio' | 'fabbro' | 'mercato'
-  | 'palizzata' | 'pali' | 'trappola' | 'braciere' | 'stendardo' | 'tenda' | 'pozzo' | 'chiusa' | 'catino' | 'porto' | 'cantiere' | 'faro' | 'ospedale' | 'locanda'
+  | 'palizzata' | 'pali' | 'trappola' | 'braciere' | 'stendardo' | 'tenda' | 'pozzo' | 'chiusa' | 'catino' | 'porto' | 'cantiere' | 'faro' | 'ospedale' | 'locanda' | 'casello' | 'canile'
 export type UKind =
   | 'arciere' | 'balestriere' | 'lanciere' | 'picchiere' | 'spadaccino' | 'cavaliere'
   | 'balista' | 'catapulta' | 'trabucco'
@@ -80,6 +80,8 @@ export const BUILDINGS: Record<BKind, BDef> = {
   cantiere: { name: 'Cantiere navale', size: 3, hp: 320, cost: { legno: 70, pietra: 20 }, workers: 4, near: 'acqua' },
   ospedale: { name: 'Ospedale da campo', size: 2, hp: 260, cost: { legno: 35, pietra: 25 }, workers: 2 },
   locanda: { name: 'Locanda di posta', size: 2, hp: 280, cost: { legno: 40, pietra: 15 }, workers: 1 },
+  casello: { name: 'Casello', size: 2, hp: 280, cost: { legno: 30, pietra: 25 }, workers: 1 },
+  canile: { name: 'Canile', size: 2, hp: 170, cost: { legno: 25, pane: 25 }, workers: 1 },
   faro: { name: 'Faro', size: 2, hp: 460, cost: { pietra: 30, legno: 25 }, workers: 1, near: 'acqua' },
 }
 
@@ -113,7 +115,7 @@ export interface UDef {
 }
 
 /** Edifici di legno: prendono fuoco sotto il tiro delle macchine e le fiamme si propagano. */
-export const FLAMMABLE: BKind[] = ['casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'ospedale', 'locanda', 'taverna', 'arcaio', 'lanciaio',
+export const FLAMMABLE: BKind[] = ['casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'ospedale', 'locanda', 'casello', 'canile', 'taverna', 'arcaio', 'lanciaio',
   'fabbro', 'miniera', 'fattoria', 'forno', 'mercato', 'mulino', 'orto', 'palizzata', 'pali', 'tenda', 'cantiere']
 /** Un incendio: quanto dura, quanto brucia al secondo, quanto salta al secondo a chi è attaccato e fin dove arrivano le scintille; quanto spegne una secchiata, quanti corrono, da quanto lontano. */
 export const FIRE = { time: 24, dps: 5.5, spread: .045, reach: 3, ignite: .3, bucket: 3, hands: 6, near: 26, fill: 1.2 }
@@ -162,6 +164,14 @@ export const INN = { near: 5, haste: 1.7, lasts: 50, gold: 12, host: 6, heal: .5
 export const DEN = { away: 34, far: 78, best: 46, site: 12, apart: 44, town: 15, walls: 24, sight: 21, lose: 32, men: 3, most: 6, grow: 240, recruit: 45, gold: 50, earn: .12, top: 170, hold: 8, first: 240, gap: 60, again: 300, many: 3, cheer: 5 }
 /** Di notte: da quando è buio; fin dove si sente chi striscia (da chi cammina, da chi è fermo, dalle mura, dalle mura con le torce); passo e primo colpo; secondi per i rampini, per il fuoco, e quanto restano le corde; legno al secondo per tratto; sortita. */
 export const NIGHT = { from: .45, walk: 2.6, post: 3.8, wall: 5, torch: 9, pace: .6, edge: 1.8, calm: 6, climb: 6, kindle: 4, ropes: 45, wood: .004, most: .35, reach: 34, men: 8, time: 90, again: 120, keen: .25 }
+/** Capibanda: taglia di partenza, quota del rubato, massimo; quanto costa pagarli (e per uomo) e per quanto; assoldare il capo, e con quanti; durata del giuramento; secondi per decidere; quota di bottino a chi li paga. */
+export const BOUNTY = { base: 60, share: .6, top: 240, bribe: 30, each: 8, paid: 240, hire: 90, men: 2, oath: 360, wait: 60, cut: .5 }
+/** Casello: distanze da rocche e altri caselli; raggio del pedaggio e della vigilanza; fiducia di partenza, quanto sale per uomo, scende da sola e per paura; soglia di strada sicura; oro al secondo e pedaggio per tariffa; resa dei caselli successivi; pattuglia. */
+export const ROADS = { away: 13, apart: 12, near: 8, watch: 12, start: .3, gain: .012, fade: .008, fear: .08, calm: .6, rate: [0, .4, .75], toll: [0, 8, 18], many: [1, .6, .35], men: 3, call: 45, round: 16 }
+/** Parola d'ordine: quanto vale quella rubata, da quanto vicino la si dice, quanto resta aperta la porta, quanto meno insospettisce; cambiarla: oro e attesa. */
+export const WORD = { lasts: 170, near: 7, open: 25, ease: .6, cost: 15, again: 60 }
+/** Cani: quanti, quanto lontano sentono, fin dove fanno la ronda, passo e corsa; la carne: pane, portata, secondi. */
+export const DOG = { men: 2, hear: 8, round: 22, pace: 1.3, run: 3.4, meat: 6, range: 14, calm: 25 }
 /** Fiera di stagione: secondi dopo il cambio, quanto resta, quanto dura quel che si compra. */
 export const FAIR = { after: 12, time: 80, lasts: 150, cheer: 10, cure: .6, crop: 1.5, edge: 1.18 }
 export type WareId = 'sementi' | 'destriero' | 'spezie' | 'falcone' | 'damasco' | 'teriaca' | 'pellicce' | 'reliquia'
@@ -236,7 +246,7 @@ export const AIMS: Record<Aim, { name: string; about: string; need: number }> = 
   luoghi: { name: 'Luoghi', about: 'tenere quasi tutti i luoghi contesi per 4 minuti, o abbattere le rocche', need: 240 },
 }
 /** Spie: oro, attesa, probabilità di essere scoperte per ogni taverna, durata delle notizie. */
-export const SPY = { spia: 40, sabota: 70, time: 20, risk: .2, news: 75, again: 60 }
+export const SPY = { spia: 40, sabota: 70, parola: 60, time: 20, risk: .2, news: 75, again: 60 }
 /** Soccorsi per chi è assediato. */
 export const RELIEF = { cost: 80, time: 40, men: 8, again: 300 }
 export const HEIRS = ['Aldo il Giovane', 'Bertrada', 'Corrado', 'Ermengarda', 'Folco', 'Ginevra', 'Lotario', 'Matilde', 'Oddone', 'Rosalba']

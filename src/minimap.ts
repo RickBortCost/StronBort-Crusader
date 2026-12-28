@@ -49,6 +49,12 @@ export function drawMinimap(c: C, g: Game, cam: Camera, viewW: number, viewH: nu
     c.fillStyle = '#17130f'; c.fillRect(w.x + 1 - 2.5 * k, w.y + 1 - 2.5 * k, 5 * k, 5 * k)
     c.fillStyle = w.owner >= 0 && !unseen(w.x, w.y) ? colorOf(w.owner) : '#f4efe2'; c.fillRect(w.x + 1 - 1.7 * k, w.y + 1 - 1.7 * k, 3.4 * k, 3.4 * k)
   }
+  for (const d of g.s.dens ?? []) if (!unknown(d.x, d.y)) {
+    c.fillStyle = '#17130f'; c.fillRect(d.x + 1 - 2.5 * k, d.y + 1 - 2.5 * k, 5 * k, 5 * k)
+    c.strokeStyle = '#e8572c'; c.lineWidth = 1.2 * k; c.beginPath()
+    for (const i of [-1, 1]) { c.moveTo(d.x + 1 - 1.6 * k * i, d.y + 1 - 1.6 * k); c.lineTo(d.x + 1 + 1.6 * k * i, d.y + 1 + 1.6 * k) }
+    c.stroke()
+  }
   // leghe e guerre tra i signori: oro se marciano insieme, rosso a tratti se si combattono
   for (const o of g.s.bonds ?? []) {
     const [p, q] = [o.a, o.b].map(who => g.s.buildings.find(b => b.kind === 'rocca' && b.owner === who))

@@ -10,7 +10,7 @@ export const FAME = {
 /** Che cosa la cambia. */
 export const DEEDS_OF = {
   piazza: -18, tradimento: -22, cave: -8, decima: -5, leva: -5, esempio: -4, dicerie: -4, fame: -12, rifiuto: -6, porte: -5,
-  granai: 9, accolti: 8, erbe: 3, banchetto: 3, processione: 3, torneo: 2, fiera: 0, parola: 6, resa: 7, duello: 6, profughi: 7, cura: 5, festa: 3,
+  granai: 9, accolti: 8, erbe: 3, banchetto: 3, processione: 3, torneo: 2, fiera: 0, parola: 6, resa: 7, duello: 6, profughi: 7, cura: 5, festa: 3, covo: 5,
 }
 export const fameOf = (g: Yard, p: number) => g.s.players[p]?.fame ?? 0
 export function renown(g: Yard, p: number, what: keyof typeof DEEDS_OF) {

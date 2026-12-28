@@ -17,6 +17,9 @@ import { outworkError, raiseOutwork, snare } from './barbacane'
 import { counter, heard } from './gallerie'
 import { called } from './leghe'
 import { landing, quaySite } from './porti'
+import { gang } from './briganti'
+import { inns, outlets } from './carovane'
+import { blind, dark, foray, forayError, quiet, targets } from './notte'
 export { castle }
 
 /** Ordine di costruzione: quanti edifici di ogni tipo, un passo alla volta. */
@@ -290,6 +293,57 @@ function waylay(g: Game, bot: Bot, keep: Building, free: Unit[]) {
   bot.prowl = { ids: men.map(u => u.id), cart: cart.id }
   g.order(bot.prowl.ids, cart.tile % MAP, Math.floor(cart.tile / MAP), p, 'attacca')
 }
+/** Un covo che insidia le strade di casa: ci va chi basta, e si torna col bottino. */
+function rid(g: Game, bot: Bot, keep: Building, free: Unit[]) {
+  const s = g.s, p = bot.p, on = bot.rid
+  if (on) {
+    const den = s.dens?.find(d => d.id === on.den), men = free.filter(u => on.ids.includes(u.id))
+    if (!den || men.length < 3 || bot.camp) { g.order(men.map(u => u.id), keep.x + 1, keep.y + 5, p); delete bot.rid; return }
+    g.order(men.filter(u => u.goal === null && far(u, den) > 4).map(u => u.id), den.x, den.y + 2, p, 'attacca')
+    return
+  }
+  if (!s.dens?.length || (bot.ridAt ?? 0) > s.time || bot.camp || bot.prowl) return
+  bot.ridAt = s.time + 20
+  const den = s.dens.filter(d => far(d, keep) < 62 && !s.bots!.some(o => o.rid?.den === d.id)).sort((a, b) => far(a, keep) - far(b, keep))[0]
+  if (!den) return
+  const need = gang(g, den).length * 2 + 1, men = free.filter(u => u.goal === null && !UNITS[u.kind].machine && u.kind !== 'medico' && far(u, keep) < 26 && !g.wallAt(u.tile, p)).sort((a, b) => b.hp - a.hp).slice(0, need)
+  if (men.length < need) return
+  bot.rid = { ids: men.map(u => u.id), den: den.id }
+  g.order(bot.rid.ids, den.x, den.y + 2, p, 'attacca')
+}
+/** Una locanda a metà della strada che fanno le carovane. */
+function hostel(g: Game, bot: Bot, own: Building[]) {
+  const s = g.s, p = bot.p, me = s.players[p], market = own.find(b => b.kind === 'mercato' && b.active)
+  if (!market || (bot.innAt ?? 0) > s.time || me.res.legno < 130 || me.res.pietra < 60 || own.some(b => b.kind === 'locanda')) return
+  bot.innAt = s.time + 90
+  const to = inns(g, p).length ? undefined : outlets(g, p, market)[0]
+  if (!to) return
+  const at = (f: number, i: number, j: number): Spot => [Math.round(market.x + (to.tile % MAP - market.x) * f) + i, Math.round(market.y + (((to.tile / MAP) | 0) - market.y) * f) + j]
+  for (const f of [.5, .42, .6]) for (const i of [0, 3, -3, 6, -6]) for (const j of [0, 3, -3, 6, -6]) { const [x, y] = at(f, i, j); if (inside(x, y) && far(market, { x, y }) > 12 && g.build('locanda', x, y, p)) return }
+}
+/** La notte: torce se il nemico è vicino, sortite contro le macchine, e chi sa farlo manda i rampini sotto il muro meno guardato. */
+function vigil(g: Game, bot: Bot, keep: Building, free: Unit[]) {
+  const s = g.s, p = bot.p, me = s.players[p], lord = LORDS[bot.lord], sly = lord.level === 'difficile' || !!lord.guile
+  if (!dark(g)) { delete me.lights; delete bot.creep; return }
+  const close = s.units.some(u => u.kind !== 'carovana' && u.owner !== p && g.hostile(p, u.owner) && far(u, keep) < 42)
+  if (close && me.res.legno > 60) me.lights = true; else delete me.lights
+  if (lord.level !== 'facile' && targets(g, p).length && !forayError(g, p)) foray(g, p)
+  const on = bot.creep
+  if (on) {
+    const men = free.filter(u => on.ids.includes(u.id)), wall = s.buildings.find(b => b.id === on.at)
+    if (men.length < 2 || !wall || on.until < s.time || !men.some(u => u.sneak || wall.ramp)) { delete bot.creep; return }
+    // la via è aperta: gli altri dietro
+    if (wall.ramp && bot.prey !== undefined) { const prey = s.buildings.find(b => b.kind === 'rocca' && b.owner === bot.prey); if (prey) g.order(free.filter(u => on.ids.includes(u.id) || far(u, wall) < 16).map(u => u.id), prey.x + 1, prey.y + 1, p, 'attacca'); delete bot.creep }
+    return
+  }
+  if (!sly || !bot.camp || bot.camp.step === 2 || (bot.creepAt ?? 0) > s.time || bot.prey === undefined || free.length < 11) return
+  bot.creepAt = s.time + 40
+  const men = free.filter(u => quiet(u.kind) && UNITS[u.kind].range < 2 && u.kind !== 'geniere' && far(u, bot.camp!) < 12 && (u.fought ?? -9) < s.time - 8).sort((a, b) => b.hp - a.hp).slice(0, 5), wall = men.length > 3 ? blind(g, p, bot.prey, bot.camp) : undefined
+  if (!wall) return
+  bot.creep = { ids: men.map(u => u.id), at: wall.id, until: s.time + 70 }
+  for (const u of men) u.sneak = true
+  g.order(bot.creep.ids, wall.x, wall.y, p)
+}
 const PROWL = { every: 12, near: 48, lose: 65, men: 4 }
 
 /** Quando non succede niente un signore fa due chiacchiere; e la prima neve la commenta. Uno alla volta, senza affollarsi. */
@@ -350,6 +404,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   if (next) place(g, p, keep, next[0], reserved)
   quay(g, bot, own, keep, reserved)
   if (s.rules?.tactics) { yard(g, bot, own, reserved); lamp(g, bot, own, reserved) }
+  if (s.rules?.world && !easy) hostel(g, bot, own)
   sell(g, p, own)
   // le mura salgono quando c'è già la caserma, poche pietre alla volta
   // a guerra logora non c'è più chi muri
@@ -422,7 +477,10 @@ export function think(g: Game, bot: Bot, dt: number) {
     guards.add(guard.id)
     if (guard.post !== spot) g.order([guard.id], tower.x, tower.y, p)
   }
-  const free = army.filter(u => !guards.has(u.id) && u.kind !== 'sabotatore' && u.kind !== 'salmeria')
+  const able = army.filter(u => !guards.has(u.id) && u.kind !== 'sabotatore' && u.kind !== 'salmeria')
+  if (s.rules?.tactics && !easy && !g.training()) vigil(g, bot, keep, able)
+  // chi è fuori in silenzio non riceve altri ordini
+  const away = new Set([...bot.creep?.ids ?? [], ...s.players[p].foray?.ids ?? []]), free = able.filter(u => !away.has(u.id))
 
   // difese d'assedio: fossato davanti al lato rivolto al nemico, olio sulle porte, riparazioni
   if (count('caserma') && (count('officina') || s.rules?.tactics) && wallet.legno > 60) {
@@ -472,7 +530,7 @@ export function think(g: Game, bot: Bot, dt: number) {
     if (!bot.camp) return
   }
   if (level.raids && !easy) raid(g, bot, keep, free, level.raids)
-  if (!easy) waylay(g, bot, keep, free)
+  if (!easy) { waylay(g, bot, keep, free); rid(g, bot, keep, free) }
   // qualcuno tiene i luoghi contesi, senza sguarnire la rocca
   const idleHome = free.filter(u => u.goal === null && !UNITS[u.kind].machine && Math.hypot(u.x - keep.x, u.y - keep.y) < 20)
   if (idleHome.length >= 5 && bot.attack > 40) {

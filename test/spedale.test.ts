@@ -1,7 +1,7 @@
 /** Ospedale da campo, carovane fra regni, molo fortificato e segnali di fuoco, fiere di stagione. */
 import { describe, expect, it } from 'vitest'
 import { Game } from '../src/game'
-import { BKind, BUILDINGS, HOSPITAL, MAP, Res, SEASON_TIME, TRADE, UKind, UNITS } from '../src/data'
+import { BKind, BUILDINGS, HOSPITAL, WARD, MAP, Res, SEASON_TIME, TRADE, UKind, UNITS } from '../src/data'
 import { stock, wareError } from '../src/fiere'
 import { chainOf } from '../src/faro'
 import { fullHp } from '../src/state'
@@ -29,16 +29,16 @@ describe('ospedale da campo', () => {
     const { g, x, y, men, ward, me } = camp(), pop = me.pop, [u] = men('spadaccino', 1, x + 12, y); u.kills = 4
     const hands = g.hands(0); fell(g, u)
     expect(g.s.wounded!.length).toBe(1); expect(g.s.stats[0].lost).toBe(0); expect(g.hands(0)).toBe(hands)
-    expect(g.s.folk!.filter(p => p.monk).length).toBe(HOSPITAL.men)
+    expect(g.s.folk!.filter(p => p.monk).length).toBe(WARD.ospedale!.men)
     let on = false; for (let i = 0; i < 60 && g.s.wounded![0].bed === undefined; i++) { run(g, 1); on ||= !!g.s.wounded![0].on }
     expect(on).toBe(true); expect(g.s.wounded![0].bed).toBe(ward.id)
-    run(g, HOSPITAL.heal + 2)
+    run(g, WARD.ospedale!.heal + 2)
     const back = g.s.units.find(o => o.owner === 0 && o.kind === 'spadaccino')!
-    expect(back.kills).toBe(4); expect(back.hp).toBeCloseTo(UNITS.spadaccino.hp * HOSPITAL.back, 0)
+    expect(back.kills).toBe(4); expect(back.hp).toBeCloseTo(UNITS.spadaccino.hp * WARD.ospedale!.back, 0)
     expect(g.s.wounded).toBeUndefined(); expect(g.s.stats[0].healed).toBe(1); expect(me.pop).toBeGreaterThanOrEqual(pop - 1)
   })
   it('non vale per macchine, mercenari, chi è lontano, né senza ospedale', () => {
-    const { g, x, y, men, ward } = camp(), [cat] = men('catapulta', 1, x + 6, y), [bruto] = men('spadaccino', 1, x + 8, y), [far] = men('lanciere', 1, x + HOSPITAL.reach + 6, y); bruto.hired = true
+    const { g, x, y, men, ward } = camp(), [cat] = men('catapulta', 1, x + 6, y), [bruto] = men('spadaccino', 1, x + 8, y), [far] = men('lanciere', 1, x + WARD.ospedale!.reach + 6, y); bruto.hired = true
     for (const u of [cat, bruto, far]) u.hp = 0
     run(g, .1); expect(g.s.wounded).toBeUndefined(); expect(g.s.stats[0].lost).toBe(3)
     g.remove(ward); fell(g, men('lanciere', 1, x + 4, y)[0]); expect(g.s.wounded).toBeUndefined()

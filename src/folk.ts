@@ -1,6 +1,6 @@
 /** I popolani delle case: lavorano, si fermano a parlare, scappano dai nemici e possono morire. */
-import { lay, nextWounded, tickSick } from './ospedale'
-import { HOSPITAL, BUILDINGS, BKind, SQUAD, FIRE, MAP, UNITS } from './data'
+import { lay, nextWounded, open, tickSick } from './ospedale'
+import { HOSPITAL, WARD, BUILDINGS, BKind, SQUAD, FIRE, MAP, UNITS } from './data'
 import type { Building, Game } from './game'
 import { pits } from './moat'
 import { findPath, idx, inside } from './path'
@@ -74,7 +74,7 @@ function errand(g: Game, p: Folk, home: Building) {
     delete p.job
     // attorno al palco o alla tavolata: chi può, in cerchio
     // alla giostra si sta di qua e di là della lizza
-    if (feast.joust) for (let i = 0; i < 6; i++) {
+    if (feast.joust || g.s.players[p.owner].contest) for (let i = 0; i < 6; i++) {
       const x = Math.round(feast.spot![0] - 4 + g.random() * 8), y = feast.spot![1] + (g.random() < .5 ? -2 : 2)
       if (inside(x, y) && passable(g, idx(x, y))) return go(g, p, idx(x, y))
     }
@@ -186,17 +186,17 @@ export function tickFolk(g: Game, dt: number) {
   const s = g.s
   tickSick(g)
   const all = s.folk ??= []
-  const houses = new Map(s.buildings.filter(b => b.kind === 'casa' || (b.kind === 'pozzo' && b.up) || (b.kind === 'ospedale' && b.active)).map(b => [b.id, b]))
+  const houses = new Map(s.buildings.filter(b => b.kind === 'casa' || (b.kind === 'pozzo' && b.up) || open(b)).map(b => [b.id, b]))
   // case nuove: due abitanti; case perse: se ne vanno
   for (let i = all.length - 1; i >= 0; i--) if (!houses.has(all[i].home)) all.splice(i, 1)
   const keys = new Set(all.map(p => p.key))
   for (const home of houses.values())
-    for (let n = 0; n < (home.kind === 'pozzo' ? SQUAD.men : home.kind === 'ospedale' ? HOSPITAL.men : 2); n++) {
+    for (let n = 0; n < (home.kind === 'pozzo' ? SQUAD.men : WARD[home.kind]?.men ?? 2); n++) {
       const key = `${home.id}:${n}`
       if (keys.has(key)) continue
       const door = doorstep(g, home)
       if (door === null) continue
-      all.push({ key, home: home.id, owner: home.owner, woman: n === 1 && home.kind === 'casa', ...home.kind === 'pozzo' && { squad: true }, ...home.kind === 'ospedale' && { monk: true }, x: door % MAP, y: (door / MAP) | 0, dir: 2, path: [],
+      all.push({ key, home: home.id, owner: home.owner, woman: n === 1 && home.kind === 'casa', ...home.kind === 'pozzo' && { squad: true }, ...WARD[home.kind] && { monk: true }, x: door % MAP, y: (door / MAP) | 0, dir: 2, path: [],
         hp: FOLK_HP, mode: 'giro', rest: g.random() * 3, chat: 0, shy: 3, say: '' })
     }
 
@@ -217,7 +217,7 @@ export function tickFolk(g: Game, dt: number) {
   }
 
   // i feriti: a ognuno il monaco libero più vicino
-  for (const b of houses.values()) if (b.kind === 'ospedale' && s.wounded) {
+  for (const b of houses.values()) if (WARD[b.kind] && s.wounded) {
     const free = all.filter(p => p.home === b.id && p.back === undefined && p.mode === 'giro' && p.care === undefined && (p.tired ?? 0) < s.time)
     const w = free.length ? nextWounded(g, b) : undefined
     if (!w) continue
@@ -241,7 +241,7 @@ export function tickFolk(g: Game, dt: number) {
     let danger = Infinity, hurt = 0
     const [cx, cy] = p.mode === 'riparo' ? [home.x, home.y] : [p.x, p.y]
     for (const u of s.units) {
-      if (!g.hostile(p.owner, u.owner)) continue
+      if (u.sneak || !g.hostile(p.owner, u.owner)) continue
       const dist = Math.hypot(u.x - cx, u.y - cy)
       danger = Math.min(danger, dist)
       if (dist < 1.2 && !UNITS[u.kind].machine) hurt += UNITS[u.kind].dmg

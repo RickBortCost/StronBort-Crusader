@@ -176,7 +176,7 @@ let panelled = 0
 /** Quando si scende in lizza lo sguardo va lì, una volta sola. */
 let lists = -1
 function watchLists() {
-  const f = app.game.s.players[me()]?.feast, now = f?.joust ? f.joust.hero : -1
+  const f = app.game.s.players[me()]?.feast, now = f?.joust ? f.joust.hero : app.game.s.players[me()]?.contest?.hero ?? -1
   if (now === lists) return
   lists = now
   if (now < 0 || !f!.spot) return

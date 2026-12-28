@@ -22,7 +22,9 @@ export function startServer(port = 8080, root = DIST) {
   const rooms = new Map()
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 })
   server.on('upgrade', (req, socket, head) => {
-    const url = new URL(req.url, 'http://x')
+    // un indirizzo storto non deve fermare il server
+    let url
+    try { url = new URL(req.url, 'http://x') } catch { return socket.destroy() }
     // solo pagine servite da qui: un altro sito aperto nel browser non deve potersi collegare
     let origin
     try { origin = req.headers.origin && new URL(req.headers.origin).host } catch { origin = '' }

@@ -6,6 +6,7 @@ import { toWorld } from './render'
 import type { FromSim, ToSim } from './sim.worker'
 import { play } from './audio'
 import { restore } from './saves'
+import { clean } from './clean'
 import { toast, $ } from './ui'
 import { app, me, cam, load, forget, rules, NET_SAVE, SAVE } from './app'
 import { show } from './launch'
@@ -125,6 +126,8 @@ function onMessage(msg: any, seat: number) {
     else if (msg.t === 'hello') welcome(seat)
     return
   }
+  // l'host può essere chiunque: i suoi testi finiscono nei riquadri
+  try { clean(msg) } catch { return }
   if (msg.t === 'msg') toast(String(msg.text))
   if (msg.t === 'start') {
     const again = app.net.started && app.net.id === msg.id

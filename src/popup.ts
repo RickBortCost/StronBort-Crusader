@@ -1,4 +1,5 @@
 /** Riquadro dell'edificio scelto: stato, reclute, commercio, difese. */
+import { esc } from './clean'
 import { boroughOf, gatherings, isHub } from './borghi'
 import { idx } from './path'
 import { DOG, ROADS, WORD, type BoroughKind, BOROUGH, BOROUGHS, FARO, WARD, INN, WARES, type WareId, SQUAD, FLEET, REFITS, YARD, PORT, DRENCH, MINE, TUNNEL, trains, THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
@@ -93,7 +94,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     const p = document.createElement('p')
     popup.append(p)
     let was = ''
-    // i testi sono tutti nostri e possono contenere icone
+    // i testi possono contenere icone: quel che viene dalla partita passa da `esc`
     popupLive.push(() => { const now = value(); if (now !== was) p.innerHTML = was = now })
   }
   text(() => `Resistenza ${Math.ceil(cur().hp)}/${fullHp(cur())}${cur().up ? ` · ${WORKS[b.kind]![cur().up! - 1].name.toLowerCase()}` : ''}`)
@@ -250,7 +251,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       popupLive.push(() => { const on = G().s.players[me()].bell !== undefined, now = `${art('cappella')}${on ? 'Cessato allarme' : 'Campana'}<small>${on ? `${sheltered(G(), me())} popolani al sicuro, nessuno lavora` : 'la gente si chiude nella rocca e tira sassi, ma il lavoro si ferma'}</small>`; bell.classList.toggle('on', on); if (bell.dataset.now !== now) bell.innerHTML = bell.dataset.now = now })
       const self = add(grid, `${art('cappella')}Campana da sola<small>suona quando il nemico si avvicina</small>`, () => act({ k: 'bell', on: !G().s.players[me()].toll, auto: true }))
       popupLive.push(() => self.classList.toggle('on', !!G().s.players[me()].toll))
-      if (G().s.players[me()].heir) text(() => { const e = G().s.players[me()].heir!; return `Comanda ${e.name} · ${SKILLS[e.skill].name}: ${SKILLS[e.skill].about}` })
+      if (G().s.players[me()].heir) text(() => { const e = G().s.players[me()].heir!; return `Comanda ${esc(e.name)} · ${SKILLS[e.skill].name}: ${SKILLS[e.skill].about}` })
       if (G().s.players[me()].doctrine) text(() => { const v = DOCTRINES[G().s.players[me()].doctrine!]; return `Dottrina ${v.name}: ${v.about}` })
       else if (G().s.rules?.tactics) {
         text(() => { const err = doctrineError(G(), me()); return `Dottrina: se ne sceglie una sola, per tutta la partita (${price(DOCTRINE.cost)})${err ? ` · ${err.toLowerCase()}` : ''}` })

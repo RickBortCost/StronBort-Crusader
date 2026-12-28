@@ -1,5 +1,6 @@
 /** Caselle di salvataggio e file da portare altrove. */
 import { Game, State } from './game'
+import { clean } from './clean'
 
 export const SLOTS = 3
 const key = (n: number) => `regni-di-brace-slot-${n}`
@@ -19,7 +20,7 @@ export function writeSlot(n: number, state: State, label: string, image?: string
 export function restore(state: unknown): Game | null {
   const s = state as State | null
   if (!s || ![2, 3, 4, 5].includes(s.v as number) || !Array.isArray(s.players) || !Array.isArray(s.buildings) || !Array.isArray(s.units)) return null
-  try { return new Game(structuredClone(s)) } catch { return null }
+  try { return new Game(clean(structuredClone(s))) } catch { return null }
 }
 
 export function download(name: string, data: unknown) {

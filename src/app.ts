@@ -1,4 +1,5 @@
 /** Lo stato dell'interfaccia: partita aperta, schermata, scelte per la prossima. */
+import { clean } from './clean'
 import type { Scene } from './tre/scene'
 import { effects, distinct, Camera } from './render'
 import { settings } from './settings'
@@ -120,7 +121,7 @@ export const cam: Camera = { x: 0, y: 0, zoom: innerWidth < 700 ? 0.85 : 1.2 }
 export function load(): Game | null {
   try {
     const raw = localStorage.getItem(SAVE)
-    const state = raw ? JSON.parse(raw) : null
+    const state = raw ? clean(JSON.parse(raw)) : null
     return [2, 3, 4, 5].includes(state?.v as number) ? new Game(state!) : null
   } catch { return null }
 }

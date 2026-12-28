@@ -14,7 +14,7 @@ import { drawMinimap } from './minimap'
 import { attacked, watch, paintAlerts } from './alarm'
 import { council } from './council'
 import { armyPanel } from './army'
-import { chronicle } from './chronicle'
+import { onFilm, chronicle } from './chronicle'
 import { updatePopup } from './popup'
 import { setAmbience } from './audio'
 import { ambienceAt } from './ambience'
@@ -112,7 +112,8 @@ function frame(now: number) {
   // in pausa e sotto i menù il campo è fermo: ridisegnarlo di continuo scalda e basta
   const halted = (app.paused || telling || !!app.screen || !!app.game.s.over) && !home() && !editor && !app.net && !waiting3d()
   pacing = home() ? Math.min(30, rate(settings.fps) || 60) : tempo(settings.fps, halted, now - acted)
-  if (!FIXED && !pulse(now, pacing)) return void requestAnimationFrame(frame)
+  // mentre si scrive il filmato tutta la forza va lì
+  if (onFilm() || (!FIXED && !pulse(now, pacing))) return void requestAnimationFrame(frame)
   const dt = Math.min(0.25, (now - last) / 1000)
   last = now
   const on = (...k: string[]) => k.some(k => keys.has(k)) ? 500 * dt : 0

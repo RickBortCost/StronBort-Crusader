@@ -54,6 +54,8 @@ describe('faro', () => {
     expect(g.buildError('faro', x - 4, y, 0)).toMatch(/acqua/); expect(g.build('faro', x + 4, y, 0)).toBeTruthy(); run(g, 1)
     const far = ship('guerra', x + 12, y + 24, 1, { crew: 5, post: idx(x + 12, y + 24) }); run(g, 3); expect(g.s.players[0].spied).toContain(far.id); expect(far.hp).toBe(560)
     const near = ship('guerra', x + 10, y + 3, 1, { crew: 5 }), own = ship('guerra', x + 14, y - 12, 0, { crew: 5 })
+    // le scintille cadono sempre sulle vele, e il cielo è sereno
+    g.random = () => 0; g.s.time = 40
     let lit = false; for (let i = 0; i < 60; i++) { run(g, .5); lit ||= near.burn !== undefined }
     expect(near.hp).toBeLessThan(560); expect(lit).toBe(true); expect(own.burn).toBeUndefined()
     g.s.boats = []; run(g, 3); expect(g.s.players[0].spied).toBeUndefined()

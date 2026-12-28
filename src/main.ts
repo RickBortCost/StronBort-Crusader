@@ -121,7 +121,7 @@ function frame(now: number) {
   } finally { requestAnimationFrame(frame) }
 }
 /** Quanto pesava la partita, per la nota dei guasti. */
-const weight = () => !app.hasGame ? 'menu' : `${Math.round(app.game.s.time / 60)} min, ${app.game.s.units.length} truppe, ${app.game.s.buildings.length} edifici, ${eye.on ? '3d' : 'fissa'}${light ? ' leggera' : ''}, ${innerWidth}×${innerHeight}`
+const weight = () => !app.hasGame ? 'menu' : `${Math.round(app.game.s.time / 60)} min, ${app.game.s.units.length} truppe, ${app.game.s.buildings.length} edifici, ${eye.on ? '3d' : 'fissa'}${['', ' media', ' leggera'][light]}, ${innerWidth}×${innerHeight}`
 onLoss.run = () => { log.note('scheda grafica tolta dal sistema', weight()); if (app.hasGame) save(); veil() }
 /** Vero se ha disegnato. */
 function paint(now: number): boolean {

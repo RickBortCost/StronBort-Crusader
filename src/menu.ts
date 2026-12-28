@@ -248,7 +248,7 @@ export function renderMenu() {
     heading('Grafica')
     from = card.childElementCount
     choice('Vista', settings.view === '3d' ? '3D: si gira e s’inclina' : 'fissa', () => { settings.view = settings.view === '3d' ? '2d' : '3d'; saveSettings(); if (settings.view === '2d') { release(sharpen()); void fetchSheets() } })
-    if (settings.quality === 'alta') choice('Memoria grafica', light ? 'leggera: adatta ai tablet meno recenti' : 'piena', () => { setLight(!light); save(); location.reload() })
+    if (settings.quality === 'alta') choice('Memoria grafica', ['piena: tutti i dettagli', 'media: consigliata sui tablet', 'leggera: per i tablet meno recenti'][light], () => { setLight((light + 1) % 3 as 0 | 1 | 2); save(); location.reload() })
     choice('Fotogrammi', CAP_NAMES[settings.fps] ?? CAP_NAMES.auto, () => { settings.fps = CAPS[(CAPS.indexOf(settings.fps) + 1) % CAPS.length]; saveSettings() })
     choice('Contatore di fotogrammi', settings.meter ? 'visibile' : 'nascosto', () => { settings.meter = !settings.meter; saveSettings() })
     menuButton('Qualità grafica', () => {

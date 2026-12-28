@@ -729,7 +729,7 @@ async function main() {
         await brusque.addInitScript(() => { if (!sessionStorage.once) { sessionStorage.once = '1'; localStorage.setItem('emberfief-in-corso', '12 min, 90 truppe') } })
         await brusque.reload()
         await brusque.locator('#toast').getByText('si è chiuso da solo').waitFor()
-        assert.equal(await brusque.evaluate(() => localStorage.getItem('emberfief-leggero')), '1')
+        assert.equal(await brusque.evaluate(() => localStorage.getItem('emberfief-leggero')), '2')
         await press(brusque, /^Opzioni/)
         await brusque.getByRole('button', { name: /^Memoria grafica.*leggera/s }).waitFor()
         await brusque.getByRole('button', { name: /^Ultimo guasto/ }).waitFor()

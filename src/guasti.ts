@@ -1,6 +1,9 @@
 /** Quando qualcosa si rompe: si ricomincia da dove si era, più leggeri, e si tiene nota di che cosa è successo. */
 export const ALIVE = 'emberfief-in-corso', LAST_FAULT = 'emberfief-guasto', LIGHT = 'emberfief-leggero'
 
+/** Quanta memoria può usare la grafica: 0 tutta, 1 media (meno punti), 2 leggera (anche senza rifiniture). */
+export type Thrift = 0 | 1 | 2
+
 export interface Fault { when: string; what: string; /** Minuti di partita, truppe, edifici, vista: per capire quanto pesava. */ load: string; device: string }
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 const attempt = <T>(f: () => T): T | null => { try { return f() } catch { return null } }
@@ -18,11 +21,12 @@ export function diary(store: Store, device = '', now = () => new Date().toISOStr
       if (!load) return false
       attempt(() => store.removeItem(ALIVE))
       note('chiuso di colpo', load)
-      attempt(() => store.setItem(LIGHT, '1'))
+      attempt(() => store.setItem(LIGHT, '2'))
       return true
     },
-    light: () => attempt(() => store.getItem(LIGHT)) === '1',
-    lighten: (on: boolean) => attempt(() => on ? store.setItem(LIGHT, '1') : store.removeItem(LIGHT)),
+    /** `usual`: quel che si usa finché nessuno ha scelto. */
+    light(usual: Thrift = 0): Thrift { const v = attempt(() => store.getItem(LIGHT)); return v === '0' || v === '1' || v === '2' ? +v as Thrift : usual },
+    lighten: (to: Thrift) => attempt(() => store.setItem(LIGHT, String(to))),
     last: (): Fault | null => attempt(() => JSON.parse(store.getItem(LAST_FAULT) ?? 'null') as Fault | null),
   }
 }

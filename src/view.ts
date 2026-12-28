@@ -5,7 +5,7 @@ import { sharpen, fetchSheets } from './sprites'
 import { density } from './pace'
 import { $, toast } from './ui'
 import { app, coarse } from './app'
-import { diary } from './guasti'
+import { diary, Thrift } from './guasti'
 
 export const canvas = document.querySelector<HTMLCanvasElement>('#world')!
 // con la qualità alta si disegna in WebGL; altrimenti, o se manca, con il canvas normale
@@ -13,8 +13,9 @@ export const ctx = (settings.quality === 'alta' && createGL(canvas)) || canvas.g
 export const log = diary(localStorage, navigator.userAgent)
 /** L'ultima volta si è chiuso da solo: la partita è salva, e la grafica si alleggerisce. */
 export const fell = log.wake()
-export let light = log.light()
-export function setLight(on: boolean) { light = on; log.lighten(on); resize() }
+/** Le tavolette hanno tanti punti e poca memoria: di suo si parte dalla media, e si cambia in Opzioni. */
+export let light = log.light(coarse && Math.min(screen.width, screen.height) >= 700 ? 1 : 0)
+export function setLight(to: Thrift) { light = to; log.lighten(to); resize() }
 let losses = 0
 /** Chiamato quando il sistema toglie la scheda grafica al gioco. */
 export const onLoss = { run: () => {} }
@@ -25,7 +26,7 @@ function lost(e: Event) {
   onLoss.run()
   for (const id of ['tre', 'note']) { const old = $(id); old.replaceWith(old.cloneNode(false)) }
   app.scene = null
-  setLight(true)
+  setLight(2)
   if (losses > 3) { toast('La vista 3D si interrompe troppo spesso: si passa a quella fissa', 5000); app.opening = false; return fallFlat() }
   toast('La grafica si è interrotta: la ricarico, più leggera', 4000)
   app.asked3d = false
@@ -41,7 +42,7 @@ export async function open3d() {
   try {
     const { createScene } = await import('./tre/scene')
     canvas.addEventListener('webglcontextlost', lost, { once: true })
-    const scene = await createScene(canvas, $('note') as HTMLCanvasElement, settings.quality === 'alta' && !coarse && !light, settings.quality === 'alta' && !light)
+    const scene = await createScene(canvas, $('note') as HTMLCanvasElement, settings.quality === 'alta' && !coarse && !light, settings.quality === 'alta' && light < 2)
     if (canvas === $('tre')) app.scene = scene
   } catch (e) { console.warn(e) }
   if (canvas !== $('tre')) return      // persa mentre si caricava: ci pensa il giro dopo

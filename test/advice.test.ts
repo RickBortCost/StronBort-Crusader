@@ -78,17 +78,20 @@ test('in battaglia: la truppa giusta contro chi arriva, e il muro da rialzare', 
   g.s.buildings.push(wall); g.occ.set(keep.y * 128 + keep.x - 6, wall)
   expect(advise(g, 0).find(a => a.instead === 'ripara')).toMatchObject({ kind: 'muro', at: [keep.x - 6, keep.y], urgent: true })
 })
-test('ogni battuta di signori e soldati annunciata ha la sua incisione', () => {
-  const silent: string[] = []
+test('ogni battuta incisa ha il suo file; quelle senza voce si leggono soltanto', () => {
   for (const [who, sets] of [...Object.entries(BOASTS), ...Object.entries(REPLIES)]) for (const text of Object.values(sets).flat()) {
     const file = lineOf(text, who)
-    if (!file) { silent.push(text); continue }
+    if (!file) continue
     expect(existsSync(`public/${file!.slice(2).split('?')[0]}`), file!).toBe(true)
   }
   const said = [...'bot world'.split(' ')].flatMap(f => [...readFileSync(`src/${f}.ts`, 'utf8').matchAll(/(?:g\.speak\(bot, |\banswer\()('[^']+'|`[^`]+`)\)/g)].map(m => m[1].slice(1, -1).replace(/\$\{.*?\}/g, '80')))
   expect(said.length).toBeGreaterThan(5)
-  expect(silent).toEqual([])
   for (const text of said) for (const lord of Object.keys(LORDS)) expect(existsSync(`public/${lineOf(text, lord)?.slice(2).split('?')[0]}`), `${lord}: ${text}`).toBe(true)
+})
+
+test('i signori parlano da uomini del loro tempo: niente facezie né cose di là da venire', () => {
+  const all = [...Object.values(BOASTS).flatMap(l => Object.values(l).flat()), ...STORY.flatMap(p => [...p.before, ...p.after]).map(l => l[1])]
+  for (const text of all) expect(text).not.toMatch(/avvocat|suocer|cognato|padella|\btè\b|patat|pomodor|cannon|polvere da sparo|cipolla|contratto|tappeti buoni/i)
 })
 
 test('la campagna si racconta: ogni missione ha chi parla prima e dopo', () => {

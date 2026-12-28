@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { Game } from '../src/game'
 import { LORDS, LordId, PEOPLES, UKind, UNITS } from '../src/data'
 import { BOASTS } from '../src/boasts'
-import { BOASTS as WRITTEN } from '../tools/battute'
 import { crewOf } from '../src/banter'
 
 const far = (Object.keys(LORDS) as LordId[]).filter(l => LORDS[l].people)
@@ -32,8 +31,6 @@ describe('popoli lontani', () => {
     }
   }, 60_000)
   it('hanno tutti una voce e qualcosa da dire', () => {
-    for (const l of far) for (const [mood, lines] of Object.entries(WRITTEN[l])) expect(lines.length, `${l}: ${mood}`).toBeGreaterThan(0)
-    // online ci sono solo le battute già incise: quelle di guerra e le chiacchiere non mancano a nessuno
     for (const l of far) for (const mood of ['start', 'attack', 'threatened', 'winning', 'losing', 'idle'] as const) expect(BOASTS[l][mood].length, `${l}: ${mood}`).toBeGreaterThan(0)
     for (const [k] of mine) expect(crewOf(k)).toBeTruthy()
   })

@@ -44,8 +44,8 @@ export function swear(g: Game, p: number, to: number): string | null {
   return null
 }
 const VOWS: Partial<Record<string, string>> = {
-  fango: 'In ginocchio nel fango ci sono nato. Mi alzerò quando lo direte voi.', ferro: 'La spada è vostra. Il braccio, vedremo se lo meritate.', corvo: 'Anche il corvo mangia dalla mano di chi vince.', visir: 'Il saggio piega il capo e conserva il collo. Sono vostro servitore.',
-  cenere: 'Ho giurato una volta soltanto, e davanti a Dio. Questa è la seconda.', volpe: 'Giuro, giuro. Non mi guardate così: questa volta è vero.', pascia: 'Governerò in nome vostro. I registri saranno in ordine, vedrete.', jarl: 'Un anello, un corno di birra, e sono dei vostri. Così si fa da noi.', khan: 'L’erba si piega sotto il cavallo più forte. Le mie tende seguono le vostre.',
+  fango: 'Vi rendo omaggio per il mio feudo, secondo l’uso.', ferro: 'La spada è vostra. Il braccio, vedremo se lo meritate.', corvo: 'Anche il corvo mangia dalla mano di chi vince.', visir: 'Il saggio piega il capo e conserva il collo. Sono vostro servitore.',
+  cenere: 'Ho giurato una volta soltanto, e davanti a Dio. Questa è la seconda.', volpe: 'Vi giuro fedeltà, davanti ai testimoni e a un notaio.', pascia: 'Governerò in nome vostro. I registri saranno in ordine, vedrete.', jarl: 'Un anello, un corno di birra, e sono dei vostri. Così si fa da noi.', khan: 'L’erba si piega sotto il cavallo più forte. Le mie tende seguono le vostre.',
 }
 
 export function vassalError(g: Game, p: number, to: number, v: VassalAct): string | null {

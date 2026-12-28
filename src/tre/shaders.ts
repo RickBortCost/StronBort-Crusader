@@ -70,6 +70,10 @@ void main() {
   vSun = sun * vec4(vAt + vN * .03, 1);
   gl_Position = vp * vec4(vAt, 1);
 }`
+/** I monti gettano ombra: la stessa griglia del terreno, vista dal sole. Un velo più in basso, così non si macchiano da soli. */
+export const GROUND_SHADOW_V = `uniform mat4 sun;${HEIGHTS}
+layout(location=0) in vec2 grid; layout(location=5) in vec4 chunk;
+void main() { vec2 p = grid * chunk.z + chunk.xy - .5; gl_Position = sun * vec4(p.x, tall(p) - .07, p.y, 1); }`
 export const GROUND_F = `${COMMON}${NOISE}
 in vec3 vN;
 uniform sampler2D kinds; uniform sampler2DArray sheets; uniform int soil[6]; uniform float desert, snow, wet; uniform vec3 year;
@@ -517,18 +521,19 @@ void main() {
   c = mix(c, mix(haze * .82, mix(haze, vec3(1.), 1. - dusk.x), lit), body * .9 * smoothstep(.0, .05, y));
   if (dusk.x > .3) { vec2 g = d.xz / (y + .4) * 90.; c += step(.993, hash(floor(g))) * smoothstep(.45, .1, length(fract(g) - .5)) * (dusk.x - .3) * (1. - body) * smoothstep(.02, .12, y); }
   // monti: creste spezzate, versanti al sole e all'ombra, neve in cima
-  vec2 a = normalize(d.xz);
+  // da un punto alto il terreno finisce sotto l'orizzonte: i monti lontani scendono fin lì, senza una striscia vuota
+  vec2 a = normalize(d.xz); float down = d.y + min(.3, eye.y / max(1., far.y) * .8);
   for (int i = 0; i < 2; i++) {
     float k = float(i); vec2 w = a * (9. + k * 5.) + 20. + k * 9.;
     float peak = 1. - abs(noise(w) * 2. - 1.), rough = 1. - abs(noise(w * 3.7) * 2. - 1.), fine = noise(w * 13.);
-    float top = (.05 - k * .018) * (.3 + .75 * peak + .3 * rough + .12 * fine), up = d.y / max(.001, top);
+    float top = (.05 - k * .018) * (.3 + .75 * peak + .3 * rough + .12 * fine), up = down / max(.001, top);
     float side = noise(w * 9. + up * vec2(2.2, -1.6)) * .6 + noise(w * 27. - up * vec2(3., 5.)) * .4;
     vec3 rock = mix(vec3(.33, .37, .42), vec3(.56, .55, .53), smoothstep(.35, .65, side));
     rock = mix(rock, vec3(.9, .92, .95), smoothstep(.62, .8, up + (side - .5) * .5) * smoothstep(.03, .045, top) * (1. - dusk.z)); rock *= mix(vec3(1), vec3(1.25, .98, .72), dusk.z);
     vec3 m = mix(rock * mix(vec3(1), vec3(.16, .2, .32), dusk.x), haze, .5 - k * .12 + .42 * smoothstep(.45, 0., up));
-    c = mix(c, m, smoothstep(top + .0012, top - .0012, d.y));
+    c = mix(c, m, smoothstep(top + .0012, top - .0012, down));
   }
-  colour = vec4(d.y < 0. ? haze : mix(haze, c, smoothstep(0., .012, d.y)), 1);
+  colour = vec4(down < 0. ? haze : mix(haze, c, smoothstep(0., .012, down)), 1);
 }`
 
 // --- ritocchi finali ---

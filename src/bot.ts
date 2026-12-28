@@ -13,6 +13,7 @@ import { castle, core } from './castle'
 import { idx, inside } from './path'
 import { around } from './moat'
 import { basin, breach, sluiceError, openSluice, torch, torchError, wrecker } from './acque'
+import { quarry } from './fauna'
 import { outworkError, raiseOutwork, snare } from './barbacane'
 import { counter, heard } from './gallerie'
 import { called } from './leghe'
@@ -446,6 +447,8 @@ export function think(g: Game, bot: Bot, dt: number) {
     if (idle) { g.demolish(Math.floor(idle.x), Math.floor(idle.y), p); own.splice(own.indexOf(idle), 1); break }
   }
   if (next) place(g, p, keep, next[0], reserved)
+  // coi primi orti in piedi, se nei boschi c'è selvaggina, anche loro mandano a caccia
+  if (s.rules?.world && !easy && !g.training() && s.mission === undefined && count('orto') >= 2 && !count('cacciatore') && wallet.legno > 60 && quarry(g, keep.x, keep.y) >= 4) place(g, p, keep, 'cacciatore', reserved)
   quay(g, bot, own, keep, reserved)
   if (s.rules?.tactics) { yard(g, bot, own, reserved); lamp(g, bot, own, reserved) }
   if (s.rules?.world && !easy) hostel(g, bot, own)

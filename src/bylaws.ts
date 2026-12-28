@@ -1,5 +1,5 @@
 /** Ordini agli edifici: regole che restano finché non si cambiano, e azioni che costano e poi si aspettano. */
-import { BKind, BUILDINGS, Cost, LORDS, LOT, MAP, PRICES, RANKS, REFITS, RefitId, Res, UNITS, TRADE, FAIR } from './data'
+import { BKind, BUILDINGS, CHASE, Cost, LORDS, LOT, MAP, PRICES, RANKS, REFITS, RefitId, Res, UNITS, TRADE, FAIR } from './data'
 import type { Building, Game } from './game'
 import { trade, tradeError } from './porti'
 import { dock, dockError, refitError, refitNext } from './cantiere'
@@ -35,7 +35,7 @@ export const RULES: Record<RuleId, Rule> = {
 export const LIMITS = [0, 50, 100, 200, 400]
 export const BASE = { hunger: [-30, -10, 0, 10], eat: [0, .5, 1, 2], loaf: [1.33, 1, .67], loafMood: [-5, 0, 6], ale: [.5, 1, 3], cheer: [-4, 0, 4], fair: [0, 25, 60], fairMood: [5, 0, -7], zeal: [0, 1, 2], pace: [.55, 1, 3], sell: 10, flee: .004, weak: .7 }
 
-export type DeedId = 'granai' | 'dicerie' | 'reclutatore' | 'decima' | 'veglia' | 'piazza' | 'interroga' | 'esempio' | 'erbe' | 'leva' | 'filo' | 'turno' | 'nave' | 'rientro' | 'carovana' | 'scorta' | RefitId | Craft
+export type DeedId = 'granai' | 'dicerie' | 'reclutatore' | 'decima' | 'veglia' | 'piazza' | 'interroga' | 'esempio' | 'erbe' | 'leva' | 'filo' | 'turno' | 'nave' | 'rientro' | 'carovana' | 'scorta' | 'battuta' | RefitId | Craft
 interface Act { name: string; about: string; at: BKind[]; cost: Cost; again: number; war?: boolean }
 export const ACTS: Record<DeedId, Act> = {
   granai: { name: 'Aprite i granai', about: 'animo +12', at: ['granaio'], cost: { pane: 70 }, again: 150 },
@@ -54,6 +54,7 @@ export const ACTS: Record<DeedId, Act> = {
   brulotto: { name: 'Brulotto', about: 'una barca in fiamme: va da sola contro la nave o il porto nemico più vicino', at: ['porto'], cost: { legno: 30, oro: 25 }, again: 20, war: true },
   catena: { name: 'Catena del porto', about: 'chiude l’imbocco: chi vuole entrare deve prima spezzarla', at: ['porto'], cost: { legno: 20, ferro: 15 }, again: 30 },
   nave: { name: 'Nave mercantile', about: 'porta il pane lontano e torna con l’oro: più è lungo il viaggio, più rende', at: ['porto'], cost: { pane: 40 }, again: 20 },
+  battuta: { name: 'Battuta col signore', about: 'il signore guida la caccia: per un po’ si va più lontano, non si sbaglia un colpo e l’animo sale di 6', at: ['cacciatore'], cost: { pane: CHASE.cost }, again: CHASE.again },
   carovana: { name: 'Carovana', about: 'va in un altro paese e torna con l’oro: più strada, più guadagno. Il nemico può assalirla', at: ['mercato'], cost: { legno: 10, pane: 20 }, again: 60 },
   scorta: { name: 'Carovana con scorta', about: `partono anche i ${TRADE.guard} soldati liberi più vicini`, at: ['mercato'], cost: { legno: 10, pane: 20 }, again: 60 },
   scafo: { name: REFITS.scafo.name, about: 'le galee reggono il 40% in più', at: ['cantiere'], cost: { legno: 80, ferro: 20 }, again: 0 },
@@ -65,7 +66,7 @@ export const ACTS: Record<DeedId, Act> = {
   rientro: { name: 'Galee in cantiere', about: 'quelle malconce rientrano e si rifanno, poi tornano al loro posto', at: ['cantiere'], cost: {}, again: 10 },
 }
 /** Effetti che passano da soli. */
-export type Boon = 'odio' | 'filo' | 'veglia' | 'esempio' | 'sementi' | 'damasco' | 'pellicce' | Res
+export type Boon = 'battuta' | 'odio' | 'filo' | 'veglia' | 'esempio' | 'sementi' | 'damasco' | 'pellicce' | Res
 export const BOON = { odio: 120, filo: 120, veglia: 60, esempio: 90, turno: 60, hate: 1.15, edge: 1.12, zeal: .12 }
 
 type Me = Game['s']['players'][number]
@@ -148,9 +149,11 @@ export function actError(g: Game, p: number, v: DeedId, b?: Building): string | 
   if (v === 'galea' || v === 'brulotto' || v === 'catena') { const err = craftError(g, p, v, b); if (err) return err }
   if (v in REFITS) { const err = refitError(g, p, v as RefitId, b); if (err) return err }
   if (v === 'rientro') { const err = dockError(g, p, b); if (err) return err }
+  if (v === 'battuta') { if (!b.active) return 'La capanna è chiusa'; if (me.siege !== undefined) return 'Accerchiati: non si esce'; if (!huntsman(g, p, b)) return 'Il signore è troppo lontano' }
   if (v === 'nave') { const err = tradeError(g, p, b); if (err) return err }
   return g.canAfford(a.cost, p) ? null : 'Risorse insufficienti'
 }
+const huntsman = (g: Game, p: number, b: Building) => g.s.units.find(u => u.owner === p && u.kind === 'signore' && u.hp > 0 && Math.hypot(u.x - b.x, u.y - b.y) < CHASE.near)
 function wounded(g: Game, p: number) {
   const keep = g.s.buildings.find(b => b.kind === 'rocca' && b.owner === p)
   return keep ? g.soldiers(p).filter(u => !UNITS[u.kind].machine && u.hp < UNITS[u.kind].hp && Math.hypot(u.x - keep.x, u.y - keep.y) < 16) : []
@@ -197,6 +200,7 @@ export function perform(g: Game, p: number, v: DeedId, b?: Building): string | n
     g.s.stats[p].recruited += 3
     mood(g, p, 'Leva', -10, 120)
   } else if (v === 'filo') bless(g, p, 'filo', BOON.filo)
+  else if (v === 'battuta') { bless(g, p, 'battuta', CHASE.time); mood(g, p, 'Battuta di caccia', CHASE.mood, CHASE.time + 45); const lord = huntsman(g, p, b)!; g.order([lord.id], Math.floor(b.x), Math.floor(b.y) + 3, p) }
   else if (v === 'turno') { bless(g, p, BUILDINGS[b.kind].produces!, BOON.turno); mood(g, p, 'Doppio turno', -5, BOON.turno) }
   return null
 }

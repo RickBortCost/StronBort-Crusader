@@ -172,6 +172,16 @@ export const ROADS = { away: 13, apart: 12, near: 8, watch: 12, start: .3, gain:
 /** Parola d'ordine: quanto vale quella rubata, da quanto vicino la si dice, quanto resta aperta la porta, quanto meno insospettisce; cambiarla: oro e attesa. */
 export const WORD = { lasts: 170, near: 7, open: 25, ease: .6, cost: 15, again: 60 }
 /** Cani: quanti, quanto lontano sentono, fin dove fanno la ronda, passo e corsa; la carne: pane, portata, secondi. */
+/** Filoni: quanto si deve essere addentro ai monti perché la roccia renda di più, fin dove si guarda, e fino a quanto. */
+export const LODE = { from: 4.6, full: 8, look: 6, most: 1 }
+/** Lupi d'inverno: quanto lontano scendono dal bosco, quanto mordono, ogni quanto; chi li tiene lontani e da che distanza. La battuta col signore: pane, durata, attesa, animo, quanto più lontano e quanta carne in più. */
+export const WOLVES = { reach: 52, bite: 9, every: 70, guard: 7, dogs: 11, stay: 45 }
+export const CHASE = { cost: 12, time: 75, again: 260, mood: 6, far: 1.5, meat: 1.4, near: 45 }
+/** Gradi del castello, e da quale si può costruire che cosa (regola facoltativa): mai prima di quanto serva per salire. */
+export const GRADES = ['Accampamento', 'Villaggio', 'Borgo', 'Fortezza', 'Roccaforte', 'Cittadella']
+export const LOCKS: Partial<Record<BKind, number>> = { cappella: 1, taverna: 1, mercato: 1, forno: 1, braciere: 1, torre: 2, miniera: 2, fabbro: 2, granaio: 2, ospedale: 2, locanda: 2, casello: 2, canile: 2, prigione: 2, faro: 2, chiusa: 2, catino: 2, stendardo: 2, officina: 3, cantiere: 3 }
+/** Fin dove arriva l'effetto di un edificio, da mostrare mentre lo si posa. */
+export const SCOPE: Partial<Record<BKind, { r: number; what: string }>> = {}
 /** Caccia: branchi sulla mappa, fin dove si va, da quanto lontano si tira, quante volte si colpisce, pelli in oro, pause, e dopo quanto il bosco si ripopola. */
 export const HUNT = { herds: 11, reach: 30, range: 5.2, hit: .7, hide: 2, men: 2, aim: 1.6, rest: 5, again: 95, pace: 1.35 }
 export const DOG = { men: 2, hear: 8, round: 22, pace: 1.3, run: 3.4, meat: 6, range: 14, calm: 25 }
@@ -600,3 +610,7 @@ export const MISSIONS: Mission[] = [
   { name: 'Il ponte di Stirling', brief: 'Un ponte solo, e stretto. Tenetelo, e colpite chi passa prima che passino tutti.', goal: { conquest: true }, lords: ['ferro'], map: 'fiume', army: { picchiere: 14, lanciere: 6, arciere: 4 }, force: [1.2],
     bonus: { text: 'perdete al massimo 25 soldati', lost: 25 } },
 ]
+Object.assign(SCOPE, {
+  cacciatore: { r: HUNT.reach, what: 'caccia' }, canile: { r: DOG.round, what: 'ronda dei cani' }, pozzo: { r: FIRE.near, what: 'acqua per gli incendi' }, ospedale: { r: WARD.ospedale!.reach, what: 'soccorso' }, tenda: { r: WARD.tenda!.reach, what: 'cure' },
+  locanda: { r: INN.safe, what: 'strada senza briganti' }, casello: { r: ROADS.watch, what: 'strada sorvegliata' }, faro: { r: FARO.sight, what: 'avvistamento' }, stendardo: { r: GEAR.banner, what: 'coraggio' }, braciere: { r: GEAR.ember, what: 'frecce di fuoco' }, torre: { r: UNITS.balista.range, what: 'tiro della balista' },
+} satisfies typeof SCOPE)

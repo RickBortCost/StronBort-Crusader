@@ -1,4 +1,5 @@
 /** Riquadro dell'edificio scelto: stato, reclute, commercio, difese. */
+import { digs, factor, lode } from './rese'
 import { esc } from './clean'
 import { boroughOf, gatherings, isHub } from './borghi'
 import { idx } from './path'
@@ -404,8 +405,8 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     default:
       if (d.produces) text(() => {
         const stuck = d.needs && G().s.players[me()].res[d.needs.res] < 0.05
-        return `${capped(G().s.players[me()], cur()) ? 'Fermo: magazzino pieno' : !cur().active ? 'Fermo: mancano abitanti liberi' : stuck ? `Fermo: manca ${d.needs!.res}` : 'Al lavoro'} · ${d.workers} operai · +${d.rate} ${d.produces}/s` +
-          (d.needs ? ` (consuma ${d.needs.res})` : '')
+        return `${capped(G().s.players[me()], cur()) ? 'Fermo: magazzino pieno' : !cur().active ? 'Fermo: mancano abitanti liberi' : stuck ? `Fermo: manca ${d.needs!.res}` : 'Al lavoro'} · ${d.workers} operai · +${digs(b.kind) ? Math.round(d.rate! * lode(G().terrain, b.x, b.y) * 100) / 100 : d.rate} ${d.produces}/s` +
+          (d.needs ? ` (consuma ${d.needs.res})` : '') + (digs(b.kind) && lode(G().terrain, b.x, b.y) > 1.04 ? ` · filone ricco ${factor(lode(G().terrain, b.x, b.y))}` : '')
       })
       break
     case 'pozzo':

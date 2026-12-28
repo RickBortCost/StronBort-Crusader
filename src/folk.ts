@@ -214,8 +214,17 @@ function spent(g: Game, p: Folk) {
   return !!b && b.kind === 'fossato' && b.dig === undefined
 }
 
+/** Un popolano è morto: manca un abitante, l'animo cala, e dopo un po' ne nasce un altro. */
+export function perish(g: Game, p: Folk) {
+  const pl = g.s.players[p.owner]
+  pl.pop = Math.max(g.crewUsed(p.owner), pl.pop - 1)
+  pl.morale = Math.max(0, pl.morale - 3)
+  p.back = g.s.time + REBIRTH; p.path = []; p.chat = 0
+  delete p.game; delete p.job
+}
+
 export function tickFolk(g: Game, dt: number) {
-  const s = g.s
+  const s = g.s, wolves = (s.herd ?? []).filter(b => b.raid !== undefined)
   tickSick(g)
   const all = s.folk ??= []
   const houses = new Map(s.buildings.filter(b => b.kind === 'casa' || (b.kind === 'pozzo' && b.up) || ((b.kind === 'canile' || b.kind === 'cacciatore') && b.active) || open(b)).map(b => [b.id, b]))
@@ -287,14 +296,10 @@ export function tickFolk(g: Game, dt: number) {
       if (danger > 9) { p.mode = 'giro'; p.rest = 1 }
       continue
     }
+    for (const b of wolves) danger = Math.min(danger, Math.hypot(b.x - cx, b.y - cy) + 1)
     if (hurt && (p.hp -= hurt * dt) <= 0) {
-      const pl = s.players[p.owner]
       if (p.dog) { Object.assign(p, { back: s.time + REBIRTH, path: [], chat: 0, mode: 'giro' }); delete p.job; continue }
-      pl.pop = Math.max(g.crewUsed(p.owner), pl.pop - 1)
-      pl.morale = Math.max(0, pl.morale - 3)
-      p.back = s.time + REBIRTH; delete p.game; delete p.job
-      p.path = []
-      p.chat = 0
+      perish(g, p)
       continue
     }
     if (keep) {

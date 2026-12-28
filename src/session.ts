@@ -4,6 +4,7 @@ import { Mode, keepsOf, Game, Command, State } from './game'
 import { LordId, LORDS, setMap, sideFor } from './data'
 import { toWorld } from './render'
 import type { FromSim, ToSim } from './sim.worker'
+import { unpack } from './delta'
 import { play } from './audio'
 import { restore } from './saves'
 import { clean } from './clean'
@@ -69,14 +70,17 @@ function createSim() {
       if (m.t === 'msg') return toast(m.text)
       // gli stati di una partita ormai lasciata si ignorano
       if (m.gen !== generation || app.net || app.game !== mirrored) return
-      app.game.apply(m.s)
+      // il primo invio di una serie porta tutto; se ne manca uno si richiede da capo
+      if (m.s.n && m.s.n !== received + 1) { received = -1; return void sim?.postMessage({ t: 'whole' } satisfies ToSim) }
+      received = m.s.n
+      app.game.apply(unpack(app.game.s, m.s))
       app.game.shots = m.shots
     }
     return w
   } catch { return null }
 }
 export let sim: Worker | null = createSim()
-let mirrored: Game | null = null, generation = 0
+let mirrored: Game | null = null, generation = 0, received = -1
 export const toSim = (m: ToSim) => sim?.postMessage(m)
 export function syncSim() {
   if (!sim || mirrored === app.game) return

@@ -128,6 +128,7 @@ export function advise(g: Game, p: number, most = 6): Advice[] {
     // chi guida un altro popolo addestra i suoi
     if (isUnit(kind) && s.people) kind = PEOPLES[s.people].instead[kind] ?? kind
     if (out.some(a => a.kind === kind && a.instead === instead)) return
+    if (!instead && !isUnit(kind) && g.locked(kind as BKind, p)) return
     const cost: Cost = instead === 'ripara' ? g.repairCost(g.occ.get(at![1] * MAP + at![0])!) : instead ? {} : isUnit(kind) ? UNITS[kind].cost : BUILDINGS[kind as BKind].cost
     const lacks = Object.entries(cost).filter(([k, c]) => r[k as Res] < c).map(([k, c]) => [k as Res, Math.ceil(c - r[k as Res])] as [Res, number])
     out.push({ kind, why, urgent: score >= 80, lacks, instead, at, score })

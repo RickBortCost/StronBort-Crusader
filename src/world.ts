@@ -3,10 +3,12 @@ import { bridgesOf } from './fiumi'
 import { swear, tickVassals } from './vassalli'
 import { bind, join, plead, homage, shield, tickLeague } from './leghe'
 import { tickWards } from './mastio'
-import { BUILDINGS, HEIRS, CHOICES, ChoiceId, FLAMMABLE, GEAR, HIRE, LORD, LORDS, MAP, SMALL, NERVE, PACT, SIEGE, SITES, UNITS, Res, SiteKind, UKind } from './data'
+import { BKind, GRADES, LOCKS, BUILDINGS, HEIRS, CHOICES, ChoiceId, FLAMMABLE, GEAR, HIRE, LORD, LORDS, MAP, SMALL, NERVE, PACT, SIEGE, SITES, UNITS, Res, SiteKind, UKind } from './data'
 import type { Game, Bot, Spot, Offer, Terrain, Unit } from './game'
 import { RAIDERS } from './state'
 import { decodePlan } from './plan'
+import { growth } from './advice'
+import { massif } from './land'
 import { SKILL, SKILLS, SkillId, skilled } from './skills'
 import { resent, tickTactics } from './tactics'
 import { idx, inside } from './path'
@@ -91,9 +93,35 @@ export function chooseSites(terrain: Terrain[], keeps: Spot[]): { x: number; y: 
     const own = spots.filter(s => from(s) < 46 && from(s) > 32 && out.every(o => Math.hypot(o.x - s[1], o.y - s[2]) > 20)).sort((a, b) => Math.abs(from(a) - 38) - Math.abs(from(b) - 38))[0]
     if (own) out.push({ x: own[1], y: own[2], kind: kinds[out.length % kinds.length] })
   }
+  // una dogana in ogni gola fra i monti: chi la tiene tiene il passo
+  if (MAP > SMALL) for (const [x, y] of gaps(terrain, keeps)) if (out.every(o => Math.hypot(o.x - x, o.y - y) > 16)) out.push({ x, y, kind: 'dogana' })
   // i ponti di pietra si contendono sempre
   for (const b of bridgesOf(terrain)) out.push({ x: b.x, y: b.y, kind: 'passo' })
   return out
+}
+
+/** Le strettoie fra due monti veri, larghe abbastanza da passarci accanto: due al massimo, una specchio dell'altra. */
+export function gaps(terrain: Terrain[], keeps: Spot[]): Spot[] {
+  const { deep, top } = massif(terrain), out: [number, number, number][] = []
+  if (top < 120) return []
+  const reach = (x: number, y: number, dx: number, dy: number) => { for (let d = 1; d <= 9; d++) { const a = x + dx * d, b = y + dy * d; if (!inside(a, b)) return 0; if (deep[idx(a, b)]) { for (let e = d; e < d + 6; e++) if (inside(x + dx * e, y + dy * e) && deep[idx(x + dx * e, y + dy * e)] >= 3.4) return d; return 0 } } return 0 }
+  for (let y = 24; y < MAP - 24; y++) for (let x = 24; x < MAP - 24; x++) {
+    const near = keeps.map(([a, b]) => Math.hypot(x - a, y - b)).sort((a, b) => a - b)
+    if (near[0] < 34) continue
+    for (const [dx, dy] of [[1, 0], [0, 1]]) {
+      const a = reach(x, y, dx, dy), b = reach(x, y, -dx, -dy), wide = a + b
+      if (!a || !b || wide < 8 || Math.abs(a - b) > 2) continue
+      let free = true
+      for (let j = -1; j < 3 && free; j++) for (let i = -1; i < 3; i++) if (terrain[idx(x + i, y + j)] !== 'erba' && terrain[idx(x + i, y + j)] !== 'bosco') { free = false; break }
+      if (free) out.push([Math.abs((near[1] ?? near[0]) - near[0]) + wide * 2, x, y])
+    }
+  }
+  const best = out.sort((a, b) => a[0] - b[0] || a[2] - b[2] || a[1] - b[1])[0]
+  if (!best) return []
+  const [, x, y] = best, mx = MAP - 2 - x, my = MAP - 2 - y
+  // il bosco sotto alla dogana si taglia; la gemella c'è solo se il terreno lo permette
+  const twin = Math.hypot(mx - x, my - y) > 20 && [0, 1].every(j => [0, 1].every(i => !deep[idx(mx + i, my + j)] && terrain[idx(mx + i, my + j)] !== 'acqua' && terrain[idx(mx + i, my + j)] !== 'guado'))
+  return twin ? [[x, y], [mx, my]] : keeps.length === 1 ? [[x, y]] : []
 }
 
 function hold(g: Game) {
@@ -533,6 +561,16 @@ function raise(g: Game, p: number) {
   if (!me.plan.length) { delete me.plan; note(g, p, 'La pianta è completa') }
 }
 
+/** Il castello sale di grado: non si torna indietro, e si festeggia. */
+function climb(g: Game, p: number) {
+  const me = g.s.players[p], now = growth(g, p).n, was = me.grade ?? 0
+  if (now <= was) return
+  me.grade = now
+  mood(g, p, 'Un castello più grande', 5, 100)
+  const open = (Object.keys(LOCKS) as BKind[]).filter(k => LOCKS[k]! > was && LOCKS[k]! <= now).map(k => BUILDINGS[k].name)
+  note(g, p, `Ora siete: ${GRADES[now]}.${open.length ? ` Si possono costruire: ${open.join(', ')}` : ''}`)
+}
+
 // --- tutto insieme, due volte al secondo ---
 
 export function tickWorld(g: Game, dt: number) {
@@ -557,6 +595,7 @@ export function tickWorld(g: Game, dt: number) {
   treaties(g)
   tickLeague(g)
   if (g.beat === 0) tickVassals(g)
+  if (g.beat === 0 && rules?.ages) s.players.forEach((me, p) => { if (!me.out && !g.isBot(p)) climb(g, p) })
   if (rules?.war) { lords(g); nerve(g) }
   if (rules?.world) hold(g)
   g.beat = (g.beat + 1) % 4

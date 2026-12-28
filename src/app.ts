@@ -111,7 +111,7 @@ app.desert = false
 app.foes = ['fango']
 app.easy = false
 /** Regole delle partite: la prima missione e l'addestramento restano semplici. */
-export const rules = (level: Difficulty = 'normale') => ({ war: true, world: true, fog: settings.fog, tactics: true, supply: settings.supply && level !== 'facilissimo' && level !== 'facile' })
+export const rules = (level: Difficulty = 'normale') => ({ war: true, world: true, fog: settings.fog, tactics: true, ages: settings.ages, supply: settings.supply && level !== 'facilissimo' && level !== 'facile' })
 app.aim = 'rocche'
 app.mapChoice = 'pianura'
 app.wide = true

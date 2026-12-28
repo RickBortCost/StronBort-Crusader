@@ -81,6 +81,21 @@ export function aim(cam: { x: number; y: number; zoom: number }, w: number, h: n
   multiply(proj, lookFrom([at.x, at.y, at.z], right, up, ahead), vp)
 }
 
+/** Il terreno copre del tutto un riquadro? Si guarda dal nostro occhio a nove punti, poco sopra agli alberi più alti che ci stanno: basta che se ne veda uno. */
+export function masked(x: number, z: number, side: number, top: number) {
+  const y = top + 2.4
+  if (at.y < y + .5) return false
+  for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+    const px = x + side * i / 2, pz = z + side * j / 2, dx = px - at.x, dy = y - at.y, dz = pz - at.z, far = Math.hypot(dx, dz)
+    // vicino all'occhio, o già sopra a ogni cima: si vede
+    if (far < side * 1.5) return false
+    let blocked = false
+    const n = Math.min(90, Math.ceil(far / 1.4)), peak = summit() / LIFT
+    for (let k = n - 1; k > 0; k--) { const f = k / n, h = at.y + dy * f; if (h > peak) break; if (rise(at.x + dx * f, at.z + dz * f) / LIFT > h + .15) { blocked = true; break } }
+    if (!blocked) return false
+  }
+  return true
+}
 /** Dove cade sullo schermo un punto della mappa sollevato di `lift` pixel dal terreno; e quanti pixel vale lì una casella. */
 export function project(x: number, y: number, lift = 0): [number, number, number] {
   const Y = (rise(x, y) + lift) / LIFT

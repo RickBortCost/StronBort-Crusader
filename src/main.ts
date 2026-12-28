@@ -1,4 +1,5 @@
 /** Il giro di ogni fotogramma. */
+import { startPad } from './gamepad'
 import { toWorld } from './draw'
 import { loaded, waiting, sharpen, forgetSheets, fetchSheets } from './sprites'
 import { eye, aim as look3d } from './tre/eye'
@@ -28,7 +29,7 @@ import { telling, home, picture } from './launch'
 import { received } from './social'
 import { renderMenu } from './menu'
 import { editor } from './editor'
-import { keys, pan, edgeScroll, placeBar, anchor, miniCtx } from './input'
+import { keys, pan, edgeScroll, placeBar, anchor, miniCtx, zoom } from './input'
 import { paintFan } from './embers'
 import { hud } from './hud'
 import { greet } from './avviso'
@@ -253,3 +254,4 @@ greet()
 
 // installabile e giocabile senza rete (solo nella versione pubblicata)
 if ('serviceWorker' in navigator && location.protocol === 'https:') void navigator.serviceWorker.register('./sw.js').catch(() => {})
+startPad({ pan, zoom, playing: () => !app.screen && !home(), hello: () => toast('Controller collegato: levetta sinistra per puntare, A per scegliere, X per ordinare') })

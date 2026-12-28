@@ -1,6 +1,6 @@
 /** Il pannello di comando: schede, consigli, reclute, coda. */
 import { canBoard } from './porti'
-import { UKind, UNITS, BKind, BUILDINGS, PORT } from './data'
+import { UKind, UNITS, BKind, BUILDINGS, PORT, GRADES, LOCKS } from './data'
 import { isLine, nearest } from './placing'
 import { toMap, toWorld } from './render'
 import { price } from './icons'
@@ -97,7 +97,7 @@ CATEGORIES.forEach((cat, i) => {
       b.title = HOUSES[k] ?? ''
       toolButtons.set(k, b)
       tally(b, k)
-      priced.push({ b, ok: () => app.game.canAfford(BUILDINGS[k].cost, me()) })
+      priced.push({ b, ok: () => { const shut = app.game.locked(k, me()); if (b.classList.contains('shut') !== shut) { b.classList.toggle('shut', shut); b.title = shut ? `Serve il grado di ${GRADES[LOCKS[k]!]}` : HOUSES[k] ?? '' } return !shut && app.game.canAfford(BUILDINGS[k].cost, me()) } })
     }
   }
 })

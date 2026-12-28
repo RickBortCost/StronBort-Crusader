@@ -1,4 +1,5 @@
 /** Mouse, dita e tasti sul campo. */
+import { promise } from './rese'
 import { breachError, sluiceError } from './acque'
 import { minimapToWorld } from './minimap'
 import { toTile, HEIGHT, unitSpot, toMap, toWorld } from './render'
@@ -314,7 +315,7 @@ export function edgeScroll(dt: number) {
 }
 let placeShown = ''
 export function placeBar() {
-  const walled = app.tool === 'muro', moated = app.tool === 'fossato' || walled, whole = app.draft?.mode === 'giro' || app.draft?.mode === 'cinta', show = !!app.tool && (app.touching || moated) && !app.screen && !editor
+  const walled = app.tool === 'muro', moated = app.tool === 'fossato' || walled, spot = app.draft ? 'x' in app.draft ? [app.draft.x, app.draft.y] as const : null : app.hover && app.tool && app.tool !== 'demolisci' ? anchor(app.tool, app.hover) : null, tip = app.tool && app.tool !== 'demolisci' && spot && app.tool !== 'fossato' ? promise(app.game, app.tool, spot[0], spot[1]) : '', whole = app.draft?.mode === 'giro' || app.draft?.mode === 'cinta', show = !!app.tool && (app.touching || moated || !!tip) && !app.screen && !editor
   $('placing').hidden = !show
   document.body.classList.toggle('placing', show && app.touching)
   if (!show) return []
@@ -325,9 +326,11 @@ export function placeBar() {
     const d = BUILDINGS[app.tool], line = isLine(app.tool)
     const total = Object.fromEntries(Object.entries(d.cost).map(([r, c]) => [r, c * Math.max(1, n)]))
     if (whole) text = `${walled ? 'Cerchia di mura' : 'Giro delle mura'}: ${n} ${n === 1 ? 'pezzo' : 'pezzi'} ${price(p?.cost ?? {})}${p?.error ? ` · <span class="bad">${p.error}</span>` : ''}`
+    else if (!app.touching && tip) text = `${d.name} ${price(d.cost)}`
     else if (!app.touching) text = walled ? 'Trascinate per tracciare a mano, o fate tutta la cerchia' : 'Trascinate per scavare a mano, o fate tutto il giro'
     else text = line && !app.draft ? `${d.name}: trascinate un dito per tracciare, due dita per spostare la vista`
       : `${d.name}${line ? ` ×${n}` : ''} ${price(total)}${p?.error ? ` · <span class="bad">${p.error}</span>` : ''}`
+    if (tip) text += `<small>${tip}</small>`
   }
   $('placebend').hidden = app.draft?.mode !== 'linea' || app.draft.from[0] === app.draft.to[0] || app.draft.from[1] === app.draft.to[1]
   $('placeyes').classList.toggle('poor', !n)
@@ -587,7 +590,7 @@ canvas.onpointerup = e => {
 canvas.onpointercancel = e => { clearTimeout(holding); grip = null; pointers.delete(e.pointerId); $('box').hidden = true }
 canvas.oncontextmenu = e => e.preventDefault()
 
-function zoom(f: number) { cam.zoom = Math.min(2.6, Math.max(0.35, cam.zoom * f)) }
+export function zoom(f: number) { cam.zoom = Math.min(2.6, Math.max(0.35, cam.zoom * f)) }
 canvas.onwheel = e => { e.preventDefault(); zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1) }
 
 export const keys = new Set<string>()

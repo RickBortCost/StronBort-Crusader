@@ -34,7 +34,7 @@ import { release, canvas, pixelRatio, ctx, light, setLight, log } from './view'
 import { leave, save, act, setPaused, centre, welcome } from './session'
 import { popupHost, measure } from './panel'
 import { home, startFirst, startTraining, startLesson, startThird, startFourth, show, startQuick, begun, lastSetup, playNow, fill, startMission, startOther, start, challenge } from './launch'
-import { resumeCard, renderTalks, renderPlans, renderMarch, peopleChoice, lordChoices, mapList, choice, aimChoice, terrainName, fogChoice, supplyChoice } from './screens'
+import { resumeCard, renderTalks, renderPlans, renderMarch, peopleChoice, lordChoices, mapList, choice, aimChoice, terrainName, fogChoice, supplyChoice, agesChoice } from './screens'
 import { renderDeeds, renderWeekly, renderDevices, openPhoto, renderLobby, share } from './social'
 import { openEditor } from './editor'
 import { tipping } from './hud'
@@ -165,6 +165,7 @@ export function renderMenu() {
     if (!app.mapChoice.startsWith('tua:')) choice('Dimensioni', (n => app.wide ? `grande: ${n} × ${n} caselle, regni lontani e più luoghi da contendere` : `piccola: ${n} × ${n}, partite più brevi`)(sideFor(app.wide, app.newMode === 'solo' ? 1 : 1 + app.foes.length)), () => app.wide = !app.wide)
     fogChoice()
     supplyChoice()
+    agesChoice()
     // le regole a due a due, sotto alle scelte che contano
     card.classList.add('two')
     ;[...card.children].slice(from).forEach(b => b.classList.add('half'))

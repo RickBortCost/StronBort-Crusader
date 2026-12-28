@@ -32,6 +32,6 @@ export const WARE_ART: Record<WareId, string> = { sementi: 'fattoria', destriero
 export const ruleArt = (id: RuleId, i: number) => RULE[id][i] ? `<span class="hint">${RULE[id][i]}</span>` : ''
 /** La miniatura di un'azione o di una festa; il doppio turno prende quella del suo edificio. */
 export const DEED_ART: Record<Exclude<DeedId, 'turno'> | FeastId, string> = {
-  carovana: 'carovana', scorta: 'cavaliere', nave: 'nave', galea: 'galea', scafo: 'galeaF', remi: 'nave', balistone: 'balista', pelli: 'pozzo', mangano: 'catapulta', scale: 'scala', rientro: 'cantiere', brulotto: 'brulotto', catena: 'catena', granai: 'granaio', dicerie: 'taverna', reclutatore: 'casa', decima: 'mercato', veglia: 'sacello', piazza: 'palco', interroga: 'prigione', esempio: 'gogna', erbe: 'giardino', leva: 'lanciere', filo: 'fabbro',
+  battuta: 'cacciatore', carovana: 'carovana', scorta: 'cavaliere', nave: 'nave', galea: 'galea', scafo: 'galeaF', remi: 'nave', balistone: 'balista', pelli: 'pozzo', mangano: 'catapulta', scale: 'scala', rientro: 'cantiere', brulotto: 'brulotto', catena: 'catena', granai: 'granaio', dicerie: 'taverna', reclutatore: 'casa', decima: 'mercato', veglia: 'sacello', piazza: 'palco', interroga: 'prigione', esempio: 'gogna', erbe: 'giardino', leva: 'lanciere', filo: 'fabbro',
   banchetto: 'tavolata', processione: 'sacello', torneo: 'cavaliere',
 }

@@ -92,7 +92,7 @@ export interface Unit {
 }
 /** Le parti che si possono spegnere: guerra (signori, coraggio, accerchiamenti), mondo (luoghi ed eventi), nebbia,
  * tattica (notte, meteo, rilievo) e viveri (rifornimenti e stanchezza). */
-export interface Rules { war?: boolean; world?: boolean; fog?: boolean; tactics?: boolean; supply?: boolean }
+export interface Rules { /** I gradi del castello sbloccano gli edifici. */ ages?: boolean; war?: boolean; world?: boolean; fog?: boolean; tactics?: boolean; supply?: boolean }
 export interface Site { x: number; y: number; kind: SiteKind; /** -2: di nessuno. */ owner: number; by: number; grip: number }
 export interface Offer { id: number; from: number; to: number; kind: 'tregua' | 'resa' | 'duello' | 'lega' | 'vassallo'; oro: number; until: number }
 /** Una barca. mercante: va e torna con l'oro. sbarco: aspetta chi è chiamato a bordo, poi lo porta all'altra riva. guerra: caccia le barche nemiche attorno a `post`. brulotto: va contro la prima e brucia. */
@@ -140,6 +140,8 @@ export interface Player { /** Il popolo che si è scelto di guidare. */ people?:
   rules?: Partial<Record<RuleId, number>>; caps?: Partial<Record<Res, number>>; sells?: Partial<Record<Res, boolean>>
   /** Da crudele (−100) a giusto (100). */ fame?: number
   acts?: Record<string, number>; boons?: Partial<Record<Boon, number>>
+  /** Il grado più alto raggiunto dal castello. */
+  grade?: number
   /** Quando torna il signore caduto. */
   lordBack?: number
   moods?: { name: string; v: number; until: number }[]

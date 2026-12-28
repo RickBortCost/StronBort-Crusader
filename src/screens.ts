@@ -80,6 +80,10 @@ export function supplyChoice() {
   choice('Viveri e stanchezza', settings.supply ? 'sì, dalle difficoltà medie in su' : 'no', () => { settings.supply = !settings.supply; saveSettings() })
 }
 
+export function agesChoice() {
+  choice('Gradi del castello', settings.ages ? 'sì: ogni grado sblocca nuovi edifici' : 'no: si costruisce tutto da subito', () => { settings.ages = !settings.ages; saveSettings() })
+}
+
 export function fogChoice() {
   choice('Nebbia di guerra', settings.fog ? 'sì: si vede solo attorno ai propri uomini' : 'no', () => { settings.fog = !settings.fog; saveSettings() })
 }

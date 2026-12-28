@@ -1,6 +1,6 @@
 /** La vista 3D: lo stesso campo di render.ts, con modelli veri, ombre e un occhio che gira. */
 import { boroughOf } from '../borghi'
-import { BOROUGHS } from '../data'
+import { BOROUGHS, SCOPE } from '../data'
 import { fitted } from '../cantiere'
 import { JOUST, riders } from '../joust'
 import { settings } from '../settings'
@@ -14,7 +14,7 @@ import { fullHp, gunSpot } from '../state'
 import { idx, inside, stony } from '../path'
 import { fbm, noise } from '../noise'
 import { beasts, KINDS } from '../fauna'
-import { hash, rise, summit } from '../draw'
+import { hash, PEAK, rise, summit } from '../draw'
 import { type Air, airOf } from '../air'
 import { crests, foliage, height, windOf } from '../climate'
 import { depth as waterAt } from '../acque'
@@ -31,7 +31,7 @@ import { ear } from '../notte'
 import { ahead, boatOf, spotOf, MOLE_TOP, footing, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
 import { form, massif, shape } from '../land'
 import { advance, buildingName, canal, mounted, WAYS, Camera, colorOf, common, DUST, effects, FLUE, folkOf, frostOf, Ghost, HEIGHT, look, MAST, OWNER_COLOR, ruinOf, seedOf, stairName, stage, stainSize, variant } from '../render'
-import { aim, at, axes, eye, LIFT, lookFrom, M4, multiply, project, vp } from './eye'
+import { aim, at, axes, eye, LIFT, masked, lookFrom, M4, multiply, project, vp } from './eye'
 import { catalogue, Figure, GL, instanced, loadFigure, loadModel, Model, picture, Program, programs } from './gl'
 import { createSqueezer } from './squeeze'
 import { createPost } from './post'
@@ -55,7 +55,7 @@ function put(b: Batch, ...v: number[]) {
 }
 
 /** Cosa ha disegnato l'ultimo fotogramma, per le prove. */
-export const drawn = { tris: 0, calls: 0, figures: 0, models: 0 }
+export const drawn = { tris: 0, calls: 0, figures: 0, models: 0, /** Riquadri nascosti dai monti. */ masked: 0 }
 
 export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasElement, fine: boolean, smooth: boolean) {
   const got = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: settings.fps === 'libero' ? 'high-performance' : 'default' })
@@ -66,7 +66,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   const stream = gl.createBuffer()!
   const P: Record<string, Program> = await programs(gl, {
     ground: [S.GROUND_V, S.GROUND_F], grass: [S.GRASS_V, S.GRASS_F], water: [S.WATER_V, S.WATER_F], model: [S.STATIC_V, S.STATIC_F], modelShadow: [S.STATIC_SHADOW_V, S.STATIC_SHADOW_F],
-    figure: [S.FIGURE_V, S.FIGURE_F], figureShadow: [S.FIGURE_SHADOW_V, S.EMPTY_F], mark: [S.MARK_V, S.MARK_F], puff: [S.PUFF_V, S.PUFF_F], sky: [S.FULL_V, S.SKY_F],
+    figure: [S.FIGURE_V, S.FIGURE_F], figureShadow: [S.FIGURE_SHADOW_V, S.EMPTY_F], groundShadow: [S.GROUND_SHADOW_V, S.EMPTY_F], mark: [S.MARK_V, S.MARK_F], puff: [S.PUFF_V, S.PUFF_F], sky: [S.FULL_V, S.SKY_F],
     leafDepth: [S.STATIC_V, S.LEAF_DEPTH_F], leaf: [S.STATIC_V, '#define READY\n' + (fine ? '#define FINE\n' : '') + S.STATIC_F],
   })
 
@@ -291,6 +291,23 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       for (let i = 0; i < MAP * MAP; i++) out[i] = ((wood[i - step] ?? 0) + wood[i] + (wood[i + step] ?? 0)) / 3
       wood = out
     }
+    // ai piedi dei monti si vede meno cielo: gole e valli restano in penombra, per quanto è alto l'orizzonte attorno
+    if (summit() > PEAK) {
+      const { deep } = massif(g.terrain)
+      for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) {
+        const i = idx(x, y)
+        if (deep[i] > 3) continue
+        const here = rise(x, y)
+        let shut = 0
+        for (let a = 0; a < 8; a++) {
+          const c = Math.cos(a * Math.PI / 4), z = Math.sin(a * Math.PI / 4)
+          let steep = 0
+          for (const d of [1.5, 3, 5, 8]) steep = Math.max(steep, (rise(x + c * d, y + z * d) - here) / LIFT / d)
+          shut += Math.min(1, steep)
+        }
+        wood[i] = Math.max(wood[i], Math.min(.85, shut / 8 * 1.5))
+      }
+    }
     const both = new Float32Array(MAP * MAP * 2)
     for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) { both[idx(x, y) * 2] = wood[idx(x, y)]; both[idx(x, y) * 2 + 1] = rise(x, y) / LIFT }
     gl.bindTexture(gl.TEXTURE_2D, cover)
@@ -381,6 +398,17 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     return out
   }
 
+  let topsKey = '', topsOf = new Float32Array(0)
+  /** Il punto più alto di ogni riquadro. */
+  function tops(g: Game, wide: number) {
+    const key = groundKey + '|' + wide
+    if (key === topsKey && size === MAP) return topsOf
+    topsKey = key; topsOf = new Float32Array(wide * wide)
+    for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) { const i = Math.floor(y / CHUNK) * wide + Math.floor(x / CHUNK), h = rise(x, y) / LIFT; if (h > topsOf[i]) topsOf[i] = h }
+    void g
+    return topsOf
+  }
+
   /** Le piante di un riquadro già pronte da spedire, divise per modello: si rifanno solo se cambia il suolo o si costruisce. */
   type Blocks = [string, Float32Array, boolean][]
   let blocks: (Blocks | undefined)[] = [], blocksKey = ''
@@ -405,7 +433,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   const shade = { x: -1e9, z: 0, y: 0, R: 0, key: '', fresh: false, }
   let far = false, turn = 0
   let castKey = 0
-  const marks = batch(), puffs = batch(), waters = batch(), chunks = batch()
+  const marks = batch(), puffs = batch(), waters = batch(), chunks = batch(), /** Riquadri con monti, che gettano ombra. */ dunes = batch()
   const into = (map: Map<string, Batch>, name: string) => { let b = map.get(name); if (!b) map.set(name, b = batch()); return b }
   const rgb = (s: string) => parseColour(s).slice(0, 3).map(v => v ** 1) as [number, number, number]
   const y0 = (x: number, z: number, lift = 0) => (rise(x, z) + lift) / LIFT
@@ -732,7 +760,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     for (const k of [solid, plants, copse, cast]) for (const m of k.values()) m.n = 0
     ghostly.n = 0
     for (const m of troops.values()) m.n = 0
-    marks.n = puffs.n = waters.n = chunks.n = 0
+    drawn.masked = 0
+    marks.n = puffs.n = waters.n = chunks.n = dunes.n = 0
     const state = stage(), frost = frostNow = frostOf(g, t), real = !!g.s.rules?.tactics, air = airOf(g, t, effects.weather)
     const dusk = air.dusk < .004 ? 0 : air.dusk, rain = air.rain
 
@@ -758,11 +787,14 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     shade.key = stillKey; shade.fresh = redo
     const shaded = (x: number, z: number, r = 0) => Math.hypot(x - shade.x, z - shade.z) < shade.R * 1.42 + r + 3
 
-    const wide = Math.ceil(MAP / CHUNK), near: [number, number][] = []
+    const wide = Math.ceil(MAP / CHUNK), near: [number, number][] = [], ridge = tops(g, wide), alps = summit() > PEAK
     for (let j = 0; j < wide; j++) for (let i = 0; i < wide; i++) {
       const x = (i + .5) * CHUNK, z = (j + .5) * CHUNK
+      if (redo && ridge[j * wide + i] > .5 && shaded(x, z, CHUNK * .7)) put(dunes, i * CHUNK, j * CHUNK, CHUNK, 0)
       if (redo && !lens.spare && shaded(x, z, CHUNK * .7)) for (const [name, data, loose] of planted(g, j * wide + i)) if (!loose && model(name)) append(into(cast, name), data)
       if (!shown(x, z, CHUNK * .75 + summit() / LIFT * .5)) continue
+      // dietro a un monte non si vede: né il terreno né gli alberi
+      if (alps && masked(i * CHUNK, j * CHUNK, CHUNK, ridge[j * wide + i])) { drawn.masked++; continue }
       put(chunks, i * CHUNK, j * CHUNK, CHUNK, 0)
       near.push([Math.hypot(x - at.x, z - at.z), j * wide + i])
     }
@@ -1194,6 +1226,12 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         const [ax, az] = ring[i - 1], [bx, bz] = ring[i]
         ribbon([ax, y0(ax, az, 2), az], [bx, y0(bx, bz, 2), bz], .022, '#f3e3b0', .42)
       }
+    const spread = ghosts.length === 1 ? ghosts[0] : focus && !g.foes(viewer, focus.owner) ? focus : null
+    if (spread && SCOPE[spread.kind]) { const n = BUILDINGS[spread.kind].size, r = SCOPE[spread.kind]!.r; for (let i = 0; i < 96; i += 1) {
+      if (i % 4 === 3) continue
+      const p = (k: number): [number, number] => [spread.x + (n - 1) / 2 + r * Math.cos(k * Math.PI / 48), spread.y + (n - 1) / 2 + r * Math.sin(k * Math.PI / 48)], [ax, az] = p(i), [bx, bz] = p(i + 1)
+      if (shown(ax, az, 3)) ribbon([ax, y0(ax, az) + .12, az], [bx, y0(bx, bz) + .12, bz], .05, '#ffe9b0', .8)
+    } }
     if (ghosts.length === 1 && !onGrid(ghosts[0].kind)) { const n = BUILDINGS[ghosts[0].kind].size; mark(3, ghosts[0].x + (n - 1) / 2, ghosts[0].y + (n - 1) / 2, n / 2 + 1.5, n / 2 + 1.5, '#fff0c8', .5) }
     const hazy: [string, number, number, boolean][] = []
     for (const o of ghosts) {
@@ -1232,7 +1270,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     for (const [name, x, z, ok] of hazy) { const m = model(name); if (m) { ghostAt.push([m, ok ? 1 : 0]); put(ghostly, x, y0(x, z), z, 0, 1, 0, 0, .62) } }
     put(waters, at.fx, at.fz, -.12, reach * 3.4, g.s.sky === 'inverno' ? -1 - frostOf(g, t) : -1, 0, 0, 0)
     let total = 0
-    const all: Batch[] = [chunks, waters, marks, puffs, ghostly]
+    const all: Batch[] = [chunks, dunes, waters, marks, puffs, ghostly]
     for (const map of [solid, plants, copse, cast, troops]) for (const b of map.values()) if (b.n) all.push(b)
     for (const b of all) { b.at = total * 4; total += b.n }
     if (total > packed.length) packed = new Float32Array(Math.ceil(total * 1.4))
@@ -1286,6 +1324,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       c.bindFramebuffer(c.FRAMEBUFFER, still); c.clear(c.DEPTH_BUFFER_BIT)
       c.useProgram(p.p); c.uniformMatrix4fv(p.u.sun, false, light); c.uniform1i(p.u.sheets, 0); c.uniform1f(p.u.time, t); c.uniform3fv(p.u.watch, toSun); c.uniform3fv(p.u.eye, toSun); c.uniform2f(p.u.lite, 2, 1e6)
       c.uniform1i(p.u.only, 1); solids(p, true, cast)
+      if (dunes.n) { p = P.groundShadow; c.useProgram(p.p); c.uniformMatrix4fv(p.u.sun, false, light); c.uniform1i(p.u.heights, 4); from(land.vao, 1, dunes.at); c.drawElementsInstanced(c.TRIANGLES, land.count, c.UNSIGNED_SHORT, 0, dunes.n / 4) }
     }
     // sui telefoni, o in affanno, le ombre di chi si muove si rifanno un fotogramma sì e uno no
     if (shade.fresh || (fine && !lens.spare) || ++turn & 1) {

@@ -3,7 +3,7 @@ import { drawn, FAME, fameOf, renown } from './fame'
 import { BASE, boon, capped, ration, ruleOf, saving, temperOf, toil } from './bylaws'
 import { crewWounded } from './ospedale'
 import { rocks } from './briganti'
-import { ROADS, FAIR, BOROUGH, BOROUGHS, SQUAD, BELL, TILES, HELP, RUIN, FLEET, People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, DITCH, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res, PORT, WHEEL } from './data'
+import { ROADS, FAIR, BOROUGH, BOROUGHS, SQUAD, BELL, TILES, HELP, RUIN, FLEET, People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, DITCH, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res, PORT, WHEEL, GRADES, LOCKS } from './data'
 import { basins } from './fiumi'
 import { quaySite } from './porti'
 import type { Game } from './game'
@@ -11,6 +11,7 @@ import { DIRS, idx, inside, stony } from './path'
 import { decode } from './maps'
 import { BOASTS, Mood } from './boasts'
 import { chooseSites } from './world'
+import { digs, lode } from './rese'
 import { decodePlan } from './plan'
 import { SKILL, SkillId, skilled } from './skills'
 import { Sky, reliefOf, skyOf, windOf } from './climate'
@@ -447,10 +448,13 @@ export class Realm {
     return null
   }
 
+  /** Con la regola dei gradi: questo edificio non si può ancora alzare. Il computer segue il suo ordine e non ne ha bisogno. */
+  locked(kind: BKind, p = 0) { return !!this.s.rules?.ages && !this.isBot(p) && (LOCKS[kind] ?? 0) > (this.s.players[p]?.grade ?? 0) }
   /** null se si può costruire, altrimenti il motivo. */
   buildError(kind: BKind, x: number, y: number, p = 0): string | null {
     const d = BUILDINGS[kind], swap = this.swapped(kind, x, y, p)
     const own = (b?: Building) => !!b && swap.includes(b)
+    if (this.locked(kind, p)) return `Serve il grado di ${GRADES[LOCKS[kind]!]}`
     if (onGrid(kind) && (x % 1 || y % 1)) return 'Solo su caselle intere'
     // a mezza casella il terreno sotto è quello di una fila in più
     for (let cy = Math.floor(y); cy < Math.ceil(y) + d.size; cy++)
@@ -917,6 +921,7 @@ export class Realm {
         // senza materia prima si produce solo quanto ce n'è
         let out = d.rate! * zeal * dt * (b.kind === 'orto' || b.kind === 'fattoria' ? harvest * (shut ? SIEGE.harvest : 1) : b.kind === 'boscaiolo' && s.people === 'nord' ? GIFT.wood : 1)
         if (b.kind === 'porto') out *= this.catch(b)
+        else if (digs(b.kind)) out *= lode(this.terrain, b.x, b.y)
         else if (b.kind === 'mulino' && this.wheel(b)) out *= WHEEL.rate
         // fuori dal cerchio non si lavora, ma dal mare il pesce arriva lo stesso
         if (shut && b.kind !== 'porto' && reach && !reach[idx(Math.floor(b.x), Math.floor(b.y))]) out = 0

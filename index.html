@@ -92,6 +92,10 @@
   #popup p { margin-bottom: 6px; }
   #popup .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 4px; }
   button.poor { opacity: .45; }
+  button.shut { filter: grayscale(1); opacity: .3; }
+  #hand { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 9999; pointer-events: none; }
+  #hand::after { content: ''; position: absolute; left: -13px; top: -13px; width: 26px; height: 26px; box-sizing: border-box; border: 3px solid #ffe66d; border-radius: 50%; box-shadow: 0 0 0 2px #0009, inset 0 0 0 2px #0006; background: radial-gradient(#ffe66d 0 2.5px, #0000 3px); }
+  #placetext small { display: block; opacity: .85; }
   #box { position: fixed; border: 1px solid #ffe66d; background: #ffe66d22; pointer-events: none; }
   #box[hidden] { display: none; }
   #lord { position: fixed; top: calc(var(--stats, 64px) + 4px); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 12px); padding: 8px 14px; font: 16px Georgia, serif; color: #f0cd7a; pointer-events: none; }

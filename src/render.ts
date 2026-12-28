@@ -1,6 +1,6 @@
 import { fitted } from './cantiere'
 import { boroughOf } from './borghi'
-import { BOROUGHS } from './data'
+import { BOROUGHS, SCOPE } from './data'
 import { depth } from './acque'
 import { JOUST, riders } from './joust'
 import { bout, wound } from './gara'
@@ -1029,6 +1029,12 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   }
 
   const [ghost] = ghosts
+  const spread = ghosts.length === 1 ? ghost : focus && !g.foes(viewer, focus.owner) ? focus : null
+  if (spread && SCOPE[spread.kind]) {
+    const n = BUILDINGS[spread.kind].size, r = SCOPE[spread.kind]!.r, [ex, ey] = toWorld(spread.x + (n - 1) / 2, spread.y + (n - 1) / 2)
+    c.strokeStyle = '#ffe9b0cc'; c.lineWidth = 2; c.setLineDash([10, 7])
+    c.beginPath(); c.ellipse(ex, ey, r * TW * Math.SQRT1_2, r * TH * Math.SQRT1_2, 0, 0, Math.PI * 2); c.stroke(); c.setLineDash([])
+  }
   if (ghosts.length === 1) {
     // la griglia a mezza casella attorno al punto in cui si costruisce
     const n = BUILDINGS[ghost.kind].size

@@ -1,7 +1,7 @@
 /** L'avviso di copyright all'avvio. Finestra modale nativa: il resto della pagina è inerte, Esc chiude, il fuoco parte dal titolo e torna dov'era.
  * Il testo per esteso sta in LICENSE: cambiando l'uno si cambia l'altro, e si alza VERSION per mostrarlo di nuovo a chi l'ha nascosto. */
 const KEY = 'regni-di-brace-avviso', VERSION = '1'
-export const OWNER = 'RickBortCost', YEAR = 2026
+export const OWNER = 'Riccardo Bortolussi', YEAR = 2026
 const seen = () => { try { return localStorage.getItem(KEY) === VERSION } catch { return false } }
 const remember = (on: boolean) => { try { if (on) localStorage.setItem(KEY, VERSION); else localStorage.removeItem(KEY) } catch { /* archivio non disponibile */ } }
 

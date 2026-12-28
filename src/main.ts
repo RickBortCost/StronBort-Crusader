@@ -139,9 +139,11 @@ function frame(now: number) {
   }
   // per chi gioca in 3D un quadro già dipinto: niente disegni della vista fissa da scaricare
   const still = home() && settings.view === '3d'
-  if ($('quadro').hidden === still) {
-    $('quadro').hidden = !still
-    if (still) $('quadro').style.backgroundImage ||= `url(${marked(innerHeight > innerWidth ? 'quadro-tel.webp' : 'quadro.webp')})`
+  $('quadro').hidden = !still
+  if (still) {
+    // girando lo schermo cambia il quadro: largo, alto per le tavolette, e sul telefono solo la striscia sopra il menu
+    const shape = innerWidth / innerHeight, name = shape >= 1 ? 'quadro.webp' : shape > .6 ? 'quadro-alto.webp' : 'quadro-tel.webp'
+    if ($('quadro').dataset.name !== name) { $('quadro').dataset.name = name; $('quadro').style.backgroundImage = `url(${marked(name)})` }
   }
   if (still) $('fog').hidden = true
   else if (home()) {

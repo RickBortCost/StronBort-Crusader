@@ -140,6 +140,8 @@ for i in 0 1 2 3; do python tools/render_sprites.py --shard $i/4 & done; wait
 python tools/render_sprites.py --pack
 ```
 
+Il titolo del menu è reso da `tools/titolo.py` (Blender; il fuoco è un fluido simulato da `tools/fuoco.c`). Carattere: [UnifrakturCook](https://fontsource.org/fonts/unifrakturcook) di j. 'mach' wust, SIL Open Font License.
+
 Le cornici dei menu sono radici intrecciate: 40 tratti e 8 angoli tutti diversi, che il gioco accosta a caso per ogni riquadro (`src/frame.ts`). L'edera è [LeafSet017 di ambientCG](https://ambientcg.com/view?id=LeafSet017) (CC0), da scaricare in 2K JPG ed estrarre in `$PHOTO_DIR/LeafSet017`. Per rigenerare cornici e miniature (circa mezz'ora):
 
 ```bash
@@ -197,4 +199,4 @@ Su GitHub: *Actions → Applicazione per computer* prepara i pacchetti per Windo
 
 ## Copyright
 
-© 2026 RickBortCost. Tutti i diritti riservati. Il codice è pubblico, ma non è software libero: copia, modifica e ripubblicazione richiedono un permesso scritto. Testo completo in [LICENSE](LICENSE); lo stesso avviso compare all'avvio del gioco (`src/avviso.ts`).
+© 2026 Riccardo Bortolussi. Tutti i diritti riservati. Il codice è pubblico, ma non è software libero: copia, modifica e ripubblicazione richiedono un permesso scritto. Testo completo in [LICENSE](LICENSE); lo stesso avviso compare all'avvio del gioco (`src/avviso.ts`).

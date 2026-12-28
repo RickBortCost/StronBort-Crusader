@@ -5,7 +5,7 @@
 <!-- solo codice e file nostri: anche se un testo estraneo arrivasse nella pagina, non potrebbe eseguire nulla -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' blob:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="copyright" content="© 2026 RickBortCost. Tutti i diritti riservati.">
+<meta name="copyright" content="© 2026 Riccardo Bortolussi. Tutti i diritti riservati.">
 <meta name="tdm-reservation" content="1">
 <meta name="robots" content="noai, noimageai">
 <title>Emberfief</title>
@@ -124,6 +124,9 @@
   #card h1 { font: 28px Georgia, serif; color: #f0cd7a; letter-spacing: 1px; margin-bottom: 2px; text-shadow: 0 2px 4px #000, 0 0 18px #ff7a1e55; }
   #card h1::after { content: ''; display: block; aspect-ratio: 1200 / 290; margin: -6px auto -4px; max-width: 340px; background: url(/src/menu/fregio.webp) center / contain no-repeat; filter: drop-shadow(0 3px 4px #000a); }
   #card button { min-height: 48px; }
+  /* il titolo del gioco è un disegno (tools/titolo.py); il testo resta per chi non lo vede */
+  #card h1.insegna { aspect-ratio: 1200 / 420; margin: -10px -4px -6px; font-size: 0; color: transparent; text-shadow: none; background: url(/src/menu/titolo.webp) center / contain no-repeat; filter: drop-shadow(0 3px 5px #000b); }
+  #card h1.insegna::after { content: none; }
   #card h2 { font: 15px Georgia, serif; color: #cbb27a; margin-top: 4px; text-align: left; }
   #card p { text-align: left; line-height: 1.4; }
   #card textarea, #card input { flex: none; width: 100%; padding: 8px; background: #17130f; color: inherit; border: 1px solid #8b7243; border-radius: 4px; font: 16px monospace; user-select: text; -webkit-user-select: text; }
@@ -251,7 +254,7 @@
   /* menu iniziali: dietro si vede il castello */
   #quadro { position: fixed; inset: -3%; background: #0b0704 center / cover no-repeat; animation: drift 70s ease-in-out infinite alternate; pointer-events: none; }
   @keyframes drift { from { transform: translate(-1.2%, .8%) scale(1); } to { transform: translate(1.2%, -.8%) scale(1.05); } }
-  @media (orientation: portrait) { #quadro { background-size: max(108vw, 56vh) auto; background-position: 50% 0; } }
+  @media (max-aspect-ratio: 3/5) { #quadro { background-size: max(108vw, 56vh) auto; background-position: 50% 0; -webkit-mask-image: linear-gradient(#000 calc(max(108vw, 56vh) * .42), #0000 calc(max(108vw, 56vh) * .58)); mask-image: linear-gradient(#000 calc(max(108vw, 56vh) * .42), #0000 calc(max(108vw, 56vh) * .58)); } }
   @media (prefers-reduced-motion: reduce) { #quadro { animation: none; } }
   body.home #top, body.home #hud, body.home #council, body.home #tutorial, body.home #lord { visibility: hidden; }
   body.home #overlay { background: linear-gradient(90deg, #0b0704d9, #0b070480 45%, #0000 75%); align-items: flex-start; padding-left: calc(max(22px, 5vw) + var(--sl)); }

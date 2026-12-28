@@ -1197,7 +1197,7 @@ async function main() {
         for (let i = 0; i < 4; i++) { await page.keyboard.press('Tab'); met.push(await focus()) }
         assert.deepEqual(met, ['avvisotesto', 'A', 'INPUT', 'BUTTON'])
         await page.keyboard.press('Escape'); await box.waitFor({ state: 'hidden' })
-        await press(page, /^© 2026 RickBortCost/); await box.waitFor()
+        await press(page, /^© 2026 Riccardo Bortolussi/); await box.waitFor()
         await box.getByRole('button', { name: /^Ho letto/ }).click(); await box.waitFor({ state: 'hidden' })
         // torna a ogni avvio, finché non si chiede di non mostrarlo più
         await page.reload(); await box.waitFor()

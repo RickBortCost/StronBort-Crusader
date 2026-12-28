@@ -62,6 +62,7 @@ export function renderMenu() {
     gioca: 'Gioca', crea: 'Crea', rapide: 'Partite rapide', sfida: 'Sfida della settimana', rivedi: 'Com’è andata', dispositivi: 'Altro dispositivo',
     multi: 'Multigiocatore', ospita: 'Nuova stanza', partecipa: 'Partecipa', attesa: 'In attesa', persa: 'Collegamento perso',
   }[app.screen]
+  title.classList.toggle('insegna', app.screen === 'titolo')
   card.append(title)
   // cambiando una scelta la pagina resta dov'era
   if (scrolled) queueMicrotask(() => card.scrollTop = scrolled)

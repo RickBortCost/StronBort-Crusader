@@ -5,7 +5,7 @@ module.exports = {
   productName: name,
   // il nome decide anche la cartella dei salvataggi: demo e gioco completo restano separati
   extraMetadata: { name: demo ? 'emberfief-demo' : 'emberfief', productName: name },
-  copyright: '© 2026 RickBortCost',
+  copyright: '© 2026 Riccardo Bortolussi',
   directories: { output: 'pacchetti' },
   publish: null,
   files: ['main.cjs', 'gioco/**'],

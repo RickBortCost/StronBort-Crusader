@@ -11,8 +11,10 @@ import { BOARD, DEN, DOG, RUIN, trains, People, BKind, BUILDINGS, DRENCH, FIELD,
 import type { Building, Game, Unit } from '../game'
 import { isFlat, onGrid, rankOf, SHOT_TIME } from '../game'
 import { fullHp, gunSpot } from '../state'
-import { idx, inside } from '../path'
-import { hash, rise } from '../draw'
+import { idx, inside, stony } from '../path'
+import { fbm, noise } from '../noise'
+import { beasts, KINDS } from '../fauna'
+import { hash, rise, summit } from '../draw'
 import { type Air, airOf } from '../air'
 import { crests, foliage, height, windOf } from '../climate'
 import { depth as waterAt } from '../acque'
@@ -26,8 +28,8 @@ import { boom, crewOf, hullName } from '../flotta'
 import { tarred } from '../tactics'
 import { bout, wound } from '../gara'
 import { ear } from '../notte'
-import { ahead, boatOf, MOLE_TOP, footing, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
-import { form, shape } from '../land'
+import { ahead, boatOf, spotOf, MOLE_TOP, footing, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
+import { form, massif, shape } from '../land'
 import { advance, buildingName, canal, mounted, WAYS, Camera, colorOf, common, DUST, effects, FLUE, folkOf, frostOf, Ghost, HEIGHT, look, MAST, OWNER_COLOR, ruinOf, seedOf, stairName, stage, stainSize, variant } from '../render'
 import { aim, at, axes, eye, LIFT, lookFrom, M4, multiply, project, vp } from './eye'
 import { catalogue, Figure, GL, instanced, loadFigure, loadModel, Model, picture, Program, programs } from './gl'
@@ -249,6 +251,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const key = version + ':' + MAP
     if (key === groundKey && groundOf === g.terrain) return trenches(g, false)
     const n = MAP * 2 + 1, h = new Float32Array(n * n)
+    const crag = massif(g.terrain).deep
     const low = (x: number, y: number) => inside(x, y) && afloat(g.terrain[idx(x, y)]) ? 1 : 0, ford = (x: number, y: number) => inside(x, y) && g.terrain[idx(x, y)] === 'guado' ? 1 : 0
     // la riva segue l'acqua sfumata, non le caselle: le punte si assottigliano e spariscono, i prati non si allagano mai
     let lake = Float32Array.from(g.terrain, t => afloat(t) ? 1 : 0)
@@ -261,6 +264,9 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const x = i / 2 - .5, y = j / 2 - .5, a = Math.floor(x), b = Math.floor(y), c = Math.ceil(x), d = Math.ceil(y)
       let v = rise(x, y) / LIFT + (hash(i, j, 5) - .5) * .016
+      // la roccia dei monti è spezzata: spigoli e canaloni, più forti dove si è lontani dal bordo
+      const rock = inside(a, b) && inside(c, d) ? Math.min(crag[idx(a, b)], crag[idx(c, b)], crag[idx(a, d)], crag[idx(c, d)]) : 0
+      if (rock > .9 && v > .3) v += ((1 - Math.abs(noise(x / 2.3, y / 2.3, 61) * 2 - 1)) * .75 + (hash(i, j, 62) - .5) * .3 - .35) * Math.min(1, rock / 3)
       const wet = (low(a, b) + low(c, b) + low(a, d) + low(c, d)) / 4
       if (wet) {
         const near = (full(a, b) + full(c, b) + full(a, d) + full(c, d)) / 4 + (hash(i, j, 9) - .5) * .12, deep = wet * Math.max(0, Math.min(1, (near - .3) / .42))
@@ -274,7 +280,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, n, n, 0, gl.RED, gl.FLOAT, h)
     if (groundOf !== g.terrain) {
       const k = new Uint8Array(MAP * MAP * 4)
-      g.terrain.forEach((t, i) => { k[i * 4] = t === 'bosco' ? 255 : 0; k[i * 4 + 1] = t === 'roccia' ? 255 : 0; k[i * 4 + 2] = afloat(t) ? 255 : 0; k[i * 4 + 3] = t === 'oasi' ? 255 : 0 })
+      g.terrain.forEach((t, i) => { k[i * 4] = t === 'bosco' ? 255 : 0; k[i * 4 + 1] = stony(t) ? 255 : 0; k[i * 4 + 2] = afloat(t) ? 255 : 0; k[i * 4 + 3] = t === 'oasi' ? 255 : 0 })
       gl.bindTexture(gl.TEXTURE_2D, kinds)
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MAP, MAP, 0, gl.RGBA, gl.UNSIGNED_BYTE, k)
     }
@@ -324,6 +330,24 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(Array.from({ length: 9 }, (_, i) => { const x = (hash(i, 1) - .5) * .3, y = (hash(i, 2) - .5) * .3; return [x, y, 0, -1, x, y, 0, 1, x, y, 1, 0] }).flat()), gl.STATIC_DRAW)
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 0, 0); gl.bindVertexArray(null)
 
+  const nearWood = (g: Game, x: number, y: number) => { for (let j = -2; j <= 2; j += 2) for (let i = -2; i <= 2; i += 2) if (inside(x + i, y + j) && g.terrain[idx(x + i, y + j)] === 'bosco') return true; return false }
+  /** Quanto è fiorito il prato in quel punto: a macchie. */
+  const meadow = (g: Game, x: number, y: number) => g.s.desert ? 0 : Math.max(0, fbm(x / 11, y / 11, 70) - .54) * 3.4
+  /** Che cosa sta sulla pietra: massi ai piedi, ghiaioni, pini finché non si è troppo in alto. */
+  function alpine(g: Game, x: number, y: number, sheer: boolean): Omit<Plant, 'turn' | 'loose'>[] {
+    const { high, deep } = massif(g.terrain), i = idx(x, y), h = high[i], h7 = hash(x, y, 7), rock = (scale: number) => ({ x: x + (hash(x, y, 5) - .5) * .5, y: y + (hash(x, y, 6) - .5) * .5, name: 'roccia' + Math.floor(h7 * 3), scale, sway: 0 })
+    let thick = 0
+    for (let j = -3; j <= 3; j++) for (let k = -3; k <= 3; k++) if (inside(x + k, y + j)) thick = Math.max(thick, deep[idx(x + k, y + j)])
+    // un gruppo di sassi resta un gruppo di sassi
+    if (thick < 3.2 && !sheer) return [rock(.8 + hash(x, y, 9) * .4)]
+    const out: Omit<Plant, 'turn' | 'loose'>[] = [], r = hash(x, y, 41), foot = deep[i] < 1.6
+    if (r < (foot ? .42 : sheer ? .04 : .07)) out.push(rock((foot ? .7 : .9) + hash(x, y, 9) * .7))
+    const green = fbm(x / 8, y / 8, 73), pine = sheer ? deep[i] > 3.4 && green > .56 ? .13 : .012 : h < 165 ? (green - .36) * 1.5 * (1 - h / 180) : 0
+    if (hash(x, y, 42) < pine) out.push({ x: x + (hash(x, y, 43) - .5) * .6, y: y + (hash(x, y, 44) - .5) * .6, name: g.s.desert ? 'cespuglio' + Math.floor(hash(x, y, 45) * 3) : 'pino' + Math.floor(hash(x, y, 45) * 4), scale: .55 + hash(x, y, 46) * .4, sway: .8 })
+    else if (hash(x, y, 47) < (sheer ? .09 : .06) && h < 200) out.push({ x, y, name: 'cespuglio' + Math.floor(hash(x, y, 48) * 3), scale: .7 + hash(x, y, 49) * .4, sway: 1 })
+    return out
+  }
+
   /** Alberi, sassi, cespugli e canne: non cambiano mai, si dividono a riquadri. */
   interface Plant { x: number; y: number; name: string; scale: number; turn: number; sway: number; loose: boolean }
   const gardens = new WeakMap<object, Plant[][]>()
@@ -337,10 +361,20 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       if (k === 'bosco') {
         const name = g.s.desert ? 'palma' + Math.floor(hash(x, y, 4) * 3) : hash(x, y, 4) < .25 ? 'quercia' + Math.floor(hash(x, y, 5) * 2) : 'pino' + Math.floor(hash(x, y, 6) * 4)
         home.push({ x: x + (hash(x, y, 1) - .5) * .45, y: y + (hash(x, y, 2) - .5) * .45, name, scale: .9 + hash(x, y, 3) * .3, turn, sway: 1, loose: false })
-      } else if (k === 'roccia') home.push({ x: x + (hash(x, y, 5) - .5) * .3, y: y + (hash(x, y, 6) - .5) * .3, name: 'roccia' + Math.floor(hash(x, y, 7) * 3), scale: .8 + hash(x, y, 9) * .4, turn, sway: 0, loose: false })
+        // il sottobosco: felci e cespugli, ogni tanto un tronco caduto
+        const under = hash(x, y, 31)
+        if (!g.s.desert && under < .2) home.push({ x: x + (hash(x, y, 32) - .5) * .9, y: y + (hash(x, y, 33) - .5) * .9, name: under < .018 ? 'tronco' + Math.floor(hash(x, y, 34) * 2) : 'cespuglio' + Math.floor(hash(x, y, 34) * 3), scale: .7 + hash(x, y, 35) * .4, turn: hash(x, y, 36) * 6.28, sway: under < .018 ? 0 : 1.4, loose: true })
+      } else if (stony(k)) {
+        for (const p of alpine(g, x, y, k === 'rupe')) home.push({ ...p, turn, loose: false })
+      }
       else if (!afloat(k) && !(g.s.desert && k === 'erba')) {
         const shore = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([dx, dy]) => inside(x + dx, y + dy) && g.terrain[idx(x + dx, y + dy)] === 'acqua'), h = hash(x, y, 21)
-        if (h > (shore ? .6 : .11)) continue
+        const wild = shore ? 0 : meadow(g, x, y)
+        if (wild) {
+          const f = hash(x, y, 26)
+          if (f < wild * .5) home.push({ x: x + hash(x, y, 27) - .5, y: y + hash(x, y, 28) - .5, name: 'fiori' + (fbm(x / 9, y / 9, 71) > .55 ? 0 : fbm(x / 9, y / 9, 72) > .5 ? 1 : 2), scale: .8 + hash(x, y, 29) * .5, turn, sway: 2, loose: true })
+        }
+        if (h > (shore ? .6 : .11 + (nearWood(g, x, y) ? .17 : 0))) continue
         home.push({ x: x + (shore ? shore[0] * .4 : hash(x, y, 22) - .5), y: y + (shore ? shore[1] * .4 : hash(x, y, 23) - .5), name: (shore ? 'canna' : 'cespuglio') + Math.floor(hash(x, y, 24) * 3), scale: .8 + hash(x, y, 25) * .4, turn, sway: 1.6, loose: true })
       }
     }
@@ -533,7 +567,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
 
   let darkBefore = false
   let lastLamps = -1, lampBits = new Uint8Array(0)
-  const LIT: Record<string, number> = { rocca: 5, casa: 2.4, caserma: 3, taverna: 3.4, cappella: 2.6, forno: 3.2, fabbro: 3.4, mercato: 2.4, braciere: 5, tenda: 2.8, officina: 2.4, torre: 3.4, granaio: 1.8, locanda: 3.6, casello: 3.2, canile: 1.8 }
+  const LIT: Record<string, number> = { rocca: 5, casa: 2.4, caserma: 3, taverna: 3.4, cappella: 2.6, forno: 3.2, fabbro: 3.4, mercato: 2.4, braciere: 5, tenda: 2.8, officina: 2.4, torre: 3.4, granaio: 1.8, locanda: 3.6, cacciatore: 2.6, casello: 3.2, canile: 1.8 }
   /** Quanta luce di fuochi e finestre cade su ogni casella. */
   function lanterns(g: Game, dark: number, t: number) {
     if (lampBits.length !== MAP * MAP * 4) { lampBits = new Uint8Array(MAP * MAP * 4); lastLamps = -1; darkBefore = false }
@@ -706,7 +740,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     // quanto terreno si vede: più in là la foschia chiude
     const reach = Math.min(110, Math.max(w, h) / at.px * .62 / Math.max(.32, Math.sin(eye.pitch)) + 5)
     const shown = (x: number, z: number, r = 1.5) => {
-      const Y = at.fy, cw = vp[3] * x + vp[7] * Y + vp[11] * z + vp[15]
+      const Y = r > 5 ? at.fy : rise(x, z) / LIFT, cw = vp[3] * x + vp[7] * Y + vp[11] * z + vp[15]
       if (Math.hypot(x - at.fx, z - at.fz) > reach * 1.6) return false
       if (cw < .1) return cw > -r   // il centro è dietro all'occhio, ma un riquadro grande può sporgere davanti
       const cx = vp[0] * x + vp[4] * Y + vp[8] * z + vp[12], cy = vp[1] * x + vp[5] * Y + vp[9] * z + vp[13], m = r * at.px * 2 / h * at.dist
@@ -728,7 +762,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     for (let j = 0; j < wide; j++) for (let i = 0; i < wide; i++) {
       const x = (i + .5) * CHUNK, z = (j + .5) * CHUNK
       if (redo && !lens.spare && shaded(x, z, CHUNK * .7)) for (const [name, data, loose] of planted(g, j * wide + i)) if (!loose && model(name)) append(into(cast, name), data)
-      if (!shown(x, z, CHUNK * .75)) continue
+      if (!shown(x, z, CHUNK * .75 + summit() / LIFT * .5)) continue
       put(chunks, i * CHUNK, j * CHUNK, CHUNK, 0)
       near.push([Math.hypot(x - at.x, z - at.z), j * wide + i])
     }
@@ -1047,6 +1081,28 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       add(k.eats ? 'canem' : k.step === undefined && !k.bark ? 'canes' : 'cane', k.x, k.y, { turn: k.step === undefined ? k.bark ? Math.sin(t * 9) * .02 : t : k.step * (k.run ? 1.7 : 1), heading: k.face, scale: 1.12 + k.luck * .16, lift: footing(g, k.x, k.y) })
       if (prowling && k.hears && g.hostile(viewer, k.owner)) { mark(1, k.x, k.y, DOG.hear, DOG.hear, '#f0b23a', .5, .05); mark(2, k.x, k.y, DOG.hear, DOG.hear, '#f0b23a', .03) }
     }
+    // gli animali del bosco: al passo, al pascolo, in fuga, o a terra dopo il colpo
+    for (const k of beasts(g, t)) if (shown(k.x, k.y) && !unseen(k.x, k.y)) {
+      const d = KINDS[k.kind]
+      add(k.down ? k.model + 't' : k.step === undefined ? d.still ?? k.model + 'p' : k.model, k.x, k.y, { turn: k.down ? k.face : k.step ?? t * .4 + k.luck * 9, heading: k.down ? undefined : k.face, scale: .94 + k.luck * .14, lift: footing(g, k.x, k.y) })
+    }
+    // la preda in spalla ai cacciatori, e l'arco
+    for (const p of g.s.folk ?? []) if (p.hunter && p.back === undefined && p.mode !== 'riparo') {
+      const s = spotOf(g, p), w = p.dir * Math.PI / 4, cx = Math.cos(w), cz = Math.sin(w)
+      if (!shown(s.x, s.y) || unseen(s.x, s.y)) continue
+      const Y = y0(s.x, s.y, footing(g, s.x, s.y))
+      if (p.game) add(p.game === 'cinghiale' ? 'cinghialet' : p.game + 't', s.x - cx * .06, s.y - cz * .06, { turn: w + Math.PI / 2, scale: .52, lift: footing(g, s.x, s.y) + .44 * LIFT })
+      const bow = (k: number) => { const a = (k - .5) * 1.7; return [s.x - cx * (.05 + .1 * Math.cos(a)) + cz * .09, Y + .34 + Math.sin(a) * .22, s.y - cz * (.05 + .1 * Math.cos(a)) - cx * .09] }
+      for (let k = 0; k < 6; k++) ribbon(bow(k / 6), bow((k + 1) / 6), .011, '#6b4a2a')
+      ribbon(bow(0), bow(1), .004, '#d8cdb0')
+    }
+    // le aquile volteggiano sulle cime, di giorno e col bel tempo
+    if (dusk < .5 && rain < .4 && effects.ambience) massif(g.terrain).peaks.forEach((p, i) => {
+      if (!shown(p.x, p.y, 5)) return
+      const s = hash(p.x, p.y, 81), a = (t * (.13 + s * .05) + s * 6.28) * (i % 2 ? 1 : -1), r = 5 + s * 4 + Math.sin(t * .11 + s * 9) * 1.4, x = p.x + Math.cos(a) * r, z = p.y + Math.sin(a) * r
+      if (!model('aquila')) return
+      put(into(solid, 'aquila'), x, p.h / LIFT + 2.6 + s * 2 + Math.sin(t * .23 + s * 5) * .7, z, t + s * 9, 1.5, 0, 0, 2 + (((a + (i % 2 ? 1.57 : -1.57)) % 6.28318) + 6.28318) % 6.28318)
+    })
     // a terra, in attesa: un cerchio, e la croce fra le scritte
     for (const w of g.s.wounded ?? []) if (w.bed === undefined && !w.on && !g.foes(viewer, w.owner) && shown(w.x, w.y)) {
       mark(1, w.x, w.y, .42, .42, '#c8372b', .6, .05)
@@ -1201,7 +1257,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         if (part && !gear) continue
         c.uniform1f(p.u.scale, m.scale); c.uniform1f(p.u.cut, walls(name) ? cut : 99); c.uniform1i(p.u.moves, gear?.n ?? 0)
         if (gear) { c.uniform4fv(p.u['pivot[0]'], gear.pivot); c.uniform4fv(p.u['hinge[0]'], gear.hinge); c.uniform4fv(p.u['pace[0]'], gear.pace) }
-        if (!shade) c.uniform1f(p.u.wear, /^(pino|quercia|palma|cesp|canna|cane|sass|rocc?ia|masso|cava|erba)/.test(name) ? 0 : name.startsWith('casa') ? 1 : .5)
+        if (!shade) c.uniform1f(p.u.wear, /^(pino|quercia|palma|cesp|canna|cane|cerv|cinghi|lup|aquila|fiori|tronco|sass|rocc?ia|masso|cava|erba)/.test(name) ? 0 : name.startsWith('casa') ? 1 : .5)
         from(m.vao, 2, b.at)
         const few = less || (shade && TREE.test(name))      // l'ombra di un albero viene bene anche dalle fette
         c.drawElementsInstanced(c.TRIANGLES, few ? m.low : m.count, m.type, few ? m.lowAt : 0, b.n / 8)

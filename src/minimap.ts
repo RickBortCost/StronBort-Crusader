@@ -7,11 +7,11 @@ import { Camera, colorOf } from './render'
 import { eye, ground } from './tre/eye'
 import { unknown, unseen, veilMap } from './fog'
 
-const COLOR = { erba: '#5d7f3a', oasi: '#5d7f3a', acqua: '#2f6690', guado: '#8fb4c4', arcata: '#d9c48c', bosco: '#2c5222', roccia: '#8a867c' }
+const COLOR = { erba: '#5d7f3a', oasi: '#5d7f3a', acqua: '#2f6690', guado: '#8fb4c4', arcata: '#d9c48c', bosco: '#2c5222', roccia: '#8a867c', rupe: '#a08a6c' }
 
 /** Il terreno non cambia: si disegna una volta sola. */
 const layers = new WeakMap<Terrain[], HTMLCanvasElement>()
-const WINTER = { erba: '#dfe3e6', oasi: '#dfe3e6', acqua: '#8fb0c0', guado: '#b4c8d2', arcata: '#d9c48c', bosco: '#5f7466', roccia: '#9a9a98' }
+const WINTER = { erba: '#dfe3e6', oasi: '#dfe3e6', acqua: '#8fb0c0', guado: '#b4c8d2', arcata: '#d9c48c', bosco: '#5f7466', roccia: '#9a9a98', rupe: '#aaa294' }
 export function terrainLayer(terrain: Terrain[], desert?: boolean, winter?: boolean) {
   let cv = layers.get(terrain)
   if (cv) return cv

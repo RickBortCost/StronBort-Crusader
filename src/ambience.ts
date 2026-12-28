@@ -8,7 +8,7 @@ import { idx, inside } from './path'
 export interface Ambience { wind: number; wood: number; water: number; crowd: number; forge: number; saw: number; stone: number; fire: number; rain: number; mill: number; animals: number; night: number }
 const SOURCES: Partial<Record<BKind, [keyof Ambience, number][]>> = {
   mercato: [['crowd', 1]], taverna: [['crowd', .8]], cappella: [['crowd', .25]], caserma: [['crowd', .4], ['forge', .3]], fabbro: [['forge', 1], ['fire', .4]], lanciaio: [['saw', .6], ['forge', .4]], arcaio: [['saw', .8]],
-  boscaiolo: [['saw', 1]], officina: [['saw', .7], ['forge', .3]], cava: [['stone', 1]], miniera: [['stone', .8]], mulino: [['mill', 1]], forno: [['fire', .6], ['crowd', .2]], fattoria: [['animals', 1]], braciere: [['fire', .8]], casa: [['crowd', .16]],
+  boscaiolo: [['saw', 1]], officina: [['saw', .7], ['forge', .3]], cava: [['stone', 1]], miniera: [['stone', .8]], mulino: [['mill', 1]], forno: [['fire', .6], ['crowd', .2]], fattoria: [['animals', 1]], cacciatore: [['fire', .3], ['wood', .4]], braciere: [['fire', .8]], casa: [['crowd', .16]],
 }
 /** Quanto si sente ogni cosa, da 0 a 1. `span`: quante caselle entrano nell'inquadratura. */
 export function ambienceAt(g: Game, x: number, y: number, span: number, dark = 0): Ambience {

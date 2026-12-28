@@ -3,7 +3,7 @@ import { BUILDINGS, INN, MAP, SITES, TRADE, UNITS } from './data'
 import type { Building, Game, Unit } from './game'
 import { allies } from './leghe'
 import { rob } from './briganti'
-import { findPath, idx, inside } from './path'
+import { findPath, idx, inside, stony } from './path'
 import { edges } from './state'
 import { note, realmName } from './world'
 
@@ -13,7 +13,7 @@ export const cartOf = (g: Pick<Game, 's'>, p: number) => g.s.units.find(u => u.k
 
 const clear = (g: Game, i: number) => {
   const t = g.terrain[i], o = g.occ.get(i)
-  return t !== 'acqua' && t !== 'roccia' && t !== 'bosco' && (!o || g.walkCost(i) === 1 || o.kind === 'porta' || (o.kind === 'ponte' && !o.raised))
+  return t !== 'acqua' && !stony(t) && t !== 'bosco' && (!o || g.walkCost(i) === 1 || o.kind === 'porta' || (o.kind === 'ponte' && !o.raised))
 }
 const beside = (g: Game, x: number, y: number) => g.freeNear(Math.floor(x), Math.floor(y), new Set())
 /** Dove si può andare: i mercati degli alleati, i luoghi non in mano al nemico, e le terre di là dal confine. */

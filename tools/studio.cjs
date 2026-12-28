@@ -19,8 +19,10 @@ function shot(name, res) {
   if (/@/.test(name)) { const [m, t] = name.split('@'); return { ...shot(m, res), name, time: +t } }      // taverna@1.5: gli organi mobili dopo un secondo e mezzo
   const hound = /^(cane[sm]?)_(\d)_([iw])(\d?)$/.exec(name)      // il cane: otto versi, quattro passi
   if (hound) return { name, model: hound[1], heading: hound[2] * Math.PI / 4, time: hound[3] === 'w' ? hound[4] * Math.PI / 32 : 0, res: res * 2, wide: 46, high: 34, deep: 36 }
+  const beast = /^(cerv[oa]p?|cinghialef?|lupos?)_(\d)_([iw])(\d?)$/.exec(name)      // gli animali del bosco: come il cane, ognuno al suo passo
+  if (beast) return { name, model: beast[1], heading: beast[2] * Math.PI / 4, time: beast[3] === 'w' ? beast[4] * Math.PI / (beast[1][0] === 'l' ? 32 : beast[1][1] === 'i' ? 28 : 22) : 0, res: res * 2, wide: 62, high: 62, deep: 46 }
   if (!name.includes('_')) return models.has(name) && { name, model: name, res: res * 2, seed: name.startsWith('casa') ? 3 + (+name[4] || 0) * 4 : 0,
-    wide: name.startsWith('cane') ? 60 : name.startsWith('arcata') ? 520 : name.startsWith('gara') ? 330 : name.startsWith('galea') ? 330 : /^(barca|nave|brulotto)/.test(name) ? 250 : /^(barchino|molo|catena|carretta)/.test(name) ? 130 : name.startsWith('porta') ? 170 : name.startsWith('rudere') ? 190 : /^(muro|palizzata|scala|rampa|pino|quercia|palma|roccia|cesp|canna|braciere|stendardo|trappola|pali|ponte|montato|argine|sterro|colmata|fascina|passerella|fondo|pozzo|chiusa|catino|macerie|gogna|giardino)/.test(name) ? 120 : name.startsWith('rocca') || name === 'campo' ? 260 : 190,
+    wide: /^(cane|cerv|cingh|lupo|fiori|tronco)/.test(name) ? 60 : name.startsWith('arcata') ? 520 : name.startsWith('gara') ? 330 : name.startsWith('galea') ? 330 : /^(barca|nave|brulotto)/.test(name) ? 250 : /^(barchino|molo|catena|carretta)/.test(name) ? 130 : name.startsWith('porta') ? 170 : name.startsWith('rudere') ? 190 : /^(muro|palizzata|scala|rampa|pino|quercia|palma|roccia|cesp|canna|braciere|stendardo|trappola|pali|ponte|montato|argine|sterro|colmata|fascina|passerella|fondo|pozzo|chiusa|catino|macerie|gogna|giardino)/.test(name) ? 120 : name.startsWith('rocca') || name === 'campo' ? 260 : 190,
     high: name.startsWith('arcata') ? 220 : /^(rocca|torre|mulino|cappella|galea)/.test(name) ? 210 : /^porta/.test(name) ? 200 : 165, deep: name.startsWith('arcata') ? 280 : name.startsWith('rocca') || name === 'campo' ? 190 : name.startsWith('porta') ? 150 : 130 }
   const bits = name.split('_'), folk = bits[0] === 'popolo', figure = folk ? bits.slice(0, 2).join('_') : bits[0], rest = bits.slice(folk ? 2 : 1), code = rest.at(-1), engine = MACHINE.includes(figure)
   if (!men.has(figure)) return null
@@ -36,7 +38,7 @@ function shot(name, res) {
   return o
 }
 function portraits() {
-  const out = [], PIC = 'rocca casa boscaiolo cava orto caserma officina campo taverna cappella giardino gogna prigione granaio fattoria mulino forno miniera arcaio lanciaio fabbro mercato torre pali trappola braciere stendardo tenda pozzo chiusa catino porto nave galea brulotto catena ponte10 scala3 palizzata5 macerie0 porta0'.split(' ')
+  const out = [], PIC = 'rocca casa boscaiolo cava orto caserma officina campo taverna cappella giardino gogna prigione granaio fattoria mulino forno miniera arcaio lanciaio fabbro mercato torre pali trappola braciere stendardo tenda pozzo chiusa catino porto nave galea brulotto catena ponte10 scala3 palizzata5 macerie0 porta0 canile casello locanda cacciatore'.split(' ')
   for (const m of PIC) out.push({ ...shot(m, 1.5), bare: true, res: /^(trappola|braciere|pozzo|chiusa|catino|catena|stendardo|pali|gogna|giardino|scala|palizzata|macerie|ponte|porta)/.test(m) ? 6 : 3.4 })
   for (const [k, g] of [['muro', ''], ['merli', 'm'], ['beccatelli', 'b']]) out.push({ name: k, model: `muro5${g}`, beside: [[`muro4${g}`, -1, 0], [`muro1${g}`, 1, 0]], res: 5, wide: 130, high: 150, deep: 110, bare: true })
   const way = { yaw: Math.PI / 4, pitch: .16, turn: .35, bare: true }

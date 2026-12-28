@@ -1,4 +1,5 @@
 import { tickFolk } from './folk'
+import { tickFauna } from './fauna'
 import { feigning, impact, manoeuvre, stick, stride } from './manoeuvres'
 import { challenge, duelling, mayStrike, station } from './duel'
 import { FEASTS, celebrate } from './feasts'
@@ -709,6 +710,7 @@ export class Game extends Realm {
       if (b.rocks) topple(this, b, dt)
     }
     tickFolk(this, dt)
+    tickFauna(this, dt)
     if (s.boats) tickBoats(this, dt)
     for (const u of s.units) if (u.hp > 0) this.act(u, dt)
     for (const u of s.units) if (u.hp <= 0) {

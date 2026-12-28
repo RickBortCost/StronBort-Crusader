@@ -8,8 +8,10 @@ export type C = CanvasRenderingContext2D
 export type P = [number, number]
 
 /** Quote del terreno in pixel del mondo, al centro di ogni casella: le mette land.ts, solo per gli occhi. */
-let land: Float32Array | null = null
-export const setLand = (field: Float32Array | null) => { land = field }
+let land: Float32Array | null = null, crown = PEAK
+export const setLand = (field: Float32Array | null, top = PEAK) => { land = field; crown = top }
+/** La quota più alta di questa mappa. */
+export const summit = () => land ? crown : 0
 // quote di un'altra misura non valgono più: chi legge prima del prossimo fotogramma trova il piano, non un numero impossibile
 onMap(() => { land = null })
 export const hasLand = () => land !== null
@@ -27,7 +29,9 @@ export const toWorld = (x: number, y: number): P => [(x - y) * TW / 2, (x + y) *
 export const at = (x: number, y: number, z = 0): P => [(x - y) * TW / 2, (x + y) * TH / 2 - rise(x, y) - z]
 /** Da punto del mondo a coordinate di mappa: si cerca lungo la verticale il pendio che sta sotto quel pixel. */
 export function toLand(wx: number, wy: number): P {
-  let lo = 0, hi = land ? PEAK : 0
+  let lo = 0, hi = land ? crown : 0
+  // coi monti lungo la verticale ci sono più pendii: conta il primo che si vede, cioè il più vicino a chi guarda
+  if (land && crown > PEAK) for (let s = crown; s >= 0; s -= 4) { const v = wy + s; if (rise(wx / TW + v / TH, v / TH - wx / TW) >= s) { lo = s; hi = s + 4; break } if (s < 4) { lo = 0; hi = 4 } }
   if (land) for (let i = 0; i < 12; i++) {
     const s = (lo + hi) / 2, v = wy + s
     if (rise(wx / TW + v / TH, v / TH - wx / TW) > s) lo = s; else hi = s

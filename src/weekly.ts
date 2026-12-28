@@ -1,7 +1,7 @@
 /** Sfida della settimana: stessa mappa, stesso castello e stesso caso per tutti. I tempi si confrontano con un codice. */
 import { LORDS, LordId } from './data'
 import type { Options } from './game'
-import { PRESETS, encode, presetTerrain } from './maps'
+import { CLASSIC, encode, presetTerrain } from './maps'
 
 const WEEK = 7 * 864e5, FIRST = Date.UTC(2026, 0, 5)
 export const weekNow = (now = Date.now()) => Math.max(0, Math.floor((now - FIRST) / WEEK))
@@ -14,7 +14,7 @@ const mix = (n: number) => { n = Math.imul(n ^ n >>> 15, 0x2C1B3C6D); n = Math.i
 /** Il primo giro passa tutti i signori e le mappe, poi ricombina. */
 export function weekly(week: number) {
   const r = mix(week + 77)
-  const pool = poolOf(week), lord = pool[week % pool.length], map = PRESETS[(week + Math.floor(week / pool.length)) % PRESETS.length], desert = r % 3 === 0
+  const pool = poolOf(week), lord = pool[week % pool.length], map = CLASSIC[(week + Math.floor(week / pool.length)) % CLASSIC.length], desert = r % 3 === 0
   const opts: Options = { lord, desert, map: encode(presetTerrain(map.id, 'conquista', desert)), rules: { war: true, world: true }, week, seed: r | 0 }
   return { lord, map, desert, opts }
 }

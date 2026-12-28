@@ -123,7 +123,7 @@ async function shoot(o: Shot): Promise<{ w: number; h: number; ox: number; oy: n
       if (!t.fig) gl.uniform1i(p.u.moves, rows?.length ?? 0)
       rows?.forEach(([kind, x, y, z, a, b, c, amount, rate, phase, pause], i) => { gl.uniform4f(at(p, `pivot[${i}]`), x, y, z, kind); gl.uniform4f(at(p, `hinge[${i}]`), a, b, c, amount); gl.uniform4f(at(p, `pace[${i}]`), rate, phase, pause, 0) })
       if (t.fig) { unit(4, gl.TEXTURE_2D, t.fig.data); unit(5, gl.TEXTURE_2D, t.fig.skin); unit(6, gl.TEXTURE_2D, t.fig.ridge); gl.uniform1i(p.u.poses, 4); gl.uniform1i(p.u.skin, 5); gl.uniform1i(p.u.ridge, 6); gl.uniform1i(p.u.points, t.fig.points); gl.uniform1f(p.u.tall, o.tall ?? 0); gl.uniform1f(p.u.robe, +/donna/.test(o.figure!)) }
-      gl.uniform1f(p.u.wear, /^(pino|quercia|palma|cesp|canna|cane|sass|rocc?ia|masso|cava|erba)/.test(t.name) ? 0 : t.name.startsWith('casa') ? 1 : .5)
+      gl.uniform1f(p.u.wear, /^(pino|quercia|palma|cesp|canna|cane|cerv|cinghi|lup|aquila|fiori|tronco|sass|rocc?ia|masso|cava|erba)/.test(t.name) ? 0 : t.name.startsWith('casa') ? 1 : .5)
       gl.bindVertexArray(t.m.vao); gl.bindBuffer(gl.ARRAY_BUFFER, stream)
       for (let i = 0; i < t.data.length / 4; i++) gl.vertexAttribPointer(5 + i, 4, gl.FLOAT, false, t.data.length * 4, t.at + i * 16)
       gl.drawElementsInstanced(gl.TRIANGLES, t.m.count, t.m.type, 0, 1)

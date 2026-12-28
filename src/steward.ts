@@ -7,7 +7,7 @@ import { onGrid } from './state'
 import { note } from './world'
 
 export const STEWARD = { every: 4, /** Dopo un ripensamento si ferma un po'. */ sulk: 60, keep: 20, /** Case al primo grado, e in più a ogni grado: non deve coprire il campo. */ homes: 4, more: 3 }
-const HIS: BKind[] = ['boscaiolo', 'orto', 'casa', 'fattoria', 'mulino', 'forno', 'cava', 'cappella', 'taverna', 'giardino', 'mercato', 'miniera', 'arcaio', 'lanciaio', 'fabbro', 'granaio']
+const HIS: BKind[] = ['boscaiolo', 'orto', 'cacciatore', 'casa', 'fattoria', 'mulino', 'forno', 'cava', 'cappella', 'taverna', 'giardino', 'mercato', 'miniera', 'arcaio', 'lanciaio', 'fabbro', 'granaio']
 
 /** Il posto libero più vicino alla rocca, con un passaggio tutt'attorno: non deve mai chiudere una strada o una porta. */
 export function plot(g: Game, p: number, keep: Building, kind: BKind): [number, number] | null {

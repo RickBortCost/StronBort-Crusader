@@ -7,7 +7,7 @@ import { ROADS, FAIR, BOROUGH, BOROUGHS, SQUAD, BELL, TILES, HELP, RUIN, FLEET, 
 import { basins } from './fiumi'
 import { quaySite } from './porti'
 import type { Game } from './game'
-import { DIRS, idx, inside } from './path'
+import { DIRS, idx, inside, stony } from './path'
 import { decode } from './maps'
 import { BOASTS, Mood } from './boasts'
 import { chooseSites } from './world'
@@ -490,7 +490,7 @@ export class Realm {
   protected touches(x: number, y: number, size: number, t: Terrain) {
     for (let j = -2; j < size + 2; j++)
       for (let i = -2; i < size + 2; i++)
-        if (inside(x + i, y + j) && this.terrain[idx(x + i, y + j)] === t) return true
+        if (inside(x + i, y + j) && (this.terrain[idx(x + i, y + j)] === t || (t === 'roccia' && stony(this.terrain[idx(x + i, y + j)])))) return true
     return false
   }
 
@@ -862,7 +862,7 @@ export class Realm {
   workers(p = 0) { return this.owned(p).reduce((n, b) => n + (b.active ? BUILDINGS[b.kind].workers ?? 0 : 0), 0) }
 
   /** `foot`: d'inverno perenne i laghi reggono chi cammina, ma non ci si costruisce. */
-  blockedTerrain(i: number, foot = false) { return (this.terrain[i] === 'acqua' && !(foot && this.s.sky === 'inverno')) || this.terrain[i] === 'roccia' || this.landmarks.has(i) }
+  blockedTerrain(i: number, foot = false) { return (this.terrain[i] === 'acqua' && !(foot && this.s.sky === 'inverno')) || stony(this.terrain[i]) || this.landmarks.has(i) }
   /** Granai che contano: al massimo due. */
   granaries(p: number) { return Math.min(2, this.owned(p).filter(b => b.kind === 'granaio').length) }
 

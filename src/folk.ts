@@ -1,16 +1,17 @@
 /** I popolani delle case: lavorano, si fermano a parlare, scappano dai nemici e possono morire. */
 import { lay, nextWounded, open, tickSick } from './ospedale'
-import { HOSPITAL, WARD, BUILDINGS, BKind, SQUAD, FIRE, DOG, MAP, UNITS } from './data'
+import { HOSPITAL, HUNT, WARD, BUILDINGS, BKind, SQUAD, FIRE, DOG, MAP, UNITS } from './data'
+import { hunt, type BeastKind } from './fauna'
 import type { Building, Game } from './game'
 import { round } from './cani'
 import { pits } from './moat'
-import { findPath, idx, inside } from './path'
+import { findPath, idx, inside, stony } from './path'
 
 export interface Folk {
   /** `casa:posto`, due per casa. */
   key: string; home: number; owner: number; woman: boolean
   x: number; y: number; dir: number; path: number[]; hp: number
-  mode: 'giro' | 'lavoro' | 'secchi' | 'fuga' | 'riparo' | 'barella' | 'caccia' | 'osso'
+  mode: 'giro' | 'lavoro' | 'secchi' | 'fuga' | 'riparo' | 'barella' | 'caccia' | 'osso' | 'posta'
   /** Edificio in cui sta lavorando, o verso cui va. */
   job?: number
   rest: number; chat: number; shy: number; say: string
@@ -22,6 +23,8 @@ export interface Folk {
   keep?: boolean
   /** Della squadra antincendio di quel pozzo. */
   squad?: boolean
+  /** Cacciatore: segue `job`, o porta a casa la preda. */
+  hunter?: boolean; game?: BeastKind
   /** Monaco dell'ospedale, e il ferito di cui si occupa; `full`: lo ha sulla carretta. */
   monk?: boolean; care?: number
   /** Cane del canile: a caccia di chi (`job`) o dietro alla carne (`job`: la casella), e fino a quando abbaia. */
@@ -37,7 +40,7 @@ const facing = (dx: number, dy: number) => (Math.round(Math.atan2(dy, dx) / (Mat
 
 function passable(g: Game, i: number) {
   const t = g.terrain[i], o = g.occ.get(i)
-  return t !== 'acqua' && t !== 'roccia' && (!o || o.kind === 'porta' || o.kind === 'campo' || o.kind === 'pece' || o.dig !== undefined || (o.kind === 'ponte' && !o.raised))
+  return t !== 'acqua' && !stony(t) && (!o || o.kind === 'porta' || o.kind === 'campo' || o.kind === 'pece' || o.dig !== undefined || (o.kind === 'ponte' && !o.raised))
 }
 
 /** La casella libera più vicina alla porta di un edificio. */
@@ -60,7 +63,21 @@ function go(g: Game, p: Folk, to: number) {
 /** Al lavoro, a un ritrovo del borgo, oppure due passi vicino a casa. */
 function errand(g: Game, p: Folk, home: Building) {
   if (p.dog) { p.mode = 'giro'; delete p.job; const to = round(g, home, i => passable(g, i)); if (to !== null) go(g, p, to); return }
-  if (p.squad || p.monk) {
+  if (p.hunter) {
+    const to = hunt(g, p, home)
+    if (to === true) return
+    if (to !== null) {
+      const at = to < 0 ? doorstep(g, home) : passable(g, to) ? to : g.freeNear(to % MAP, (to / MAP) | 0, new Set())
+      if (at !== null) go(g, p, at)
+      // la preda si sposta: si va avanti a tratti
+      if (to >= 0 && p.path.length > 6) p.path = p.path.slice(0, 5)
+      if (p.path.length) return
+      // di là non si arriva: se ne cerca un'altra, fra un po'
+      delete p.job; if (to >= 0) { p.rest = 4; return }
+    }
+    p.mode = 'giro'
+  }
+  if (p.squad || p.monk || p.hunter) {
     // di guardia: due passi attorno al pozzo, o di ritorno
     p.mode = 'giro'; delete p.job
     if (Math.hypot(p.x - home.x, p.y - home.y) < SQUAD.idle && g.random() < .7) return
@@ -143,7 +160,7 @@ function brink(g: Game, b: Building) {
   }
   return doorstep(g, b)
 }
-const relieve = (p: Folk) => { p.mode = 'giro'; p.path = []; p.rest = 1; delete p.job; delete p.full; delete p.care }
+const relieve = (p: Folk) => { p.mode = 'giro'; p.path = []; p.rest = 1; delete p.job; delete p.full; delete p.care; delete p.game }
 /** Col secchio: dal pozzo alle fiamme e ritorno, finché bruciano. */
 function haul(g: Game, p: Folk, water: Map<number, number | null>) {
   const b = g.s.buildings.find(b => b.id === p.job), at = b?.fire ? water.get(b.id) : null
@@ -201,7 +218,7 @@ export function tickFolk(g: Game, dt: number) {
   const s = g.s
   tickSick(g)
   const all = s.folk ??= []
-  const houses = new Map(s.buildings.filter(b => b.kind === 'casa' || (b.kind === 'pozzo' && b.up) || (b.kind === 'canile' && b.active) || open(b)).map(b => [b.id, b]))
+  const houses = new Map(s.buildings.filter(b => b.kind === 'casa' || (b.kind === 'pozzo' && b.up) || ((b.kind === 'canile' || b.kind === 'cacciatore') && b.active) || open(b)).map(b => [b.id, b]))
   // case nuove: due abitanti; case perse: se ne vanno
   for (let i = all.length - 1; i >= 0; i--) if (!houses.has(all[i].home)) all.splice(i, 1)
   const keys = new Set(all.map(p => p.key))
@@ -211,7 +228,7 @@ export function tickFolk(g: Game, dt: number) {
       if (keys.has(key)) continue
       const door = doorstep(g, home)
       if (door === null) continue
-      all.push({ key, home: home.id, owner: home.owner, woman: n === 1 && home.kind === 'casa', ...home.kind === 'pozzo' && { squad: true }, ...WARD[home.kind] && { monk: true }, ...home.kind === 'canile' && { dog: true }, x: door % MAP, y: (door / MAP) | 0, dir: 2, path: [],
+      all.push({ key, home: home.id, owner: home.owner, woman: n === 1 && home.kind === 'casa', ...home.kind === 'pozzo' && { squad: true }, ...WARD[home.kind] && { monk: true }, ...home.kind === 'canile' && { dog: true }, ...home.kind === 'cacciatore' && { hunter: true }, x: door % MAP, y: (door / MAP) | 0, dir: 2, path: [],
         hp: FOLK_HP, mode: 'giro', rest: g.random() * 3, chat: 0, shy: 3, say: '' })
     }
 
@@ -227,7 +244,7 @@ export function tickFolk(g: Game, dt: number) {
     if (at === null || s.players[b.owner]?.bell !== undefined) continue
     const here = all.filter(p => !p.squad && p.mode === 'secchi' && p.job === b.id).length
     if (here >= FIRE.hands) continue
-    const next = all.filter(p => !p.squad && !p.monk && !p.dog && p.owner === b.owner && p.back === undefined && (p.mode === 'giro' || p.mode === 'lavoro') && (p.tired ?? 0) < s.time && Math.hypot(p.x - b.x, p.y - b.y) < FIRE.near).sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y))[0]
+    const next = all.filter(p => !p.squad && !p.monk && !p.dog && !p.hunter && p.owner === b.owner && p.back === undefined && (p.mode === 'giro' || p.mode === 'lavoro') && (p.tired ?? 0) < s.time && Math.hypot(p.x - b.x, p.y - b.y) < FIRE.near).sort((p, q) => Math.hypot(p.x - b.x, p.y - b.y) - Math.hypot(q.x - b.x, q.y - b.y))[0]
     if (next) { relieve(next); next.mode = 'secchi'; next.job = b.id; next.chat = 0; next.rest = 0 }
   }
 
@@ -275,7 +292,7 @@ export function tickFolk(g: Game, dt: number) {
       if (p.dog) { Object.assign(p, { back: s.time + REBIRTH, path: [], chat: 0, mode: 'giro' }); delete p.job; continue }
       pl.pop = Math.max(g.crewUsed(p.owner), pl.pop - 1)
       pl.morale = Math.max(0, pl.morale - 3)
-      p.back = s.time + REBIRTH
+      p.back = s.time + REBIRTH; delete p.game; delete p.job
       p.path = []
       p.chat = 0
       continue
@@ -290,7 +307,7 @@ export function tickFolk(g: Game, dt: number) {
         const door = doorstep(g, home)
         p.mode = 'fuga'
         p.chat = 0
-        delete p.job; delete p.full; delete p.care
+        delete p.job; delete p.full; delete p.care; delete p.game
         if (door !== null) go(g, p, door)
       }
       // arrivato a casa si chiude dentro
@@ -320,7 +337,7 @@ export function tickFolk(g: Game, dt: number) {
       const next = p.path[0]
       if (!passable(g, next)) { p.path = []; continue }
       const dx = next % MAP - p.x, dy = ((next / MAP) | 0) - p.y, len = Math.hypot(dx, dy)
-      const step = (p.dog ? p.mode === 'giro' ? DOG.pace : DOG.run : p.mode === 'fuga' ? 1.8 : p.mode === 'barella' ? p.full ? HOSPITAL.laden : HOSPITAL.speed : p.mode === 'secchi' ? p.squad ? SQUAD.speed : 1.6 : .9) * dt
+      const step = (p.dog ? p.mode === 'giro' ? DOG.pace : DOG.run : p.mode === 'fuga' ? 1.8 : p.mode === 'barella' ? p.full ? HOSPITAL.laden : HOSPITAL.speed : p.mode === 'secchi' ? p.squad ? SQUAD.speed : 1.6 : p.mode === 'posta' ? p.game ? 1.1 : HUNT.pace : .9) * dt
       if (len > .01) p.dir = facing(dx, dy)
       if (len > step) { p.x += dx / len * step; p.y += dy / len * step; continue }
       p.x += dx; p.y += dy
@@ -329,7 +346,7 @@ export function tickFolk(g: Game, dt: number) {
       if (p.mode === 'barella') { p.rest = p.full ? .3 : 1.4; continue }
       if (p.mode === 'secchi') { p.rest = p.full ? .2 : FIRE.fill; continue }
       if (p.job !== undefined && p.mode === 'giro') { p.mode = 'lavoro'; p.rest = 8 + g.random() * 6 }
-      else p.rest = 1 + g.random() * 4
+      else p.rest = p.mode === 'posta' ? .1 : 1 + g.random() * 4
     } else if (p.mode === 'secchi') { if ((p.rest -= dt) <= 0) haul(g, p, water) }
     else if (p.mode === 'caccia' || p.mode === 'osso') { if ((p.rest -= dt) <= 0) chase(g, p) }
     else if (p.mode === 'barella') { if ((p.rest -= dt) <= 0) tend(g, p, home) }

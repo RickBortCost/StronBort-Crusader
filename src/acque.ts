@@ -2,7 +2,7 @@
 import { DRENCH, KINDLE, MAP, MINE, OIL, UNITS } from './data'
 import { HILL } from './climate'
 import type { Building, Game, Unit } from './game'
-import { idx, inside } from './path'
+import { idx, inside, stony } from './path'
 import { corner, fullHp, isFlat, keepsOf } from './state'
 import { flaming } from './tactics'
 import { mood, note } from './world'
@@ -23,7 +23,7 @@ export function basin(g: Game, b: Building): number[] {
     const x0 = line[n] % MAP, y0 = (line[n] / MAP) | 0
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const x = x0 + dx, y = y0 + dy, i = idx(x, y), at = { x, y }
-      if (!inside(x, y) || met.has(i) || far(at, mid) > DRENCH.reach || far(at, home) < edge - 1 || g.terrain[i] === 'roccia' || g.terrain[i] === 'acqua' || relief?.[i] === HILL) continue
+      if (!inside(x, y) || met.has(i) || far(at, mid) > DRENCH.reach || far(at, home) < edge - 1 || stony(g.terrain[i]) || g.terrain[i] === 'acqua' || relief?.[i] === HILL) continue
       const there = g.occ.get(i), canal = there?.kind === 'fossato'
       // lungo il canale l'acqua trabocca solo lì vicino
       if (canal && far(at, b) > 4) continue

@@ -8,8 +8,8 @@ import { ear } from './notte'
 import { DOG, DEN, RUIN, DRENCH, BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, LORDS, BKind, People, UKind, UDef } from './data'
 import { Game, Building, Unit, SHOT_TIME, isFlat, onGrid, rankOf } from './game'
 import { fullHp, gunSpot } from './state'
-import { idx, inside } from './path'
-import { at, C, ellipse, hash, line, PEAK, poly, toLand, TW, TH, toWorld } from './draw'
+import { idx, inside, stony } from './path'
+import { at, C, ellipse, hash, line, summit, poly, toLand, TW, TH, toWorld } from './draw'
 import { has, sprite, spriteSlice } from './sprites'
 import { blaze, damage, fire, flag, smoke } from './fx'
 import { drawGround } from './ground'
@@ -25,9 +25,11 @@ import { unknown, unseen } from './fog'
 import { afloat, bridgesOf } from './fiumi'
 import { fisher, quayOf, seats, wheelOf } from './rive'
 import { boom, hullName, hullOf } from './flotta'
-import { ahead, boatOf, MOLE_TOP, GATE_TOP, glide, placeOf, TOWER_TOP, WALL_TOP } from './smooth'
+import { ahead, boatOf, MOLE_TOP, GATE_TOP, glide, placeOf, spotOf, TOWER_TOP, WALL_TOP } from './smooth'
 
-import { shape } from './land'
+import { FLATTER, massif, shape } from './land'
+import { beasts, KINDS } from './fauna'
+import { fbm } from './noise'
 import { eye, ground, LIFT } from './tre/eye'
 export { toWorld }
 export interface Camera { x: number; y: number; zoom: number }
@@ -55,7 +57,7 @@ export const HEIGHT: Record<BKind, number> = {
   campo: 6, taverna: 62, cappella: 96, giardino: 16, gogna: 40, pece: 4,
   fattoria: 40, mulino: 98, forno: 52, miniera: 48, arcaio: 56, lanciaio: 56, fabbro: 60, mercato: 46,
   rocca: 135, casa: 76, boscaiolo: 48, cava: 46, orto: 16, caserma: 74, officina: 62, muro: 54, porta: 72, torre: 100, fossato: 2, ponte: 6, prigione: 44, granaio: 66,
-  scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50, pozzo: 44, chiusa: 50, catino: 24, porto: 58, cantiere: 72, faro: 122, ospedale: 78, locanda: 88, casello: 84, canile: 56,
+  scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50, pozzo: 44, chiusa: 50, catino: 24, porto: 58, cantiere: 72, faro: 122, ospedale: 78, locanda: 88, casello: 84, canile: 56, cacciatore: 78,
 }
 /** I disegni sono ritratti dei modelli 3D, già nella loro misura (tools/studio.cjs). */
 const UNIT_SCALE = 1
@@ -649,7 +651,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   c.setTransform(dpr, 0, 0, dpr, 0, 0)
   c.fillStyle = '#17130f'; c.fillRect(0, 0, w, h)
   c.translate(w / 2, h / 2); c.scale(cam.zoom, cam.zoom); c.translate(-cam.x, -cam.y)
-  const form = shape(g, 'mesh' in c)
+  const form = shape(g, 'mesh' in c, FLATTER)
   drawGround(c, g.terrain, cam.x - w / 2 / cam.zoom, cam.y - h / 2 / cam.zoom, w / cam.zoom, h / cam.zoom, g.s.desert, cam.zoom, g.relief, form)
   const frost = frostOf(g, t)
   if (g.s.sky === 'inverno' && frost > 0) {      // i laghi gelati
@@ -701,14 +703,18 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
 
   // con le regole tattiche il cielo è quello della partita, uguale per tutti
   const air = airOf(g, t, effects.weather), dusk = air.dusk < .004 ? 0 : air.dusk
-  const items: [number, () => void][] = []
+  const items: [number, () => void][] = [], steep = massif(g.terrain).deep
   // si scorrono solo le caselle nella vista: x - y e x + y stanno tra questi limiti
   const across = w / cam.zoom / TW + 4, down = h / cam.zoom / TH + 6
-  const d0 = cam.x / (TW / 2) - across, d1 = cam.x / (TW / 2) + across, s0 = cam.y / (TH / 2) - down, s1 = (cam.y + PEAK) / (TH / 2) + down
+  const d0 = cam.x / (TW / 2) - across, d1 = cam.x / (TW / 2) + across, s0 = cam.y / (TH / 2) - down, s1 = (cam.y + summit()) / (TH / 2) + down
   for (let y = Math.max(0, Math.floor((s0 - d1) / 2)), last = Math.min(MAP - 1, (s1 - d0) / 2); y <= last; y++)
     for (let x = Math.max(0, Math.ceil(Math.max(d0 + y, s0 - y))), end = Math.min(MAP - 1, d1 + y, s1 - y); x <= end; x++) {
       const k = g.terrain[idx(x, y)]
       if (!visible(x, y)) continue
+      if (k === 'erba' && !g.s.desert && hash(x, y, 26) < (fbm(x / 11, y / 11, 70) - .54) * 1.2 && !g.occ.has(idx(x, y))) {
+        const gx = x + hash(x, y, 27) - .5, gy = y + hash(x, y, 28) - .5
+        items.push([gx + gy, () => sprite(c, 'fiori' + (fbm(x / 9, y / 9, 71) > .55 ? 0 : fbm(x / 9, y / 9, 72) > .5 ? 1 : 2), ...toWorld(gx, gy), .8 + hash(x, y, 29) * .5)])
+      }
       if (k === 'erba' || k === 'oasi') {
         // cespugli e canne, dove non si è costruito
         const h = hash(x, y, 21)
@@ -721,7 +727,12 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
       }
       if (k === 'arcata') continue
       if (k === 'bosco') items.push([x + y, () => tree(c, x, y, t, g.s.desert)])
-      else if (k === 'roccia') items.push([x + y, () => {
+      else if (stony(k) && steep[idx(x, y)] > 2.2) {
+        // dentro ai monti: pochi massi, e pini finché non si è in alto
+        const r = hash(x, y, 41)
+        if (r < .13) items.push([x + y, () => sprite(c, 'roccia' + Math.floor(hash(x, y, 7) * 3), ...toWorld(x, y), .9 + hash(x, y, 9) * .7)])
+        else if (r < (k === 'rupe' ? .16 : steep[idx(x, y)] < 9 ? .13 + (fbm(x / 8, y / 8, 73) - .36) : .13)) items.push([x + y, () => sprite(c, g.s.desert ? 'cespuglio0' : 'pino' + Math.floor(hash(x, y, 45) * 4), ...toWorld(x, y), .6 + hash(x, y, 46) * .3)])
+      } else if (stony(k)) items.push([x + y, () => {
         const [wx, wy] = toWorld(x + (hash(x, y, 5) - .5) * .3, y + (hash(x, y, 6) - .5) * .3)
         sprite(c, 'roccia' + Math.floor(hash(x, y, 7) * 3), wx, wy, .8 + hash(x, y, 9) * .4)
       }])
@@ -834,6 +845,12 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
     sprite(c, k.eats ? `canem_${dir}_i` : k.step === undefined && !k.bark ? `canes_${dir}_i` : `cane_${dir}_w${k.step === undefined ? 0 : Math.floor(k.step * (k.run ? 17 : 10)) % 4}`, px, py, 1.12 + k.luck * .16)
     if (k.hears && g.hostile(viewer, k.owner) && g.s.units.some(u => u.sneak && selected.has(u.id))) { c.strokeStyle = '#f0b23a99'; c.lineWidth = 1.6; c.beginPath(); c.ellipse(px, py, DOG.hear * 45, DOG.hear * 22.5, 0, 0, Math.PI * 2); c.stroke() }
   }], [1e6, () => { if (k.bark) { const [px, py] = toWorld(k.x, k.y); bark(c, px, py - 26, t) } }])
+  for (const k of beasts(g, t)) if (visible(k.x, k.y)) items.push([k.x + k.y, () => {
+    const dir = Math.round(k.face / EIGHTH) & 7, idle = KINDS[k.kind].still ?? k.model + 'p'
+    // un giro di passo ogni mezzo secondo di cammino: quattro disegni
+    sprite(c, k.down ? k.model + 't' : k.step === undefined ? `${idle}_${dir}_i` : `${k.model}_${dir}_w${Math.floor(k.step * 8) % 4}`, ...toWorld(k.x, k.y), .94 + k.luck * .14)
+  }])
+  for (const p of g.s.folk ?? []) if (p.game && p.back === undefined && visible(p.x, p.y)) { const s = spotOf(g, p); items.push([s.x + s.y + .01, () => { const [px, py] = toWorld(s.x, s.y); sprite(c, p.game + 't', px, py - 20, .5) }]) }
   for (const u of g.s.units) if (u.boss !== undefined && u.den !== undefined && visible(u.x, u.y) && !unseen(u.x, u.y) && !g.hidden(u, viewer)) items.push([1e6, () => { const p = placeOf(g, u), [px, py] = toWorld(p.x, p.y); nameplate(c, CHIEFS[u.boss!].name, px, py - 58) }])
   for (const w of g.s.wounded ?? []) if (w.bed === undefined && !w.on && !g.foes(viewer, w.owner) && visible(w.x, w.y)) items.push([1e5, () => {
     const [x, y] = toWorld(w.x, w.y), Y = y - 22 + Math.sin(t * 2 + w.id)

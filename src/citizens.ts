@@ -6,7 +6,7 @@ import { BKind, MAP } from './data'
 import { Game, isFlat } from './game'
 import type { Wounded } from './ospedale'
 import { doorstep } from './folk'
-import { findPath } from './path'
+import { findPath, stony } from './path'
 import { spotOf } from './smooth'
 import { flat, hash, P, rise, TH, TW, toWorld } from './draw'
 
@@ -45,7 +45,7 @@ export function carriers(g: Game): Route[] {
     if (from === null || to === null || to === undefined) { routes.set(b.id, null); continue }
     const cost = (_: number, i: number) => {
       const t = g.terrain[i], o = g.occ.get(i)
-      return t === 'acqua' || t === 'roccia' || (o && o.kind !== 'porta' && !isFlat(o.kind)) ? Infinity : 1
+      return t === 'acqua' || stony(t) || (o && o.kind !== 'porta' && !isFlat(o.kind)) ? Infinity : 1
     }
     const path = [from, ...findPath(from, to, cost)]
     const points = path.map(i => flat(i % MAP, (i / MAP) | 0))

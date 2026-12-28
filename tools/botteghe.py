@@ -1638,6 +1638,65 @@ def m_canile():
     skirt(x0, y0, x1, y1, 16)
 
 @real
+def m_cacciatore():
+    """Capanna dei cacciatori: tronchi e muschio, il palco di corna sulla porta, le pelli tese ai telai, la selvaggina appesa, gli archi alla rastrelliera, la carne sul fumo."""
+    x0, y0, x1, y1 = CX - .84, CY - .02, CX + .2, CY + .78; bone = rs.mat('corno', (150, 122, 86), rough=.6, noise=.4, scale=30); hides = [rs.mat(f'pelle{i}', c, rough=.85, noise=.5, scale=22) for i, c in enumerate(((132, 92, 58), (96, 70, 50), (158, 124, 86)))]; moss = rs.mat('muschio', (74, 92, 38), rough=.95, noise=.6, scale=40)
+    for k in range(6):
+        z = .05 + k * .092
+        for y in (y0, y1): rod((x0 - .1, y, z), (x1 + .1, y, z), .051, rs.wood((k + (y > y0)) % 3))
+        for x in (x0, x1): rod((x, y0 - .1, z + .046), (x, y1 + .1, z + .046), .051, rs.wood((k + 1) % 3))
+    box((x0 + x1) / 2, (y0 + y1) / 2, 0, x1 - x0 + .02, y1 - y0 + .02, .6, rs.wood(0), jit=0, tint=.42)
+    door(CX - .3, y0 - .05, .02, .26, .48); window('x', x1 + .05, CY + .36, .26, .13, .15, lit=True)
+    gable(x0 - .02, y0 - .02, x1 + .02, y1 + .02, .655, .56, 'scandole', 0, .2, body='assi'); chimney(CX - .6, CY + .5, .5, 1.36, .16)
+    for _ in range(60):
+        t = rnd(0, .8); u = rnd(x0 - .12, x1 + .12); e = random.choice((-1, 1)); w = (y1 - y0) / 2 + .02; rs.prim('ico_sphere', moss, (u, (y0 + y1) / 2 + e * (1 - t) * w, .672 + t * .56), (rnd(.02, .06), rnd(.02, .045), .009), (-e * math.atan2(.56, w), 0, 0), subdivisions=1, radius=1)
+    # il palco di corna sopra la porta, e un altro sul colmo
+    for cx, cy, cz, s in ((CX - .3, y0 - .09, .64, .62), (x1 + .22, (y0 + y1) / 2, 1.2, .8)):
+        for e in (-1, 1):
+            o = V(cx, cy, cz); q = [o, o + V(e * .06, -.02, .06) * s, o + V(e * .15, -.03, .15) * s, o + V(e * .17, -.02, .26) * s, o + V(e * .14, 0, .34) * s]
+            for i, (a, b) in enumerate(zip(q, q[1:])): rod(a, b, .013 - i * .002, bone, .011 - i * .002)
+            for i, d in ((1, (.03, -.07, .05)), (2, (.05, -.06, .07)), (3, (.06, -.03, .05))): rod(q[i], q[i] + V(d[0] * e, d[1], d[2]) * s, .008, bone, .002)
+    # le pelli tese sui telai, legate coi lacci
+    for cx, cy, w, h, m, a in ((CX + .56, CY + .66, .4, .5, 0, .18), (CX + .78, CY + .22, .34, .44, 2, 1.25)):
+        d = V(math.cos(a), math.sin(a), 0); n = V(-d[1], d[0], 0); c = V(cx, cy, 0)
+        for e in (-1, 1): beam(c + d * w / 2 * e, c + d * w / 2 * e + V(0, 0, h + .16) - n * .06, .034, rs.wood(1))
+        for z in (.12, h + .1): beam(c - d * (w / 2 + .05) + V(0, 0, z) - n * .06 * z / h, c + d * (w / 2 + .05) + V(0, 0, z) - n * .06 * z / h, .028, rs.wood(0))
+        k = 14; edge = []
+        for i in range(k): t = i * math.tau / k; r = 1 + .16 * math.cos(4 * t) - .07 * math.cos(2 * t); z = .11 + h / 2 + math.sin(t) * h * .37 * r; edge.append(c + d * math.cos(t) * w * .36 * r + V(0, 0, z) - n * (.06 * z / h + .004))
+        mid = sum(edge) / k; info = ed.info(hides[m])
+        for i in range(k):
+            tri_ = np.array([mid, edge[i], edge[(i + 1) % k]])
+            for f in (1, -1): P = tri_[::f]; N = np.tile(n * -f, (3, 1)); ed.push(P + N * .003, N, ed.flat_uv(P, N, 4), info['sheet'] | int(info['contrast'] * 60) << 8, np.array(info['tint']) * (.86 + .2 * math.sin(i * 2.3)))
+            u = edge[i] - mid; rod(edge[i], mid + u * 1.28, .0035, ROPE())
+    # la trave della selvaggina: una lepre, due fagiani, un cosciotto
+    for x in (CX + .3, CX + .9): beam((x, CY - .22, 0), (x, CY - .22, .74), .05, rs.wood(1)); beam((x, CY - .22, .5), (x + (.13 if x < CX + .5 else -.13), CY - .22, .72), .028, rs.wood(0))
+    beam((CX + .24, CY - .22, .75), (CX + .96, CY - .22, .75), .045, rs.wood(0)); hare = rs.mat('lepre', (140, 112, 78), rough=.9, noise=.5, scale=40); meat = rs.mat('carne', (128, 46, 36), rough=.4, noise=.5, scale=30); plume = [rs.mat('fagiano', (120, 58, 30), rough=.7, noise=.6, scale=50), rs.mat('fagianocapo', (28, 66, 52), rough=.5, noise=.4)]
+    q = V(CX + .42, CY - .22, .73); rope(q, q - V(0, 0, .08)); rs.prim('ico_sphere', hare, tuple(q - V(0, 0, .2)), (.036, .034, .1), subdivisions=2, radius=1); rs.prim('ico_sphere', hare, tuple(q - V(0, 0, .32)), (.028, .026, .036), subdivisions=2, radius=1)
+    for e in (-1, 1): rod(q - V(-e * .012, 0, .09), q - V(-e * .02, 0, .15), .011, hare); rod(q - V(-e * .01, 0, .34), q - V(-e * .022, 0, .42), .01, hare, .004)
+    for i in (0, 1): q = V(CX + .56 + i * .11, CY - .22, .73); rope(q, q - V(0, 0, .07)); rs.prim('ico_sphere', plume[0], tuple(q - V(0, 0, .15)), (.034, .036, .07), subdivisions=2, radius=1); rs.prim('ico_sphere', plume[1], tuple(q - V(0, 0, .245)), (.016, .016, .03), subdivisions=1, radius=1); rod(q - V(0, 0, .09), q - V(.0, -.05, -.07), .008, plume[0], .002)
+    q = V(CX + .81, CY - .22, .73); rope(q, q - V(0, 0, .08)); rs.prim('ico_sphere', meat, tuple(q - V(0, 0, .19)), (.045, .04, .095), subdivisions=2, radius=1); rod(q - V(0, 0, .27), q - V(0, 0, .33), .012, rs.mat('osso', (206, 194, 166), rough=.6, noise=.3))
+    # la rastrelliera degli archi e la faretra
+    for x in (CX - .84, CX - .5): beam((x, CY - .36, 0), (x, CY - .3, .5), .034, rs.wood(1))
+    for z in (.18, .46): beam((CX - .9, CY - .345 + z * .07, z), (CX - .44, CY - .345 + z * .07, z), .028, rs.wood(0))
+    for i in range(3):
+        x = CX - .78 + i * .11; p = [V(x + .055 * math.sin(math.pi * t / 8), CY - .37 + t * .008, .03 + t * .083) for t in range(9)]
+        for a, b in zip(p, p[1:]): rod(a, b, .0085, rs.wood(2))
+        rod(p[0], p[-1], .0022, ROPE())
+    rod((CX - .5, CY - .4, .02), (CX - .47, CY - .35, .26), .036, hides[1], .042, 10)
+    for i in range(6): a = i * 1.05; o = V(CX - .472 + math.cos(a) * .02, CY - .354 + math.sin(a) * .02, .24); rod(o, o + V(.006, .006, .1), .0035, rs.wood(2)); rod(o + V(.004, .004, .06), o + V(.007, .007, .105), .009, rs.mat('impenna', (206, 196, 176), noise=.2), .006)
+    # il fuoco che affumica, coi sassi attorno e le strisce di carne
+    fx, fy = CX + .02, CY - .62
+    for i in range(11): a = i * math.tau / 11; rock(fx + math.cos(a) * .13, fy + math.sin(a) * .13, rnd(.028, .042))
+    for i in range(6): a = i * 1.05; rod((fx + math.cos(a) * .1, fy + math.sin(a) * .1, .012), (fx, fy, .06), .015, rs.mat('wood carbone', (34, 29, 26), rough=.95, noise=.5, scale=26))
+    rs.prim('ico_sphere', rs.mat('brace', (255, 110, 30), emit=(255, 100, 24)), (fx, fy, .02), (.05, .05, .018), subdivisions=1, radius=1)
+    for e in (-1, 1):
+        for s in (-1, 1): beam((fx + e * .25, fy + s * .1, 0), (fx + e * .25, fy - s * .02, .46), .024, rs.wood(1))
+    beam((fx - .3, fy, .43), (fx + .3, fy, .43), .022, rs.wood(0))
+    for i in range(9): x = fx - .2 + i * .05; box(x, fy, .43 - rnd(.1, .16), .024, .007, .13, meat, (0, 0, rnd(-.4, .4)), jit=.004)
+    logs(CX - .64, CY - .72, 4, .44); rod((CX + .56, CY - .62, 0), (CX + .56, CY - .62, .16), .1, rs.wood(2), verts=12); beam((CX + .56, CY - .62, .17), (CX + .7, CY - .7, .34), .02, rs.wood(1)); box(CX + .56, CY - .62, .13, .03, .1, .07, rs.steel(), (0, .5, -.4))
+    skirt(x0, y0, x1, y1, 18)
+
+@real
 def m_cane(pose='passo'):
     import cane
     cane.rs = rs; cane.dog(pose)

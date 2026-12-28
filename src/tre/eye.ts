@@ -1,5 +1,5 @@
 /** L'occhio della vista 3D: gira attorno al punto guardato e s'inclina, ma non scende mai sotto il terreno. */
-import { hasLand, PEAK, rise, TH, TW } from '../draw'
+import { hasLand, PEAK, rise, summit, TH, TW } from '../draw'
 
 /** Pixel del mondo 2D per ogni unità di altezza: le quote del gioco sono scritte così. */
 export const LIFT = 39.2
@@ -43,10 +43,26 @@ export function lookFrom(p: number[], r: number[], u: number[], f: number[]): M4
   return new Float32Array([r[0], u[0], -f[0], 0, r[1], u[1], -f[1], 0, r[2], u[2], -f[2], 0, d(r), d(u), -d(f), 1])
 }
 
+/** Di quanto va alzato lo sguardo perché nessun monte copra il punto guardato. */
+let over = 0, /** L'inclinazione voluta da chi gioca, e l'ultima mostrata. */ base = eye.pitch, seen = eye.pitch
+function clearOf(cam: { x: number; y: number; zoom: number }, h: number) {
+  const x = cam.x / TW + cam.y / TH, z = cam.y / TH - cam.x / TW, y = rise(x, z) / LIFT, dist = h / 2 / Math.tan(FOV / 2) / (TILE * cam.zoom), s = Math.sin(eye.yaw), c = Math.cos(eye.yaw)
+  let most = base
+  // si cammina verso l'occhio e si guarda l'angolo sotto cui si vede ogni pendio
+  for (let d = 1; d <= dist + 2; d += .75) { const up = rise(x + s * d, z + c * d) / LIFT - y; if (up > .4) most = Math.max(most, Math.atan2(up + .5, d)) }
+  return Math.min(HIGH, most) - base
+}
 /** Mette l'occhio al suo posto. `cam` è quella di sempre: punto guardato e ingrandimento. */
 export function aim(cam: { x: number; y: number; zoom: number }, w: number, h: number, dt = 0) {
   const k = 1 - Math.exp(-dt * 11)
-  eye.yaw += (eye.toYaw - eye.yaw) * k; eye.pitch += (eye.toPitch - eye.pitch) * k
+  eye.yaw += (eye.toYaw - eye.yaw) * k; 
+  if (eye.pitch !== seen) base = eye.pitch - over      // l'ha cambiata qualcun altro
+  base += (eye.toPitch - base) * k
+  // coi monti lo sguardo sale quanto basta a scavalcarli, e torna da solo dov'era
+  const alps = hasLand() && summit() > PEAK
+  if (!alps) over = 0
+  else if (dt) { over += (clearOf(cam, h) - over) * (1 - Math.exp(-dt * 7)); if (over < .002) over = 0 }
+  eye.pitch = seen = Math.min(HIGH, base + over)
   const { yaw, pitch } = eye, cp = Math.cos(pitch), sp = Math.sin(pitch), s = Math.sin(yaw), c = Math.cos(yaw)
   at.fx = cam.x / TW + cam.y / TH; at.fz = cam.y / TH - cam.x / TW
   at.fy = rise(at.fx, at.fz) / LIFT
@@ -56,7 +72,8 @@ export function aim(cam: { x: number; y: number; zoom: number }, w: number, h: n
   const low = Math.max(0, Math.min(1, (.36 - pitch) / .19)); at.shift = low * low * (3 - 2 * low) * .4
   at.x = at.fx - ahead[0] * at.dist; at.y = at.fy - ahead[1] * at.dist; at.z = at.fz - ahead[2] * at.dist
   // dietro a un colle l'occhio si alza quanto basta
-  if (hasLand() && pitch < .6 && at.y < rise(at.x, at.z) / LIFT + 1) { eye.pitch += .02; if (eye.toPitch < eye.pitch) eye.toPitch = eye.pitch; return aim(cam, w, h) }
+  if (alps) at.y = Math.max(at.y, rise(at.x, at.z) / LIFT + .6)
+  else if (hasLand() && pitch < .6 && at.y < rise(at.x, at.z) / LIFT + 1) { eye.pitch += .02; if (eye.toPitch < eye.pitch) eye.toPitch = eye.pitch; return aim(cam, w, h) }
   const n = Math.max(.5, at.dist * .15), f = at.dist * 4 + 60, t = 1 / Math.tan(FOV / 2)
   at.a = (f + n) / (n - f); at.b = 2 * f * n / (n - f)
   const proj = new Float32Array([t * h / w, 0, 0, 0, 0, t, 0, 0, 0, 0, at.a, -1, 0, 0, at.b, 0])
@@ -82,11 +99,12 @@ export function ground(sx: number, sy: number): [number, number] {
   const d = ray(sx, sy)
   // verso l'orizzonte ci si ferma lontano, senza cadere fuori dal mondo
   if (d[1] > -.02) d[1] = -.02
-  const top = (at.y - PEAK / LIFT) / -d[1], end = at.y / -d[1]
+  const top = (at.y - summit() / LIFT) / -d[1], end = at.y / -d[1]
   let lo = Math.max(0, top), hi = end
   if (hasLand()) {
     const under = (s: number) => at.y + d[1] * s < rise(at.x + d[0] * s, at.z + d[2] * s) / LIFT
-    for (let i = 1; i <= 24; i++) { const s = lo + (end - lo) * i / 24; if (under(s)) { hi = s; lo += (end - lo) * (i - 1) / 24; break } }
+    const n = summit() > PEAK ? 64 : 24
+    for (let i = 1; i <= n; i++) { const s = lo + (end - lo) * i / n; if (under(s)) { hi = s; lo += (end - lo) * (i - 1) / n; break } }
     for (let i = 0; i < 10; i++) { const s = (lo + hi) / 2; if (under(s)) hi = s; else lo = s }
   }
   return [at.x + d[0] * hi, at.z + d[2] * hi]
@@ -95,7 +113,7 @@ export function ground(sx: number, sy: number): [number, number] {
 export function* descent(sx: number, sy: number, top = 130): Generator<[number, number, number]> {
   const d = ray(sx, sy)
   if (d[1] > -.02) return
-  const from = Math.max(0, (at.y - (PEAK + top) / LIFT) / -d[1]), end = at.y / -d[1]
+  const from = Math.max(0, (at.y - (summit() + top) / LIFT) / -d[1]), end = at.y / -d[1]
   for (let s = from; s <= end; s += .12) {
     const x = at.x + d[0] * s, z = at.z + d[2] * s, h = (at.y + d[1] * s) * LIFT - rise(x, z)
     if (h < 0) return

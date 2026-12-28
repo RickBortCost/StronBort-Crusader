@@ -5,7 +5,7 @@ import type { Building } from './state'
 /** Mai riordinare: le posizioni fanno parte del codice. */
 const KINDS: BKind[] = ['muro', 'porta', 'torre', 'fossato', 'ponte', 'pece', 'casa', 'boscaiolo', 'cava', 'miniera', 'mercato', 'orto', 'fattoria', 'mulino',
   'forno', 'arcaio', 'lanciaio', 'fabbro', 'taverna', 'cappella', 'giardino', 'gogna', 'caserma', 'officina', 'prigione', 'granaio',
-  'palizzata', 'pali', 'trappola', 'braciere', 'stendardo', 'scala', 'pozzo', 'chiusa', 'catino', 'porto', 'cantiere', 'faro', 'ospedale', 'locanda', 'casello', 'canile']
+  'palizzata', 'pali', 'trappola', 'braciere', 'stendardo', 'scala', 'pozzo', 'chiusa', 'catino', 'porto', 'cantiere', 'faro', 'ospedale', 'locanda', 'casello', 'canile', 'cacciatore']
 /** Un segno per edificio: finite le minuscole si passa alle maiuscole. */
 const SIGNS = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
 const HEAD = 'RDB1-', REACH = 31, MOST = 400

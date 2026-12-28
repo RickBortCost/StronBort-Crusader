@@ -254,6 +254,7 @@ def export(name, build, out, limit=0):
         parts = gather(limit)
     P, N, T, L, C = parts; part = np.round(C[:, 3] - 1).astype(int)
     sky = ambient(P, N); sky[part > 0] = np.maximum(sky[part > 0], .35)
+    if name.startswith('fiori'): sky = np.maximum(sky, .85)      # steli sottili: l'ombra d'ambiente li farebbe neri
     seen = np.repeat(sky.reshape(-1, 3).max(1) > .02, 3)
     down = np.repeat((P.reshape(-1, 3, 3)[:, :, 2].max(1) < .003) & (N.reshape(-1, 3, 3)[:, 0, 2] < -.5), 3)
     keep = seen & ~down | (part > 0)
@@ -277,6 +278,7 @@ if __name__ == '__main__':
         jobs[k] = jobs[k + 'Rotto'] = f; rs.RUINED[k] = rs.RUINED[re.match('rocca|caserma|casa', k)[0]]
     for k, (common, f) in mura.jobs().items():        # e le loro mura
         jobs[k] = jobs[k + 'Rotto'] = f; rs.RUINED[k] = rs.RUINED.get(common, (1, 1.35))
+    import fauna; fauna.rs = rs; jobs |= fauna.jobs()
     for k in ('palco', 'tavolata', 'sacello'): jobs[k] = getattr(rs, 'm_' + k)      # l'arredo delle feste, che non si costruisce
     for k in (5, 10):                                  # e tratti di muro che non si ripetono
         for q in rs.GRADES:

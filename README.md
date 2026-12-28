@@ -121,7 +121,11 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Per cominciare:** *Prima partita* dura cinque minuti e spiega tutto giocando; *Addestramento* è una guida completa contro un avversario che non attacca; il grado *Contadino* e l'opzione *molto facile* rallentano gli avversari.
 
-**Mappe:** cinque predefinite e un editor (esporta/importa). **Salvataggi:** tre caselle e file. 
+**Mappe vive:** nelle partite libere e in rete ogni mappa nasce ogni volta diversa (`src/wild.ts`): monti con la neve in cima, torrenti coi guadi, foreste col sottobosco, prati fioriti; *Il canyon* ha il fiume in fondo a pareti a picco, *Le montagne* catene e pochi passi. Quote e rilievi si leggono dal terreno (`massif` in `src/land.ts`): *roccia* sale verso le cime, *rupe* è a picco. Tra i regni si passa sempre, e la mappa è speculare. Campagna, lezioni e sfida della settimana tengono il tracciato su cui sono tarate.
+
+**Animali e caccia:** cervi, cinghiali e lupi vivono nei boschi, scappano dagli uomini, e le aquile girano sulle cime (`src/fauna.ts`). La **capanna dei cacciatori**, accanto al bosco, manda due uomini con l’arco a cercare selvaggina fino a trenta caselle: carne e pelli, anche d’inverno, finché ce n’è. Modelli in `tools/fauna.py`; per aggiungerne senza rifare tutto: `export3d.py`, `aggiungi3d.py`, `riduci3d.mjs --modelli`, `studio.cjs`, `aggiungi_sprite.py`.
+
+**Mappe:** otto predefinite e un editor (esporta/importa). **Salvataggi:** tre caselle e file. 
 
 **Qualità grafica** (Opzioni): *alta* usa WebGL, popolani in giro, giorno/notte e meteo (sul telefono solo nella vista 3D); *bassa* è più leggera e carica immagini a metà risoluzione. La versione pubblicata si può installare come app e funziona senza rete.
 

@@ -2,7 +2,7 @@
 import { BKind, BRIDGE, BUILDINGS, Cost, DITCH, DRENCH, MAP, Res } from './data'
 import type { Building, Game } from './game'
 import { yard } from './barbacane'
-import { idx, inside } from './path'
+import { idx, inside, stony } from './path'
 import { keepsOf, type Terrain } from './state'
 
 /** Secondi di pala per casella; quante caselle insieme (al minimo, al massimo, una in più ogni tanti abitanti liberi, e per ogni geniere vicino). */
@@ -134,7 +134,7 @@ export function around(g: Game, p: number, wide = 1, /** Ci finiscono le caselle
     .filter(o => { const err = g.buildError(o.kind, o.x, o.y, p)
       if (!err || err === 'Risorse insufficienti') return true
       const there = g.occ.get(idx(o.x, o.y))?.kind, ground = g.terrain[idx(o.x, o.y)]
-      if (there !== 'fossato' && there !== 'ponte' && there !== 'chiusa' && ground !== 'acqua' && ground !== 'roccia') gaps.push(idx(o.x, o.y))
+      if (there !== 'fossato' && there !== 'ponte' && there !== 'chiusa' && ground !== 'acqua' && !stony(ground)) gaps.push(idx(o.x, o.y))
       return false
     })
     .sort((a, b) => +(b.kind === 'ponte') - +(a.kind === 'ponte') || a.turn - b.turn).map(({ kind, x, y }) => ({ kind, x, y }))

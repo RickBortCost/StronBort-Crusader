@@ -2,7 +2,7 @@
 import { esc } from './clean'
 import { boroughOf, gatherings, isHub } from './borghi'
 import { idx } from './path'
-import { DOG, ROADS, WORD, type BoroughKind, BOROUGH, BOROUGHS, FARO, WARD, INN, WARES, type WareId, SQUAD, FLEET, REFITS, YARD, PORT, DRENCH, MINE, TUNNEL, trains, THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
+import { DOG, ROADS, WORD, type BoroughKind, BOROUGH, BOROUGHS, FARO, WARD, INN, WARES, type WareId, SQUAD, FLEET, REFITS, YARD, PORT, DRENCH, MINE, TUNNEL, trains, THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind, HUNT } from './data'
 import type { Building, Command, Game } from './game'
 import { fullHp } from './state'
 import { icon, price } from './icons'
@@ -10,6 +10,7 @@ import { art } from './miniature'
 import { digLeft } from './moat'
 import { sluiceError, torchError } from './acque'
 import { outworkCost, outworkError } from './barbacane'
+import { quarry } from './fauna'
 import { heard } from './gallerie'
 import { doctrineError, rocksError } from './tactics'
 import { SKILLS } from './skills'
@@ -314,6 +315,10 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       popupLive.push(() => { const on = watch(G(), cur()).length > 0, now = `${art('lanciere')}${on ? 'Richiamate la pattuglia' : 'Mandate una pattuglia'}<small>${on ? 'tornano a casa' : watchError(G(), me(), cur())?.toLowerCase() ?? `i ${ROADS.men} soldati liberi più vicini, avanti e indietro`}</small>`; go.classList.toggle('on', on); if (go.dataset.now !== now) go.innerHTML = go.dataset.now = now })
       break
     }
+    case 'cacciatore':
+      text(() => { const n = quarry(G(), bx, by), out = (G().s.folk ?? []).filter(p => p.home === b.id && p.back === undefined && p.mode === 'posta').length; return !cur().active ? 'Chiusa: servono due abitanti liberi.' : `${n ? `${n} cap${n === 1 ? 'o' : 'i'} di selvaggina entro ${HUNT.reach} caselle.` : 'Per ora nessuna traccia: il bosco si ripopola da sé.'}${out ? ` ${out === 1 ? 'Un cacciatore è' : 'I cacciatori sono'} fuori.` : ''}` })
+      text(() => `Finora ${Math.floor(cur().took ?? 0)} di pane in carne, e ${HUNT.hide} oro di pelli per ogni capo.`)
+      break
     case 'canile':
       text(() => { const all = dogs(G()).filter(p => p.home === b.id), fed = all.filter(p => !alert(G(), p)).length; return !cur().active ? 'Chiuso: serve un abitante libero.' : `${all.length === 1 ? 'Un cane fa' : `${all.length} cani fanno`} la ronda entro ${DOG.round} caselle.${fed ? ` ${fed === 1 ? 'Uno ha' : `${fed} hanno`} trovato della carne: per ora non ${fed === 1 ? 'sente' : 'sentono'} niente.` : ''}` })
       text(() => `Sentono chi striscia e i sabotatori fino a ${DOG.hear} caselle, anche al buio, e abbaiano. Un pezzo di carne li distrae.`)

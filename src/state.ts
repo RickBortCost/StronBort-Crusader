@@ -1,6 +1,7 @@
 import type { Vassal, VassalAct } from './vassalli'
 import type { Boon, DeedId, RuleId } from './bylaws'
 import { Folk } from './folk'
+import type { Beast } from './fauna'
 import { People, BUILDINGS, WORKS, RANKS, MAP, SMALL, BIG, onMap, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind, Ammo, Doctrine, Aim, RefitId, WareId } from './data'
 import type { PlanItem } from './plan'
 import type { Talk } from './world'
@@ -21,8 +22,8 @@ import type { Flood } from './acque'
 import { idx } from './path'
 
 export const SHOT_TIME = 0.3
-/** guado: acqua bassa, ci si passa a rilento. arcata: il fiume sotto un ponte di pietra. */
-export type Terrain = 'erba' | 'oasi' | 'acqua' | 'bosco' | 'roccia' | 'guado' | 'arcata'
+/** guado: acqua bassa, ci si passa a rilento. arcata: il fiume sotto un ponte di pietra. rupe: roccia a picco, le pareti dei canyon. */
+export type Terrain = 'erba' | 'oasi' | 'acqua' | 'bosco' | 'roccia' | 'rupe' | 'guado' | 'arcata'
 export interface Building { /** Casello: quanto è sicura la strada, da 0 a 1, e quanto ha reso. */ safe?: number; took?: number; /** Segnale di fuoco: da quando a quando. */ signal?: Spot; id: number; kind: BKind; x: number; y: number; hp: number; active: boolean; /** Catena tesa davanti al porto: quanto regge ancora. */ chain?: number; ramp?: boolean; /** La via è una corda: fin quando regge. */ ropes?: number; /** Balista montata sulla torre: ricarica e direzione. */ ballista?: { cd: number; aim: number }; /** Calderoni d'olio bollente sulla porta. */ oil?: { left: number; cd: number }; /** Ponte alzato. */ raised?: boolean; /** Tratto da cui l'acqua se ne va, fino a quando; quanto manca a richiudere l'argine. */ leak?: number; mend?: number; /** Pozzo avvelenato, fino a quando. */ foul?: number; /** Porta di un barbacane: verso dove guarda (0 ovest, 1 nord, 2 est, 3 sud), e se fa da trappola. */ out?: number; trap?: boolean; /** Migliorie fatte: 1 merli, 2 beccatelli. */ up?: number; /** Fossato col ghiaccio rotto, fino a quando. */ thaw?: number; /** Fossato in scavo, da 0 a 1; senza, è finito. */ dig?: number; /** Colmato di fascine dal nemico: ci si passa finché non lo si riscava. */ full?: boolean; /** Ponte che si alza da sé quando arriva il nemico; giù fino a quando, se passano i nostri. */ auto?: boolean; hold?: number; /** Secondi di incendio rimasti. */ fire?: number; owner: number; /** Secondi di fuoco rimasti (fosse di pece). */ burn?: number; /** Massi pronti a cadere. */ rocks?: { left: number; cd: number }; /** Porta aperta da un sabotatore, fino a quando. */ ajar?: number; /** Squadre che hanno scoperto la trappola. */ seen?: number[] }
 export interface Unit {
   id: number; kind: UKind; x: number; y: number; hp: number; cd: number; goal: number | null; owner: number
@@ -265,6 +266,8 @@ export interface State {
   league?: number
   difficulty?: Difficulty
   folk?: Folk[]
+  /** Animali selvatici. */
+  herd?: Beast[]
   /** Fine della carestia, e prossima carovana. */
   famine?: number
   caravan?: number

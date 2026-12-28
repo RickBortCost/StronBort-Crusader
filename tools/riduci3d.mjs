@@ -1,6 +1,6 @@
 // Maglia ridotta di edifici, rocce e figure, per le ombre e da lontano: solo un secondo elenco di facce in coda a ogni public/3d/*.rdb (dopo export3d.py e pack3d.py).
 // Di ogni figura fa anche NOME-lo.rdb: poco meno di metà delle facce e solo i punti che servono, per chi la vede da lontano (i telefoni partono da lì).
-//   node tools/riduci3d.mjs      (serve Node 22.18 o più recente)
+//   node tools/riduci3d.mjs [--modelli: le figure restano come sono]      (serve Node 22.18 o più recente)
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { gunzipSync, gzipSync } from 'node:zlib'
@@ -75,7 +75,7 @@ for (const name of list.models) {
   writeFileSync(file, out); was += old.length; now += out.length
 }
 console.log('intrecciati:', was >> 10, '→', now >> 10, 'KB')
-for (const name of list.men) {
+for (const name of process.argv.includes('--modelli') ? [] : list.men) {
   const file = new URL(name + '.rdb', dir), old = readFileSync(file), raw = gunzipSync(old), [points, count, poses, , solid] = [4, 8, 12, 16, 20].map(o => raw.readUInt32LE(o))
   const end = 28 + points * 6 + count * 2 + solid * poses * 6, body = raw.subarray(0, end), c = forge(body.buffer.slice(body.byteOffset, body.byteOffset + end))
   // si riduce guardando tre pose insieme: ferma, a metà passo e a metà colpo

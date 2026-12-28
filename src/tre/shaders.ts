@@ -105,7 +105,24 @@ void main() {
   rock = max(max(rock, shore * .8), smoothstep(-.03, -.16, vAt.y)) * (1. - pit);
   if (pit > .01) { vec4 m = lay(desert > .5 ? 1 : 5, vec2(p.x + p.y, vAt.y * 1.6 + (p.x - p.y) * .4) * 1.5); c = mix(c, m.rgb * mix(.95, .6, smoothstep(.0, -.4, vAt.y)) * (.85 + .3 * noise(vec2(p.x + p.y, vAt.y * 14.) * 3.)), pit); }
   rough = mix(rough, .4, max(pit, smoothstep(.04, .1, steep) * (1. - smoothstep(.0, .05, k.b))) * .85);   // sui pendii la grana si sgrana
-  if (rock > .01) { vec4 r = lay(3, p); c = mix(c, r.rgb, rock); rough = mix(rough, r.a, rock); }
+  if (rock > .01) {
+    vec4 r = lay(3, p);
+    float wall = smoothstep(.12, .42, steep) * step(.05, vAt.y);
+    if (wall > .01) {
+      // sulle pareti la lastra si stende in verticale, e si vedono gli strati
+      vec3 q = abs(normalize(vN)); vec4 v = lay(3, abs(q.x) > abs(q.z) ? vec2(p.y, vAt.y * 1.1) : vec2(p.x, vAt.y * 1.1)); r = mix(r, v, wall);
+      float bed = vAt.y * 2.6 + noise(p * .35) * 2.2, band = noise(vec2(bed * 1.7, 3.)) * .6 + noise(vec2(bed * 5., 9.)) * .4;
+      r.rgb *= mix(vec3(1.), mix(vec3(.6, .56, .55), vec3(1.34, 1.17, .98), smoothstep(.25, .75, band)), wall * .9);
+      if (desert > .5) r.rgb *= vec3(1.22, .92, .7);
+    }
+    // sui ripiani cresce l'erba, in quota resta la neve
+    float shelf = smoothstep(.2, .06, steep) * smoothstep(.35, .62, noise(p * .5 + 13.) + n2 * .25) * smoothstep(5.2, 3.2, vAt.y) * step(.12, vAt.y) * (1. - shore);
+    if (shelf > .01 && desert < .5) r = mix(r, lay(0, p) * vec4(.86, .9, .84, 1.), shelf * .85);
+    r.rgb *= 1. + .16 * (noise(p * .23 + 4.) - .5) * step(.1, vAt.y);
+    c = mix(c, r.rgb, rock); rough = mix(rough, r.a, rock);
+    float cap = desert > .5 ? 0. : smoothstep(5., 6.1, vAt.y + (noise(p * .9) - .5) * 1.4 + (noise(p * 4.) - .5) * .7) * smoothstep(.5, .2, steep);
+    c = mix(c, vec3(.47, .51, .57) * (.82 + .36 * noise(p * 5.)), cap * .9);
+  }
   c *= 1. - .55 * smoothstep(-.02, -.12, vAt.y) * (1. - pit * .6);
   if (snow > 0.) c = mix(c, vec3(.54, .59, .66) * (.8 + .4 * noise(p * 6.)), min(1., snow * 2.5) * smoothstep(1.02 - .4 * snow, 1.35 - .4 * snow, noise(p * .8) * .5 + noise(p * 3.1) * .22 + normalize(vN).y * .45 + (.4 - rough) * .5) * .9 * step(-.02, vAt.y));
   c *= 1. - wet * .3;

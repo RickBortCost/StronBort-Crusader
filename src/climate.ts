@@ -1,7 +1,7 @@
 /** Cielo e terreno: funzioni pure, usate sia dalla simulazione sia dal disegno. */
 import { BIG, MAP, SMALL, onMap, SEASON_TIME } from './data'
 import type { State, Terrain } from './state'
-import { idx, inside } from './path'
+import { idx, inside, stony } from './path'
 
 const DAY = 300
 
@@ -97,7 +97,7 @@ export function reliefOf(terrain: Terrain[]) {
   cache.set(terrain, out = new Uint8Array(MAP * MAP))
   for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) {
     const i = idx(x, y)
-    if (terrain[i] === 'acqua' || terrain[i] === 'roccia' || terrain[i] === 'arcata') continue
+    if (terrain[i] === 'acqua' || stony(terrain[i]) || terrain[i] === 'arcata') continue
     if (terrain[i] === 'guado') { out[i] = MUD; continue }
     if (height(x, y) > CREST) { out[i] = HILL; continue }
     for (let j = -2; j <= 2 && !out[i]; j++) for (let k = -2; k <= 2; k++)

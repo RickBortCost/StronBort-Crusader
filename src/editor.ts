@@ -3,7 +3,7 @@ import { Terrain, Game } from './game'
 import { layoutFor } from './state'
 import { stopTutorial } from './tutorial'
 import { setMap, BIG, HUGE, MAP, SMALL } from './data'
-import { presetTerrain, encode, customMaps, storeMaps, sideOf, decode as decodeMap, isMap, clearKeeps } from './maps'
+import { presetTerrain, wildTerrain, encode, customMaps, storeMaps, sideOf, decode as decodeMap, isMap, clearKeeps } from './maps'
 import { inside, idx } from './path'
 import { download, upload } from './saves'
 import { $, toast } from './ui'
@@ -14,7 +14,7 @@ import { mapList } from './screens'
 import { tileAt } from './input'
 
 // --- editor di mappe ---
-const BRUSHES: [Terrain, string][] = [['erba', 'Erba'], ['acqua', 'Acqua'], ['guado', 'Guado'], ['bosco', 'Bosco'], ['roccia', 'Roccia'], ['oasi', 'Oasi']]
+const BRUSHES: [Terrain, string][] = [['erba', 'Erba'], ['acqua', 'Acqua'], ['guado', 'Guado'], ['bosco', 'Bosco'], ['roccia', 'Roccia'], ['rupe', 'Rupe'], ['oasi', 'Oasi']]
 export let editor: { paint: Terrain; size: number; changed: boolean } | null = null
 /** Partita da ritrovare uscendo dall'editor. */
 export function openEditor(terrain?: Terrain[]) {
@@ -103,7 +103,7 @@ function renderEditor() {
     app.mapChoice = next.id
     const own = customMaps().find(m => 'tua:' + m.name === next.id)
     setMap(own ? sideOf(own.data) : app.wide ? BIG : SMALL)
-    showTerrain(own ? decodeMap(own.data) : presetTerrain(next.id, seats(), false))
+    showTerrain(own ? decodeMap(own.data) : wildTerrain(next.id, seats(), false))
     renderEditor()
     toast(next.name)
   })

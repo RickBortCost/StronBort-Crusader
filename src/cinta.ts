@@ -3,7 +3,7 @@ import { BUILDINGS, MAP } from './data'
 import type { Game } from './game'
 import { afford, type Work } from './moat'
 import { HILL } from './climate'
-import { idx, inside } from './path'
+import { idx, inside, stony } from './path'
 import { keepsOf } from './state'
 
 /** Quanto è larga la cerchia: caselle dalla rocca al muro. */
@@ -24,9 +24,9 @@ function contour(g: Game, p: number, cx: number, cy: number, R: number, front: [
       const r = r0 + lean, at = (d: number): [number, number] => [Math.round(cx + c * (r + d)), Math.round(cy + s * (r + d))], here = at(0), what = ground(...here)
       if (!what || !inside(...at(2))) return -40
       let v = -Math.abs(lean) * .35
-      if (what === 'acqua' || what === 'roccia') v += 2.6
+      if (what === 'acqua' || stony(what)) v += 2.6
       else {
-        for (const d of [1, 2]) if (['acqua', 'roccia'].includes(ground(...at(d)) ?? '')) v += 1.1
+        for (const d of [1, 2]) if (ground(...at(d)) === 'acqua' || stony(ground(...at(d)))) v += 1.1
         // sul ciglio: noi in alto, loro in basso
         if (relief?.[idx(...here)] === HILL) v += relief[idx(...at(2))] === HILL ? 1 : 3
         else if (relief?.[idx(...at(2))] === HILL) v -= 1.6
@@ -129,7 +129,7 @@ export function enclosure(g: Game, p: number, size: number, gaps: number[] = [],
       const x = i % MAP, y = (i / MAP) | 0, r = Math.hypot(x - cx, y - cy) || 1, ox = (x - cx) / r, oy = (y - cy) / r
       let v = g.relief?.[i] === HILL ? 1.5 : 0
       for (const [dx, dy] of EIGHT) if (!inside(x + dx, y + dy) || !inner.has(idx(x + dx, y + dy))) v += .4
-      for (let d = 2; d < 9; d++) { const a = Math.round(x + ox * d), b = Math.round(y + oy * d); if (inside(a, b) && g.terrain[idx(a, b)] !== 'acqua' && g.terrain[idx(a, b)] !== 'roccia') v += .2 }
+      for (let d = 2; d < 9; d++) { const a = Math.round(x + ox * d), b = Math.round(y + oy * d); if (inside(a, b) && g.terrain[idx(a, b)] !== 'acqua' && !stony(g.terrain[idx(a, b)])) v += .2 }
       return { x, y, v }
     }).sort((a, b) => b.v - a.v || a.y - b.y || a.x - b.x)
     const set: { x: number; y: number }[] = g.s.buildings.filter(b => b.kind === 'torre' && b.owner === p && inner.has(idx(b.x, b.y)))
@@ -151,7 +151,7 @@ export function enclosure(g: Game, p: number, size: number, gaps: number[] = [],
   const walls: Work[] = []
   for (const i of edge.sort((a, b) => away(a) - away(b))) {
     const x = i % MAP, y = (i / MAP) | 0, there = kindAt(i), ground = g.terrain[i]
-    if (gates.has(i) || under.has(i) || (there && RAMPART.includes(there)) || ground === 'acqua' || ground === 'roccia') continue
+    if (gates.has(i) || under.has(i) || (there && RAMPART.includes(there)) || ground === 'acqua' || stony(ground)) continue
     if (good('muro', x, y)) walls.push({ kind: 'muro', x, y }); else gaps.push(i)
   }
   return [...[...gates].map(i => ({ kind: 'porta' as const, x: i % MAP, y: (i / MAP) | 0 })), ...walls, ...towers]

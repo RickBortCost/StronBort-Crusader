@@ -8,7 +8,7 @@ import { oathError, TITHES, vassalError, vassals, type VassalAct } from './vassa
 import { OTHERS } from './otherside'
 import { QUICK } from './quick'
 import { art } from './miniature'
-import { PRESETS, customMaps, sideOf, encode, clearKeeps, decode as decodeMap, presetTerrain } from './maps'
+import { PRESETS, customMaps, sideOf, encode, clearKeeps, decode as decodeMap, wildTerrain } from './maps'
 import { layoutFor } from './state'
 import { records, clockText } from './records'
 import { settings, saveSettings } from './settings'
@@ -41,15 +41,14 @@ export function choice(text: string, sub: string, next: () => void) {
 }
 
 export const mapList = () => [...PRESETS.map(p => ({ id: p.id, name: p.name })), ...customMaps().map(m => ({ id: 'tua:' + m.name, name: m.name }))]
-/** La mappa scelta, in forma compatta, e il suo lato; la pianura è quella di sempre e non serve scriverla. */
+/** La mappa scelta, in forma compatta, e il suo lato. Ogni partita ha i suoi monti, torrenti e boschi. */
 export function ground(realms: number): { map?: string; size?: number } {
   const own = app.mapChoice.startsWith('tua:') ? customMaps().find(m => 'tua:' + m.name === app.mapChoice) : undefined
   const side = own ? sideOf(own.data) : sideFor(app.wide, realms), size = side > SMALL ? side : undefined
   setMap(side)
   const where = layoutFor(app.newMode, realms)
   if (own) return { size, map: encode(clearKeeps(decodeMap(own.data), where)) }
-  if (app.mapChoice === 'pianura' || app.mapChoice.startsWith('tua:')) return { size }
-  return { size, map: encode(presetTerrain(app.mapChoice, where, app.desert)) }
+  return { size, map: encode(wildTerrain(app.mapChoice.startsWith('tua:') ? 'pianura' : app.mapChoice, where, app.desert, 1 + Math.floor(Math.random() * 9999))) }
 }
 
 export const terrainName = () => app.desert ? 'deserto: orti solo nelle oasi' : 'prateria'

@@ -3,6 +3,9 @@ import { MAP, onMap } from './data'
 export const idx = (x: number, y: number) => y * MAP + x
 export const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < MAP && y < MAP
 
+/** Monti e rupi: non ci si passa e non ci si costruisce. */
+export const stony = (k: string | null | undefined) => k === 'roccia' || k === 'rupe'
+
 export const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]
 
 function heap() {

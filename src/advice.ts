@@ -1,4 +1,5 @@
 /** Consigli per costruire: quel che serve adesso, visto quel che c'è, le scorte e quanto è cresciuto il castello. */
+import { quarry } from './fauna'
 import { gatherings } from './borghi'
 import { shoreNear } from './porti'
 import { heard } from './gallerie'
@@ -53,11 +54,14 @@ export function breadFlow(g: Game, p: number) {
     if (!b.active) continue
     if (b.kind === 'orto') flow += BUILDINGS.orto.rate! * zeal * g.season()[1]
     if (b.kind === 'forno' && s.res.farina > 1) flow += BUILDINGS.forno.rate! * zeal * BASE.loaf[ruleOf(s, 'farina')]
+    if (b.kind === 'cacciatore') flow += Math.min(.7, quarry(g, b.x, b.y) * .1)
     if (b.kind === 'taverna') flow -= .2 * BASE.ale[ruleOf(s, 'mescita')]
   }
   return flow
 }
 
+/** Selvaggina abbastanza vicina alla rocca da valere una capanna. */
+const wild = (g: Game, p: number) => { const k = g.s.buildings.find(b => b.kind === 'rocca' && b.owner === p); return !!k && quarry(g, k.x, k.y) >= 4 }
 /** L'anello che manca alla catena del pane; con pochi orti si comincia da quelli. */
 function food(g: Game, p: number): [BKind, string] {
   const r = g.s.players[p].res, n = (k: BKind) => count(g, p, k)
@@ -181,6 +185,7 @@ export function advise(g: Game, p: number, most = 6): Advice[] {
   if (at.n >= 1 && !n('ospedale') && (g.s.stats[p]?.lost ?? 0) >= 4) say('ospedale', 38, 'Metà di chi cade vicino torna in servizio')
   if (n('mercato') && !n('locanda') && g.s.rules?.world && (g.s.dens?.length || (g.s.players[p].fame ?? 0) >= 0) && g.s.units.some(u => u.owner === p && u.trip)) say('locanda', 33, g.s.dens?.length ? 'A mezza strada: cavalli freschi, e i briganti stanno alla larga' : 'A mezza strada: le carovane vanno più svelte e rendono di più')
   if (n('mercato') && !n('casello') && at.n >= 1 && g.s.rules?.world && men(g, p) >= 6) say('casello', 31, 'Sulla strada, lontano dalla rocca: i viandanti pagano, più la strada è sicura')
+  if (n('orto') >= 2 && !n('cacciatore') && wild(g, p)) say('cacciatore', 44, 'Nei boschi qui vicino c’è selvaggina: carne anche d’inverno')
   if (g.s.rules?.tactics && !n('canile') && n('muro') >= 10 && threat(g, p).length) say('canile', 40, 'Due cani sentono sabotatori e chi striscia di notte')
   if (g.s.rules?.tactics && g.sky.dark > .45 && !g.s.players[p].lights && r.legno > 60 && n('muro') >= 6 && threat(g, p).length) say('porta', 58, 'È notte e il nemico è vicino: accendete le torce sulle mura', 'riquadro')
   if (n('porto') && g.s.boats?.some(b => g.hostile(p, b.owner) && b.kind === 'guerra') && g.owned(p).some(b => b.kind === 'porto' && !b.up) && r.pietra > 45) say('porto', 36, 'Galee nemiche: fortificate il molo dal riquadro del porto')

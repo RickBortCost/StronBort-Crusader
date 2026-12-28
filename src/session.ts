@@ -1,12 +1,14 @@
 /** La partita che gira: a parte in un worker, in rete, e i salvataggi automatici. */
 import type { Link } from './net'
 import { Mode, keepsOf, Game, Command, State } from './game'
-import { LordId, LORDS, sideFor } from './data'
+import { LordId, LORDS, setMap, sideFor } from './data'
 import { toWorld } from './render'
 import type { FromSim, ToSim } from './sim.worker'
 import { play } from './audio'
 import { restore } from './saves'
 import { clean } from './clean'
+import { encode, wildTerrain } from './maps'
+import { layoutFor } from './state'
 import { toast, $ } from './ui'
 import { app, me, cam, load, forget, rules, NET_SAVE, SAVE } from './app'
 import { show } from './launch'
@@ -152,7 +154,8 @@ function onMessage(msg: any, seat: number) {
 export function begin() {
   if (app.net?.role !== 'host' || !app.net.peers.size) return
   const humans = app.resume?.s.humans ?? app.net.peers.size + 1
-  app.game = app.resume ?? new Game(undefined, 'normale', lobby.mode, { humans, lords: lobby.mode === 'coop' ? lobby.lords : undefined, desert: app.desert, rules: rules(), aim: app.aim, size: sideFor(true, humans + (lobby.mode === 'coop' ? lobby.lords.length : 0)) })
+  const realms = humans + (lobby.mode === 'coop' ? lobby.lords.length : 0), wild = () => { setMap(sideFor(true, realms)); return encode(wildTerrain('pianura', layoutFor(lobby.mode, realms), app.desert, 1 + Math.floor(Math.random() * 9999))) }
+  app.game = app.resume ?? new Game(undefined, 'normale', lobby.mode, { map: wild(), humans, lords: lobby.mode === 'coop' ? lobby.lords : undefined, desert: app.desert, rules: rules(), aim: app.aim, size: sideFor(true, realms) })
   app.resume = null
   app.net.seats.clear()
   ;[...app.net.peers].sort().slice(0, humans - 1).forEach((seat, i) => app.net!.seats.set(seat, i + 1))

@@ -3,9 +3,10 @@ import { MAP, onMap } from './data'
 import type { Terrain } from './game'
 import { idx } from './path'
 import { height, MUD } from './climate'
+import { massif } from './land'
 import { marked } from './mark'
 import { settings } from './settings'
-import { C, hash, hasLand, PEAK, rise, TH, TW } from './draw'
+import { C, hash, hasLand, rise, summit, TH, TW } from './draw'
 
 export let GROUND_LEFT = 0
 export const GROUND_TOP = -TH / 2
@@ -52,7 +53,7 @@ type Weights = Float32Array
 /** Quanto pesa ogni strato in un punto della mappa (coordinate di casella), più la luce del rilievo. */
 function weigh(terrain: Terrain[], x: number, y: number, desert: boolean, out: Weights, relief: Uint8Array | null) {
   const is = (kind: Terrain, x: number, y: number) =>
-    terrain[idx(x < 0 ? 0 : x >= MAP ? MAP - 1 : x, y < 0 ? 0 : y >= MAP ? MAP - 1 : y)] === kind ? 1 : 0
+    (k => k === kind || (kind === 'roccia' && k === 'rupe'))(terrain[idx(x < 0 ? 0 : x >= MAP ? MAP - 1 : x, y < 0 ? 0 : y >= MAP ? MAP - 1 : y)]) ? 1 : 0
   const weight = (kind: Terrain, x: number, y: number) => {
     const xi = Math.floor(x), yi = Math.floor(y), u = x - xi, v = y - yi
     return (is(kind, xi, yi) * (1 - u) + is(kind, xi + 1, yi) * u) * (1 - v) +
@@ -74,13 +75,23 @@ function weigh(terrain: Terrain[], x: number, y: number, desert: boolean, out: W
   const slope = noise(x * .16 + 3, y * .16) - noise((x + 1.1) * .16 + 3, (y - .5) * .16) +
     (noise(x * .45, y * .45 + 7) - noise((x + .5) * .45, (y - .2) * .45 + 7)) * .4
   let hill = 0
+  // i monti: stessa luce, dal rilievo vero della roccia
+  if (out[4] > .02) {
+    const H = massif(terrain).high, up = (x: number, y: number) => {
+      x = Math.max(0, Math.min(MAP - 1.001, x)); y = Math.max(0, Math.min(MAP - 1.001, y))
+      const i = x | 0, j = y | 0, u = x - i, v = y - j, o = j * MAP + i
+      return (H[o] * (1 - u) + H[o + 1] * u) * (1 - v) + (H[o + MAP] * (1 - u) + H[o + MAP + 1] * u) * v
+    }
+    const gx = (up(x + .7, y) - up(x - .7, y)) / 110, gy = (up(x, y + .7) - up(x, y - .7)) / 110
+    hill = Math.max(-.34, Math.min(.34, ((gx - gy) * .62 + (gx + gy) * .2) * out[4]))
+  }
   if (relief) {
     // le colline che contano in battaglia: versante al sole, versante in ombra, erba rada in cima
     const i = idx(Math.max(0, Math.min(MAP - 1, Math.round(x))), Math.max(0, Math.min(MAP - 1, Math.round(y)))), h = height(ex, ey)
     if (h > 0) {
       // il sole viene da sinistra e un po' da dietro
       const gx = height(x + .5, y) - height(x - .5, y), gy = height(x, y + .5) - height(x, y - .5), steep = Math.hypot(gx, gy)
-      hill = (gx - gy) * 1.7 + (gx + gy) * .5
+      hill += (gx - gy) * 1.7 + (gx + gy) * .5
       // affioramenti dove il pendio è più ripido
       out[4] = Math.max(out[4], step(.15, .24, steep) * step(.5, .72, noise(x * .9 + 5, y * .9) + fine * .5) * .85)
       out[0] = Math.max(out[0], step(.35, .9, h) * .55 * (.5 + n2 * .8))
@@ -225,7 +236,7 @@ export function drawGround(c: C, terrain: Terrain[], x: number, y: number, w: nu
 
   const i0 = Math.max(0, Math.floor((x - GROUND_LEFT) / CW)), i1 = Math.min(NX - 1, Math.floor((x + w - GROUND_LEFT) / CW))
   // chi sta più in basso può sporgere in alto nella vista
-  const j0 = Math.max(0, Math.floor((y - GROUND_TOP) / CH)), j1 = Math.min(NY - 1, Math.floor((y + h + (hasLand() ? PEAK : 0) - GROUND_TOP) / CH))
+  const j0 = Math.max(0, Math.floor((y - GROUND_TOP) / CH)), j1 = Math.min(NY - 1, Math.floor((y + h + summit() - GROUND_TOP) / CH))
   const room = Math.max(close ? 48 : 90, (i1 - i0 + 3) * (j1 - j0 + 3))
   // al massimo un riquadro nuovo per fotogramma, così lo scorrimento resta fluido
   let budget = 1

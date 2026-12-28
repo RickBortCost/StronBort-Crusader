@@ -867,6 +867,50 @@ async function main() {
         assert.equal((await read(plain)).ease, undefined)
         return page
       },
+      'ospedale, carovana con scorta, molo fortificato e fiera di stagione': async () => {
+        const first = await open()
+        await press(first, /^Gioca/); await press(first, /^Partite rapide/); await press(first, /^Colpo di mano/)
+        await first.waitForTimeout(1500)
+        const s = await read(first), M = s.size ?? 128, keep = s.buildings.find(b => b.kind === 'rocca' && b.owner === 0), X = keep.x + 8
+        let map = ''
+        for (let i = 0; i < M * M; i++) map += i % M >= X && i % M < X + 9 ? '~' : '.'
+        const foe = s.buildings.find(b => b.kind === 'rocca' && b.owner === 1)
+        Object.assign(s, { map, sites: [], folk: [], units: [], timer: 9999, time: 170, sky: 'variabile' })
+        s.rules = { ...s.rules, tactics: true, world: true, war: true }; delete s.mission; delete s.quick
+        s.buildings = [keep, foe]; s.bots = s.bots.map(b => ({ ...b, think: 9e9, attack: 9e9 }))
+        const put = (kind, x, y) => { s.buildings.push({ id: s.nextId++, kind, x: keep.x + x, y: keep.y + y, hp: 150, active: true, owner: 0 }); return s.nextId - 1 }
+        const ward = put('ospedale', 4, 4); put('mercato', 0, 5); const inn = put('taverna', 5, 0); put('porto', 6, -4)
+        for (let i = 0; i < 4; i++) { const x = keep.x - 2 - i, y = keep.y + 4, tile = y * M + x; s.units.push({ id: s.nextId++, kind: 'lanciere', x, y, tile, post: tile, goal: null, hp: 60, cd: 0, wait: 0, owner: 0 }) }
+        s.wounded = [{ id: s.nextId++, kind: 'spadaccino', owner: 0, x: keep.x + 3, y: keep.y + 9, until: 9e8 }]
+        Object.assign(s.players[0], { pop: 60, eventAt: 1e9, fairTurn: 1, bazaar: { at: inn, spot: [keep.x - 4, keep.y - 1], season: 1, until: 9e8, sold: [] } }); Object.assign(s.players[0].res, { legno: 500, pietra: 500, oro: 900, pane: 500, ferro: 200 })
+        const page = await open({}, JSON.stringify(s))
+        await press(page, /^Continua/)
+        const popup = page.locator('#popup'), z = 1.2, at = (x, y) => [640 + (x - y) * 32 * z, 400 + ((x + y - 2) * 16 - 16) * z]
+        const until = async (test, what) => { for (let i = 0; i < 80; i++) { if (test(await read(page))) return; await page.waitForTimeout(250) } assert.fail(what) }
+        const shot = async n => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-${n}.png` }) }
+        await page.waitForTimeout(800)
+        await page.mouse.click(...at(4.5, 4.5))
+        await popup.getByRole('heading', { name: 'Ospedale da campo' }).waitFor()
+        await until(v => v.wounded?.[0]?.bed === ward, 'nessuno raccoglie il ferito')
+        await popup.getByText(/Spadaccino: in piedi/).waitFor(); await shot('ospedale')
+        await page.keyboard.press('Escape'); await popup.waitFor({ state: 'hidden' })
+        await page.mouse.click(...at(5.5, .5))
+        await popup.getByText(/Fiera d’estate/).waitFor()
+        await popup.getByRole('button', { name: /^Spezie/ }).click()
+        await until(v => v.players[0].bazaar.sold.includes('spezie'), 'spezie non comprate'); await shot('fiera')
+        await page.keyboard.press('Escape'); await popup.waitFor({ state: 'hidden' })
+        await page.mouse.click(...at(.5, 5.5))
+        await popup.getByRole('button', { name: /^Carovana con scorta/ }).click()
+        await until(v => v.units.some(u => u.trip) && v.units.some(u => u.guard), 'carovana non partita')
+        await popup.getByText(/La carovana va verso/).waitFor(); await shot('carovana')
+        await page.keyboard.press('Escape'); await popup.waitFor({ state: 'hidden' })
+        await page.mouse.click(...at(6.5, -3.5))
+        await popup.getByRole('button', { name: /^Molo fortificato/ }).first().click()
+        await popup.getByRole('button', { name: /^Balista del molo/ }).first().click()
+        await popup.getByText(/Balista sul molo/).waitFor(); await shot('molo')
+        assert.equal((await read(page)).buildings.find(b => b.kind === 'porto').up, 2)
+        return page
+      },
       'squadra al pozzo, faro, borghi e classifica della sfida': async () => {
         const first = await open()
         await press(first, /^Gioca/); await press(first, /^Partite rapide/); await press(first, /^Colpo di mano/)

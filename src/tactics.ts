@@ -6,6 +6,7 @@ import { idx } from './path'
 import { mood, note } from './world'
 import { tickTunnels } from './gallerie'
 import { edges } from './state'
+import { boon } from './bylaws'
 
 const far = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y)
 const middle = (b: Building) => { const c = (BUILDINGS[b.kind].size - 1) / 2; return { x: b.x + c, y: b.y + c } }
@@ -397,7 +398,7 @@ function supply(g: Game, step: number) {
     const busy = calm(g, u) < 3
     const home = homes.find(b => !g.foes(b.owner, u.owner) && far(b, u) < (b.kind === 'tenda' ? SUPPLY.camp : SUPPLY.home))
     const rate = busy ? 1.2 : u.goal !== null ? UNITS[u.kind].mounted ? .2 : .3 : home ? -5 : -2
-    const tired = Math.max(0, Math.min(100, (u.tired ?? 0) + rate * step))
+    const tired = Math.max(0, Math.min(100, (u.tired ?? 0) + (rate > 0 && boon(g, u.owner, 'pellicce') ? 0 : rate) * step))
     if (tired) u.tired = Math.round(tired * 10) / 10; else delete u.tired
     // viveri: da casa e dalla tenda si mangia del regno, lontano dal carro
     u.fed ??= s.time

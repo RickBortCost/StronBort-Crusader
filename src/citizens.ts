@@ -4,6 +4,7 @@
  */
 import { BKind, MAP } from './data'
 import { Game, isFlat } from './game'
+import type { Wounded } from './ospedale'
 import { doorstep } from './folk'
 import { findPath } from './path'
 import { spotOf } from './smooth'
@@ -82,10 +83,19 @@ export function walkerOn(r: Route, t: number): Walker {
   }
 }
 
+export interface Monk { x: number; y: number; face: number; step?: number; owner: number; luck: number; cart: boolean; man?: Wounded }
+/** I monaci dell'ospedale: con la carretta quando vanno a prendere qualcuno. */
+export function monksOf(g: Game, t: number): Monk[] {
+  return (g.s.folk ?? []).filter(p => p.monk && p.back === undefined && p.mode !== 'riparo').map((p, i) => {
+    const at = spotOf(g, p), out = p.mode === 'barella'
+    return { x: at.x, y: at.y, face: p.dir * Math.PI / 4, step: p.path.length && p.chat <= 0 ? t * (p.mode === 'fuga' ? 2.2 : out ? 1.6 : 1.1) + i / 8 : undefined, owner: p.owner, luck: i * .37 % 1, cart: out, man: p.full ? g.s.wounded?.find(w => w.id === p.care) : undefined }
+  })
+}
+
 /** I popolani delle case, come li vede chi gioca: la loro vita è nella simulazione. */
 export function folkWalkers(g: Game, t: number): Walker[] {
   const holes = new Map(g.s.buildings.filter(b => b.dig !== undefined).map(b => [b.id, b]))
-  return (g.s.folk ?? []).filter(p => p.back === undefined && p.mode !== 'riparo').map((p, i) => {
+  return (g.s.folk ?? []).filter(p => p.back === undefined && !p.monk && p.mode !== 'riparo').map((p, i) => {
     const at = spotOf(g, p), [x, y] = toWorld(at.x, at.y)
     const step = p.path.length && p.chat <= 0 ? t * (p.mode === 'fuga' ? 2.5 : p.mode === 'secchi' ? 2.2 : 1.25) + i / 8 : undefined
     const code = step !== undefined ? `w${Math.floor(t * (p.mode === 'fuga' ? 20 : p.mode === 'secchi' ? 17 : 10) + i) % 8}` : 'i'

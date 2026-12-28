@@ -9,21 +9,21 @@ import { NOD, orders, SPEECH, standing, TINT, wall } from '../orders'
 import { BOARD, RUIN, trains, People, BKind, BUILDINGS, DRENCH, FIELD, MAP, MINE, setMap, SIEGE, UNITS } from '../data'
 import type { Building, Game, Unit } from '../game'
 import { isFlat, onGrid, rankOf, SHOT_TIME } from '../game'
-import { fullHp } from '../state'
+import { fullHp, gunSpot } from '../state'
 import { idx, inside } from '../path'
 import { hash, rise } from '../draw'
 import { type Air, airOf } from '../air'
 import { crests, foliage, height, windOf } from '../climate'
 import { depth as waterAt } from '../acque'
 import { parseColour } from '../glcanvas'
-import { carriers, folkWalkers, walkerOn } from '../citizens'
+import { carriers, monksOf, folkWalkers, walkerOn } from '../citizens'
 import { torchOn } from '../weather'
 import { unknown, unseen, veilBits } from '../fog'
 import { afloat, bridgesOf } from '../fiumi'
 import { fisher, quayOf, seats, wading, wheelOf } from '../rive'
 import { boom, crewOf, hullName } from '../flotta'
 import { tarred } from '../tactics'
-import { ahead, boatOf, footing, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
+import { ahead, boatOf, MOLE_TOP, footing, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
 import { form, shape } from '../land'
 import { advance, buildingName, canal, mounted, WAYS, Camera, colorOf, common, DUST, effects, FLUE, folkOf, frostOf, Ghost, HEIGHT, look, MAST, OWNER_COLOR, ruinOf, seedOf, stairName, stage, stainSize, variant } from '../render'
 import { aim, at, axes, eye, LIFT, lookFrom, M4, multiply, project, vp } from './eye'
@@ -612,6 +612,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const f = g.s.players[me].feast!, [sx, sy] = f.spot!, x = sx + .5, y = sy + .5, left = f.until - g.s.time, small = settings.quality === 'bassa'
     const beat = (rate: number, off = 0) => { const v = ((t * rate + off) % 1) * 4, i = Math.min(3, Math.floor(v)); return [17 + i, 18 + i, v - i] as const }
     if (f.v === 'processione') { add('sacello', x, y); return }
+    if (f.v === 'fiera' && g.s.players[me].bazaar?.spot[0] === sx) return   // c'è già il mercante coi suoi banchi
     if (f.joust) {
       // la lizza: la tavola in mezzo, i pennoni in capo, e i due cavalieri con la lancia bassa
       const L = JOUST.half, Y = (dx: number, dz: number) => y0(sx + dx, sy + dz), tints = ['#c9992f', colorOf(me)]
@@ -810,7 +811,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const quarter = b.kind === 'casa' ? boroughOf(g, b) : null
       // l'insegna del borgo, su un'asta davanti alla porta
       if (quarter) { const X = b.x + .1, Z = b.y + 1.42, H = y0(X, Z); ribbon([X, H, Z], [X, H + 1.02, Z], .03, '#4a3826'); flag(X, H + 1, Z, BOROUGHS[quarter].color, .42) }
-      if (b.kind === 'faro' && b.active && !b.fire) { fire(b.x + .56, Y + 2.42, b.y + .44, t, seed, .42); if (effects.ambience) smoke(b.x + .56, Y + 3.2, b.y + .44, t, seed, .5) }
+      if (b.kind === 'faro' && b.active && !b.fire) { const call = b.signal && b.signal[0] <= g.s.time; fire(b.x + .56, Y + 2.42, b.y + .44, t, seed, call ? 1.05 : .42); if (call) { fire(b.x + .4, Y + 2.42, b.y + .6, t, seed + .5, .8); smoke(b.x + .56, Y + 3.8, b.y + .44, t, seed + .3, 1.6) } if (effects.ambience) smoke(b.x + .56, Y + 3.2, b.y + .44, t, seed, .5) }
       if (b.kind === 'cantiere') { flag(b.x + .1, Y + 1.72, b.y + 2, colorOf(b.owner), .5); if (b.active && !b.fire && effects.ambience) { smoke(b.x + 2.12, Y + .32, b.y + 2.1, t, seed, .6); fire(b.x + 2.12, Y + .02, b.y + 2.1, t, seed, .28) } }
       else if (b.kind === 'torre') flag(b.x - .2, Y + 2.95, b.y - .2, team ?? '#8c3b22', .8)
       else if (b.kind === 'porta' && team) flag(b.x, Y + (GATE_TOP + 30) / LIFT, b.y, team, .75)
@@ -829,7 +830,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         // lo scatto è un lampo; il resto del tempo si ricarica
         const [i, j, k] = b.ballista.cd > 0 ? reload(UNITS.balista.cooldown - b.ballista.cd, 1, 16) : [0, 0, 0]
         turret.set(b.id, swivel(turret.get(b.id) ?? b.ballista.aim * Math.PI / 4, b.ballista.aim * Math.PI / 4, dt * 1.8))
-        stand('balistatorre', b.x + .5, b.y + .5, TOWER_TOP, turret.get(b.id)!, i, j, k, MAN)
+        stand('balistatorre', ...gunSpot(b), b.kind === 'porto' ? MOLE_TOP : TOWER_TOP, turret.get(b.id)!, i, j, k, MAN)
       }
       if (b.ramp) add('rampa', b.x, b.y)
       if (b.fire) blaze(mx, Y, mz, n, HEIGHT[b.kind] / LIFT, t, b.id)
@@ -938,6 +939,17 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     // la catena galleggia davanti al porto
     for (const b of g.s.buildings) if (b.chain && shown(b.x, b.y, 9)) for (const [x, y, w] of boom(g, b)) if (!(g.foes(viewer, b.owner) && unseen(x, y))) add('catena', x, y, { turn: w, lift: -.1 * LIFT + Math.sin(t * 1.1 + x) * .6 })
 
+    // la fiera di stagione: il carrozzone, i banchi, il mercante e chi contratta
+    g.s.players.forEach((me, p) => {
+      const z = me.bazaar
+      if (!z || !shown(z.spot[0], z.spot[1], 3) || unseen(...z.spot)) return
+      const [x, y] = z.spot, cx = x + .5, cy = y + .5
+      add('bazar', cx, cy)
+      stand('popolo_uomo', cx - .42, cy + .02, 0, Math.PI / 2 + Math.sin(t * .4) * .3, 0, 0, 0, MAN * FOLK / 1.2, 0, 1, 0, -1, 41)
+      stand('popolo_donna', cx + .46, cy + .04, 0, Math.PI / 2 + Math.sin(t * .5 + 2) * .3, 0, 0, 0, MAN * FOLK / 1.2, 0, 1, 0, -1, 57)
+      if (dusk > .12) { fire(cx - .82, y0(cx, cy) + .5, cy - .3, t, x, .14) }
+      flag(cx, y0(cx, cy) + 1.6, cy - .02, colorOf(p), .5)
+    })
     for (const me of g.s.players) { const at = me.feast && g.s.buildings.find(b => b.id === me.feast!.at); if (!at || !shown(at.x, at.y, 4) || unseen(at.x, at.y)) continue; if (me.feast!.spot) stageplay(g, g.s.players.indexOf(me), t); if (me.feast!.v !== 'piazza') { garland(at, t); continue }
       // in piazza niente festoni: otto torce in cerchio
       const n = BUILDINGS[at.kind].size, mx = at.x + (n - 1) / 2, mz = at.y + (n - 1) / 2
@@ -979,6 +991,19 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     }
     const people = effects.citizens ? carriers(g).map(r => walkerOn(r, t)) : []
     people.push(...folkWalkers(g, t))
+    // i monaci con la carretta, e chi c'è sopra
+    for (const k of monksOf(g, t)) if (shown(k.x, k.y) && !unseen(k.x, k.y)) {
+      const cx = Math.cos(k.face), cz = Math.sin(k.face), v = k.step === undefined ? -1 : k.step % 1 * 16
+      stand('medico', k.x, k.y, footing(g, k.x, k.y), k.face, v < 0 ? 0 : 1 + Math.floor(v), v < 0 ? 0 : 1 + (Math.floor(v) + 1) % 16, v < 0 ? 0 : v % 1, MAN, 0, 1, 0, k.owner, k.luck * 97)
+      if (!k.cart) continue
+      const bx = k.x + cx * .52, bz = k.y + cz * .52
+      add('carretta', bx, bz, { turn: k.face + Math.PI, lift: footing(g, k.x, k.y) })
+      if (k.man) { const d = 25, m = k.man; stand(dress(g, m.kind, m.owner), bx - cx * .02, bz - cz * .02, .19 * LIFT, k.face, d + 2, d + 2, 0, MAN * .86, 0, 1, 0, m.owner, m.id) }
+    }
+    // a terra, in attesa: un cerchio, e la croce fra le scritte
+    for (const w of g.s.wounded ?? []) if (w.bed === undefined && !w.on && !g.foes(viewer, w.owner) && shown(w.x, w.y)) {
+      mark(1, w.x, w.y, .42, .42, '#c8372b', .6, .05)
+    }
     const parade = new Set(g.s.players.flatMap((o, i) => o.feast?.v === 'processione' ? [i] : []))
     for (const p of people) {
       if (!shown(p.gx, p.gy) || unseen(p.gx, p.gy)) continue
@@ -1030,7 +1055,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     for (const s of g.shots) {
       if (unseen(s.x1, s.y1) && unseen(s.x2, s.y2)) continue
       const f = Math.min(1, 1 - (s.t - ahead()) / s.max), stone = SHOTS_HIGH.includes(s.kind) || s.kind === 'fromboliere'
-      const k0 = g.occ.get(idx(Math.round(s.x1), Math.round(s.y1)))?.kind, up = k0 === 'muro' ? WALL_TOP : k0 === 'torre' ? TOWER_TOP : 0
+      const k0 = g.occ.get(idx(Math.round(s.x1), Math.round(s.y1)))?.kind, up = k0 === 'muro' ? WALL_TOP : k0 === 'torre' ? TOWER_TOP : k0 === 'porto' ? MOLE_TOP : 0
       const arc = s.kind === 'balista' || s.kind === 'balestriere' ? .15 : s.max > SHOT_TIME ? 2.6 : .7, A = y0(s.x1, s.y1, up + 28), B = y0(s.x2, s.y2, 16)
       const point = (k: number) => [s.x1 + (s.x2 - s.x1) * k, A + (B - A) * k + Math.sin(k * Math.PI) * arc, s.y1 + (s.y2 - s.y1) * k]
       const [x, y, z] = point(f)
@@ -1276,6 +1301,10 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const [x, y] = project(p.gx, p.gy, 42)
       c.fillStyle = '#f6efdce6'; c.beginPath(); c.ellipse(x, y, 10, 8, 0, 0, 7); c.fill(); c.beginPath(); c.moveTo(x - 3, y + 6); c.lineTo(x + 3, y + 6); c.lineTo(x - 1, y + 12); c.fill()
       c.fillStyle = '#4a3020'; c.font = 'bold 11px sans-serif'; c.fillText(p.say, x, y + 4)
+    }
+    for (const k of g.s.wounded ?? []) if (k.bed === undefined && !k.on && !g.foes(viewer, k.owner) && shown(k.x, k.y)) {
+      const [x, y] = project(k.x, k.y, 24), Y = y + Math.sin(t * 2 + k.id)
+      c.globalAlpha = Math.min(1, .35 + (k.until - g.s.time) / 20); c.fillStyle = '#efe7d3'; c.beginPath(); c.arc(x, Y, 6.5, 0, 7); c.fill(); c.fillStyle = '#b8322a'; c.fillRect(x - 1.4, Y - 4.4, 2.8, 8.8); c.fillRect(x - 4.4, Y - 1.4, 8.8, 2.8); c.globalAlpha = 1
     }
     const said = orders.words, age = said ? wall() - said.at : 9
     if (said && age < SPEECH) {

@@ -3,7 +3,7 @@ import { feigning, impact, manoeuvre, stick, stride } from './manoeuvres'
 import { challenge, duelling, mayStrike, station } from './duel'
 import { FEASTS, celebrate } from './feasts'
 import { AIMS3, enter, strike } from './joust'
-import { trains, RIDERS, ARROWS, BOWS, BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, MISSIONS, RAID, JAIL, HELP, QUEUE, RUBBLE, RUIN, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY, FILL, DITCH, BRIDGE } from './data'
+import { WARES, trains, RIDERS, ARROWS, BOWS, BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, MISSIONS, RAID, JAIL, HELP, QUEUE, RUBBLE, RUIN, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY, FILL, DITCH, BRIDGE } from './data'
 import { distanceField, findPath, nextStep, walked, idx, inside, DIRS } from './path'
 import { think } from './bot'
 import { Realm, Options } from './realm'
@@ -12,6 +12,9 @@ import { quickStart, tickQuick } from './quick'
 import { SKILL, skilled } from './skills'
 import { skyOf, HILL, MUD } from './climate'
 import { drill, enlist } from './queue'
+import { escort, halt, plunder } from './carovane'
+import { buyWare } from './fiere'
+import { fell } from './ospedale'
 import { ACTS, cap, decree, perform, RULES, saving, schooled, wrath } from './bylaws'
 import { manPosts } from './posts'
 import { toll, tollSelf } from './campana'
@@ -29,7 +32,7 @@ import { counter } from './gallerie'
 import { raiseOutwork, snare } from './barbacane'
 import { callRelief, edge, follow, hiddenFrom, load, loose, mine, sendSpy, stack, topple, wear, flaming, light, tarred } from './tactics'
 import { decide, hire, lordFell, note, reply, sortie, talk, tickWorld, usePlan, Talk } from './world'
-import { edges, fullHp, SHOT_TIME, State, Mode, Building, Unit, Shot, Stance, Formation, RAIDERS, Command, KEEPS, onGrid, corner, rankOf, isFlat, isOpen } from './state'
+import { edges, fullHp, gunSpot, SHOT_TIME, State, Mode, Building, Unit, Shot, Stance, Formation, RAIDERS, Command, KEEPS, onGrid, corner, rankOf, isFlat, isOpen } from './state'
 export * from './state'
 /** Quanto costa, in caselle, calarsi dalle mura con la corda. */
 const ROPE = 200
@@ -219,6 +222,12 @@ export class Game extends Realm {
       case 'board':
         if (typeof c.on !== 'boolean') break
         return boarding(this, p, c.on)
+      case 'escort':
+        if (!Array.isArray(c.ids) || c.ids.length > 500 || !Number.isInteger(c.to)) break
+        return escort(this, p, c.ids, c.to)
+      case 'ware':
+        if (!Object.hasOwn(WARES, c.v)) break
+        return buyWare(this, p, c.v)
       case 'bell':
         if (typeof c.on !== 'boolean') break
         return c.auto === true ? tollSelf(this, p, c.on) : toll(this, p, c.on)
@@ -268,7 +277,7 @@ export class Game extends Realm {
     s.players.forEach((_, p) => {
       const keep = this.owned(p).find(b => b.kind === 'rocca')
       if (this.isBot(p) || !keep || !this.owned(p).some(b => b.kind === 'mercato') || s.players[p].siege !== undefined) return
-      if (s.units.some(u => u.owner === p && u.kind === 'carovana')) return
+      if (s.units.some(u => u.owner === p && u.kind === 'carovana' && !u.trip)) return
       // parte dal bordo più vicino alla rocca
       const free = this.freeNear(...edges(keep)[0], new Set(s.units.map(u => u.tile)))
       const u = this.spawn('carovana', free % MAP, (free / MAP) | 0, p)
@@ -297,7 +306,7 @@ export class Game extends Realm {
     const gun = b.ballista!, d = UNITS.balista
     gun.cd = Math.max(0, gun.cd - dt)
     if (gun.cd > 0) return
-    const x = b.x + .5, y = b.y + .5
+    const [x, y] = gunSpot(b)
     let foe: Unit | null = null, best = d.range + KEEP_BONUS
     for (const o of this.s.units) {
       const dist = Math.hypot(o.x - x, o.y - y)
@@ -462,7 +471,7 @@ export class Game extends Realm {
     for (const u of this.s.units) {
       if (u.owner !== p || !chosen.has(u.id)) continue
       u.goal = null; u.post = u.tile
-      delete u.amove; delete u.patrol; delete u.dig; delete u.counter; delete u.breach
+      delete u.amove; delete u.patrol; delete u.dig; delete u.counter; delete u.breach; delete u.guard
       this.paths.delete(u.id)
     }
   }
@@ -509,7 +518,7 @@ export class Game extends Realm {
     const chosen = new Set(ids)
     const units = this.s.units.filter(u => u.owner === p && chosen.has(u.id))
     if (!units.length) return true
-    for (const u of units) { delete u.dig; delete u.work; delete u.march; delete u.counter; delete u.breach }
+    for (const u of units) { delete u.dig; delete u.work; delete u.march; delete u.counter; delete u.breach; delete u.guard }
     if (b && !isFlat(b.kind) && this.hostile(p, b.owner)) {
       for (const u of units) { u.goal = target; if (stance) u.amove = true; else delete u.amove; delete u.patrol; this.paths.delete(u.id) }
       return true
@@ -665,6 +674,9 @@ export class Game extends Realm {
     if (s.boats) tickBoats(this, dt)
     for (const u of s.units) if (u.hp > 0) this.act(u, dt)
     for (const u of s.units) if (u.hp <= 0) {
+      if (u.kind === 'carovana' && !s.quick) plunder(this, u)
+      // chi cade vicino a un ospedale può essere solo ferito
+      if (fell(this, u)) continue
       if (s.stats[u.owner]) s.stats[u.owner].lost++
       // chi cade era un abitante: il vuoto si riempie solo con il tempo
       const home = s.rules?.tactics && !u.hired && u.kind !== 'signore' && u.kind !== 'carovana' ? s.players[u.owner] : undefined
@@ -788,6 +800,7 @@ export class Game extends Realm {
     if (this.settle(u, dt)) return
     if (u.goal !== null) return this.travel(u, u.goal, dt)
     if (this.s.quick?.id === 'scorta') return
+    if (u.trip) return halt(this, u)
     this.s.players[u.owner].res.oro += CARAVAN.gold
     this.s.units = this.s.units.filter(o => o !== u)
   }

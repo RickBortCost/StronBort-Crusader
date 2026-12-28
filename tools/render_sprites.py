@@ -1308,9 +1308,12 @@ def m_passerella(*_): pass
 def m_fondo(*_): pass
 def m_pozzo(*_): pass
 def m_faro(): pass
+def m_ospedale(): pass
+def m_carretta(*_): pass
+def m_bazar(): pass
 def m_chiusa(*_): pass
 def m_catino(): pass
-def m_porto(): pass
+def m_porto(*_): pass
 def m_rudere(*_): pass                         # case bruciate
 def m_arcata(*_): pass                          # ponti di pietra, barche, moli e ruote ad acqua
 def m_barca(*_): pass
@@ -2071,7 +2074,9 @@ def jobs():
     for n, f in (('fascina', m_fascina), ('passerella', m_passerella), ('fondo', m_fondo), ('fondoY', lambda: m_fondo(.56)), ('fascinaY', lambda: m_fascina(1)), ('passerellaY', lambda: m_passerella(1))): add(n, 150, 110, 75, 75, f, margin=20)    # le `Y`, di traverso, solo per la vista piatta
     add('colmata', 150, 110, 75, 65, m_colmata, margin=20)
     add('pozzo', 220, 190, 90, 130, m_pozzo, margin=60); add('pozzoP', 240, 230, 100, 160, lambda: m_pozzo(True), margin=60)
-    add('faro', 500, 480, 130, 330, m_faro, margin=140)
+    add('faro', 500, 480, 130, 330, m_faro, margin=140); add('ospedale', 480, 400, 116, 250, m_ospedale, margin=140); add('portoP', 480, 380, 120, 240, lambda: m_porto(True), margin=140)
+    add('bazar', 420, 320, 210, 200, m_bazar, margin=80)
+    for k, y in enumerate(('', 'Y')): add('carretta' + y, 130, 110, 65, 70, lambda k=k: m_carretta(k), margin=20)
     for n, a in (('chiusa', (0, 0)), ('chiusaA', (0, 1)), ('chiusaY', (1, 0)), ('chiusaYA', (1, 1))): add(n, 220, 200, 90, 135, lambda a=a: m_chiusa(*a), margin=60)
     add('catino', 180, 150, 85, 85, m_catino, margin=40)
     add('porto', 250, 230, 125, 150, m_porto, margin=60)
@@ -2310,12 +2315,12 @@ def ruin(size, tall):
     return gone
 
 # nome -> (caselle, altezza): si rendono anche in rovina
-RUINED = {'rocca': (3, .95), 'casa': (2, .62), 'casa1': (2, .62), 'casa2': (2, .62), 'casaT': (2, .62), 'casaT1': (2, .62), 'casaT2': (2, .62), 'cantiere': (3, .5), 'faro': (2, 1.3), 'boscaiolo': (2, .5), 'caserma': (2, .62), 'officina': (2, .58), 'taverna': (2, .58), 'cappella': (2, .7), 'arcaio': (2, .55),
+RUINED = {'rocca': (3, .95), 'casa': (2, .62), 'casa1': (2, .62), 'casa2': (2, .62), 'casaT': (2, .62), 'casaT1': (2, .62), 'casaT2': (2, .62), 'cantiere': (3, .5), 'faro': (2, 1.3), 'ospedale': (2, .75), 'portoP': (2, .6), 'boscaiolo': (2, .5), 'caserma': (2, .62), 'officina': (2, .58), 'taverna': (2, .58), 'cappella': (2, .7), 'arcaio': (2, .55),
           'lanciaio': (2, .55), 'fabbro': (2, .55), 'miniera': (2, .4), 'fattoria': (2, .4), 'forno': (2, .45), 'mercato': (2, .45), 'prigione': (2, .5), 'granaio': (2, .55), 'mulino': (2, .85)}
 RUINED |= {f'torre{q}': (2, 1.25) for q in GRADES} | {f'muro{k}{q}': (1, 1.05) for k in range(16) for q in GRADES} | {f'porta{a}{q}': (1, 1.35) for a in (0, 1) for q in GRADES} | {f'palizzata{k}': (1, .5) for k in range(16)}
 
 # edificio -> caselle per lato
-GROUNDED = {n: 2 for n in ('faro', 'torre', 'torrem', 'torreb', 'casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'taverna', 'arcaio', 'lanciaio',
+GROUNDED = {n: 2 for n in ('faro', 'ospedale', 'torre', 'torrem', 'torreb', 'casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'taverna', 'arcaio', 'lanciaio',
                            'fabbro', 'miniera', 'fattoria', 'forno', 'mercato', 'mulino', 'cappella', 'prigione', 'granaio', 'villaggio', 'dogana', 'scavo')}
 
 def clutter(size):

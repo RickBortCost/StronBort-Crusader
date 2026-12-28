@@ -5,13 +5,13 @@ import { depth } from './acque'
 import { JOUST, riders } from './joust'
 import { RUIN, DRENCH, BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, LORDS, BKind, People, UKind, UDef } from './data'
 import { Game, Building, Unit, SHOT_TIME, isFlat, onGrid, rankOf } from './game'
-import { fullHp } from './state'
+import { fullHp, gunSpot } from './state'
 import { idx, inside } from './path'
 import { at, C, ellipse, hash, line, PEAK, poly, toLand, TW, TH, toWorld } from './draw'
 import { has, sprite, spriteSlice } from './sprites'
 import { blaze, damage, fire, flag, smoke } from './fx'
 import { drawGround } from './ground'
-import { carriers, folkWalkers, walkerOn } from './citizens'
+import { carriers, monksOf, folkWalkers, walkerOn } from './citizens'
 import { bubble as scroll } from './bubble'
 import { orders, SPEECH, standing, TINT, wall } from './orders'
 import { airOf } from './air'
@@ -22,7 +22,7 @@ import { unknown, unseen } from './fog'
 import { afloat, bridgesOf } from './fiumi'
 import { fisher, quayOf, seats, wheelOf } from './rive'
 import { boom, hullName, hullOf } from './flotta'
-import { ahead, boatOf, GATE_TOP, glide, placeOf, TOWER_TOP, WALL_TOP } from './smooth'
+import { ahead, boatOf, MOLE_TOP, GATE_TOP, glide, placeOf, TOWER_TOP, WALL_TOP } from './smooth'
 
 import { shape } from './land'
 import { eye, ground, LIFT } from './tre/eye'
@@ -52,7 +52,7 @@ export const HEIGHT: Record<BKind, number> = {
   campo: 6, taverna: 62, cappella: 96, giardino: 16, gogna: 40, pece: 4,
   fattoria: 40, mulino: 98, forno: 52, miniera: 48, arcaio: 56, lanciaio: 56, fabbro: 60, mercato: 46,
   rocca: 135, casa: 76, boscaiolo: 48, cava: 46, orto: 16, caserma: 74, officina: 62, muro: 54, porta: 72, torre: 100, fossato: 2, ponte: 6, prigione: 44, granaio: 66,
-  scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50, pozzo: 44, chiusa: 50, catino: 24, porto: 58, cantiere: 72, faro: 122,
+  scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50, pozzo: 44, chiusa: 50, catino: 24, porto: 58, cantiere: 72, faro: 122, ospedale: 78,
 }
 /** I disegni sono ritratti dei modelli 3D, già nella loro misura (tools/studio.cjs). */
 const UNIT_SCALE = 1
@@ -72,6 +72,7 @@ export function buildingName(b: Building, links: boolean[], way?: { dx: number; 
   // mura, porte e torri dei popoli lontani: tools/mura.py
   if (b.kind === 'casa') return b.up ? 'casaT' : 'casa'
   if (b.kind === 'pozzo') return b.up ? 'pozzoP' : 'pozzo'
+  if (b.kind === 'porto') return b.up ? 'portoP' : 'porto'
   const grade = GRADES[b.up ?? 0] + (folk ? FOLK[folk] : '')
   if (b.kind === 'muro') return 'muro' + links.reduce((m, on, i) => m | (on ? 1 << i : 0), 0) + grade
   if (b.kind === 'porta') return 'porta' + (links[0] || links[2] || !(links[1] || links[3]) ? 0 : 1) + grade
@@ -135,7 +136,7 @@ interface Track { kind: UKind; owner: number; x: number; y: number; walk: number
 interface Particle { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; color: string; /** Sangue: cade filato e macchia. */ wet?: boolean; /** Scintilla: una scia di luce che dura un lampo. */ hot?: boolean }
 /** Sangue per terra: `r` a macchia finita, `grow` i secondi che ci mette. */
 export interface Stain { x: number; y: number; r: number; age: number; life: number; grow: number; seed: number }
-interface Corpse { kind: string; x: number; y: number; age: number; /** Come cade: in avanti, sulla schiena, sul fianco. */ way: number; /** Dov'era voltato. */ face: number; owner?: number; /** Di quanto l'urto lo trascina. */ slide?: [number, number] }
+interface Corpse { /** È solo ferito: resta finché non lo raccolgono. */ hurt?: number; kind: string; x: number; y: number; age: number; /** Come cade: in avanti, sulla schiena, sul fianco. */ way: number; /** Dov'era voltato. */ face: number; owner?: number; /** Di quanto l'urto lo trascina. */ slide?: [number, number] }
 /** Per quanto i caduti restano a terra. */
 const REST = 12
 const corpseOf = (kind: string, x: number, y: number, face = Math.random() * 6, way = Math.floor(Math.random() * 3)): Corpse => ({ kind, x, y, age: 0, face, way: has(`${look(kind)}_dead2`) ? way : 0 })
@@ -248,7 +249,8 @@ function update(g: Game, dt: number) {
     tracks.delete(id)
     if (unseen(p.x, p.y)) continue
     play(UNITS[p.kind].machine ? 'crumble' : 'sword')
-    if (!UNITS[p.kind].machine) corpses.push({ ...corpseOf(p.kind, p.x, p.y, p.face, fallWay(p.face, p.from)), owner: p.owner, slide: p.from === undefined ? undefined : [-Math.cos(p.from) * (p.heavy ? .55 : .16), -Math.sin(p.from) * (p.heavy ? .55 : .16)] })
+    if (g.s.wounded?.some(w => w.id === id && w.bed !== undefined)) continue
+    if (!UNITS[p.kind].machine) corpses.push({ ...g.s.wounded?.some(w => w.id === id) && { hurt: id }, ...corpseOf(p.kind, p.x, p.y, p.face, fallWay(p.face, p.from)), owner: p.owner, slide: p.from === undefined ? undefined : [-Math.cos(p.from) * (p.heavy ? .55 : .16), -Math.sin(p.from) * (p.heavy ? .55 : .16)] })
     if (UNITS[p.kind].machine) burst(p.x, p.y, 30, .9, 30, '#8b6238')
     else spill(p.x, p.y, 12, p.from)
   }
@@ -296,7 +298,12 @@ function update(g: Game, dt: number) {
     heardShots.add(s)
     play(s.kind === 'catapulta' || s.kind === 'trabucco' || s.kind === 'mangano' ? 'stone' : 'arrow')
   }
+  // i feriti restano a terra finché qualcuno li carica; dopo un salvataggio ricompaiono
+  const down = new Map((g.s.wounded ?? []).filter(w => w.bed === undefined && !w.on).map(w => [w.id, w]))
+  corpses = corpses.filter(k => k.hurt === undefined || down.has(k.hurt))
+  for (const w of down.values()) if (!corpses.some(k => k.hurt === w.id)) corpses.push({ ...corpseOf(w.kind, w.x, w.y, 0, 0), owner: w.owner, hurt: w.id, age: 1 })
   for (const k of corpses) {
+    if (k.hurt !== undefined && k.age > 1) k.age = 1
     // l'urto lo trascina mentre cade
     if (k.slide && k.age < .5) { const f = dt * 4 * (1 - k.age / .5); k.x += k.slide[0] * f; k.y += k.slide[1] * f }
     // a terra da poco, sotto il corpo si allarga la pozza
@@ -556,6 +563,7 @@ function stageplay(c: C, g: Game, p: number, t: number): [number, () => void][] 
     c.save(); c.globalAlpha = seen; c.translate(px, py - lift); if (fall) c.transform(Math.cos(fall * 1.45), -Math.sin(fall * 1.45), Math.sin(fall * 1.45), Math.cos(fall * 1.45), 0, 0)
     sprite(c, name, 0, 0, UNIT_SCALE, dye); c.restore()
   }]
+  if (f.v === 'fiera' && g.s.players[p].bazaar?.spot[0] === x) return []
   if (f.v === 'processione') return [[mid, () => sprite(c, 'sacello', ...toWorld(x, y))]]
   if (f.joust) {
     const j = f.joust, now = g.s.time, at = (dx: number, dy: number, up = 0): [number, number] => { const [px, py] = toWorld(x + dx, y + dy); return [px, py - up] }
@@ -749,7 +757,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
         if (b.burn !== undefined) { fire(c, ox - 12, oy + 4, t, hash(b.x, b.y)); fire(c, ox + 12, oy + 6, t, hash(b.y, b.x)) }
       }
       decorate(c, b, t, duo, folkOf(g, b.owner))
-      if (b.kind === 'faro' && b.active && !b.fire) { const [fx, fy] = at(b.x + .56, b.y + .44, 95); c.save(); c.translate(fx, fy); c.scale(.6, .6); fire(c, 0, 0, t, seedOf(b)); c.restore() }
+      if (b.kind === 'faro' && b.active && !b.fire) { const [fx, fy] = at(b.x + .56, b.y + .44, 95); c.save(); c.translate(fx, fy); const call = b.signal && b.signal[0] <= g.s.time ? 1.5 : .6; c.scale(call, call); fire(c, 0, 0, t, seedOf(b)); c.restore(); if (call > 1) smoke(c, ...at(b.x + .56, b.y + .44, 120), t, seedOf(b), true) }
       const quarter = b.kind === 'casa' ? boroughOf(g, b) : null
       if (quarter) { const [qx, qy] = at(b.x + .1, b.y + 1.1, 34); line(c, [qx, qy], [qx, qy - 22], '#3e2f20', 1.6); flag(c, qx, qy - 22, t + seedOf(b) * 9, BOROUGHS[quarter].color) }
       if (b.rocks) for (let i = 0; i < Math.min(4, b.rocks.left); i++) {
@@ -761,7 +769,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
       if (b.kind === 'tenda') flag(c, ...at(b.x + .5, b.y + .5, 54), t, colorOf(b.owner))
       if (b.ballista) {
         const fired = b.ballista.cd > UNITS.balista.cooldown - .4
-        sprite(c, `balista_${b.ballista.aim}_${fired ? 'a1' : 'w0'}`, ...at(b.x + .5, b.y + .5, TOWER_TOP), UNIT_SCALE)
+        sprite(c, `balista_${b.ballista.aim}_${fired ? 'a1' : 'w0'}`, ...at(...gunSpot(b), b.kind === 'porto' ? MOLE_TOP : TOWER_TOP), UNIT_SCALE)
       }
       if (b.ramp) sprite(c, 'rampa', ox, oy)
       damage(c, b, n, HEIGHT[b.kind], top, t, !broken)
@@ -797,6 +805,27 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
 
   const people = effects.citizens ? routes.map(r => walkerOn(r, t)) : []
   people.push(...folkWalkers(g, t))
+  for (const k of monksOf(g, t)) if (visible(k.x, k.y)) items.push([k.x + k.y, () => {
+    const dir = Math.round(k.face / EIGHTH) & 7, cx = k.x + Math.cos(k.face) * .6, cy = k.y + Math.sin(k.face) * .6
+    const cart = () => {
+      sprite(c, Math.abs(Math.cos(k.face)) >= Math.abs(Math.sin(k.face)) ? 'carretta' : 'carrettaY', ...toWorld(cx, cy))
+      if (k.man) { const [mx, my] = toWorld(cx, cy); sprite(c, `${look(k.man.kind)}_dead`, mx, my - 9, UNIT_SCALE * .8, colorOf(k.man.owner)) }
+    }
+    if (k.cart && cx + cy < k.x + k.y) cart()
+    sprite(c, `medico_${dir}_${k.step === undefined ? 'i' : 'w' + Math.floor(k.step * 8) % 8}`, ...toWorld(k.x, k.y), UNIT_SCALE, colorOf(k.owner))
+    if (k.cart && cx + cy >= k.x + k.y) cart()
+  }])
+  for (const w of g.s.wounded ?? []) if (w.bed === undefined && !w.on && !g.foes(viewer, w.owner) && visible(w.x, w.y)) items.push([1e5, () => {
+    const [x, y] = toWorld(w.x, w.y), Y = y - 22 + Math.sin(t * 2 + w.id)
+    ellipse(c, x, Y, 6.5, 6.5, '#efe7d3'); c.fillStyle = '#b8322a'; c.fillRect(x - 1.4, Y - 4.4, 2.8, 8.8); c.fillRect(x - 4.4, Y - 1.4, 8.8, 2.8)
+  }])
+  g.s.players.forEach((me, p) => {
+    const z = me.bazaar
+    if (!z || !visible(...z.spot)) return
+    const [x, y] = [z.spot[0] + .5, z.spot[1] + .5]
+    items.push([x + y - .6, () => { sprite(c, 'bazar', ...toWorld(x, y)); const [fx, fy] = toWorld(x, y - .02); flag(c, fx, fy - 48, t, colorOf(p)) }])
+    items.push([x + y - .5, () => { sprite(c, 'popolo_uomo_2_i', ...toWorld(x - .42, y + .02), CITIZEN_SCALE) }])
+  })
   for (const p of people) {
     const { gx, gy } = p
     if (!visible(gx, gy)) continue

@@ -109,6 +109,7 @@ describe('azioni', () => {
       const g = war(a.at[0], 'casa', 'casa', 'casa', 'casa', 'casa')
       g.s.players[0].prisoners = 1; g.s.players[0].pop = 24
       const u = g.spawn('lanciere', 44, 70, 0); u.hp = 20
+      if (v === 'scorta') { const m = at(g, 'mercato'); g.spawn('lanciere', Math.floor(m.x) + 3, Math.floor(m.y) + 3, 0) }
       if (v === 'rientro') g.s.boats = [{ id: 9999, owner: 0, kind: 'guerra', x: at(g, 'cantiere').x, y: at(g, 'cantiere').y, hp: 100, path: [], home: -1 }]
       if (a.at[0] !== 'prigione') delete g.s.players[0].prisoners
       expect(deed(g, v, a.at[0]), v).toBeNull()

@@ -49,7 +49,7 @@ export function course(g: Game, p: number, x: number, y: number): string | null 
   const err = courseError(g, p, x, y)
   if (err) return err
   const at = shore(g, x, y)!, { of } = basins(g.terrain)
-  for (const b of mine(g, p, 'guerra')) if (of[tileOf(b)] === of[at]) { b.post = at; b.path = row(g, tileOf(b), at) }
+  for (const b of mine(g, p, 'guerra')) if (of[tileOf(b)] === of[at]) { delete b.rush; b.post = at; b.path = row(g, tileOf(b), at) }
   return null
 }
 
@@ -234,8 +234,10 @@ function flare(g: Game, b: Boat) {
   g.s.pyres = [...(g.s.pyres ?? []).filter(o => o.until > g.s.time), { x: b.x, y: b.y, until: g.s.time + FLEET.burn }]
 }
 function singe(g: Game, port: Building, by: number) {
-  port.hp -= FLEET.blast * .4
+  port.hp -= FLEET.blast * (port.up ? .2 : .4)
   if (port.hp <= 0) { g.remove(port); return }
+  // la pietra non prende
+  if (port.up) { note(g, port.owner, 'Un brulotto si è schiantato contro il molo di pietra'); return }
   if (g.sky.rain < .4) port.fire = FIRE.time
   note(g, port.owner, 'Un brulotto ha incendiato il porto'); note(g, by, 'Il porto nemico è in fiamme')
 }

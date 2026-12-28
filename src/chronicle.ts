@@ -171,6 +171,7 @@ export function still(c: CanvasRenderingContext2D, g: Game, me: number, n: numbe
   })
 }
 let filming: (() => void) | null = null
+export const onFilm = () => !!filming
 /** Registra la partita in un filmato di una ventina di secondi. `tell` riceve l'avanzamento, da 0 a 1. */
 export function film(g: Game, me: number, title: string, end: string, tell: (n: number) => void): Promise<File> {
   const kind = filmKind()

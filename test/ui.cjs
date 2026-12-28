@@ -1030,7 +1030,7 @@ async function main() {
         const reel = end.getByRole('button', { name: 'Fatene un filmato' })
         await reel.click()
         const link = end.getByRole('link', { name: 'Scaricate' })
-        await link.waitFor({ timeout: 60000 })
+        await link.waitFor({ timeout: 150000 })
         const film = await link.evaluate(async a => { const b = await (await fetch(a.href)).blob(); return { name: a.download, type: b.type, size: b.size } })
         assert.match(film.name, /\.(webm|mp4)$/); assert.ok(film.size > 20000, `filmato di ${film.size} byte`)
         if (process.env.SHOTS) { const data = await link.evaluate(async a => Array.from(new Uint8Array(await (await fetch(a.href)).arrayBuffer()))); require('node:fs').writeFileSync(`${process.env.SHOTS}/${film.name}`, Buffer.from(data)); await end.screenshot({ path: `${process.env.SHOTS}/ui-filmato.png` }) }

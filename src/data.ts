@@ -377,7 +377,7 @@ export function setMap(n = SMALL) {
 }
 export const WAVES = 8
 export const FIRST_WAVE = 120
-export const WAVE_GAP = 75
+export const WAVE_GAP = 120
 export const TOWER_BONUS = 2
 /** Gittata in più per chi tira da una torre (dalle mura: TOWER_BONUS). */
 export const KEEP_BONUS = 3
@@ -392,13 +392,13 @@ export const DIFFICULTY: Record<Difficulty, {
   /** Di quante ondate sono anticipati i tipi oltre al predone. */
   early: number
 }> = {
-  facilissimo: { name: 'Contadino', about: 'poche ondate leggere, scorte abbondanti', enemies: 0.35, firstWave: 360, gap: 150, res: 2.2,
+  facilissimo: { name: 'Contadino', about: 'poche ondate leggere, scorte abbondanti', enemies: 0.35, firstWave: 360, gap: 220, res: 2.2,
     foes: ['predone', 'fromboliere'], early: 0 },
-  facile: { name: 'Scudiero', about: 'avversario lento, truppe leggere', enemies: 0.6, firstWave: 240, gap: 105, res: 1.5,
+  facile: { name: 'Scudiero', about: 'avversario lento, truppe leggere', enemies: 0.6, firstWave: 240, gap: 165, res: 1.5,
     foes: ['predone', 'fromboliere', 'incursore', 'ariete'], early: 0 },
   normale: { name: 'Cavaliere', about: 'avversario regolare, anche macchine', enemies: 1, firstWave: 150, gap: WAVE_GAP, res: 1,
     foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio', 'minatore'], early: 0 },
-  difficile: { name: 'Signore della guerra', about: 'avversario aggressivo, tutto l\'esercito', enemies: 1.2, firstWave: 90, gap: 55, res: 0.8,
+  difficile: { name: 'Signore della guerra', about: 'avversario aggressivo, tutto l\'esercito', enemies: 1.2, firstWave: 90, gap: 90, res: 0.8,
     foes: ['predone', 'fromboliere', 'incursore', 'bruto', 'ariete', 'torreassedio', 'mangano', 'minatore'], early: 2 },
 }
 
@@ -509,6 +509,8 @@ export const CHOICES: Record<ChoiceId, { title: string; text: string; options: O
 }
 
 /** Quanto si indeboliscono i signori con l'aiuto “molto facile”. */
+/** Quanto respiro lasciano i signori del computer: per quanto si moltiplicano le pause tra un attacco e l'altro e tra le razzie, e quante volte un assalto respinto si ritenta subito. */
+export const CALM = { gap: 2.4, raid: 2, tries: 1, /** Quanti uomini al massimo, rispetto all'esercito d'assalto: chi aspetta di più non deve arrivare in massa. */ spare: 1.5 }
 export const EASE = { think: 1.8, army: .5, wait: 1.7 }
 
 /** Traguardi di una missione; le ondate vanno superate tutte. */

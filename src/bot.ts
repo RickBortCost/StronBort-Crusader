@@ -1,6 +1,6 @@
 /** L'avversario comandato dal computer: usa gli stessi comandi di un giocatore. */
 import { rivalOf } from './intrigue'
-import { BOWS, BUILDINGS, EASE, LORDS, MAP, SEASON_TIME, SIEGE, UNITS, WORD, WORKS, BKind, UKind } from './data'
+import { BOWS, BUILDINGS, CALM, EASE, LORDS, MAP, SEASON_TIME, SIEGE, UNITS, WORD, WORKS, BKind, UKind } from './data'
 import type { Bot, Building, Game } from './game'
 import { fullHp } from './state'
 import type { Spot, Unit } from './state'
@@ -161,12 +161,12 @@ function besiege(g: Game, bot: Bot, prey: Building, free: Unit[], open: boolean,
   const s = g.s, p = bot.p, camp = bot.camp!, here = { x: camp.x, y: camp.y }
   const send = (men: Unit[], x: number, y: number) => men.length && g.order(men.map(u => u.id), x, y, p, 'attacca')
   if (free.length < 5) return false
-  // assalto respinto: si torna al campo, si aspettano i rinforzi e si riprova, senza dar respiro
+  // assalto respinto: si torna al campo, si aspettano i rinforzi e si riprova, ma non all'infinito
   // ma se in piedi si è ancora i più forti si insiste: il difensore ha già perso
   if (camp.step === 2 && (s.time >= camp.until || (free.length < camp.men * .4 && might(g, prey.owner) > might(g, p) * .8))) {
-    if (camp.tries === 3) return false
+    if ((camp.tries ?? 0) >= CALM.tries) return false
     camp.tries = (camp.tries ?? 0) + 1
-    camp.step = 0; camp.until = s.time + CAMP.muster * .7; camp.men = free.length
+    camp.step = 0; camp.until = s.time + CAMP.muster; camp.men = free.length
     send(free, camp.x, camp.y)
     g.say(bot, 'regroup')
     return true
@@ -408,6 +408,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   const s = g.s, p = bot.p, easy = s.difficulty === 'facilissimo'
   const level = easy ? { ...LORDS[bot.lord], income: 0, army: Math.ceil(LORDS[bot.lord].army * EASE.army),
     think: LORDS[bot.lord].think * EASE.think, gap: LORDS[bot.lord].gap * EASE.wait } : { ...LORDS[bot.lord] }
+  level.gap *= CALM.gap
   if (bot.force) { level.army = Math.max(4, Math.round(level.army * bot.force)); level.income *= bot.force }
   const wallet = s.players[p].res
   for (const r of ['legno', 'pietra', 'oro'] as const) wallet[r] += level.income * dt
@@ -500,7 +501,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   const others = easy || level.level === 'facile' ? level.units : [...level.units].sort((a, b) => share(a) - share(b))
   // i mercenari non tolgono il posto alle reclute
   const sworn = lazy ? army.length : army.filter(u => !u.hired).length
-  if (sworn < size * (small ? 1.5 : 2) && (spare >= 1 || army.length < 6)) [wanted, ...train && bot.attack > -150 ? [] : others].some(k => (!helpers.includes(k) || share(k) < 3) && (k !== 'geniere' || share(k) < 4) && g.recruit(k, p) === null)
+  if (sworn < size * CALM.spare && (spare >= 1 || army.length < 6)) [wanted, ...train && bot.attack > -150 ? [] : others].some(k => (!helpers.includes(k) || share(k) < 3) && (k !== 'geniere' || share(k) < 4) && g.recruit(k, p) === null)
 
   // oro fermo in cassa: mercenari, e macchine loro contro le mura
   if (!easy && level.level !== 'facile' && wallet.oro > (level.guile ? 220 : 450)) {
@@ -573,7 +574,7 @@ export function think(g: Game, bot: Bot, dt: number) {
     g.order(home.map(u => u.id), near.tile % MAP, (near.tile / MAP) | 0, p, 'attacca', 'linea')
     if (!bot.camp) return
   }
-  if (level.raids && !easy) raid(g, bot, keep, free, level.raids)
+  if (level.raids && !easy) raid(g, bot, keep, free, level.raids * CALM.raid)
   if (!easy) { waylay(g, bot, keep, free); rid(g, bot, keep, free) }
   // qualcuno tiene i luoghi contesi, senza sguarnire la rocca
   const idleHome = free.filter(u => u.goal === null && !UNITS[u.kind].machine && Math.hypot(u.x - keep.x, u.y - keep.y) < 20)
@@ -600,6 +601,8 @@ export function think(g: Game, bot: Bot, dt: number) {
   }
   const near2 = (u: { x: number; y: number }, r: number) => Math.hypot(u.x - cx, u.y - cy) < r
   const foot = free.filter(u => !UNITS[u.kind].machine)
+  // la pausa si conta da quando l'attacco finisce, non da quando parte: chi si difende deve poter ricostruire
+  if (bot.sent && (marching.length || free.some(u => near2(u, 26)))) bot.attack = Math.max(bot.attack, level.gap)
   if (bot.camp) {
     const gone = !s.buildings.some(b => b.id === prey.id && b.owner === bot.prey)
     if (!gone && besiege(g, bot, prey, free, !!s.rubble?.some(r => near2({ x: r.i % MAP, y: Math.floor(r.i / MAP) }, 16)), size)) return
@@ -636,7 +639,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   }
   // una breccia ancora aperta affretta l'assalto
   const open = s.rubble?.some(r => near2({ x: r.i % MAP, y: Math.floor(r.i / MAP) }, 16))
-  if (open && bot.attack > 15 && free.length >= size * .7) bot.attack = 15
+  if (open && bot.attack > level.gap / 2 && free.length >= size * .7) bot.attack = level.gap / 2
   const walls2 = s.buildings.filter(b => b.owner === prey.owner && (b.kind === 'muro' || b.kind === 'porta')).length
   if (bot.attack <= 0 && s.rules?.war && level.siege && walls2 >= 12 && foot.length >= SIEGE.full && !free.some(breaker) && !open && !encircled(g, prey.owner) && g.surround(foot.map(u => u.id), prey.owner, p) === null) {
     bot.ring = s.time + level.siege

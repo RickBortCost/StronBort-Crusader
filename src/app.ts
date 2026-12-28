@@ -1,5 +1,6 @@
 /** Lo stato dell'interfaccia: partita aperta, schermata, scelte per la prossima. */
 import { clean } from './clean'
+import { DEMO, TRIAL } from './edizione'
 import type { Scene } from './tre/scene'
 import { effects, distinct, Camera } from './render'
 import { settings } from './settings'
@@ -69,7 +70,7 @@ export const CAMPAIGN = 'regni-di-brace-campagna'
 export const NET_SAVE = 'regni-di-brace-rete'
 /** Ultima missione sbloccata. */
 export function unlocked() {
-  try { return Number(localStorage.getItem(CAMPAIGN)) || 0 } catch { return 0 }
+  try { return Math.min(Number(localStorage.getItem(CAMPAIGN)) || 0, DEMO ? TRIAL.missions - 1 : Infinity) } catch { return 0 }
 }
 app.scene = null
 app.asked3d = false

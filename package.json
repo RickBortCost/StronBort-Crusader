@@ -6,10 +6,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && vite build --mode en",
     "test": "vitest run",
     "test:ui": "node test/ui.cjs && node test/net.cjs",
-    "lan": "npm run build && node server/lan.mjs"
+    "lan": "npm run build && node server/lan.mjs",
+    "lingua": "node tools/lingua.mjs"
   },
   "devDependencies": {
     "@types/ws": "^8.18.2",

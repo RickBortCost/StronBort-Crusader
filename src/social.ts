@@ -13,6 +13,7 @@ import { play } from './audio'
 import { download, upload } from './saves'
 import { MAX_REALMS } from './game'
 import { paragraph, menuButton, heading, $, field, toast } from './ui'
+import { APP, home } from './edizione'
 import { app, SAVE, selected, cam, me, coarse } from './app'
 import { canvas, pixelRatio, ctx } from './view'
 import { setPaused, save, lobby, roomCode, connect, netSave, leave, acceptAnswer, guests, begin, invite } from './session'
@@ -43,7 +44,7 @@ function board(title: string, rows: [string, string, string | undefined, boolean
 }
 async function sendTable() {
   if (myName() === 'Anonimo') return toast('Scrivete prima il vostro nome')
-  const url = toTable(results(weekNow()), location.href)
+  const url = toTable(results(weekNow()), home())
   if (coarse && await share({ title: 'Emberfief: sfida della settimana', url })) return
   try { await navigator.clipboard.writeText(url); toast('Collegamento copiato: mandatelo agli amici') } catch { friend = url; renderMenu() }
 }
@@ -166,7 +167,7 @@ $('photopaper').onclick = () => {
 
 async function sendLink() {
   let url
-  try { url = toLink(await toCode(gather(false)), location.href) } catch { return toast('Questo browser non riesce a creare il collegamento: usate il file') }
+  try { url = toLink(await toCode(gather(false)), home()) } catch { return toast('Questo browser non riesce a creare il collegamento: usate il file') }
   if (coarse && await share({ title: 'Emberfief: progressi', url })) return
   try { await navigator.clipboard.writeText(url); toast('Collegamento copiato: apritelo sull’altro dispositivo') } catch { bundle = url; renderMenu() }
 }
@@ -202,7 +203,9 @@ export function renderDevices() {
 /** Insieme contro il computer serve almeno un posto per lui. */
 const most = () => lobby.mode === 'coop' ? MAX_REALMS - 1 : MAX_REALMS
 export function renderLobby() {
-  const via = () => choice('Collegamento', lobby.via === 'lan' ? 'LAN / Wi-Fi (server)' : 'WebRTC (codici)',
+  // l'applicazione non ha un server LAN: ci si collega coi codici
+  if (APP) lobby.via = 'rtc'
+  const via = () => APP || choice('Collegamento', lobby.via === 'lan' ? 'LAN / Wi-Fi (server)' : 'WebRTC (codici)',
     () => lobby.via = lobby.via === 'lan' ? 'rtc' : 'lan')
   const stun = () => {
     if (lobby.via === 'rtc') choice('Anche via Internet', lobby.stun ? 'sì (usa un server STUN di Google)' : 'no, solo rete locale',

@@ -10,7 +10,7 @@ async function main() {
   const errors = []
   let failed = 0
   const open = async () => {
-    const page = await (await browser.newContext({ viewport: { width: 640, height: 420 } })).newPage()
+    const page = await (await browser.newContext({ viewport: { width: 640, height: 420 }, locale: 'it-IT' })).newPage()
     page.setDefaultTimeout(20000)
     page.on('pageerror', e => errors.push(e.message))
     // vista fissa: quattro scene 3D senza scheda grafica fermerebbero la macchina. VISTA=3d per provarla

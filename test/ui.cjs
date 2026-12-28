@@ -41,7 +41,7 @@ async function main() {
     /** Le finestre aperte dalla prova in corso: si chiudono alla fine, o le partite ancora vive rubano il processore alle prove dopo. */
     const opened = new AsyncLocalStorage()
     const open = async (opts = {}, state, options) => {
-      const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...opts })
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'it-IT', ...opts })
       opened.getStore()?.push(context)
       const page = await context.newPage()
       page.errors = []
@@ -1486,6 +1486,20 @@ async function main() {
         })), sheets)
         for (const [a, b] of sizes) assert.equal(a, b, 'fogli ridotti superati: tools/shrink_sprites.py')
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-bassa.png` })
+        return page
+      },
+      'lingua: chi non parla italiano trova l’inglese, e si cambia dalle opzioni': async () => {
+        const page = await open({ locale: 'en-GB' })
+        // `open` lascia nell'archivio l'avviso già letto, come chi ha giocato prima: resta in italiano
+        await page.getByRole('button', { name: /^Opzioni/ }).click()
+        await Promise.all([page.waitForURL(/en\.html/), page.getByRole('button', { name: /^Lingua/ }).click()])
+        await press(page, /^Play/); await press(page, /^New conquest/); await press(page, /^Start/)
+        await page.locator('#stats').getByText('Spring').waitFor()
+        const words = await page.evaluate(() => document.body.innerText)
+        assert.ok(/Woodcutter/.test(words) && !/ (il|della|sono|vostr[aeio]) /.test(words), words.slice(0, 400))
+        const clean = await browser.newContext({ locale: 'en-GB' }), fresh = await clean.newPage()
+        opened.getStore()?.push(clean)
+        await fresh.goto(URL); await fresh.waitForURL(/en\.html/)
         return page
       },
     }

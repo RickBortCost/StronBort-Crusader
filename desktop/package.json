@@ -1,0 +1,23 @@
+{
+  "name": "emberfief",
+  "productName": "Emberfief",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Emberfief",
+  "author": "RickBortCost",
+  "license": "SEE LICENSE IN ../LICENSE",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "node prepara.mjs && electron .",
+    "pacchetto": "node prepara.mjs && electron-builder --config confeziona.cjs --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "overrides": {
+    "tar": "^8.2.3",
+    "semver": "^7.8.6",
+    "minimatch": "^11.0.28"
+  }
+}

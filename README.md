@@ -178,6 +178,23 @@ Modelli 3D (`public/3d`): gli stessi di `render_sprites.py`. `export3d.py` per e
 
 Resa della vista 3D: ombre di ciò che sta fermo tenute pronte, un solo invio di dati per fotogramma, prima la profondità e poi la luce, ingrandimento bicubico quando il dettaglio scende da solo. Luce sotto le chiome e foglie in controluce seguono le tecniche descritte nella documentazione pubblica di [komorebi](https://github.com/Leonxlnx/komorebi); il codice è nostro. `?fisso` nell'indirizzo tiene il dettaglio pieno, per misurare.
 
+## Lingue
+
+I sorgenti sono in italiano; `npm run build` produce anche `en.html`, sostituendo i testi con quelli di `lingue/en.json` (`tools/lingua.mjs`). Chi non ha il browser in italiano trova l'inglese; si cambia in *Opzioni → Lingua*, con gli stessi salvataggi. Un testo nuovo senza traduzione resta in italiano: `npm run lingua` elenca quelli che mancano. In inglese le battute incise tacciono e parlano le voci del sistema.
+
+## Applicazione per computer
+
+`desktop/` contiene l'applicazione Electron: finestra isolata, nessuna rete tranne WebRTC, F11 per lo schermo intero. In rete ci si collega coi codici.
+
+```bash
+cd desktop && npm install
+npm start                    # prova
+npm run pacchetto            # installatore del sistema in uso, in desktop/pacchetti
+DEMO=1 npm run pacchetto     # versione dimostrativa
+```
+
+Su GitHub: *Actions → Applicazione per computer* prepara i pacchetti per Windows e Linux. Non sono firmati. La dimostrativa si regola in `src/edizione.ts` (`TRIAL`): prime cinque missioni, due signori, lezioni e assedio a ondate.
+
 ## Copyright
 
 © 2026 RickBortCost. Tutti i diritti riservati. Il codice è pubblico, ma non è software libero: copia, modifica e ripubblicazione richiedono un permesso scritto. Testo completo in [LICENSE](LICENSE); lo stesso avviso compare all'avvio del gioco (`src/avviso.ts`).

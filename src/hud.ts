@@ -21,6 +21,7 @@ import { tutorial } from './tutorial'
 import { tip } from './tips'
 import { $, toast } from './ui'
 import { app, me, cam, selected, unlocked, CAMPAIGN } from './app'
+import { DEMO, TRIAL } from './edizione'
 import { act } from './session'
 import { tabButtons, CATEGORIES, toolButtons } from './panel'
 import { tellStory } from './launch'
@@ -107,7 +108,7 @@ export function hud() {
   if (won && unlocked() <= s.mission!) {
     try { localStorage.setItem(CAMPAIGN, String(s.mission! + 1)) } catch { /* archivio non disponibile */ }
   }
-  $('next').hidden = !won || s.mission! + 1 >= MISSIONS.length
+  $('next').hidden = !won || s.mission! + 1 >= (DEMO ? TRIAL.missions : MISSIONS.length)
   if (s.over) $('endstats').textContent = summary()
   const fact = !s.over ? undefined : s.mission !== undefined ? HISTORY[s.mission] : s.other !== undefined ? { ...HISTORY[s.other], truth: OTHERS[s.other].truth } : undefined
   $('truth').hidden = !fact

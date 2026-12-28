@@ -27,6 +27,7 @@ import { illuminate, tell } from './manuscript'
 import { openNotice, OWNER, YEAR } from './avviso'
 import { closeTip } from './tips'
 import { $, heading, menuButton, paragraph, toast, button } from './ui'
+import { DEMO, TONGUES, TRIAL, APP, switchTongue } from './edizione'
 import { app, unlocked, me, forget, cam, coarse } from './app'
 import type { Screen } from './app'
 import { release, canvas, pixelRatio, ctx } from './view'
@@ -38,6 +39,12 @@ import { renderDeeds, renderWeekly, renderDevices, openPhoto, renderLobby, share
 import { openEditor } from './editor'
 import { tipping } from './hud'
 import { veil, clock } from './main'
+
+/** Una voce che nella dimostrativa si vede ma non si apre. */
+function full(name: string, open: () => void, sub?: string) {
+  if (DEMO) menuButton(name, () => toast('Nella versione completa'), 'nella versione completa')
+  else menuButton(name, open, sub)
+}
 
 export function renderMenu() {
   $('overlay').hidden = !app.screen
@@ -68,11 +75,11 @@ export function renderMenu() {
     menuButton('Quarta lezione', startFourth, 'governo, feste, prigionieri, fama, manovre e duelli')
     heading('Avventura')
     menuButton('Campagna', () => show('campagna'), `${Math.min(unlocked(), MISSIONS.length)}/${MISSIONS.length} missioni · ${bonusCount()} obiettivi secondari${epithet(carriedFame()) ? ` · vi chiamano ${epithet(carriedFame())}` : ''}`)
-    menuButton('Le dodici province', () => show('province'), `conquista a mappa · ${readMarch().own.length}/${PROVINCES.length}`)
+    full('Le dodici province', () => show('province'), `conquista a mappa · ${readMarch().own.length}/${PROVINCES.length}`)
     heading('Battaglia')
     menuButton('Nuova conquista', () => { app.newMode = 'conquista'; show('difficolta') }, 'abbatti la rocca del computer')
-    menuButton('Partite rapide', () => show('rapide'), 'dieci minuti, quattro obiettivi diversi')
-    menuButton('Sfida della settimana', () => show('sfida'), `uguale per tutti · ancora ${daysLeft()} giorni`)
+    full('Partite rapide', () => show('rapide'), 'dieci minuti, quattro obiettivi diversi')
+    full('Sfida della settimana', () => show('sfida'), `uguale per tutti · ancora ${daysLeft()} giorni`)
     menuButton('Assedio a ondate', () => { app.newMode = 'solo'; show('difficolta') }, 'solo difesa')
     menuButton('Indietro', () => show('titolo'))
   } else if (app.screen === 'imprese') {
@@ -107,8 +114,8 @@ export function renderMenu() {
     menuButton('Subito in battaglia', playNow, l.mode === 'solo' ? `assedio a ondate, ${DIFFICULTY[l.difficulty].name.toLowerCase()}` : `contro ${l.lords.map(k => LORDS[k].name).join(', ')}${l.desert ? ', nel deserto' : ''}`)
     menuButton('Gioca', () => show('gioca'), 'addestramento, campagna, province, battaglie')
     // data-solo: pagine che bloccano rete e WebRTC
-    if (!('solo' in document.documentElement.dataset)) menuButton('Multigiocatore', () => show('multi'))
-    menuButton('Crea', () => show('crea'), 'castelli e mappe')
+    if (!('solo' in document.documentElement.dataset)) full('Multigiocatore', () => show('multi'))
+    full('Crea', () => show('crea'), 'castelli e mappe')
     menuButton('Salvataggi', () => { savedFrom = 'titolo'; show('salvataggi') })
     menuButton('Enciclopedia', () => show('enciclopedia'))
     menuButton('Imprese', () => show('imprese'), `${DEEDS.filter(d => d.id in deedsDone()).length}/${DEEDS.length} compiute`)
@@ -117,6 +124,7 @@ export function renderMenu() {
     // le voci minori stanno a due a due
     ;[...card.querySelectorAll('button')].slice(-4).forEach(b => b.classList.add('half'))
     card.classList.add('two')
+    if (APP) menuButton('Esci dal gioco', () => { save(); close() }, '', 'ponte')
     menuButton(`© ${YEAR} ${OWNER}`, openNotice, 'copyright e licenza')
   } else if (app.screen === 'enciclopedia') {
     card.classList.add('wide')
@@ -140,7 +148,7 @@ export function renderMenu() {
       for (const [k, d] of Object.entries(DIFFICULTY)) menuButton(d.name, () => start(k as Difficulty), d.about)
     } else {
       card.classList.add('wide')
-      lordChoices(app.foes, MAX_REALMS - 1)
+      lordChoices(app.foes, DEMO ? TRIAL.lords.length : MAX_REALMS - 1)
       peopleChoice()
       menuButton('Inizia', () => start(app.easy ? 'facilissimo' : LORDS[app.foes[0]].level, [...app.foes]), `contro ${app.foes.map(l => LORDS[l].name).join(', ')}`, 'catapulta')
       card.lastElementChild!.classList.add('begin')
@@ -249,6 +257,7 @@ export function renderMenu() {
     half(from)
     heading('Lettura')
     from = card.childElementCount
+    if (TONGUES && !app.net) menuButton('Lingua', () => { save(); switchTongue() }, 'italiano · tap for English')
     choice('Testi', settings.large ? 'grandi' : 'normali', () => { settings.large = !settings.large; saveSettings(); document.body.classList.toggle('large', settings.large); measure() })
     // in rete non si ricarica: la stanza andrebbe persa
     if (!app.net) menuButton('Colori dei regni', () => { settings.distinct = !settings.distinct; saveSettings(); save(); location.reload() }, settings.distinct ? 'distinti anche per i daltonici' : 'consueti (tocca per tinte più distinte)')

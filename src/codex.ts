@@ -1,4 +1,5 @@
 /** L'enciclopedia: ogni guerriero, macchina, edificio e signore, con costi, forza e consigli. I numeri vengono dalle regole. */
+import { DEMO, TRIAL } from './edizione'
 import { HOUSES } from './houses'
 import { BOASTS } from './boasts'
 import { figure } from './mark'
@@ -135,7 +136,7 @@ export function lordCards(card: HTMLElement, list: LordId[], max: number, again:
   el.className = 'rivals'
   el.setAttribute('role', 'group')
   el.setAttribute('aria-label', 'Avversari')
-  for (const id of Object.keys(LORDS) as LordId[]) {
+  for (const id of DEMO ? TRIAL.lords : Object.keys(LORDS) as LordId[]) {
     const n = NATURE[id], at = list.indexOf(id), b = document.createElement('button')
     b.className = at < 0 ? '' : 'on'
     b.setAttribute('aria-pressed', String(at >= 0))

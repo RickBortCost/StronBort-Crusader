@@ -1,0 +1,39 @@
+name: Applicazione per computer
+
+# solo a comando, dalla scheda Actions: i pacchetti restano allegati all'esecuzione
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  pacchetto:
+    strategy:
+      fail-fast: false
+      matrix:
+        sistema: [windows-latest, ubuntu-latest]
+        demo: ['1', '0']
+    runs-on: ${{ matrix.sistema }}
+    env:
+      DEMO: ${{ matrix.demo }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: desktop
+      - run: npm run pacchetto
+        working-directory: desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emberfief-${{ matrix.demo == '1' && 'demo' || 'completo' }}-${{ matrix.sistema }}
+          path: |
+            desktop/pacchetti/*.exe
+            desktop/pacchetti/*.AppImage
+          if-no-files-found: error

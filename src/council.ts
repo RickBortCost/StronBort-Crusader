@@ -1,6 +1,9 @@
 /** Il consiglio: eventi con una scelta, offerte dei vicini e stato dell'assedio. */
 import { CHOICES, RELIEF, SIEGE } from './data'
-import { FIELDERS, Move, PLAYS } from './gara'
+import { BOUNTY, DEN } from './data'
+import { gang } from './briganti'
+import { Move, opponent, PLAYS } from './gara'
+import { bounty, bribe, bribeError, chiefOf, CHIEFS, verdictError } from './taglie'
 import { AIMS3, Aim3, GUARDS, RIVALS } from './joust'
 import { reliefError } from './tactics'
 import { realmName } from './world'
@@ -8,6 +11,8 @@ import type { Command, Game } from './game'
 import { price } from './icons'
 
 let shown = ''
+/** Il covo toccato sulla mappa, e fino a quando se ne parla. */
+export const looking = { den: 0, until: 0 }
 /** Ogni pulsante porta con sé il comando da eseguire. */
 export function council(el: HTMLElement, g: Game, me: number, hidden: boolean) {
   const s = g.s, mine = s.players[me], out: string[] = []
@@ -48,9 +53,22 @@ export function council(el: HTMLElement, g: Game, me: number, hidden: boolean) {
         `<div class="trio">${(Object.keys(AIMS3) as Aim3[]).map(v => button({ k: 'lance', v }, AIMS3[v].name, AIMS3[v].about)).join('')}</div>`
       : j.step === 'corsa' ? '<p>Al galoppo!</p>' : `${gone}<p>${j.won ? `${r.name} è battuto.` : j.won === null ? 'Pari: la scommessa è resa.' : `${r.name} vince.`}</p>`) + '</section>')
   }
+  const held = mine.captive
+  if (held) {
+    const who = CHIEFS[held.chief]
+    out.push(`<section><h2>${who.name}</h2><p>Il capobanda è in catene: ${who.about}. ${clock(held.until)}</p>` + button({ k: 'judge', v: 'taglia' }, 'Riscuotete la taglia', `+${held.price} oro`) +
+      button({ k: 'judge', v: 'assolda' }, 'Prendetelo con voi', `${BOUNTY.hire} oro: lui, veterano, e ${BOUNTY.men} predoni a paga; fama −6`, !verdictError(g, me, 'assolda')) +
+      button({ k: 'judge', v: 'giura' }, 'Fatelo giurare', `libero, ma per ${BOUNTY.oath / 60} minuti i briganti non toccano i vostri carri; fama +4`) + '</section>')
+  }
+  const d = looking.until > performance.now() ? s.dens?.find(d => d.id === looking.den) : undefined
+  if (d) {
+    const paid = d.pay && d.pay.until > s.time ? d.pay : undefined, err = bribeError(g, me, d.id)
+    out.push(`<section><h2>${chiefOf(d)}</h2><p>Covo di briganti: ${d.chief === undefined ? '' : `${CHIEFS[d.chief].about}. `}In ${gang(g, d).length} assaltano le carovane di tutti. Battuti loro, chi resta lì ${DEN.hold} secondi prende il bottino, almeno ${Math.floor(DEN.gold)} oro, e il capo: taglia ${bounty(d)} oro.</p>` +
+      (paid?.p === me ? `<p>Al vostro soldo: ${clock(paid.until)}</p>` : button({ k: 'bribe', den: d.id }, 'Pagateli', `${bribe(g, d)} oro per ${BOUNTY.paid / 60} minuti: lasciano passare i vostri, e metà del bottino è vostra${err && err !== 'Oro insufficiente' ? ` · ${err.toLowerCase()}` : ''}`, !err)) + '</section>')
+  }
   const c = mine.contest
   if (c) {
-    const r = FIELDERS[c.v][c.to], play = PLAYS[c.v], bow = c.v === 'arco', shot = (n: number) => ['fuori', '1 punto', '2 punti', 'nell’oro, 3'][n]
+    const r = opponent(c), play = PLAYS[c.v], bow = c.v === 'arco', shot = (n: number) => ['fuori', '1 punto', '2 punti', 'nell’oro, 3'][n]
     const gone = c.last && c.step !== 'prova' ? `<p>${bow ? `Voi: ${shot(c.last[0])}. ${r.name}: ${shot(c.last[1])}.` : c.last[0] ? 'L’avete messo a terra.' : `${r.name} ha messo a terra il vostro.`}</p>` : ''
     out.push(`<section><h2>${play.name}${c.step === 'fine' ? '' : bow ? `, freccia ${c.run}` : `, ripresa ${c.run}`} · <b>${c.mine} – ${c.theirs}</b></h2>` + (c.step === 'mossa'
       ? `${gone}<p>${bow ? '' : `${r.name}: `}${play.signs[c.hint].text}${bow ? '.' : ', pare.'} ${clock(c.until)}</p><div class="trio">${Object.entries(play.moves).map(([v, m]) => button({ k: 'move', v: v as Move }, m.name, m.about)).join('')}</div>`

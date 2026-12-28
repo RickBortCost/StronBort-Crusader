@@ -4,9 +4,10 @@ import { BOROUGHS } from '../data'
 import { fitted } from '../cantiere'
 import { JOUST, riders } from '../joust'
 import { settings } from '../settings'
-import { bubble } from '../bubble'
+import { bark, bubble, nameplate } from '../bubble'
+import { CHIEFS } from '../taglie'
 import { NOD, orders, SPEECH, standing, TINT, wall } from '../orders'
-import { BOARD, DEN, RUIN, trains, People, BKind, BUILDINGS, DRENCH, FIELD, MAP, MINE, setMap, SIEGE, UNITS } from '../data'
+import { BOARD, DEN, DOG, RUIN, trains, People, BKind, BUILDINGS, DRENCH, FIELD, MAP, MINE, setMap, SIEGE, UNITS } from '../data'
 import type { Building, Game, Unit } from '../game'
 import { isFlat, onGrid, rankOf, SHOT_TIME } from '../game'
 import { fullHp, gunSpot } from '../state'
@@ -16,7 +17,7 @@ import { type Air, airOf } from '../air'
 import { crests, foliage, height, windOf } from '../climate'
 import { depth as waterAt } from '../acque'
 import { parseColour } from '../glcanvas'
-import { carriers, monksOf, folkWalkers, walkerOn } from '../citizens'
+import { carriers, houndsOf, monksOf, folkWalkers, walkerOn } from '../citizens'
 import { torchOn } from '../weather'
 import { unknown, unseen, veilBits } from '../fog'
 import { afloat, bridgesOf } from '../fiumi'
@@ -532,7 +533,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
 
   let darkBefore = false
   let lastLamps = -1, lampBits = new Uint8Array(0)
-  const LIT: Record<string, number> = { rocca: 5, casa: 2.4, caserma: 3, taverna: 3.4, cappella: 2.6, forno: 3.2, fabbro: 3.4, mercato: 2.4, braciere: 5, tenda: 2.8, officina: 2.4, torre: 3.4, granaio: 1.8, locanda: 3.6 }
+  const LIT: Record<string, number> = { rocca: 5, casa: 2.4, caserma: 3, taverna: 3.4, cappella: 2.6, forno: 3.2, fabbro: 3.4, mercato: 2.4, braciere: 5, tenda: 2.8, officina: 2.4, torre: 3.4, granaio: 1.8, locanda: 3.6, casello: 3.2, canile: 1.8 }
   /** Quanta luce di fuochi e finestre cade su ogni casella. */
   function lanterns(g: Game, dark: number, t: number) {
     if (lampBits.length !== MAP * MAP * 4) { lampBits = new Uint8Array(MAP * MAP * 4); lastLamps = -1; darkBefore = false }
@@ -617,7 +618,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     if (f.v === 'processione') { add('sacello', x, y); return }
     const c = g.s.players[me].contest
     if (c) {
-      const now = g.s.time, k = bout(c, now), rival = me === 5 ? 4 : 5
+      const now = g.s.time, k = bout(c, now), rival = c.guest ?? (me === 5 ? 4 : 5)
       if (c.v === 'lotta') {
         add('garaL', sx, sy)
         for (const i of [0, 1]) {
@@ -632,7 +633,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const man = g.s.units.find(u => u.id === c.hero), bow = man && ['arciere', 'balestriere'].includes(man.kind) ? man.kind : 'arciere'
       for (const i of [0, 1]) {
         const dz = i ? -.36 : .36, X = sx + 2, Z = sy + dz, v = k.draw[i] > 0 && k.draw[i] < 1 ? k.draw[i] * 4 : 0, n = Math.min(3, Math.floor(v)), H = y0(X, Z)
-        stand(dress(g, bow, i ? rival : me), X, Z, 0, Math.PI, v ? 17 + n : 0, v ? 18 + n : 0, v ? v - n : 0, MAN, 0, 1, 0, i ? rival : me, 40 + i)
+        stand(dress(g, i && c.kind && ['arciere', 'balestriere'].includes(c.kind) ? c.kind : bow, i ? rival : me), X, Z, 0, Math.PI, v ? 17 + n : 0, v ? 18 + n : 0, v ? v - n : 0, MAN, 0, 1, 0, i ? rival : me, 40 + i)
         // la manica a vento sopra il bersaglio: pende, o tira da una parte
         const bx = sx - 1.95, by = y0(bx, Z) + 1.18, way = [-1, 0, 1][c.hint], flap = Math.sin(t * 7 + i) * .03
         ribbon([bx, by - 1.18, Z + .34 * (i ? -1 : 1)], [bx, by, Z + .34 * (i ? -1 : 1)], .014, '#4c3820')
@@ -1040,6 +1041,12 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       add('carretta', bx, bz, { turn: k.face + Math.PI, lift: footing(g, k.x, k.y) })
       if (k.man) { const d = 25, m = k.man; stand(dress(g, m.kind, m.owner), bx - cx * .02, bz - cz * .02, .19 * LIFT, k.face, d + 2, d + 2, 0, MAN * .86, 0, 1, 0, m.owner, m.id) }
     }
+    // i cani da guardia: di corsa, seduti ad ascoltare, o sull'osso
+    const prowling = g.s.units.some(u => u.sneak && selected.has(u.id))
+    for (const k of houndsOf(g, t)) if (shown(k.x, k.y) && !unseen(k.x, k.y)) {
+      add(k.eats ? 'canem' : k.step === undefined && !k.bark ? 'canes' : 'cane', k.x, k.y, { turn: k.step === undefined ? k.bark ? Math.sin(t * 9) * .02 : t : k.step * (k.run ? 1.7 : 1), heading: k.face, scale: 1.12 + k.luck * .16, lift: footing(g, k.x, k.y) })
+      if (prowling && k.hears && g.hostile(viewer, k.owner)) { mark(1, k.x, k.y, DOG.hear, DOG.hear, '#f0b23a', .5, .05); mark(2, k.x, k.y, DOG.hear, DOG.hear, '#f0b23a', .03) }
+    }
     // a terra, in attesa: un cerchio, e la croce fra le scritte
     for (const w of g.s.wounded ?? []) if (w.bed === undefined && !w.on && !g.foes(viewer, w.owner) && shown(w.x, w.y)) {
       mark(1, w.x, w.y, .42, .42, '#c8372b', .6, .05)
@@ -1194,7 +1201,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
         if (part && !gear) continue
         c.uniform1f(p.u.scale, m.scale); c.uniform1f(p.u.cut, walls(name) ? cut : 99); c.uniform1i(p.u.moves, gear?.n ?? 0)
         if (gear) { c.uniform4fv(p.u['pivot[0]'], gear.pivot); c.uniform4fv(p.u['hinge[0]'], gear.hinge); c.uniform4fv(p.u['pace[0]'], gear.pace) }
-        if (!shade) c.uniform1f(p.u.wear, /^(pino|quercia|palma|cesp|canna|sass|rocc?ia|masso|cava|erba)/.test(name) ? 0 : name.startsWith('casa') ? 1 : .5)
+        if (!shade) c.uniform1f(p.u.wear, /^(pino|quercia|palma|cesp|canna|cane|sass|rocc?ia|masso|cava|erba)/.test(name) ? 0 : name.startsWith('casa') ? 1 : .5)
         from(m.vao, 2, b.at)
         const few = less || (shade && TREE.test(name))      // l'ombra di un albero viene bene anche dalle fette
         c.drawElementsInstanced(c.TRIANGLES, few ? m.low : m.count, m.type, few ? m.lowAt : 0, b.n / 8)
@@ -1340,6 +1347,9 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       if (mine && u.dig && u.goal === null) bar(x, y - 7, u.dig.t / MINE.time)
       if (rank) { c.fillStyle = '#ffd75e'; c.font = 'bold 10px sans-serif'; c.fillText('★'.repeat(rank), x, y - 3) }
     }
+    // il capo della banda si fa riconoscere
+    for (const u of g.s.units) if (u.boss !== undefined && u.den !== undefined && !unseen(u.x, u.y) && shown(u.x, u.y) && !g.hidden(u, viewer)) { const p = placeOf(g, u), [x, y] = project(p.x, p.y, p.lift + 58); nameplate(c, CHIEFS[u.boss].name, x, y) }
+    for (const k of houndsOf(g, t)) if (k.bark && shown(k.x, k.y) && !unseen(k.x, k.y)) { const [x, y] = project(k.x, k.y, 24); bark(c, x, y, t) }
     for (const p of people) if (p.say && shown(p.gx, p.gy) && !unseen(p.gx, p.gy)) {
       const [x, y] = project(p.gx, p.gy, 42)
       c.fillStyle = '#f6efdce6'; c.beginPath(); c.ellipse(x, y, 10, 8, 0, 0, 7); c.fill(); c.beginPath(); c.moveTo(x - 3, y + 6); c.lineTo(x + 3, y + 6); c.lineTo(x - 1, y + 12); c.fill()

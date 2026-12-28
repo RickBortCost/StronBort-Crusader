@@ -23,6 +23,7 @@ const RULE: Record<RuleId, string[]> = {
   mescita: [mug('#d9c89a', 0), mug('#c98a2e', 2), mug('#a8641c', 3) + mug('#a8641c', 3)],
   dazio: [few('animo', 1), few('oro', 1), few('oro', 3)],
   lavori: [BARS, HAMMER, PICK],
+  pedaggio: [few('animo', 1), few('oro', 1), few('oro', 3)],
   scuola: [BOOT, few('spade', 1), few('spade', 1) + STAR],
 }
 /** Le merci del mercante di stagione. */

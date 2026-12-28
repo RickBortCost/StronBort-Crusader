@@ -1,11 +1,11 @@
 /** Arte della guerra: imboscate, viveri, stanchezza, mine, dottrine, spie, soccorsi, vittorie alternative. */
-import { NIGHT, RIDERS, AIMS, AMMO, Ammo, ARROWS, BOWS, BUILDINGS, CAGE, DOCTRINE, DOCTRINES, Doctrine, FIELD, FLAMMABLE, GEAR, MAP, MINE, RELIEF, ROCKS, SIEGE, SPY, SUPPLY, UNITS, WEARY } from './data'
+import { WORD, NIGHT, RIDERS, AIMS, AMMO, Ammo, ARROWS, BOWS, BUILDINGS, CAGE, DOCTRINE, DOCTRINES, Doctrine, FIELD, FLAMMABLE, GEAR, MAP, MINE, RELIEF, ROCKS, SIEGE, SPY, SUPPLY, UNITS, WEARY } from './data'
 import { HILL } from './climate'
 import type { Building, Game, Unit } from './game'
 import { idx } from './path'
 import { mood, note } from './world'
 import { tickTunnels } from './gallerie'
-import { edges } from './state'
+import { edges, type SpyJob } from './state'
 import { boon } from './bylaws'
 import { ear } from './notte'
 
@@ -27,7 +27,7 @@ export function hiddenFrom(g: Game, o: Unit, team: (owner: number) => boolean) {
   if (o.under) return true
   // chi striscia al buio: lo sente solo chi è vicino, e un po' prima chi sta di guardia; dentro la luce di un fuoco lo vedono tutti
   if (o.sneak && g.sky.dark > NIGHT.from && calm(g, o) >= 4)
-    return !(lit(g, o.x, o.y) && g.s.units.some(u => u.hp > 0 && team(u.owner) && far(u, o) < NIGHT.torch)) && !g.s.units.some(u => u.hp > 0 && u.kind !== 'carovana' && team(u.owner) && Math.abs(u.x - o.x) < NIGHT.torch && Math.abs(u.y - o.y) < NIGHT.torch && far(u, o) < ear(g, u))
+    return !(lit(g, o.x, o.y) && g.s.units.some(u => u.hp > 0 && team(u.owner) && far(u, o) < NIGHT.torch)) && !g.s.units.some(u => u.hp > 0 && u.kind !== 'carovana' && team(u.owner) && Math.abs(u.x - o.x) < NIGHT.torch && Math.abs(u.y - o.y) < NIGHT.torch && far(u, o) < ear(g, u, o.owner))
   const sneak = o.kind === 'sabotatore'
   if ((!sneak && !(g.s.rules?.tactics && g.terrain[o.tile] === 'bosco' && !UNITS[o.kind].machine)) || calm(g, o) < 4) return false
   const r = sneak ? g.sky.dark > .4 && !lit(g, o.x, o.y) ? 2 : 5 : FIELD.hide
@@ -171,15 +171,16 @@ export function follow(g: Game, v: Doctrine, p: number) {
   return null
 }
 
-export function spyError(g: Game, p: number, to: number, v: 'spia' | 'sabota'): string | null {
+export function spyError(g: Game, p: number, to: number, v: SpyJob): string | null {
   const me = g.s.players[p], you = g.s.players[to]
   if (!you || you.out || !g.foes(p, to)) return 'Nessuno da spiare'
   if (!g.owned(p).some(b => b.kind === 'taverna' && b.active)) return 'Serve una taverna aperta'
   if (me.spy) return 'Una spia è già in viaggio'
   if ((me.spyBack ?? 0) > g.s.time) return 'Le spie sono appena rientrate'
+  if (v === 'parola' && !g.s.buildings.some(b => b.kind === 'porta' && b.owner === to)) return 'Non ha porte'
   return me.res.oro < SPY[v] ? 'Oro insufficiente' : null
 }
-export function sendSpy(g: Game, p: number, to: number, v: 'spia' | 'sabota') {
+export function sendSpy(g: Game, p: number, to: number, v: SpyJob) {
   const err = spyError(g, p, to, v)
   if (err) return err
   const me = g.s.players[p]
@@ -207,6 +208,7 @@ function spies(g: Game, p: number) {
     note(g, p, 'La spia è dentro: vedete il suo regno')
     return
   }
+  if (job.v === 'parola') { me.word = { to: job.to, until: t + WORD.lasts }; note(g, p, `La spia torna con la parola d’ordine: vale ${WORD.lasts} secondi. Di notte, vicino a una porta, basta dirla`); return }
   const barn = g.owned(job.to).find(b => b.kind === 'granaio'), wood = g.owned(job.to).filter(b => FLAMMABLE.includes(b.kind))
   if (barn && g.random() < .5) { you.res.pane *= .6; note(g, p, 'La spia ha guastato le scorte di pane') }
   else if (wood.length) { g.ignite(wood[Math.floor(g.random() * wood.length)]); note(g, p, 'La spia ha appiccato un incendio') }

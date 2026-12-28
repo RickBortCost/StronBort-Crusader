@@ -4,6 +4,7 @@ import type { Building, Game } from './game'
 import { boroughs } from './borghi'
 import { bless, rival } from './bylaws'
 import { clearing, gather } from './feasts'
+import { hostContest, visitors } from './gara'
 import { rouse } from './ospedale'
 import type { Spot } from './state'
 import { mood, note } from './world'
@@ -54,7 +55,8 @@ export function tickFairs(g: Game) {
     if (!hub || !spot) return
     me.fairTurn = turn
     me.bazaar = { at: hub.id, spot, season: seasonOf(g), until: g.s.time + FAIR.time, sold: [] }
+    if (bot && g.random() < .7) hostContest(g, p)
     if (!me.feast) { gather(g, p, 'fiera', hub.id); me.feast!.spot = spot }
-    note(g, p, `${fairName(me.bazaar.season)} nel borgo ${WHERE[hub.kind] ?? ''}: ${stock(me.bazaar).map(v => WARES[v].name.toLowerCase()).join(' e ')}`)
+    note(g, p, `${fairName(me.bazaar.season)} nel borgo ${WHERE[hub.kind] ?? ''}: ${stock(me.bazaar).map(v => WARES[v].name.toLowerCase()).join(' e ')}${!bot && visitors(g, p, 'arco').length ? '. Per la gara arriva anche il campione di un vostro vicino' : ''}`)
   })
 }

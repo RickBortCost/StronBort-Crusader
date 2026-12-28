@@ -4,7 +4,7 @@ import { minimapToWorld } from './minimap'
 import { toTile, HEIGHT, unitSpot, toMap, toWorld } from './render'
 import { Building, Unit, onGrid, keepsOf } from './game'
 import { eye, descent, project, drag, swing, turn, tilt, reset as resetEye } from './tre/eye'
-import { MAP, BKind, BUILDINGS, DEN, SITES, UNITS, UKind, trains } from './data'
+import { MAP, BKind, BUILDINGS, SITES, UNITS, UKind, trains } from './data'
 import { unknown, unseen } from './fog'
 import { placeOf } from './smooth'
 import { idx } from './path'
@@ -21,6 +21,7 @@ import { Choice, openRing, closeRing, ringOpen, ringSlide, ringDrop } from './ri
 import { Army, GROUPS, saveGroup, recallGroup } from './army'
 import { createFan, GLYPH } from './fan'
 import { $, toast } from './ui'
+import { looking } from './council'
 import { app, cam, selected, me, army, PARENT, coarse } from './app'
 import { canvas, resize } from './view'
 import { act, centre } from './session'
@@ -394,7 +395,7 @@ function tap(e: PointerEvent) {
   const [tx, ty] = tileAt(e), site = b ? undefined : app.game.s.sites?.find(w => tx >= w.x - 1 && tx <= w.x + 1 && ty >= w.y - 1 && ty <= w.y + 1)
   if (site) toast(`${SITES[site.kind].name}: ${Object.entries(SITES[site.kind].gives).map(([r, n]) => `+${n} ${r}`).join(', ')} al secondo a chi lo tiene${site.owner >= 0 && !unseen(site.x, site.y) ? `. Ora: ${site.owner === me() ? 'voi' : realmName(app.game, site.owner)}` : ''}`)
   const den = b ? undefined : app.game.s.dens?.find(d => tx >= d.x - 1 && tx <= d.x + 2 && ty >= d.y - 1 && ty <= d.y + 2 && !unknown(d.x, d.y))
-  if (den) toast(`Covo di briganti: assaltano le carovane di tutti. Mandateci dei soldati: battuti loro, chi resta lì ${DEN.hold} secondi si prende il bottino, almeno ${Math.floor(DEN.gold)} oro`, 6000)
+  if (den) Object.assign(looking, { den: den.id, until: performance.now() + 14000 }); else looking.until = 0
   // un proprio rudere: il primo tocco dice quanto costa, il secondo lo rifà
   const old = b ? undefined : app.game.s.ruins?.find(r => r.owner === me() && tx >= r.x && ty >= r.y && tx < r.x + r.n && ty < r.y + r.n)
   if (old) {

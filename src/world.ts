@@ -29,6 +29,10 @@ import { tickCaravans } from './carovane'
 import { tickRemarks } from './remarks'
 import { refuge, tickDens } from './briganti'
 import { tickContest } from './gara'
+import { tickDogs } from './cani'
+import { tickWords } from './parola'
+import { tickRoads } from './strade'
+import { tickCaptives } from './taglie'
 import { tickNight } from './notte'
 
 const STEP = .5
@@ -574,7 +578,9 @@ export function tickWorld(g: Game, dt: number) {
     tickFairs(g)
     tickCaravans(g)
     tickDens(g)
-    if (rules?.tactics) tickNight(g)
+    tickCaptives(g)
+    tickRoads(g)
+    if (rules?.tactics) { tickDogs(g); tickNight(g); tickWords(g) }
     tickWards(g)
     tickIntrigue(g, STEP * 4)
     // le frecce si strappano via, una alla volta

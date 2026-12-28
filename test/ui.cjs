@@ -957,6 +957,61 @@ async function main() {
         await until(v => !!v.players[0].contest?.last, 'nessuna freccia'); await shot('frecce')
         return page
       },
+      'capobanda, casello con pattuglia, canile, parola d’ordine e campione ospite': async () => {
+        const first = await open()
+        await press(first, /^Gioca/); await press(first, /^Partite rapide/); await press(first, /^Colpo di mano/)
+        await first.waitForTimeout(1500)
+        const s = await read(first), M = s.size ?? 128, keep = s.buildings.find(b => b.kind === 'rocca' && b.owner === 0), foe = s.buildings.find(b => b.kind === 'rocca' && b.owner === 1)
+        Object.assign(s, { map: '.'.repeat(M * M), sites: [], folk: [], units: [], pacts: [], timer: 9999, time: 215, sky: 'notte', denAt: 1e9 })
+        s.rules = { ...s.rules, tactics: true, world: true, war: true, fog: false }; delete s.mission; delete s.quick
+        s.buildings = [keep, foe]; s.bots = s.bots.map(b => ({ ...b, think: 9e9, attack: 9e9 }))
+        const put = (kind, x, y, owner = 0, o = {}) => { s.buildings.push({ id: s.nextId++, kind, x: keep.x + x, y: keep.y + y, hp: 300, active: true, owner, ...o }); return s.nextId - 1 }
+        const man = (kind, x, y, o = {}) => { const tile = (keep.y + y) * M + keep.x + x; s.units.push({ id: s.nextId++, kind, x: keep.x + x, y: keep.y + y, tile, post: tile, goal: null, hp: 60, cd: 0, wait: 0, owner: 0, ...o }) }
+        const inn = put('taverna', 5, 0), post = put('casello', 0, 5); put('canile', 5, 5); const gate = put('porta', -4, 4, 1)
+        for (let i = 0; i < 4; i++) man('spadaccino', -2 + (i & 1), 8 + (i >> 1), { hp: 150 })
+        const e = { x: foe.x + 5, y: foe.y + 5 }; for (let i = 0; i < 2; i++) { const tile = e.y * M + e.x + i; s.units.push({ id: s.nextId++, kind: 'arciere', x: e.x + i, y: e.y, tile, post: tile, goal: null, hp: 60, cd: 0, wait: 0, owner: 1, kills: 9 }) }
+        const den = s.nextId++; s.dens = [{ id: den, x: keep.x + 5, y: keep.y - 5, gold: 80, since: 0, next: 9e8, by: -2, grip: 0, chief: 1 }]
+        Object.assign(s.players[0], { pop: 60, eventAt: 1e9, fairTurn: 1, captive: { chief: 4, price: 77, until: 9e8 }, word: { to: 1, until: 9e8 }, bazaar: { at: inn, spot: [keep.x - 6, keep.y - 1], season: 1, until: 9e8, sold: [] } }); Object.assign(s.players[0].res, { legno: 500, pietra: 500, oro: 900, pane: 500 })
+        const page = await open({}, JSON.stringify(s))
+        await press(page, /^Continua/)
+        const popup = page.locator('#popup'), council = page.locator('#council'), z = 1.2, at = (x, y) => [640 + (x - y) * 32 * z, 400 + ((x + y - 2) * 16 - 16) * z]
+        const until = async (test, what) => { for (let i = 0; i < 80; i++) { if (test(await read(page))) return; await page.waitForTimeout(250) } assert.fail(what) }
+        const shot = async n => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-${n}.png` }) }
+        await council.getByRole('heading', { name: 'Mora dei Rovi' }).waitFor(); await shot('prigioniero')
+        await council.getByRole('button', { name: /^Fatelo giurare/ }).click()
+        await until(v => !v.players[0].captive && v.players[0].oath > v.time, 'nessun giuramento')
+        await page.mouse.click(...at(5.5, -4.5))
+        await council.getByRole('heading', { name: 'La Gazza' }).waitFor(); await shot('capobanda')
+        await council.getByRole('button', { name: /^Pagateli/ }).click()
+        await until(v => v.dens[0].pay?.p === 0, 'banda non pagata')
+        await page.mouse.click(...at(.5, 5.5))
+        await popup.getByText(/Strada sicura al/).waitFor()
+        await popup.getByRole('button', { name: /^Mandate una pattuglia/ }).click()
+        await until(v => v.units.filter(u => u.beat === post).length === 3, 'nessuna pattuglia')
+        await popup.getByRole('button', { name: /^Richiamate la pattuglia/ }).waitFor(); await shot('casello')
+        await popup.getByRole('button', { name: /Esoso/ }).click()
+        await until(v => v.players[0].rules?.pedaggio === 2, 'tariffa non cambiata')
+        await page.keyboard.press('Escape'); await popup.waitFor({ state: 'hidden' })
+        await page.mouse.click(...at(5.5, 5.5))
+        await popup.getByText(/cani fanno la ronda/).waitFor(); await shot('canile')
+        await page.keyboard.press('Escape'); await popup.waitFor({ state: 'hidden' })
+        await page.mouse.click(...at(1, 1))
+        await popup.getByRole('button', { name: /^Cambiate la parola/ }).click()
+        await until(v => v.players[0].wordBack > v.time, 'parola non cambiata')
+        await page.keyboard.press('Escape'); await popup.waitFor({ state: 'hidden' })
+        // l'uomo rimasto, e poi quelli di ronda, davanti alla porta altrui
+        const [a, b] = at(-2, 8)
+        await page.mouse.move(a - 90, b - 60); await page.mouse.down(); await page.mouse.move(a + 90, b + 70, { steps: 5 }); await page.mouse.up()
+        const say = page.getByRole('button', { name: /^Dite la parola/ }); await say.waitFor(); await shot('parola'); await say.click()
+        await until(v => v.buildings.find(o => o.id === gate).ajar > v.time && !v.players[0].word, 'porta chiusa')
+        await page.keyboard.press('Escape')
+        await page.mouse.click(...at(5.5, .5))
+        await popup.getByRole('button', { name: /^Contro: Campione di/ }).click()
+        const tabs = popup.getByRole('button', { name: 'Azioni', exact: true }); if (await tabs.isVisible()) await tabs.click()
+        await popup.getByRole('button', { name: /^Alla gara/ }).click()
+        await until(v => v.players[0].contest?.guest === 1, 'campione non sfidato'); await council.getByText(/campione di/i).first().waitFor(); await shot('ospite')
+        return page
+      },
       'squadra al pozzo, faro, borghi e classifica della sfida': async () => {
         const first = await open()
         await press(first, /^Gioca/); await press(first, /^Partite rapide/); await press(first, /^Colpo di mano/)

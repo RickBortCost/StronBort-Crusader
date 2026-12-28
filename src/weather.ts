@@ -8,7 +8,7 @@ import { unknown } from './fog'
 export { darkness, storm } from './climate'
 
 /** Quanto lontano arriva la luce di ogni edificio, in pixel del mondo. */
-const LIT: Partial<Record<BKind, number>> = { rocca: 190, casa: 78, caserma: 96, taverna: 120, cappella: 84, forno: 110, fabbro: 120, mercato: 78, braciere: 170, tenda: 90, officina: 70, torre: 110, granaio: 50, locanda: 120 }
+const LIT: Partial<Record<BKind, number>> = { rocca: 190, casa: 78, caserma: 96, taverna: 120, cappella: 84, forno: 110, fabbro: 120, mercato: 78, braciere: 170, tenda: 90, officina: 70, torre: 110, granaio: 50, locanda: 120, casello: 110, canile: 60 }
 /** Una torcia ogni tanto lungo le mura, e a ogni porta. */
 /** Con le torce accese ce n'è una a ogni tratto di muro e in cima alle torri. */
 export const torchOn = (b: Building, all = false) => b.kind === 'porta' || (all && (b.kind === 'torre' || (b.kind === 'muro' && (b.x + b.y) % 2 === 0))) || (b.kind === 'muro' && (b.x * 2 + b.y * 3) % 5 === 0)

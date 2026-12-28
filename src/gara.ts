@@ -1,10 +1,11 @@
 /** La gara della fiera: tiro con l'arco o lotta. Si paga l'iscrizione, si manda un campione, e a ogni prova si decide la mossa. */
-import { BOWS, FAIR, RANKS, UNITS } from './data'
+import { BOWS, FAIR, RANKS, UKind, UNITS } from './data'
 import { gather } from './feasts'
 import type { Game, Unit } from './game'
 import { strip } from './joust'
 import type { Spot } from './state'
-import { mood, note } from './world'
+import { renown } from './fame'
+import { keepOf, mood, note, realmName } from './world'
 
 export type GameId = 'arco' | 'lotta'
 export type Move = 'sinistra' | 'dritto' | 'destra' | 'presa' | 'spinta' | 'sgambetto'
@@ -34,7 +35,21 @@ export interface Contest {
   step: 'mossa' | 'prova' | 'fine'; until: number; run: number; mine: number; theirs: number
   /** Come stanno le cose, e come sembra che stiano. */ sign: number; hint: number
   /** I punti dell'ultima prova. */ last?: [number, number]; won?: boolean | null
+  /** L'avversario; se è il campione di un altro regno, quale e che soldato è. */ r?: Rival; guest?: number; kind?: UKind
 }
+/** Chi si affronta. */
+export const opponent = (c: Contest) => c.r ?? FIELDERS[c.v][c.to]
+export const GUEST = { fee: 30, prize: 110, read: .74, most: 2, lose: 40 }
+export interface Visitor extends Rival { guest: number; kind: UKind }
+/** I campioni che i signori vicini mandano alla fiera: si gareggia anche in guerra, ma non chi ha un torto da vendicare. */
+export function visitors(g: Game, p: number, v: GameId): Visitor[] {
+  const home = keepOf(g, p), far = (q: number) => { const k = keepOf(g, q); return home && k ? Math.hypot(k.x - home.x, k.y - home.y) : Infinity }
+  return (g.s.bots ?? []).map(b => b.p).filter(q => q !== p && !g.s.players[q].out && g.s.players[q].siege === undefined && !(g.foes(p, q) && g.s.players[q].grudge?.includes(p))).sort((a, b) => far(a) - far(b)).slice(0, GUEST.most).flatMap(q => {
+    const u = entrants(g, q, v)[0]
+    return u ? [{ name: `Il campione di ${realmName(g, q)}`, about: `${UNITS[u.kind].name.toLowerCase()}${'★'.repeat(g.rank(u))}, mandato per farvi sfigurare`, skill: Math.min(.8, talent(g, u, v) + .08), read: GUEST.read, fee: GUEST.fee, prize: GUEST.prize, guest: q, kind: u.kind }] : []
+  })
+}
+export const field = (g: Game, p: number, v: GameId): (Rival & Partial<Visitor>)[] => [...FIELDERS[v], ...visitors(g, p, v)]
 /** Quanto vale in quella gara, tra 0 e 1. */
 export function talent(g: Game, u: Unit, v: GameId) {
   const d = UNITS[u.kind]
@@ -53,22 +68,25 @@ export function matchError(g: Game, p: number, v: GameId, to: number): string | 
   if (me.feast && me.feast.v !== 'fiera') return 'C’è già un’altra festa'
   if (me.siege !== undefined) return 'Non sotto assedio'
   if (!entrants(g, p, v).length) return 'Nessuno in grado di gareggiare'
-  return me.res.oro < FIELDERS[v][to].fee ? 'Oro insufficiente per l’iscrizione' : null
+  const r = field(g, p, v)[to]
+  if (!r) return 'L’avversario è ripartito'
+  return me.res.oro < r.fee ? 'Oro insufficiente per l’iscrizione' : null
 }
 function set(g: Game, c: Contest) {
   c.sign = Math.min(2, Math.floor(g.random() * 3))
-  c.hint = g.random() < FIELDERS[c.v][c.to].read ? c.sign : (c.sign + 1 + Math.floor(g.random() * 2)) % 3
+  c.hint = g.random() < opponent(c).read ? c.sign : (c.sign + 1 + Math.floor(g.random() * 2)) % 3
   c.step = 'mossa'; c.until = g.s.time + MATCH.think
 }
 export function compete(g: Game, p: number, v: GameId, hero: number, to: number): string | null {
-  if (!PLAYS[v] || !FIELDERS[v][to]) return 'Comando non valido'
+  if (!PLAYS[v] || to < 0) return 'Comando non valido'
   const err = matchError(g, p, v, to)
   if (err) return err
   if (!entrants(g, p, v).some(u => u.id === hero)) return 'Il campione non è più disponibile'
   const me = g.s.players[p], z = me.bazaar!, hub = g.s.buildings.find(b => b.id === z.at)!
-  me.res.oro -= FIELDERS[v][to].fee
+  const { guest, kind, ...r } = field(g, p, v)[to]
+  me.res.oro -= r.fee
   z.played = true
-  const c: Contest = me.contest = { v, hero, to, spot: strip(g, hub), step: 'mossa', until: 0, run: 1, mine: 0, theirs: 0, sign: 0, hint: 0 }
+  const c: Contest = me.contest = { v, hero, to, spot: strip(g, hub), step: 'mossa', until: 0, run: 1, mine: 0, theirs: 0, sign: 0, hint: 0, r, ...guest !== undefined && { guest, kind } }
   set(g, c)
   // il mercante aspetta di vedere chi vince
   z.until = Math.max(z.until, g.s.time + MATCH.most * (MATCH.think + MATCH.act) + MATCH.rest)
@@ -82,7 +100,7 @@ export function move(g: Game, p: number, m: Move): string | null {
   const c = g.s.players[p].contest, u = g.s.units.find(o => o.id === c?.hero)
   if (!c || !u || c.step !== 'mossa') return 'Non è il momento'
   if (!PLAYS[c.v].moves[m]) return 'Comando non valido'
-  const me = talent(g, u, c.v), foe = FIELDERS[c.v][c.to].skill, right = PLAYS[c.v].signs[c.sign].right === m
+  const me = talent(g, u, c.v), foe = opponent(c).skill, right = PLAYS[c.v].signs[c.sign].right === m
   if (c.v === 'arco') c.last = [arrow(me, right ? .24 : -.16, g.random()), arrow(foe, .1, g.random())]
   else {
     const won = g.random() < Math.max(.06, Math.min(.94, .44 + (me - foe) * .8 + (right ? .32 : -.24)))
@@ -94,7 +112,7 @@ export function move(g: Game, p: number, m: Move): string | null {
 export function tickContest(g: Game, p: number) {
   const s = g.s, me = s.players[p], c = me.contest
   if (!c) return
-  const u = s.units.find(o => o.id === c.hero && o.hp > 0), r = FIELDERS[c.v][c.to]
+  const u = s.units.find(o => o.id === c.hero && o.hp > 0), r = opponent(c)
   if (c.step !== 'fine' && (!u || !me.bazaar || me.siege !== undefined)) {
     me.res.oro += r.fee
     note(g, p, 'La gara è sospesa: l’iscrizione è resa')
@@ -112,12 +130,35 @@ export function tickContest(g: Game, p: number) {
   c.step = 'fine'; c.until = s.time + MATCH.rest
   c.won = c.mine === c.theirs ? null : c.mine > c.theirs
   if (c.won === null) { me.res.oro += r.fee; note(g, p, 'Pari dopo cinque frecce: i giudici rendono l’iscrizione'); return }
+  if (c.guest !== undefined) honours(g, p, c.guest, c.won)
   if (!c.won) { note(g, p, `${r.name} vince la gara`); return }
   me.res.oro += r.prize
   u!.kills = Math.max(u!.kills ?? 0, RANKS[Math.min(RANKS.length - 1, g.rank(u!))])
   mood(g, p, 'Campione della fiera', 5, FAIR.lasts)
   s.stats[p].contests = (s.stats[p].contests ?? 0) + 1
   note(g, p, `${r.name} è battuto: la coppa, ${r.prize} oro, e il vostro campione sale di grado`)
+}
+/** Quel che resta di una gara fra due regni: chi vince si vanta, chi perde paga da bere. */
+function honours(g: Game, p: number, q: number, won: boolean) {
+  const [w, l] = won ? [p, q] : [q, p]
+  if (g.s.players[q].out) return
+  mood(g, l, 'Campione battuto', -5, FAIR.lasts)
+  if (w === q) { mood(g, w, 'Campione in trionfo', 5, FAIR.lasts); g.s.players[w].res.oro += GUEST.lose }
+  else renown(g, w, 'campione')
+  // ci si è stretti la mano: i messi possono ripartire subito
+  delete g.s.players[p].talk
+}
+/** Alla fiera di un signore del computer: si gareggia col campione di un vicino, anche col vostro. */
+export function hostContest(g: Game, p: number) {
+  const v: GameId = g.random() < .5 ? 'arco' : 'lotta', mine = entrants(g, p, v)[0], home = keepOf(g, p)
+  const guests = g.s.players.map((_, q) => q).filter(q => q !== p && !g.s.players[q].out && !(g.foes(p, q) && g.s.players[p].grudge?.includes(q)) && entrants(g, q, v).length)
+  const q = guests.sort((a, b) => { const d = (n: number) => { const k = keepOf(g, n); return k && home ? Math.hypot(k.x - home.x, k.y - home.y) : 1e9 }; return d(a) - d(b) })[0]
+  if (!mine || q === undefined) return
+  const u = entrants(g, q, v)[0], won = talent(g, u, v) + g.random() * .5 > talent(g, mine, v) + g.random() * .5, [a, b] = won ? [q, p] : [p, q]
+  mood(g, a, 'Campione in trionfo', 5, FAIR.lasts); mood(g, b, 'Campione battuto', -4, FAIR.lasts)
+  g.s.players[a].res.oro += GUEST.lose
+  if (won) u.kills = Math.max(u.kills ?? 0, RANKS[Math.min(RANKS.length - 1, g.rank(u))])
+  note(g, q, `Alla fiera di ${realmName(g, p)}, ${PLAYS[v].name.toLowerCase()}: il vostro ${UNITS[u.kind].name.toLowerCase()} ${won ? `ha vinto, +${GUEST.lose} oro` : 'è stato battuto'}`)
 }
 /** A che punto è la prova, per chi la disegna: il corpo a corpo, le frecce in volo e chi va a terra; indice 0 il campione, 1 il rivale. */
 export function bout(c: Contest, now: number) {

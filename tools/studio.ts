@@ -11,7 +11,7 @@ import { createSqueezer } from '../src/tre/squeeze'
 export interface Shot {
   name: string; /** Modello fermo, o figura in posa: da una posa all'altra, quanto tra le due. */ model?: string; figure?: string; a?: number; b?: number; f?: number; turn?: number; scale?: number
   /** Punti d'immagine per pixel della vista 2D. */ res: number; /** Metà lato e altezza dell'inquadratura, in pixel della vista 2D. */ wide: number; high: number; deep?: number
-  /** Il momento degli organi mobili: secondi di lavoro, o quanto è aperto. */ time?: number
+  /** Il momento degli organi mobili: secondi di lavoro, o quanto è aperto. */ time?: number; /** Verso di un modello con organi mobili. */ heading?: number
   bare?: boolean; /** Dove lo si mette: cambia l'intonaco. */ seed?: number; /** Verso e altezza dello sguardo, se non quelli del gioco. */ yaw?: number; pitch?: number; owner?: number; /** Statura, per provare barbe e corporature. */ tall?: number
   /** Altri modelli accanto: nome, x, z. */ beside?: [string, number, number][]
 }
@@ -96,7 +96,7 @@ async function shoot(o: Shot): Promise<{ w: number; h: number; ox: number; oy: n
   fit(w, h)
   const things: { m: Model; name: string; fig?: Figure; data: Float32Array; at: number }[] = []
   const X = (o.seed ?? 0) * 8, Z = (o.seed ?? 0) * 5
-  const stand = async (name: string, x: number, z: number) => things.push({ m: await once(models, name, () => loadModel(gl, name, stream)), name, data: new Float32Array([X + x, 0, Z + z, o.time ?? o.turn ?? 0, o.scale ?? 1, 0, 0, 1]), at: 0 })
+  const stand = async (name: string, x: number, z: number) => things.push({ m: await once(models, name, () => loadModel(gl, name, stream)), name, data: new Float32Array([X + x, 0, Z + z, o.time ?? o.turn ?? 0, o.scale ?? 1, 0, 0, o.heading === undefined ? 1 : 2 + (o.heading % 6.28318)]), at: 0 })
   if (o.model) await stand(o.model, 0, 0)
   for (const [n, x, z] of o.beside ?? []) await stand(n, x, z)
   if (o.figure) { const m = await once(men, o.figure, () => loadFigure(gl, o.figure!, stream, 1024, squeeze)); things.push({ m, name: o.figure, fig: m, data: new Float32Array([X, 0, Z, o.turn ?? 0, Math.min(o.a ?? 0, m.poses - 1), Math.min(o.b ?? o.a ?? 0, m.poses - 1), o.f ?? 0, o.scale ?? .95, 0, 1, 0, o.owner ?? (o.figure.startsWith('popolo') ? -1 : 0)]), at: 0 }) }
@@ -123,7 +123,7 @@ async function shoot(o: Shot): Promise<{ w: number; h: number; ox: number; oy: n
       if (!t.fig) gl.uniform1i(p.u.moves, rows?.length ?? 0)
       rows?.forEach(([kind, x, y, z, a, b, c, amount, rate, phase, pause], i) => { gl.uniform4f(at(p, `pivot[${i}]`), x, y, z, kind); gl.uniform4f(at(p, `hinge[${i}]`), a, b, c, amount); gl.uniform4f(at(p, `pace[${i}]`), rate, phase, pause, 0) })
       if (t.fig) { unit(4, gl.TEXTURE_2D, t.fig.data); unit(5, gl.TEXTURE_2D, t.fig.skin); unit(6, gl.TEXTURE_2D, t.fig.ridge); gl.uniform1i(p.u.poses, 4); gl.uniform1i(p.u.skin, 5); gl.uniform1i(p.u.ridge, 6); gl.uniform1i(p.u.points, t.fig.points); gl.uniform1f(p.u.tall, o.tall ?? 0); gl.uniform1f(p.u.robe, +/donna/.test(o.figure!)) }
-      gl.uniform1f(p.u.wear, /^(pino|quercia|palma|cesp|canna|sass|rocc?ia|masso|cava|erba)/.test(t.name) ? 0 : t.name.startsWith('casa') ? 1 : .5)
+      gl.uniform1f(p.u.wear, /^(pino|quercia|palma|cesp|canna|cane|sass|rocc?ia|masso|cava|erba)/.test(t.name) ? 0 : t.name.startsWith('casa') ? 1 : .5)
       gl.bindVertexArray(t.m.vao); gl.bindBuffer(gl.ARRAY_BUFFER, stream)
       for (let i = 0; i < t.data.length / 4; i++) gl.vertexAttribPointer(5 + i, 4, gl.FLOAT, false, t.data.length * 4, t.at + i * 16)
       gl.drawElementsInstanced(gl.TRIANGLES, t.m.count, t.m.type, 0, 1)

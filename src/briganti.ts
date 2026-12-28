@@ -1,9 +1,11 @@
 /** Covi di briganti: gente senza signore che si annida tra i regni e assale le carovane di tutti. Chi li stana si prende il bottino. */
-import { DEN, INN, MAP, UKind, UNITS } from './data'
+import { BOUNTY, DEN, INN, MAP, UKind, UNITS } from './data'
 import type { Game, Unit } from './game'
 import { idx, inside, findPath } from './path'
 import { RAIDERS } from './state'
 import { renown } from './fame'
+import { policed } from './strade'
+import { appoint, chiefOf, seize, spared } from './taglie'
 import { mood, note } from './world'
 
 export interface Den {
@@ -12,6 +14,8 @@ export interface Den {
   gold: number; since: number
   /** Quando ne arriva un altro; chi sta prendendo il covo e a che punto è. */
   next: number; by: number; grip: number
+  /** Il capo; oro delle carovane prese, che alza la taglia; chi li paga e fino a quando. */
+  chief?: number; robbed?: number; pay?: { p: number; until: number }
 }
 type At = { x: number; y: number }
 const gap = (a: At, b: At) => Math.hypot(a.x - b.x, a.y - b.y)
@@ -55,13 +59,15 @@ export function settle(g: Game, x: number, y: number): Den {
   const s = g.s, d: Den = { id: s.nextId++, x, y, gold: DEN.gold, since: s.time, next: s.time + DEN.recruit, by: -2, grip: 0 }
   ;(s.dens ??= []).push(d)
   g.reindex()
-  for (let i = 0; i < DEN.men; i++) join(g, d)
+  for (let i = 0; i < DEN.men - 1; i++) join(g, d)
+  appoint(g, d)
+  if (d.chief === undefined) join(g, d)
   return d
 }
 /** Una locanda aperta lì vicino: attorno non si ruba. */
 export const guarded = (g: Pick<Game, 's'>, at: At) => g.s.buildings.some(b => b.kind === 'locanda' && b.active && !b.fire && gap(b, at) < INN.safe)
 /** La preda: una carovana di chiunque a portata del covo, non sotto le mura di qualcuno né vicino a una locanda. */
-const prey = (g: Game, d: Den, reach: number) => g.s.units.filter(u => u.kind === 'carovana' && u.hp > 0 && u.owner >= 0 && gap(u, d) < reach && !guarded(g, u) && !g.s.buildings.some(b => b.kind === 'rocca' && gap(b, u) < DEN.walls))
+const prey = (g: Game, d: Den, reach: number) => g.s.units.filter(u => u.kind === 'carovana' && u.hp > 0 && u.owner >= 0 && gap(u, d) < reach && !guarded(g, u) && !policed(g, u) && !spared(g, d, u.owner) && !g.s.buildings.some(b => b.kind === 'rocca' && gap(b, u) < DEN.walls))
   .sort((a, b) => gap(a, d) - gap(b, d))[0]
 
 function sally(g: Game, d: Den) {
@@ -83,6 +89,7 @@ function storm(g: Game, d: Den): boolean {
   mood(g, first.owner, 'Strade sicure', DEN.cheer, 120)
   renown(g, first.owner, 'covo')
   note(g, first.owner, `Covo distrutto: +${gold} oro di bottino, e le strade tornano sicure`)
+  seize(g, first.owner, d)
   g.s.stats[first.owner].dens = (g.s.stats[first.owner].dens ?? 0) + 1
   return true
 }
@@ -113,13 +120,17 @@ export function tickDens(g: Game) {
   const at = lair(g)
   if (!at) return
   settle(g, ...at)
-  s.players.forEach((_, p) => { const k = s.buildings.find(b => b.kind === 'rocca' && b.owner === p); if (k && gap(k, { x: at[0], y: at[1] }) < DEN.far) note(g, p, 'Briganti sulle strade: hanno un covo non lontano da qui') })
+  s.players.forEach((_, p) => { const k = s.buildings.find(b => b.kind === 'rocca' && b.owner === p); if (k && gap(k, { x: at[0], y: at[1] }) < DEN.far) note(g, p, `${chiefOf(s.dens!.at(-1)!)} batte le strade: ha un covo non lontano da qui`) })
 }
 /** Il bottino di una carovana, se l'hanno presa loro. */
 export function rob(g: Game, by: Unit, gold: number): boolean {
   const d = g.s.dens?.find(d => d.id === by.den)
-  if (d) d.gold = Math.min(DEN.top * 2, d.gold + gold)
-  return !!d
+  if (!d) return false
+  d.robbed = (d.robbed ?? 0) + gold
+  const boss = d.pay && d.pay.until > g.s.time ? d.pay.p : undefined, cut = boss === undefined ? 0 : Math.round(gold * BOUNTY.cut)
+  if (boss !== undefined) { g.s.players[boss].res.oro += cut; note(g, boss, `${chiefOf(d)} ha preso una carovana: +${cut} oro per voi`) }
+  d.gold = Math.min(DEN.top * 2, d.gold + gold - cut)
+  return true
 }
 /** Dove scappa un brigante in rotta. */
 export const refuge = (g: Game, u: Unit) => { const d = g.s.dens?.find(d => d.id === u.den); return d ? g.freeNear(d.x, d.y + 3, new Set()) : null }

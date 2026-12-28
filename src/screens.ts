@@ -130,10 +130,11 @@ export function renderTalks() {
     }
     const news = mine.news?.to === p
     if (news) paragraph(`La spia riferisce: ${(['oro', 'pane', 'legno', 'pietra'] as const).map(r => `${Math.floor(s.players[p].res[r])} ${r}`).join(', ')}; ${app.game.soldiers(p).length} soldati. ${until(mine.news!.until)}.`)
+    if (mine.word?.to === p) paragraph(`Sapete la sua parola d’ordine, ${until(mine.word.until)}. Col buio portate qualcuno a piedi, in silenzio, vicino a una porta.`)
     if (mine.spy) paragraph(`Una spia è in viaggio, ${until(mine.spy.until)}.`)
-    else for (const v of ['spia', 'sabota'] as const) {
+    else for (const v of ['spia', 'sabota', ...app.game.s.rules?.tactics ? ['parola'] as const : []] as const) {
       const err = spyError(app.game, me(), p, v)
-      menuButton(v === 'spia' ? 'Mandate una spia' : 'Fate sabotare', () => { act({ k: 'spy', to: p, v }); show(null) }, `${SPY[v]} oro: ${v === 'spia' ? 'vedete il suo regno per un minuto' : 'incendia o guasta il pane'}${err ? ` · ${err.toLowerCase()}` : ''}`)
+      menuButton(v === 'spia' ? 'Mandate una spia' : v === 'parola' ? 'Rubate la parola d’ordine' : 'Fate sabotare', () => { act({ k: 'spy', to: p, v }); show(null) }, `${SPY[v]} oro: ${v === 'spia' ? 'vedete il suo regno per un minuto' : v === 'parola' ? 'di notte vi aprono una porta' : 'incendia o guasta il pane'}${err ? ` · ${err.toLowerCase()}` : ''}`)
     }
     const ask = (v: Talk, text: string, sub: string) => menuButton(text, () => { act({ k: 'talk', to: p, v }); show(null) }, sub)
     for (const d of s.dues ?? []) if ((d.from === p && d.to === me()) || (d.from === me() && d.to === p)) paragraph(`${d.from === p ? 'Vi paga' : 'Gli pagate'} ${d.oro} oro ogni ${LEAGUE.every} s, ${until(d.until)}. ${d.from === p ? '' : 'Se la rata manca, la tregua è rotta.'}`)

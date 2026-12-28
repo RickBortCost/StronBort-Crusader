@@ -11,7 +11,7 @@ import { resent } from './tactics'
 import { DEEDS_OF, renown, tickFame } from './fame'
 import { mood, note } from './world'
 
-export type RuleId = 'razioni' | 'scorta' | 'farina' | 'mescita' | 'dazio' | 'lavori' | 'scuola'
+export type RuleId = 'razioni' | 'scorta' | 'farina' | 'mescita' | 'dazio' | 'lavori' | 'scuola' | 'pedaggio'
 export interface Rule { at: BKind; name: string; /** Scelta di partenza. */ base: number; options: { name: string; about: string }[] }
 export const RULES: Record<RuleId, Rule> = {
   razioni: { at: 'granaio', name: 'Razioni', base: 2, options: [
@@ -27,6 +27,8 @@ export const RULES: Record<RuleId, Rule> = {
     { name: 'Franco', about: 'la fiera non rende, animo +5' }, { name: 'Giusto', about: 'la fiera rende 25 oro' }, { name: 'Pesante', about: 'la fiera rende 60 oro, animo −7' }] },
   lavori: { at: 'prigione', name: 'Prigionieri', base: 1, options: [
     { name: 'In cella', about: 'metà pane, nessun lavoro' }, { name: 'Al lavoro', about: '+2% di produzione ciascuno' }, { name: 'Alle cave', about: '+4% ciascuno, ma ogni tanto uno scappa' }] },
+  pedaggio: { at: 'casello', name: 'Pedaggio', base: 1, options: [
+    { name: 'Franco', about: 'non rende, ma dove la strada è sicura la fama cresce' }, { name: 'Equo', about: 'fino a 0,4 oro al secondo; 8 oro da ogni carovana straniera' }, { name: 'Esoso', about: 'fino a 0,75 oro al secondo e 18 a carovana, animo −4' }] },
   scuola: { at: 'caserma', name: 'Addestramento', base: 1, options: [
     { name: 'Svelto', about: 'reclute più rapide, ma escono stanche e ferite' }, { name: 'Solito', about: 'una recluta ogni secondo e mezzo' }, { name: 'Severo', about: 'il triplo del tempo: escono già veterane' }] },
 }
@@ -108,6 +110,7 @@ export function temperOf(g: Yard, p: number): [string, number][] {
   if (r !== 2) out.push([`Razioni: ${RULES.razioni.options[r].name.toLowerCase()}`, BASE.hunger[r]])
   if (has(g, p, 'forno') && ruleOf(me, 'farina') !== 1) out.push([`Pane ${RULES.farina.options[ruleOf(me, 'farina')].name.toLowerCase()}`, BASE.loafMood[ruleOf(me, 'farina')]])
   if (has(g, p, 'mercato') && ruleOf(me, 'dazio') !== 1) out.push(['Dazio', BASE.fairMood[ruleOf(me, 'dazio')]])
+  if (has(g, p, 'casello') && ruleOf(me, 'pedaggio') === 2) out.push(['Pedaggio esoso', -4])
   const inns = Math.min(2, g.owned(p).filter(b => b.kind === 'taverna' && b.active).length)
   if (inns && ruleOf(me, 'mescita') !== 1) out.push(['Mescita', inns * BASE.cheer[ruleOf(me, 'mescita')]])
   return out

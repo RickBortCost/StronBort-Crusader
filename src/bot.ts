@@ -1,6 +1,6 @@
 /** L'avversario comandato dal computer: usa gli stessi comandi di un giocatore. */
 import { rivalOf } from './intrigue'
-import { BOWS, BUILDINGS, EASE, LORDS, MAP, SEASON_TIME, SIEGE, UNITS, WORKS, BKind, UKind } from './data'
+import { BOWS, BUILDINGS, EASE, LORDS, MAP, SEASON_TIME, SIEGE, UNITS, WORD, WORKS, BKind, UKind } from './data'
 import type { Bot, Building, Game } from './game'
 import { fullHp } from './state'
 import type { Spot, Unit } from './state'
@@ -19,6 +19,10 @@ import { called } from './leghe'
 import { landing, quaySite } from './porti'
 import { gang } from './briganti'
 import { inns, outlets } from './carovane'
+import { bait, baitError } from './cani'
+import { patrol, trust, watch } from './strade'
+import { bribe, pay } from './taglie'
+import { change, door, knows, openError, speak, threshold, wordError } from './parola'
 import { blind, dark, foray, forayError, quiet, targets } from './notte'
 export { castle }
 
@@ -54,6 +58,8 @@ function craft(g: Game, bot: Bot, own: Building[], keep: Building, gates: { x: n
   // chi tradisce volentieri paga anche spie e sabotatori
   const guile = LORDS[bot.lord].guile
   if (g.temper(bot).betray > .05 && me.res.oro > (guile ? 120 : 260)) {
+    // sotto le mura, col buio, serve più la parola d'ordine del fuoco
+    if (guile && bot.camp && !me.word && g.sky.dark > .1 && g.random() < .5) sendSpy(g, p, bot.prey ?? foe.owner, 'parola')
     if (g.random() < (guile ? .35 : .1)) sendSpy(g, p, foe.owner, 'sabota')
     const men = s.units.filter(u => u.owner === p && u.kind === 'sabotatore')
     if (men.length < (guile ? 2 : 1) && (guile || g.sky.dark > .2) && g.random() < .15) g.recruit('sabotatore', p)
@@ -321,6 +327,28 @@ function hostel(g: Game, bot: Bot, own: Building[]) {
   const at = (f: number, i: number, j: number): Spot => [Math.round(market.x + (to.tile % MAP - market.x) * f) + i, Math.round(market.y + (((to.tile / MAP) | 0) - market.y) * f) + j]
   for (const f of [.5, .42, .6]) for (const i of [0, 3, -3, 6, -6]) for (const j of [0, 3, -3, 6, -6]) { const [x, y] = at(f, i, j); if (inside(x, y) && far(market, { x, y }) > 12 && g.build('locanda', x, y, p)) return }
 }
+/** Il canile accanto alle mura, il casello sulla strada, e gli uomini che la tengono sicura; una parola d'ordine nuova quando pare a loro. */
+function roads(g: Game, bot: Bot, own: Building[], keep: Building) {
+  const s = g.s, p = bot.p, me = s.players[p], lord = LORDS[bot.lord], front = keep.x > MAP / 2 ? -1 : 1, posts = own.filter(b => b.kind === 'casello')
+  if ((bot.roadAt ?? 0) > s.time) return
+  bot.roadAt = s.time + 25
+  const sharp = lord.level === 'difficile' || !!lord.guile
+  if (s.rules?.tactics) {
+    // chi è furbo la cambia ogni tanto, e gli altri solo quando l'hanno già pagata cara
+    if (dark(g) && g.random() < (sharp ? .12 : .03) && me.res.oro > 90 && !wordError(g, p)) change(g, p)
+    if (!own.some(b => b.kind === 'canile') && me.res.legno > 110 && me.res.pane > 90 && own.filter(b => b.kind === 'muro').length > 12)
+      search: for (const i of [4, 5, 6, 3, 7]) for (const j of [3, -3, 5, -5, 0, 7]) if (g.build('canile', keep.x + i * front, keep.y + j, p)) break search
+  }
+  // i briganti si comprano se le strade contano e l'oro avanza
+  const den = s.dens?.find(d => !d.pay && far(d, keep) < 60)
+  if (den && !bot.rid && (lord.guile || lord.temper.betray > .1) && me.res.oro > 220 + bribe(g, den) && s.units.some(u => u.owner === p && u.trip) && g.random() < .25) pay(g, p, den.id)
+  const post = posts[0]
+  if (post) { if (!bot.camp && !watch(g, post).length && trust(post) < .5 && g.soldiers(p).length > 14) patrol(g, p, post); return }
+  const market = own.find(b => b.kind === 'mercato' && b.active), to = market && me.res.legno > 120 && me.res.pietra > 90 ? outlets(g, p, market)[0] : undefined
+  if (!market || !to) return
+  const dx = to.tile % MAP - keep.x, dy = ((to.tile / MAP) | 0) - keep.y, n = Math.hypot(dx, dy) || 1
+  for (const r of [15, 18, 21]) for (const i of [0, 3, -3, 6, -6]) { const x = Math.round(keep.x + dx / n * r - dy / n * i), y = Math.round(keep.y + dy / n * r + dx / n * i); if (inside(x, y) && g.build('casello', x, y, p)) return }
+}
 /** La notte: torce se il nemico è vicino, sortite contro le macchine, e chi sa farlo manda i rampini sotto il muro meno guardato. */
 function vigil(g: Game, bot: Bot, keep: Building, free: Unit[]) {
   const s = g.s, p = bot.p, me = s.players[p], lord = LORDS[bot.lord], sly = lord.level === 'difficile' || !!lord.guile
@@ -330,6 +358,15 @@ function vigil(g: Game, bot: Bot, keep: Building, free: Unit[]) {
   if (lord.level !== 'facile' && targets(g, p).length && !forayError(g, p)) foray(g, p)
   const on = bot.creep
   if (on) {
+    const went = free.filter(u => on.ids.includes(u.id)).map(u => u.id)
+    if (went.length && !baitError(g, p, went)) bait(g, p, went)
+    if (on.door) {
+      const b = s.buildings.find(b => b.id === on.at), men = free.filter(u => on.ids.includes(u.id))
+      if ((b?.ajar ?? 0) > s.time) { const prey = s.buildings.find(k => k.kind === 'rocca' && k.owner === b!.owner); if (prey) g.order(free.filter(u => on.ids.includes(u.id) || far(u, b!) < 20).map(u => u.id), prey.x + 1, prey.y + 1, p, 'attacca'); delete bot.creep; return }
+      if (men.length < 2 || !b || on.until < s.time || !knows(g, p, b.owner)) { delete bot.creep; return }
+      if (men.some(u => far(u, b) < WORD.near - 1) && !openError(g, p, went)) speak(g, p, went)
+      return
+    }
     const men = free.filter(u => on.ids.includes(u.id)), wall = s.buildings.find(b => b.id === on.at)
     if (men.length < 2 || !wall || on.until < s.time || !men.some(u => u.sneak || wall.ramp)) { delete bot.creep; return }
     // la via è aperta: gli altri dietro
@@ -338,6 +375,12 @@ function vigil(g: Game, bot: Bot, keep: Building, free: Unit[]) {
   }
   if (!sly || !bot.camp || bot.camp.step === 2 || (bot.creepAt ?? 0) > s.time || bot.prey === undefined || free.length < 11) return
   bot.creepAt = s.time + 40
+  // chi sa la parola non ha bisogno di corde
+  const gate = knows(g, p, bot.prey) ? door(g, p, [bot.camp]) : undefined
+  if (gate && far(gate, bot.camp) < 40) {
+    const few = free.filter(u => quiet(u.kind) && UNITS[u.kind].range < 2 && far(u, bot.camp!) < 14 && (u.fought ?? -9) < s.time - 8).slice(0, 3), at = threshold(g, gate, bot.camp)
+    if (few.length > 1) { const ids = few.map(u => u.id); bot.creep = { ids, at: gate.id, until: s.time + 70, door: true }; for (const u of few) u.sneak = true; g.order(ids, at % MAP, (at / MAP) | 0, p); return }
+  }
   const men = free.filter(u => quiet(u.kind) && UNITS[u.kind].range < 2 && u.kind !== 'geniere' && far(u, bot.camp!) < 12 && (u.fought ?? -9) < s.time - 8).sort((a, b) => b.hp - a.hp).slice(0, 5), wall = men.length > 3 ? blind(g, p, bot.prey, bot.camp) : undefined
   if (!wall) return
   bot.creep = { ids: men.map(u => u.id), at: wall.id, until: s.time + 70 }
@@ -405,6 +448,7 @@ export function think(g: Game, bot: Bot, dt: number) {
   quay(g, bot, own, keep, reserved)
   if (s.rules?.tactics) { yard(g, bot, own, reserved); lamp(g, bot, own, reserved) }
   if (s.rules?.world && !easy) hostel(g, bot, own)
+  if (!easy && !g.training() && !s.quick) roads(g, bot, own, keep)
   sell(g, p, own)
   // le mura salgono quando c'è già la caserma, poche pietre alla volta
   // a guerra logora non c'è più chi muri

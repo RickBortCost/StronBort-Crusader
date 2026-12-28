@@ -49,7 +49,7 @@ export function renderMenu() {
   if (!app.screen) return
   const title = document.createElement('h1')
   title.textContent = {
-    titolo: 'Regni di Brace', campagna: 'Campagna', salvataggi: 'Salvataggi', difficolta: app.newMode === 'solo' ? 'Scegli il grado' : 'Scegli l’avversario', pausa: 'Pausa',
+    titolo: 'Emberfief', campagna: 'Campagna', salvataggi: 'Salvataggi', difficolta: app.newMode === 'solo' ? 'Scegli il grado' : 'Scegli l’avversario', pausa: 'Pausa',
     enciclopedia: 'Enciclopedia', imprese: 'Imprese', aiuto: 'Come si gioca', opzioni: 'Opzioni', rapporto: 'Rapporto del regno',
     pagina: 'La cronaca', governo: 'Governo del regno', trattative: 'Trattative', piante: 'Piante di castello', province: 'Le dodici province',
     gioca: 'Gioca', crea: 'Crea', rapide: 'Partite rapide', sfida: 'Sfida della settimana', rivedi: 'Com’è andata', dispositivi: 'Altro dispositivo',
@@ -299,7 +299,7 @@ function renderSaves() {
       renderMenu()
     })
   }
-  if (app.hasGame) menuButton('Esporta su file', () => download('regni-di-brace.json', app.game.s))
+  if (app.hasGame) menuButton('Esporta su file', () => download('emberfief.json', app.game.s))
   menuButton('Importa da file', () => void upload().then(data => { if (data) loadGame(restore(data)) }))
   menuButton('Indietro', () => show(savedFrom))
 }

@@ -1,4 +1,4 @@
-# Regni di Brace
+# Emberfief
 
 Gioco originale di castelli e assedi per browser (PC e mobile). Nome del repository provvisorio.
 

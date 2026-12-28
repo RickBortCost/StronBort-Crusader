@@ -44,7 +44,7 @@ function board(title: string, rows: [string, string, string | undefined, boolean
 async function sendTable() {
   if (myName() === 'Anonimo') return toast('Scrivete prima il vostro nome')
   const url = toTable(results(weekNow()), location.href)
-  if (coarse && await share({ title: 'Regni di Brace: sfida della settimana', url })) return
+  if (coarse && await share({ title: 'Emberfief: sfida della settimana', url })) return
   try { await navigator.clipboard.writeText(url); toast('Collegamento copiato: mandatelo agli amici') } catch { friend = url; renderMenu() }
 }
 /** Una classifica arrivata da un amico: di ogni nome resta il tempo migliore. */
@@ -149,7 +149,7 @@ export async function takePhoto() {
   const blob = await develop(sheets, photo, [where, app.game.season()[0].toLowerCase()].filter(Boolean).join(', '))
   if (!blob) return toast('Fotografia non riuscita')
   play('build')
-  const file = new File([blob], 'regni-di-brace.jpg', { type: 'image/jpeg' })
+  const file = new File([blob], 'emberfief.jpg', { type: 'image/jpeg' })
   if (coarse && await share({ files: [file] })) return
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: file.name })
   a.click()
@@ -167,12 +167,12 @@ $('photopaper').onclick = () => {
 async function sendLink() {
   let url
   try { url = toLink(await toCode(gather(false)), location.href) } catch { return toast('Questo browser non riesce a creare il collegamento: usate il file') }
-  if (coarse && await share({ title: 'Regni di Brace: progressi', url })) return
+  if (coarse && await share({ title: 'Emberfief: progressi', url })) return
   try { await navigator.clipboard.writeText(url); toast('Collegamento copiato: apritelo sull’altro dispositivo') } catch { bundle = url; renderMenu() }
 }
 async function sendAll() {
   save()
-  const all = gather(true), name = 'regni-di-brace-tutto.json'
+  const all = gather(true), name = 'emberfief-tutto.json'
   if (coarse && await share({ files: [new File([JSON.stringify(all)], name, { type: 'application/json' })] })) return
   download(name, all)
 }

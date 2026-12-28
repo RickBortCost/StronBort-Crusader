@@ -23,7 +23,7 @@ export function develop(sheets: HTMLCanvasElement[], paper: Paper, caption: stri
   c.fillStyle = edge; c.fillRect(0, 0, w, h)
   const size = Math.round(Math.max(13, Math.min(w, h) / 34))
   c.textAlign = 'right'; c.shadowColor = '#000c'; c.shadowBlur = size / 3
-  c.font = `${size}px Georgia, serif`; c.fillStyle = '#f0cd7a'; c.fillText('Regni di Brace', w - size, h - size * (caption ? 2 : 1))
+  c.font = `${size}px Georgia, serif`; c.fillStyle = '#f0cd7a'; c.fillText('Emberfief', w - size, h - size * (caption ? 2 : 1))
   if (caption) { c.font = `italic ${Math.round(size * .72)}px Georgia, serif`; c.fillStyle = '#f4e7c3'; c.fillText(caption, w - size, h - size * .9) }
   return new Promise(done => out.toBlob(done, 'image/jpeg', .93))
 }

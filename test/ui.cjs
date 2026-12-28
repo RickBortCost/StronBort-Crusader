@@ -1271,7 +1271,7 @@ async function main() {
           await page.locator('#photopaper').filter({ hasText: paper }).waitFor()
           if (paper === 'pergamena') { await page.locator('#photopaper').click(); continue }
           const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#photoshoot').click()])
-          assert.equal(file.suggestedFilename(), 'regni-di-brace.jpg')
+          assert.equal(file.suggestedFilename(), 'emberfief.jpg')
           const path = await file.path(), size = require('node:fs').statSync(path).size
           assert.ok(size > 60000, `immagine vuota: ${size}`)
           if (process.env.SHOTS) await file.saveAs(`${process.env.SHOTS}/foto-${paper}.jpg`)

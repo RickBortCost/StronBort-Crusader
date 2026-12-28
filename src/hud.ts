@@ -177,7 +177,7 @@ let heard = 0, lordTimer = 0, waveSeen = -1, ended = true
 function summary() {
   const s = app.game.s, mine = s.stats[me()]
   const foes = [...s.players.keys(), -1].filter(p => app.game.hostile(me(), p)).reduce((n, p) => n + (s.stats[p]?.lost ?? 0), 0)
-  const extra = [mine.seized && `macchine catturate ${mine.seized}`, mine.jailed && `prigionieri ${mine.jailed}`,
+  const extra = [mine.healed && `tornati dall’ospedale ${mine.healed}`, mine.seized && `macchine catturate ${mine.seized}`, mine.jailed && `prigionieri ${mine.jailed}`,
     s.mission !== undefined && s.over === 'vittoria' && `obiettivo secondario ${app.game.bonusMet() ? 'raggiunto ★' : 'mancato'}`].filter(Boolean).map(t => ' · ' + t).join('')
   return `Durata ${Math.floor(s.time / 60)}:${String(Math.floor(s.time % 60)).padStart(2, '0')} · reclutati ${mine.recruited} · caduti ${mine.lost} · nemici abbattuti ${foes} · edifici persi ${mine.razed}${extra}`
 }

@@ -6,7 +6,7 @@ export const HOUSES: Partial<Record<BKind, string>> = {
   boscaiolo: 'Va accanto al bosco. Il legno serve a tutto: è il primo da costruire.', cava: 'Va accanto alla roccia. La pietra diventa mura e torri.',
   orto: 'Pane subito, senza lavorazione: buono per cominciare.', fattoria: 'Grano, da portare al mulino.', mulino: 'Macina il grano in farina: uno regge più fattorie. In riva a un’acqua grande gira con la ruota e macina il doppio.',
   forno: 'La farina diventa molto più pane di quanto ne dia un orto.', miniera: 'Va accanto alla roccia. Il ferro serve al fabbro.', arcaio: 'Un arco per ogni arciere o balestriere.',
-  lanciaio: 'Una lancia per ogni lanciere o picchiere.', fabbro: 'Le spade di spadaccini e cavalieri, dal ferro.', mercato: 'Compra e vende: salva chi ha troppo di una cosa e niente di un’altra.',
+  lanciaio: 'Una lancia per ogni lanciere o picchiere.', fabbro: 'Le spade di spadaccini e cavalieri, dal ferro.', mercato: 'Compra e vende, e manda carovane negli altri paesi: salva chi ha troppo di una cosa e niente di un’altra.',
   caserma: 'Recluta la fanteria e la cavalleria. Le reclute vanno al campo di Marte.', officina: 'Macchine d’assedio, genieri e salmerie: chiedono più abitanti.', campo: 'Dove si raduna l’esercito.',
   taverna: 'Alza l’animo e consuma pane. Da qui partono le spie.', cappella: 'Alza l’animo, senza consumi.', giardino: 'Alza l’animo, ma si lavora un poco meno.', gogna: 'Si lavora di più, ma l’animo scende.',
   prigione: 'Chi combatte in mischia fa prigionieri: lavorano, si riscattano o si accolgono.', granaio: 'Sotto assedio il pane dura di più.',
@@ -18,6 +18,7 @@ export const HOUSES: Partial<Record<BKind, string>> = {
   porto: 'Va in riva a un fiume, a un lago grande o al mare. Pesca, e il pesce arriva anche sotto assedio; manda navi mercantili e sbarca i soldati sull’altra riva.',
   cantiere: 'In riva alla stessa acqua del porto. Rifà in fretta scafi e uomini delle galee, ne fa armare due in più e le migliora: ferro, remi, balista doppia, pelli bagnate.',
   faro: 'In riva. Vede le navi da lontano, le brucia con la pece, guida i vostri mercanti e allunga il tiro delle torri vicine.',
+  ospedale: 'Chi cade entro trentadue caselle spesso è solo ferito: i monaci lo portano dentro, e dopo un po’ torna in servizio coi suoi gradi.',
   palizzata: 'Ferma il nemico con poco legno, ma brucia e non ci si sale.', pali: 'Fermano e feriscono la cavalleria; a piedi si passa.', trappola: 'Il nemico non la vede, se non la scopre un esploratore.',
   braciere: 'Gli arcieri vicini tirano frecce di fuoco, e la notte si vede meglio.', stendardo: 'Coraggio a chi è vicino. Sguarnito, il nemico lo prende.', tenda: 'Lontano da casa: chi è vicino mangia, riposa e guarisce.',
 }

@@ -10,7 +10,7 @@ export type Cost = Partial<Record<Res, number>>
 export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'scala' | 'fossato' | 'ponte' | 'officina' | 'campo'
   | 'taverna' | 'cappella' | 'giardino' | 'gogna' | 'pece' | 'prigione' | 'granaio'
   | 'fattoria' | 'mulino' | 'forno' | 'miniera' | 'arcaio' | 'lanciaio' | 'fabbro' | 'mercato'
-  | 'palizzata' | 'pali' | 'trappola' | 'braciere' | 'stendardo' | 'tenda' | 'pozzo' | 'chiusa' | 'catino' | 'porto' | 'cantiere' | 'faro'
+  | 'palizzata' | 'pali' | 'trappola' | 'braciere' | 'stendardo' | 'tenda' | 'pozzo' | 'chiusa' | 'catino' | 'porto' | 'cantiere' | 'faro' | 'ospedale'
 export type UKind =
   | 'arciere' | 'balestriere' | 'lanciere' | 'picchiere' | 'spadaccino' | 'cavaliere'
   | 'balista' | 'catapulta' | 'trabucco'
@@ -78,6 +78,7 @@ export const BUILDINGS: Record<BKind, BDef> = {
   catino: { name: 'Catino d’ascolto', size: 1, hp: 60, cost: { legno: 4, pietra: 4 } },
   porto: { name: 'Porto', size: 2, hp: 240, cost: { legno: 45, pietra: 5 }, workers: 3, produces: 'pane', rate: 1.6, near: 'acqua' },
   cantiere: { name: 'Cantiere navale', size: 3, hp: 320, cost: { legno: 70, pietra: 20 }, workers: 4, near: 'acqua' },
+  ospedale: { name: 'Ospedale da campo', size: 2, hp: 260, cost: { legno: 35, pietra: 25 }, workers: 2 },
   faro: { name: 'Faro', size: 2, hp: 460, cost: { pietra: 30, legno: 25 }, workers: 1, near: 'acqua' },
 }
 
@@ -111,7 +112,7 @@ export interface UDef {
 }
 
 /** Edifici di legno: prendono fuoco sotto il tiro delle macchine e le fiamme si propagano. */
-export const FLAMMABLE: BKind[] = ['casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'taverna', 'arcaio', 'lanciaio',
+export const FLAMMABLE: BKind[] = ['casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'ospedale', 'taverna', 'arcaio', 'lanciaio',
   'fabbro', 'miniera', 'fattoria', 'forno', 'mercato', 'mulino', 'orto', 'palizzata', 'pali', 'tenda', 'cantiere']
 /** Un incendio: quanto dura, quanto brucia al secondo, quanto salta al secondo a chi è attaccato e fin dove arrivano le scintille; quanto spegne una secchiata, quanti corrono, da quanto lontano. */
 export const FIRE = { time: 24, dps: 5.5, spread: .045, reach: 3, ignite: .3, bucket: 3, hands: 6, near: 26, fill: 1.2 }
@@ -146,7 +147,25 @@ export const REFITS: Record<RefitId, { name: string; time: number }> = {
 /** Assedio dal mare: gittata, danno e ricarica della catapulta di prora; fin dove arrivano le scale di chi sbarca, e quante ne porta una barca. */
 export const SEASIEGE = { range: 9, dmg: 46, every: 5, scale: 3.2, ladders: 2 }
 /** Faro: fin dove vede, tiro sulle navi (danno, ricarica), quanto allunga il tiro delle balestre da torre vicine, quanto rendono di più i mercanti guidati. */
-export const FARO = { sight: 30, range: 12, dmg: 42, every: 4, near: 18, reach: 4, guide: 1.25 }
+/** Ospedale: da quanto lontano si raccoglie chi cade, quante volte su dieci è solo ferito, secondi che regge a terra e che resta a letto, posti, con quanta salute torna;
+ * monaci, passo, passo col carico, e quanto lontano dev'essere il nemico. */
+export const HOSPITAL = { reach: 32, odds: .55, lie: 120, heal: 35, beds: 6, back: .6, men: 3, speed: 1.9, laden: 1.35, calm: 4, brave: 3 }
+/** Carovane: oro di base, per casella di strada, al massimo, con un alleato, dono a chi ospita; distanza cercata; secondi per caricare, scorta, tentativi; bottino, e quello dell'andata. */
+export const TRADE = { base: 25, mile: .9, top: 140, friend: 1.3, gift: 20, near: 18, best: 60, load: 8, guard: 4, tries: 8, loot: .8, half: .4 }
+/** Fiera di stagione: secondi dopo il cambio, quanto resta, quanto dura quel che si compra. */
+export const FAIR = { after: 12, time: 80, lasts: 150, cheer: 10, cure: .6, crop: 1.5, edge: 1.18 }
+export type WareId = 'sementi' | 'destriero' | 'spezie' | 'falcone' | 'damasco' | 'teriaca' | 'pellicce' | 'reliquia'
+export const WARES: Record<WareId, { name: string; about: string; /** 0 primavera, 3 inverno. */ season: number; oro: number }> = {
+  sementi: { name: 'Sementi scelte', about: 'orti e fattorie rendono metà in più', season: 0, oro: 45 },
+  destriero: { name: 'Destriero bardato', about: 'un cavaliere veterano, subito', season: 0, oro: 95 },
+  spezie: { name: 'Spezie d’Oriente', about: `animo +${FAIR.cheer}`, season: 1, oro: 40 },
+  falcone: { name: 'Falcone da caccia', about: 'si vede tutto il regno nemico più vicino', season: 1, oro: 50 },
+  damasco: { name: 'Acciaio di Damasco', about: 'in mischia +18%', season: 2, oro: 75 },
+  teriaca: { name: 'Teriaca', about: 'i soldati guariscono, i feriti si alzano dal letto', season: 2, oro: 50 },
+  pellicce: { name: 'Pellicce di martora', about: 'i soldati non si stancano', season: 3, oro: 45 },
+  reliquia: { name: 'Reliquia', about: 'nessuno ha paura, animo +6', season: 3, oro: 55 },
+}
+export const FARO = { sight: 30, range: 12, dmg: 42, every: 4, near: 18, reach: 4, guide: 1.25, relay: 70, flare: 14, rush: 50 }
 /** Squadra antincendio al pozzo: uomini, abitanti che occupa, da quanto lontano accorre, quanto spegne una secchiata, passo. */
 export const SQUAD = { men: 3, crew: 2, near: 36, bucket: 6, speed: 2.3, idle: 3 }
 /** Borghi: quante case, quanto vicine, quanti al massimo per tipo contano; che cosa danno. */
@@ -302,6 +321,7 @@ export const WORKS: Partial<Record<BKind, { name: string; cost: Cost; hp: number
   torre: [{ name: 'Merli', cost: { pietra: 10 }, hp: 1.35 }, { name: 'Beccatelli', cost: { pietra: 18, legno: 6 }, hp: 1.8 }],
   casa: [{ name: 'Tetto di tegole', cost: { pietra: 6, oro: 6 }, hp: 1.3 }],
   pozzo: [{ name: 'Squadra antincendio', cost: { legno: 20, oro: 25 }, hp: 1.2 }],
+  porto: [{ name: 'Molo fortificato', cost: { pietra: 45, legno: 15 }, hp: 2.2 }, { name: 'Balista del molo', cost: { legno: 40, ferro: 8, oro: 20 }, hp: 2.6 }],
   fossato: [{ name: 'Sponde di pietra', cost: { pietra: 3 }, hp: 2 }],
 }
 /** Assalto ai fossati: quanto riempie una fascina e quanto la pala a ogni colpo (a piedi, e chi è a cavallo o alla macchina), ogni quanti secondi;

@@ -8,7 +8,8 @@ import { idx } from './path'
 import { deckAt, wading } from './rive'
 import { LIFT } from './tre/eye'
 
-export const WALL_TOP = 47, GATE_TOP = 64, TOWER_TOP = 83
+/** `MOLE_TOP`: il bastione del molo fortificato. */
+export const MOLE_TOP = 46, WALL_TOP = 47, GATE_TOP = 64, TOWER_TOP = 83
 export interface Place { x: number; y: number; /** Di quanto è sollevato, in pixel. */ lift: number }
 interface Trail extends Place { /** Dove punta la prua. */ face?: number; t: number[]; xs: number[]; ys: number[] }
 

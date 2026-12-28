@@ -24,6 +24,8 @@ import { tickBell } from './campana'
 import { tickYard } from './cantiere'
 import { tickBeacons } from './faro'
 import { tickBoroughs } from './borghi'
+import { tickFairs } from './fiere'
+import { tickCaravans } from './carovane'
 import { tickRemarks } from './remarks'
 
 const STEP = .5
@@ -566,6 +568,8 @@ export function tickWorld(g: Game, dt: number) {
     tickYard(g, STEP * 4)
     tickBeacons(g)
     tickBoroughs(g)
+    tickFairs(g)
+    tickCaravans(g)
     tickWards(g)
     tickIntrigue(g, STEP * 4)
     // le frecce si strappano via, una alla volta

@@ -178,6 +178,8 @@ export function advise(g: Game, p: number, most = 6): Advice[] {
   if (n('muro') >= 8 && !n('fossato')) say('fossato', 30, 'Davanti alle mura rallenta l’assalto')
   if (n('porta') && !n('pece')) say('pece', 28, 'Davanti alla porta: brucia chi ci passa sopra')
   if (at.n >= 1 && !n('porto') && g.s.sky !== 'inverno' && shoreNear(g, p)) say('porto', 26, 'C’è acqua vicina: pesce sicuro, navi mercantili e sbarchi')
+  if (at.n >= 1 && !n('ospedale') && (g.s.stats[p]?.lost ?? 0) >= 4) say('ospedale', 38, 'Metà di chi cade vicino torna in servizio')
+  if (n('porto') && g.s.boats?.some(b => g.hostile(p, b.owner) && b.kind === 'guerra') && g.owned(p).some(b => b.kind === 'porto' && !b.up) && r.pietra > 45) say('porto', 36, 'Galee nemiche: fortificate il molo dal riquadro del porto')
   if (n('porto') && !n('faro') && g.s.boats?.some(b => g.hostile(p, b.owner))) say('faro', 34, 'Navi nemiche in giro: un faro le avvista e le brucia')
   const young = gatherings(g, p).find(o => o.homes.length === 2)
   if (young) say('casa', 27, `Un’altra casa vicino: ${BUILDINGS[young.hub.kind].name.toLowerCase()} e tre case fanno un borgo`)

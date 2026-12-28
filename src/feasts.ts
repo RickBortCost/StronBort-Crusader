@@ -56,7 +56,7 @@ export function celebrate(g: Game, p: number, v: FeastId): string | null {
   if (v === 'torneo') for (const u of green(g, p).slice(0, HOLIDAY.men)) u.kills = RANKS[0]
   return null
 }
-function gather(g: Game, p: number, v: Feast['v'], at: number) {
+export function gather(g: Game, p: number, v: Feast['v'], at: number) {
   const place = g.s.buildings.find(b => b.id === at)
   g.s.players[p].feast = { v, until: g.s.time + HOLIDAY.time, at, spot: place && v !== 'torneo' ? clearing(g, place) : undefined }
   // si lascia quel che si stava facendo

@@ -68,7 +68,7 @@ export function watch(game: Game, me: number, toast: (text: string) => void) {
   setFeast(game.s.players[me]?.feast?.v ?? null)
   const s = game.s
   if (s.famine && s.famine !== famineSeen) { famineSeen = s.famine; toast('Carestia: i raccolti si dimezzano') }
-  const cart = s.units.find(u => u.kind === 'carovana' && u.owner === me)
+  const cart = s.units.find(u => u.kind === 'carovana' && u.owner === me && !u.trip)
   if (cart && cart.id !== caravanSeen) {
     caravanSeen = cart.id
     toast('Una carovana è in arrivo: difendetela')

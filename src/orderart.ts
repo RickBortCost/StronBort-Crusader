@@ -1,6 +1,7 @@
 /** I disegni sui pulsanti degli ordini: che cosa cambia si vede prima di leggere. */
 import type { DeedId, RuleId } from './bylaws'
 import type { FeastId } from './feasts'
+import type { WareId } from './data'
 import { icon, Icon } from './icons'
 
 const svg = (body: string) => `<svg class="ico" viewBox="0 0 16 16" aria-hidden="true">${body}</svg>`
@@ -24,10 +25,12 @@ const RULE: Record<RuleId, string[]> = {
   lavori: [BARS, HAMMER, PICK],
   scuola: [BOOT, few('spade', 1), few('spade', 1) + STAR],
 }
+/** Le merci del mercante di stagione. */
+export const WARE_ART: Record<WareId, string> = { sementi: 'fattoria', destriero: 'cavaliere', spezie: 'bazar', falcone: 'esploratore', damasco: 'fabbro', teriaca: 'ospedale', pellicce: 'bazar', reliquia: 'cappella' }
 /** Il disegno di una scelta, sopra al suo nome. */
 export const ruleArt = (id: RuleId, i: number) => RULE[id][i] ? `<span class="hint">${RULE[id][i]}</span>` : ''
 /** La miniatura di un'azione o di una festa; il doppio turno prende quella del suo edificio. */
 export const DEED_ART: Record<Exclude<DeedId, 'turno'> | FeastId, string> = {
-  nave: 'nave', galea: 'galea', scafo: 'galeaF', remi: 'nave', balistone: 'balista', pelli: 'pozzo', mangano: 'catapulta', scale: 'scala', rientro: 'cantiere', brulotto: 'brulotto', catena: 'catena', granai: 'granaio', dicerie: 'taverna', reclutatore: 'casa', decima: 'mercato', veglia: 'sacello', piazza: 'palco', interroga: 'prigione', esempio: 'gogna', erbe: 'giardino', leva: 'lanciere', filo: 'fabbro',
+  carovana: 'carovana', scorta: 'cavaliere', nave: 'nave', galea: 'galea', scafo: 'galeaF', remi: 'nave', balistone: 'balista', pelli: 'pozzo', mangano: 'catapulta', scale: 'scala', rientro: 'cantiere', brulotto: 'brulotto', catena: 'catena', granai: 'granaio', dicerie: 'taverna', reclutatore: 'casa', decima: 'mercato', veglia: 'sacello', piazza: 'palco', interroga: 'prigione', esempio: 'gogna', erbe: 'giardino', leva: 'lanciere', filo: 'fabbro',
   banchetto: 'tavolata', processione: 'sacello', torneo: 'cavaliere',
 }

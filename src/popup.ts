@@ -1,7 +1,7 @@
 /** Riquadro dell'edificio scelto: stato, reclute, commercio, difese. */
 import { boroughOf, gatherings, isHub } from './borghi'
 import { idx } from './path'
-import { type BoroughKind, BOROUGH, BOROUGHS, FARO, SQUAD, FLEET, REFITS, YARD, PORT, DRENCH, MINE, TUNNEL, trains, THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
+import { type BoroughKind, BOROUGH, BOROUGHS, FARO, HOSPITAL, WARES, type WareId, SQUAD, FLEET, REFITS, YARD, PORT, DRENCH, MINE, TUNNEL, trains, THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
 import type { Building, Command, Game } from './game'
 import { fullHp } from './state'
 import { icon, price } from './icons'
@@ -14,7 +14,11 @@ import { doctrineError, rocksError } from './tactics'
 import { SKILLS } from './skills'
 import { sheltered } from './campana'
 import { crewOf, hullOf } from './flotta'
-import { DEED_ART, ruleArt } from './orderart'
+import { DEED_ART, ruleArt, WARE_ART } from './orderart'
+import { cartOf } from './carovane'
+import { chainOf } from './faro'
+import { fairName, wareError } from './fiere'
+import { patients } from './ospedale'
 import { ACTS, actError, actWait, capped, DeedId, LIMITS, RuleId, RULES, ruleOf, saving, BASE } from './bylaws'
 import { epithet, fameNote, fameOf } from './fame'
 import { FEASTS, FeastId, feastError } from './feasts'
@@ -136,10 +140,21 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
     }
     for (const [v, a] of Object.entries(ACTS) as [DeedId, (typeof ACTS)[DeedId]][]) if (a.at.includes(b.kind)) {
       const btn = add(grid, '', () => act({ k: 'deed', v, x: bx, y: by }), () => !actError(G(), me(), v, cur()))
+      // prima delle compere
+      if (v === 'carovana') grid.prepend(btn); else if (v === 'scorta') grid.firstElementChild!.after(btn)
       popupLive.push(() => { const wait = actWait(G(), me(), v, cur()), now = `${art(v === 'turno' ? b.kind : DEED_ART[v])}${a.name}<small>${wait ? `ancora ${wait} s` : `${price(a.cost)}${Object.keys(a.cost).length ? ' · ' : ''}${a.about}`}</small>`; if (btn.dataset.now !== now) btn.innerHTML = btn.dataset.now = now })
     }
   }
   const free = () => Math.max(0, Math.floor(G().s.players[me()].pop - G().workers(me()) - G().crewUsed(me())))
+  // il mercante di stagione, dal ritrovo del borgo in cui si è fermato
+  {
+    const here = () => { const z = G().s.players[me()].bazaar; return z && z.at === b.id ? z : undefined }
+    text(() => { const z = here(); return z ? `<b>${fairName(z.season)}</b> · il mercante riparte tra ${Math.max(0, Math.ceil(z.until - G().s.time))} s` : '' })
+    for (const v of Object.keys(WARES) as WareId[]) {
+      const w = WARES[v], btn = add(grid, `${art(WARE_ART[v])}${w.name}<small>${price({ oro: w.oro })} · ${w.about}</small>`, () => act({ k: 'ware', v }), () => !wareError(G(), me(), v))
+      popupLive.push(() => { btn.hidden = here()?.season !== w.season })
+    }
+  }
   switch (b.kind) {
     case 'caserma':
     case 'officina':
@@ -248,6 +263,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
         popupLive.push(() => { go.hidden = !G().s.boats?.some(o => o.owner === me() && o.kind === 'guerra') })
         text(() => cur().chain ? `Catena tesa: regge al ${Math.ceil(cur().chain! / FLEET.chain * 100)}%. Le vostre barche passano.` : '')
       }
+      text(() => cur().ballista ? 'Balista sul molo: tira da sola su navi e uomini a tiro.' : cur().up ? 'Molo di pietra: i brulotti non lo incendiano.' : '')
       break
     }
     case 'cantiere': {
@@ -256,9 +272,15 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       text(() => { const sea = G().s.boats?.filter(o => o.owner === me() && o.kind === 'guerra') ?? []; return sea.map(o => `Galea: scafo ${Math.ceil(o.hp / hullOf(G(), o) * 100)}%, ${Math.floor(crewOf(o))} uomini${o.dock ? ', in cantiere' : ''}`).join('<br>') })
       break
     }
+    case 'ospedale':
+      text(() => cur().active ? `${HOSPITAL.men} monaci raccolgono chi cade entro ${HOSPITAL.reach} caselle, quando il nemico si è allontanato. Letti occupati: ${patients(G(), b.id).length} su ${HOSPITAL.beds}.` : 'Chiuso: servono due abitanti liberi.')
+      text(() => { const all = (G().s.wounded ?? []).filter(w => w.owner === me()), down = all.filter(w => w.bed === undefined).length; return down ? `Feriti a terra: ${down}. Reggono due minuti.` : '' })
+      text(() => { const now = G().s.time; return patients(G(), b.id).map(w => `${UNITS[w.kind].name}: ${w.up! > now ? `in piedi tra ${Math.ceil(w.up! - now)} s` : 'si alza'}`).join('<br>') })
+      break
     case 'faro':
       text(() => cur().active ? `Acceso: vede fino a ${FARO.sight} caselle, tira pece accesa sulle navi nemiche entro ${FARO.range}.` : 'Spento: serve un abitante libero.')
       text(() => `Le vostre navi mercantili rendono il ${Math.round((FARO.guide - 1) * 100)}% in più. Le torri con la balista entro ${FARO.near} caselle colpiscono le navi da più lontano.`)
+      text(() => { const n = chainOf(G(), cur()).length - 1; return n > 0 ? `Si vede con ${n === 1 ? 'un altro faro' : `altri ${n} fari`}: i segnali di fuoco avvertono tutti, e le galee libere accorrono.` : `Con un altro faro, vostro o di un alleato, entro ${FARO.relay} caselle si passano i segnali di fuoco.` })
       break
     case 'mulino':
       text(() => G().wheel(cur()) ? 'La ruota gira con l’acqua: macina il doppio.' : 'Gira col vento. In riva a un fiume o a un lago grande macinerebbe il doppio.')
@@ -295,6 +317,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       text(() => `+6 abitanti · ${(G().s.folk ?? []).filter(p => p.home === cur().id && p.back === undefined).length} popolani`)
       break
     case 'mercato':
+      text(() => { const c = cartOf(G(), me())?.trip; return c ? c.laden ? `La carovana torna con ${c.gold} oro.` : `La carovana va verso ${c.name}.` : '' })
       if (G().s.rules?.world) text(() => { const me0 = G().s.players[me()]; return `Giorno di mercato ${me0.feast?.v === 'fiera' ? 'oggi' : `tra ${Math.max(0, Math.ceil((me0.fair ?? 0) - G().s.time))} s`}: +${BASE.fair[ruleOf(me0, 'dazio')]} oro` })
       text(() => cur().active ? `Lotti da ${LOT}. In alto compri, in basso vendi.` : 'Chiuso: serve un abitante libero.')
       for (const sell of [false, true])
@@ -360,7 +383,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       popupLive.push(() => {
         const w = G().worksFor(cur(), all), hp = w && WORKS[b.kind]!.find(o => o.name === w.name)!.hp
         btn.hidden = !w || (all && w.list.length < 2)
-        const now = w ? `${art(b.kind === 'casa' ? 'tegole' : b.kind === 'pozzo' ? 'pozzoP' : b.kind === 'fossato' ? 'fossato' : w.name === 'Merli' ? 'merli' : 'beccatelli')}${all ? `${w.name} a tutte` : w.name}<small>${price(w.cost)} · ${all ? `${w.list.length} ${b.kind === 'casa' ? 'case' : b.kind === 'pozzo' ? 'pozzi' : 'pezzi'}` : b.kind === 'pozzo' ? `${SQUAD.men} uomini coi secchi, e ${SQUAD.crew} abitanti occupati` : `resistenza ×${String(hp).replace('.', ',')}${b.kind === 'casa' ? ', brucia di rado' : ''}`}</small>` : ''
+        const now = w ? `${art(b.kind === 'casa' ? 'tegole' : b.kind === 'pozzo' ? 'pozzoP' : b.kind === 'porto' ? cur().up ? 'balista' : 'portoP' : b.kind === 'fossato' ? 'fossato' : w.name === 'Merli' ? 'merli' : 'beccatelli')}${all ? `${w.name} a tutte` : w.name}<small>${price(w.cost)} · ${all ? `${w.list.length} ${b.kind === 'casa' ? 'case' : b.kind === 'pozzo' ? 'pozzi' : b.kind === 'porto' ? 'porti' : 'pezzi'}` : b.kind === 'pozzo' ? `${SQUAD.men} uomini coi secchi, e ${SQUAD.crew} abitanti occupati` : `resistenza ×${String(hp).replace('.', ',')}${b.kind === 'casa' ? ', brucia di rado' : ''}`}</small>` : ''
         if (btn.dataset.now !== now) btn.innerHTML = btn.dataset.now = now
       })
     }

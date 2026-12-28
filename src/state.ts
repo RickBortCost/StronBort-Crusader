@@ -1,7 +1,7 @@
 import type { Vassal, VassalAct } from './vassalli'
 import type { Boon, DeedId, RuleId } from './bylaws'
 import { Folk } from './folk'
-import { People, BUILDINGS, WORKS, RANKS, MAP, SMALL, BIG, onMap, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind, Ammo, Doctrine, Aim, RefitId } from './data'
+import { People, BUILDINGS, WORKS, RANKS, MAP, SMALL, BIG, onMap, Difficulty, LordId, BKind, UKind, Res, ChoiceId, SiteKind, Ammo, Doctrine, Aim, RefitId, WareId } from './data'
 import type { PlanItem } from './plan'
 import type { Talk } from './world'
 import type { SkillId } from './skills'
@@ -9,6 +9,9 @@ import type { QuickState } from './quick'
 import type { Drill } from './manoeuvres'
 import type { Duel } from './duel'
 import type { Feast, FeastId } from './feasts'
+import type { Bazaar } from './fiere'
+import type { Trip } from './carovane'
+import type { Wounded } from './ospedale'
 import type { Bond } from './intrigue'
 import type { Aim3 } from './joust'
 import type { Flood } from './acque'
@@ -17,7 +20,7 @@ import { idx } from './path'
 export const SHOT_TIME = 0.3
 /** guado: acqua bassa, ci si passa a rilento. arcata: il fiume sotto un ponte di pietra. */
 export type Terrain = 'erba' | 'oasi' | 'acqua' | 'bosco' | 'roccia' | 'guado' | 'arcata'
-export interface Building { id: number; kind: BKind; x: number; y: number; hp: number; active: boolean; /** Catena tesa davanti al porto: quanto regge ancora. */ chain?: number; ramp?: boolean; /** Balista montata sulla torre: ricarica e direzione. */ ballista?: { cd: number; aim: number }; /** Calderoni d'olio bollente sulla porta. */ oil?: { left: number; cd: number }; /** Ponte alzato. */ raised?: boolean; /** Tratto da cui l'acqua se ne va, fino a quando; quanto manca a richiudere l'argine. */ leak?: number; mend?: number; /** Pozzo avvelenato, fino a quando. */ foul?: number; /** Porta di un barbacane: verso dove guarda (0 ovest, 1 nord, 2 est, 3 sud), e se fa da trappola. */ out?: number; trap?: boolean; /** Migliorie fatte: 1 merli, 2 beccatelli. */ up?: number; /** Fossato col ghiaccio rotto, fino a quando. */ thaw?: number; /** Fossato in scavo, da 0 a 1; senza, è finito. */ dig?: number; /** Colmato di fascine dal nemico: ci si passa finché non lo si riscava. */ full?: boolean; /** Ponte che si alza da sé quando arriva il nemico; giù fino a quando, se passano i nostri. */ auto?: boolean; hold?: number; /** Secondi di incendio rimasti. */ fire?: number; owner: number; /** Secondi di fuoco rimasti (fosse di pece). */ burn?: number; /** Massi pronti a cadere. */ rocks?: { left: number; cd: number }; /** Porta aperta da un sabotatore, fino a quando. */ ajar?: number; /** Squadre che hanno scoperto la trappola. */ seen?: number[] }
+export interface Building { /** Segnale di fuoco: da quando a quando. */ signal?: Spot; id: number; kind: BKind; x: number; y: number; hp: number; active: boolean; /** Catena tesa davanti al porto: quanto regge ancora. */ chain?: number; ramp?: boolean; /** Balista montata sulla torre: ricarica e direzione. */ ballista?: { cd: number; aim: number }; /** Calderoni d'olio bollente sulla porta. */ oil?: { left: number; cd: number }; /** Ponte alzato. */ raised?: boolean; /** Tratto da cui l'acqua se ne va, fino a quando; quanto manca a richiudere l'argine. */ leak?: number; mend?: number; /** Pozzo avvelenato, fino a quando. */ foul?: number; /** Porta di un barbacane: verso dove guarda (0 ovest, 1 nord, 2 est, 3 sud), e se fa da trappola. */ out?: number; trap?: boolean; /** Migliorie fatte: 1 merli, 2 beccatelli. */ up?: number; /** Fossato col ghiaccio rotto, fino a quando. */ thaw?: number; /** Fossato in scavo, da 0 a 1; senza, è finito. */ dig?: number; /** Colmato di fascine dal nemico: ci si passa finché non lo si riscava. */ full?: boolean; /** Ponte che si alza da sé quando arriva il nemico; giù fino a quando, se passano i nostri. */ auto?: boolean; hold?: number; /** Secondi di incendio rimasti. */ fire?: number; owner: number; /** Secondi di fuoco rimasti (fosse di pece). */ burn?: number; /** Massi pronti a cadere. */ rocks?: { left: number; cd: number }; /** Porta aperta da un sabotatore, fino a quando. */ ajar?: number; /** Squadre che hanno scoperto la trappola. */ seen?: number[] }
 export interface Unit {
   id: number; kind: UKind; x: number; y: number; hp: number; cd: number; goal: number | null; owner: number
   /** Casella occupata: mai due unità sulla stessa. */
@@ -68,6 +71,10 @@ export interface Unit {
   work?: number
   /** Manovra in corso: quando ci si volta (finta fuga), e chi sta sulle ali. */
   drill?: { v: Drill; until: number; turn?: number; back?: boolean; wing?: boolean }
+  /** Carovana in viaggio verso un altro paese. */
+  trip?: Trip
+  /** Fa la scorta a quella carovana; dov'era prima. */
+  guard?: { to: number; home: number }
   /** Frecce piantate addosso. */
   stuck?: number
 }
@@ -77,7 +84,7 @@ export interface Rules { war?: boolean; world?: boolean; fog?: boolean; tactics?
 export interface Site { x: number; y: number; kind: SiteKind; /** -2: di nessuno. */ owner: number; by: number; grip: number }
 export interface Offer { id: number; from: number; to: number; kind: 'tregua' | 'resa' | 'duello' | 'lega' | 'vassallo'; oro: number; until: number }
 /** Una barca. mercante: va e torna con l'oro. sbarco: aspetta chi è chiamato a bordo, poi lo porta all'altra riva. guerra: caccia le barche nemiche attorno a `post`. brulotto: va contro la prima e brucia. */
-export interface Boat { id: number; owner: number; kind: 'mercante' | 'sbarco' | 'guerra' | 'brulotto'; /** Dove sta di guardia; fino a quando brucia. */ post?: number; burn?: number; /** Quando può tirare di nuovo la catapulta di prora. */ sling?: number; /** Scale già appoggiate da chi sbarca. */ ladders?: number; /** Rientra in cantiere, finché non è rimessa a nuovo. */ dock?: boolean; /** Equipaggio di una galea; la barca a cui è agganciata. */ crew?: number; grip?: number; /** Verso delle due barche affiancate. */ bow?: number; x: number; y: number; hp: number; path: number[]; home: number; back?: boolean; gold?: number; /** Chi deve salire, fin quando si aspetta, chi è a bordo. */ call?: number[]; until?: number; men?: Unit[]; to?: number }
+export interface Boat { /** Chiamata dai segnali di fuoco, fino a quando. */ rush?: number; id: number; owner: number; kind: 'mercante' | 'sbarco' | 'guerra' | 'brulotto'; /** Dove sta di guardia; fino a quando brucia. */ post?: number; burn?: number; /** Quando può tirare di nuovo la catapulta di prora. */ sling?: number; /** Scale già appoggiate da chi sbarca. */ ladders?: number; /** Rientra in cantiere, finché non è rimessa a nuovo. */ dock?: boolean; /** Equipaggio di una galea; la barca a cui è agganciata. */ crew?: number; grip?: number; /** Verso delle due barche affiancate. */ bow?: number; x: number; y: number; hp: number; path: number[]; home: number; back?: boolean; gold?: number; /** Chi deve salire, fin quando si aspetta, chi è a bordo. */ call?: number[]; until?: number; men?: Unit[]; to?: number }
 /** Un tributo a rate: finché si paga vale la tregua. */
 export interface Due { from: number; to: number; oro: number; next: number; until: number }
 /** Assedio congiunto: contro chi, di quale squadra, quando si parte e fino a quando. */
@@ -88,9 +95,9 @@ export interface Shot { x1: number; y1: number; x2: number; y2: number; t: numbe
 export type Stance = 'attacca' | 'pattuglia'
 export type Formation = 'blocco' | 'linea' | 'largo'
 export type Mode = 'solo' | 'conquista' | 'coop' | 'sfida'
-export interface Stats { recruited: number; lost: number; razed: number; /** Macchine catturate e prigionieri presi. */ seized?: number; jailed?: number; /** Mine riuscite, e gallerie nemiche prese. */ mines?: number; tunnels?: number }
+export interface Stats { recruited: number; lost: number; razed: number; /** Tornati dall'ospedale. */ healed?: number; /** Macchine catturate e prigionieri presi. */ seized?: number; jailed?: number; /** Mine riuscite, e gallerie nemiche prese. */ mines?: number; tunnels?: number }
 /** Un avversario comandato dal computer: `said` è l'ultima battuta. */
-export interface Bot { /** Dove le mura di quel regno hanno già ceduto: si torna lì. */ hole?: { of: number; at: Spot }; /** Quando cerca di nuovo un posto per il porto. */ quay?: number; /** Quando riguarda il fossato. */ moat?: number; /** Dove gli assedi sono falliti. */ lost?: Spot[]; /** Quanto è forte rispetto al solito; se sta in un campo senza mura. */ force?: number; open?: boolean; p: number; lord: LordId; think: number; attack: number; /** Assedi falliti: la volta dopo si parte in più. */ beaten?: number; said?: string; /** Quando può partire la prossima razzia. */ raid?: number; /** Quando l'accerchiamento diventa assalto, e quanti erano a partire. */ ring?: number; sent?: number; /** L'ultima battuta di ogni gruppo, e quando fa due chiacchiere. */ told?: Record<string, number>; chat?: number; prey?: number; /** Assedio in corso: campo, muro da aprire, momento (0 raduno, 1 breccia, 2 assalto) e scadenza. */ camp?: Camp }
+export interface Bot { /** In agguato per una carovana: chi, quale, e quando riguardare. */ prowl?: { ids: number[]; cart: number }; prowlAt?: number; /** Dove le mura di quel regno hanno già ceduto: si torna lì. */ hole?: { of: number; at: Spot }; /** Quando cerca di nuovo un posto per il porto. */ quay?: number; /** Quando riguarda il fossato. */ moat?: number; /** Dove gli assedi sono falliti. */ lost?: Spot[]; /** Quanto è forte rispetto al solito; se sta in un campo senza mura. */ force?: number; open?: boolean; p: number; lord: LordId; think: number; attack: number; /** Assedi falliti: la volta dopo si parte in più. */ beaten?: number; said?: string; /** Quando può partire la prossima razzia. */ raid?: number; /** Quando l'accerchiamento diventa assalto, e quanti erano a partire. */ ring?: number; sent?: number; /** L'ultima battuta di ogni gruppo, e quando fa due chiacchiere. */ told?: Record<string, number>; chat?: number; prey?: number; /** Assedio in corso: campo, muro da aprire, momento (0 raduno, 1 breccia, 2 assalto) e scadenza. */ camp?: Camp }
 export interface Camp { /** La breccia ha già avuto il suo tempo in più. */ long?: boolean; x: number; y: number; wall?: number; at: Spot; step: 0 | 1 | 2; until: number; /** Uomini al via. */ men: number; /** Assalti già respinti. */ tries?: number }
 export type Spot = [number, number]
 /** `done` su `n`; `t`: secondi alla prossima; `wait`: cosa manca. */
@@ -108,6 +115,8 @@ export interface Player { /** Il popolo che si è scelto di guidare. */ people?:
   refits?: RefitId[]; refit?: { v: RefitId; left: number }
   /** Borghi nati attorno a taverne, cappelle e mercati; navi già avvistate dal faro. */
   boroughs?: number[]; spied?: number[]
+  /** Il mercante di stagione, e l'ultima stagione in cui è venuto. */
+  bazaar?: Bazaar; fairTurn?: number
   /** Quando si potrà ripetere: manovra, sfida, festa; prossimo giorno di mercato; festa in corso. */
   drillBack?: number; duelBack?: number; feastBack?: number; fair?: number; feast?: Feast
   /** Ordini agli edifici: regole, tetti di magazzino e vendite del di più, attese delle azioni, effetti in corso. */
@@ -157,6 +166,8 @@ export interface State {
   mode: Mode
   /** I signori comandati dal computer vengono dopo i giocatori. */
   bots?: Bot[]
+  /** A terra, o a letto in ospedale. */
+  wounded?: Wounded[]
   humans?: number
   /** Angoli delle rocche, se non sono quelli soliti della modalità. */
   keeps?: Spot[]
@@ -250,6 +261,8 @@ export type Command =
   | { k: 'sail'; ids: number[]; x: number; y: number }
   | { k: 'fleet'; x: number; y: number }
   | { k: 'board'; on: boolean }
+  | { k: 'escort'; ids: number[]; to: number }
+  | { k: 'ware'; v: WareId }
   | { k: 'bell'; on: boolean; auto?: boolean }
   | { k: 'vassal'; to: number; v: VassalAct; n?: number }
   | { k: 'fallback'; auto?: boolean }
@@ -337,6 +350,8 @@ export const rankOf = (u: Unit) => RANKS.filter(n => (u.kills ?? 0) >= n).length
 export const isFlat = (k: BKind) => k === 'campo' || k === 'pece' || k === 'trappola'
 /** Ci si passa sopra: gli edifici a filo di terra e i ponti abbassati. */
 /** Resistenza piena, con le migliorie. */
+/** Dove sta la balista: al centro della torre, o sul bastione del molo. */
+export const gunSpot = (b: Pick<Building, 'kind' | 'x' | 'y'>): Spot => b.kind === 'porto' ? [b.x + 1.12, b.y + .04] : [b.x + .5, b.y + .5]
 export const fullHp = (b: Pick<Building, 'kind' | 'up'>) => Math.round(BUILDINGS[b.kind].hp * (b.up ? WORKS[b.kind]?.[b.up - 1]?.hp ?? 1 : 1))
 export const isOpen = (b: Building) => isFlat(b.kind) || (b.kind === 'ponte' && !b.raised)
 

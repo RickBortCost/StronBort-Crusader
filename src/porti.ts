@@ -4,7 +4,7 @@ import { fitted } from './cantiere'
 import { beacon, guided } from './faro'
 import { light, tarred } from './tactics'
 import type { Boat, Building, Game, Unit } from './game'
-import { SHOT_TIME } from './state'
+import { gunSpot, SHOT_TIME } from './state'
 import { afloat, basins } from './fiumi'
 import { findPath, idx, inside } from './path'
 import { allies } from './leghe'
@@ -149,7 +149,11 @@ function harass(g: Game, b: Boat) {
     if (shown++ < 3) g.shots.push({ x1: x, y1: y, x2: b.x, y2: b.y, t: SHOT_TIME, max: SHOT_TIME, kind, ...hot && { hot } })
   }
   for (const u of g.s.units) { const d = UNITS[u.kind]; if (d.range > 2 && u.hp > 0 && !u.under && u.goal === null && g.hostile(u.owner, b.owner)) hit(u.x, u.y, d.range + (g.wallAt(u.tile, u.owner) ? KEEP_BONUS : 0), d.dmg, d.cooldown, u.kind, u) }
-  for (const t of g.s.buildings) if (t.ballista && g.hostile(t.owner, b.owner)) hit(t.x + .5, t.y + .5, UNITS.balista.range + KEEP_BONUS + (beacon(g, t) ? FARO.reach : 0), UNITS.balista.dmg, UNITS.balista.cooldown, 'balista')
+  for (const t of g.s.buildings) if (t.ballista && g.hostile(t.owner, b.owner)) {
+    const [tx, ty] = gunSpot(t), reach = UNITS.balista.range + KEEP_BONUS + (beacon(g, t) ? FARO.reach : 0)
+    if (t.ballista.cd <= 0 && Math.hypot(tx - b.x, ty - b.y) <= reach) t.ballista = { cd: UNITS.balista.cooldown, aim: (Math.round(Math.atan2(b.y - ty, b.x - tx) / (Math.PI / 4)) + 8) % 8 }
+    hit(tx, ty, reach, UNITS.balista.dmg, UNITS.balista.cooldown, 'balista')
+  }
   // dal faro scendono dardi di pece accesa; sotto la pioggia, solo il ferro
   for (const t of g.s.buildings) if (t.kind === 'faro' && t.active && !t.fire && g.hostile(t.owner, b.owner)) hit(t.x + .5, t.y + .5, FARO.range, FARO.dmg, FARO.every, 'balista', undefined, g.sky.rain < .4)
   b.hp -= hurt

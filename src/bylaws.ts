@@ -1,10 +1,12 @@
 /** Ordini agli edifici: regole che restano finché non si cambiano, e azioni che costano e poi si aspettano. */
-import { BKind, BUILDINGS, Cost, LORDS, LOT, MAP, PRICES, RANKS, REFITS, RefitId, Res, UNITS } from './data'
+import { BKind, BUILDINGS, Cost, LORDS, LOT, MAP, PRICES, RANKS, REFITS, RefitId, Res, UNITS, TRADE, FAIR } from './data'
 import type { Building, Game } from './game'
 import { trade, tradeError } from './porti'
 import { dock, dockError, refitError, refitNext } from './cantiere'
 import { admiral, craftError, craftIt, type Craft } from './flotta'
 import { celebrate, clearing } from './feasts'
+import { caravanError, depart } from './carovane'
+import { rouse } from './ospedale'
 import { resent } from './tactics'
 import { DEEDS_OF, renown, tickFame } from './fame'
 import { mood, note } from './world'
@@ -31,7 +33,7 @@ export const RULES: Record<RuleId, Rule> = {
 export const LIMITS = [0, 50, 100, 200, 400]
 export const BASE = { hunger: [-30, -10, 0, 10], eat: [0, .5, 1, 2], loaf: [1.33, 1, .67], loafMood: [-5, 0, 6], ale: [.5, 1, 3], cheer: [-4, 0, 4], fair: [0, 25, 60], fairMood: [5, 0, -7], zeal: [0, 1, 2], pace: [.55, 1, 3], sell: 10, flee: .004, weak: .7 }
 
-export type DeedId = 'granai' | 'dicerie' | 'reclutatore' | 'decima' | 'veglia' | 'piazza' | 'interroga' | 'esempio' | 'erbe' | 'leva' | 'filo' | 'turno' | 'nave' | 'rientro' | RefitId | Craft
+export type DeedId = 'granai' | 'dicerie' | 'reclutatore' | 'decima' | 'veglia' | 'piazza' | 'interroga' | 'esempio' | 'erbe' | 'leva' | 'filo' | 'turno' | 'nave' | 'rientro' | 'carovana' | 'scorta' | RefitId | Craft
 interface Act { name: string; about: string; at: BKind[]; cost: Cost; again: number; war?: boolean }
 export const ACTS: Record<DeedId, Act> = {
   granai: { name: 'Aprite i granai', about: 'animo +12', at: ['granaio'], cost: { pane: 70 }, again: 150 },
@@ -42,7 +44,7 @@ export const ACTS: Record<DeedId, Act> = {
   piazza: { name: 'Esecuzione in piazza', about: 'un prigioniero: odio per il nemico, i vostri colpiscono il 15% più forte', at: ['prigione'], cost: {}, again: 120, war: true },
   interroga: { name: 'Fate parlare', about: 'un pasto caldo a un prigioniero: racconta tutto del suo regno', at: ['prigione'], cost: { pane: 15 }, again: 120, war: true },
   esempio: { name: 'Ladro alla gogna', about: 'produzione +12%, animo −6', at: ['gogna'], cost: {}, again: 150 },
-  erbe: { name: 'Raccogliete le erbe', about: 'cura chi è vicino alla rocca', at: ['giardino'], cost: {}, again: 100 },
+  erbe: { name: 'Raccogliete le erbe', about: 'cura chi è vicino alla rocca, e fa alzare chi è a letto', at: ['giardino', 'ospedale'], cost: {}, again: 100 },
   leva: { name: 'Leva contadina', about: 'tre lancieri subito, animo −10', at: ['casa'], cost: { pane: 20 }, again: 180 },
   filo: { name: 'Affilate le lame', about: 'in mischia +12% per due minuti', at: ['fabbro'], cost: { ferro: 10 }, again: 180 },
   turno: { name: 'Doppio turno', about: 'questa risorsa rende il doppio per un minuto, animo −5', at: ['boscaiolo', 'cava', 'orto', 'fattoria', 'mulino', 'forno', 'miniera', 'arcaio', 'lanciaio', 'fabbro', 'porto'], cost: { pane: 12 }, again: 150 },
@@ -50,6 +52,8 @@ export const ACTS: Record<DeedId, Act> = {
   brulotto: { name: 'Brulotto', about: 'una barca in fiamme: va da sola contro la nave o il porto nemico più vicino', at: ['porto'], cost: { legno: 30, oro: 25 }, again: 20, war: true },
   catena: { name: 'Catena del porto', about: 'chiude l’imbocco: chi vuole entrare deve prima spezzarla', at: ['porto'], cost: { legno: 20, ferro: 15 }, again: 30 },
   nave: { name: 'Nave mercantile', about: 'porta il pane lontano e torna con l’oro: più è lungo il viaggio, più rende', at: ['porto'], cost: { pane: 40 }, again: 20 },
+  carovana: { name: 'Carovana', about: 'va in un altro paese e torna con l’oro: più strada, più guadagno. Il nemico può assalirla', at: ['mercato'], cost: { legno: 10, pane: 20 }, again: 60 },
+  scorta: { name: 'Carovana con scorta', about: `partono anche i ${TRADE.guard} soldati liberi più vicini`, at: ['mercato'], cost: { legno: 10, pane: 20 }, again: 60 },
   scafo: { name: REFITS.scafo.name, about: 'le galee reggono il 40% in più', at: ['cantiere'], cost: { legno: 80, ferro: 20 }, again: 0 },
   remi: { name: REFITS.remi.name, about: 'le galee vanno un quarto più veloci', at: ['cantiere'], cost: { legno: 50, oro: 40 }, again: 0 },
   balistone: { name: REFITS.balistone.name, about: 'colpisce un terzo più forte, e più lontano', at: ['cantiere'], cost: { legno: 40, ferro: 25 }, again: 0 },
@@ -59,7 +63,7 @@ export const ACTS: Record<DeedId, Act> = {
   rientro: { name: 'Galee in cantiere', about: 'quelle malconce rientrano e si rifanno, poi tornano al loro posto', at: ['cantiere'], cost: {}, again: 10 },
 }
 /** Effetti che passano da soli. */
-export type Boon = 'odio' | 'filo' | 'veglia' | 'esempio' | Res
+export type Boon = 'odio' | 'filo' | 'veglia' | 'esempio' | 'sementi' | 'damasco' | 'pellicce' | Res
 export const BOON = { odio: 120, filo: 120, veglia: 60, esempio: 90, turno: 60, hate: 1.15, edge: 1.12, zeal: .12 }
 
 type Me = Game['s']['players'][number]
@@ -67,7 +71,7 @@ type Me = Game['s']['players'][number]
 type Yard = Pick<Game, 's' | 'owned'>
 export const ruleOf = (me: Me, id: RuleId) => me.rules?.[id] ?? RULES[id].base
 export const boon = (g: Yard, p: number, k: Boon) => (g.s.players[p]?.boons?.[k] ?? 0) > g.s.time
-const bless = (g: Game, p: number, k: Boon, time: number) => { const me = g.s.players[p]; me.boons = { ...me.boons, [k]: g.s.time + time } }
+export const bless = (g: Game, p: number, k: Boon, time: number) => { const me = g.s.players[p]; me.boons = { ...me.boons, [k]: g.s.time + time } }
 const has = (g: Yard, p: number, k: BKind) => g.s.buildings.some(b => b.owner === p && b.kind === k)
 
 export function decree(g: Game, p: number, id: RuleId, v: number): string | null {
@@ -114,7 +118,7 @@ export function toil(g: Yard, p: number) {
   return (boon(g, p, 'esempio') ? BOON.zeal : 0) - (me.rules && ruleOf(me, 'mescita') === 2 && has(g, p, 'taverna') ? .05 : 0)
 }
 /** Quanto pesano su un colpo. */
-export const wrath = (g: Game, p: number, melee: boolean) => (boon(g, p, 'odio') ? BOON.hate : 1) * (melee && boon(g, p, 'filo') ? BOON.edge : 1)
+export const wrath = (g: Game, p: number, melee: boolean) => (boon(g, p, 'odio') ? BOON.hate : 1) * (melee && boon(g, p, 'filo') ? BOON.edge : 1) * (melee && boon(g, p, 'damasco') ? FAIR.edge : 1)
 
 /** Il regno ostile con la rocca più vicina. */
 export function rival(g: Game, p: number) {
@@ -122,7 +126,7 @@ export function rival(g: Game, p: number) {
   const far = (b: Building) => mine ? Math.hypot(b.x - mine.x, b.y - mine.y) : 0
   return g.s.buildings.filter(b => b.kind === 'rocca' && g.s.players[b.owner] && !g.s.players[b.owner].out && g.hostile(p, b.owner)).sort((a, b) => far(a) - far(b))[0]?.owner
 }
-const actKey = (v: DeedId, b: Building) => v === 'turno' ? `turno-${BUILDINGS[b.kind].produces}` : v
+const actKey = (v: DeedId, b: Building) => v === 'turno' ? `turno-${BUILDINGS[b.kind].produces}` : v === 'scorta' ? 'carovana' : v
 export function actWait(g: Game, p: number, v: DeedId, b: Building) { return Math.max(0, Math.ceil((g.s.players[p].acts?.[actKey(v, b)] ?? 0) - g.s.time)) }
 
 export function actError(g: Game, p: number, v: DeedId, b?: Building): string | null {
@@ -136,7 +140,8 @@ export function actError(g: Game, p: number, v: DeedId, b?: Building): string | 
   if (v === 'reclutatore' && me.pop + 1 > g.housing(p)) return 'Mancano case'
   if (v === 'leva' && g.hands(p) < 3) return 'Servono tre abitanti liberi'
   if (v === 'dicerie' && !b.active) return 'La taverna è chiusa'
-  if (v === 'erbe' && !wounded(g, p).length) return 'Nessun ferito vicino alla rocca'
+  if (v === 'carovana' || v === 'scorta') { const err = caravanError(g, p, b, v === 'scorta'); if (err) return err }
+  if (v === 'erbe' && !wounded(g, p).length && !g.s.wounded?.some(w => w.owner === p && w.bed !== undefined)) return 'Nessun ferito vicino alla rocca'
   if (v === 'galea' || v === 'brulotto' || v === 'catena') { const err = craftError(g, p, v, b); if (err) return err }
   if (v in REFITS) { const err = refitError(g, p, v as RefitId, b); if (err) return err }
   if (v === 'rientro') { const err = dockError(g, p, b); if (err) return err }
@@ -150,7 +155,10 @@ function wounded(g: Game, p: number) {
 
 export function perform(g: Game, p: number, v: DeedId, b?: Building): string | null {
   const err = actError(g, p, v, b)
+  let err2: string | null = null
   if (err || !b) return err
+  // senza strada non si spende niente
+  if ((v === 'carovana' || v === 'scorta') && (err2 = depart(g, p, b, v === 'scorta'))) return err2
   const a = ACTS[v], me = g.s.players[p], foe = rival(g, p), now = g.s.time
   g.spend(a.cost, p)
   me.acts = { ...me.acts, [actKey(v, b)]: now + a.again }
@@ -179,7 +187,7 @@ export function perform(g: Game, p: number, v: DeedId, b?: Building): string | n
     if (g.isBot(foe)) g.say(g.s.bots!.find(o => o.p === foe)!, 'piazza')
   } else if (v === 'interroga') { me.news = { to: foe!, until: now + 90 }; note(g, p, 'Il prigioniero ha parlato: per un minuto e mezzo si vede tutto') }
   else if (v === 'esempio') { bless(g, p, 'esempio', BOON.esempio); mood(g, p, 'Gogna', -6, BOON.esempio) }
-  else if (v === 'erbe') for (const u of wounded(g, p)) u.hp = Math.min(UNITS[u.kind].hp, u.hp + UNITS[u.kind].hp * .35)
+  else if (v === 'erbe') { rouse(g, p); for (const u of wounded(g, p)) u.hp = Math.min(UNITS[u.kind].hp, u.hp + UNITS[u.kind].hp * .35) }
   else if (v === 'leva') {
     const near = g.freeNear(Math.floor(b.x), Math.floor(b.y) + 3, new Set(g.s.units.map(u => u.tile)))
     for (let i = 0; i < 3; i++) { const at = i ? g.freeNear(near % MAP, Math.floor(near / MAP), new Set(g.s.units.map(u => u.tile))) : near; g.spawn('lanciere', at % MAP, Math.floor(at / MAP), p) }
@@ -213,6 +221,9 @@ export function tickBylaws(g: Game, dt: number) {
     for (const [r, top] of [['legno', 400], ['pietra', 400], ['grano', 100], ['farina', 100]] as const) if (me.caps?.[r] !== top || !!me.sells?.[r] !== (r in PRICES && me.res.oro < 120)) cap(g, p, r, top, r in PRICES && me.res.oro < 120)
     const quay = me.res.pane > 160 && me.res.oro < 500 && g.s.buildings.find(b => b.owner === p && b.kind === 'porto')
     if (quay) perform(g, p, 'nave', quay)
+    // una carovana, se in giro è tranquillo
+    const market = g.s.time > 300 && me.siege === undefined && me.res.pane > 90 && g.random() < .12 && g.s.buildings.find(b => b.owner === p && b.kind === 'mercato')
+    if (market) perform(g, p, g.soldiers(p).length > 10 ? 'scorta' : 'carovana', market)
     const port = g.s.rules?.tactics && g.s.difficulty !== 'facilissimo' && g.s.time > 300 && g.s.buildings.find(b => b.owner === p && b.kind === 'porto'), arm = port && admiral(g, p, port, LORDS[bot.lord].level === 'difficile')
     if (port && arm) perform(g, p, arm, port)
     const next = port && refitNext(g, p)

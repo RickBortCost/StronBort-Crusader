@@ -1,7 +1,8 @@
 import { boroughCount, boroughHomes } from './borghi'
 import { drawn, FAME, fameOf, renown } from './fame'
 import { BASE, boon, capped, ration, ruleOf, saving, temperOf, toil } from './bylaws'
-import { BOROUGH, BOROUGHS, SQUAD, BELL, TILES, HELP, RUIN, FLEET, People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, DITCH, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res, PORT, WHEEL } from './data'
+import { crewWounded } from './ospedale'
+import { FAIR, BOROUGH, BOROUGHS, SQUAD, BELL, TILES, HELP, RUIN, FLEET, People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, DITCH, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res, PORT, WHEEL } from './data'
 import { basins } from './fiumi'
 import { quaySite } from './porti'
 import type { Game } from './game'
@@ -588,7 +589,7 @@ export class Realm {
   crewUsed(p = 0) {
     return this.soldiers(p).concat(this.s.boats?.flatMap(b => b.owner === p ? b.men ?? [] : []) ?? []).reduce((n, u) => n + (u.hired ? 0 : UNITS[u.kind].crew ?? 1), 0) +
       this.owned(p).filter(b => b.ballista).length * (UNITS.balista.crew ?? 1) +
-      this.owned(p).filter(b => b.kind === 'pozzo' && b.up).length * SQUAD.crew
+      this.owned(p).filter(b => b.kind === 'pozzo' && b.up).length * SQUAD.crew + crewWounded(this, p)
   }
 
   /** null se la torre alla casella può montare la balista, altrimenti il motivo. */
@@ -681,14 +682,14 @@ export class Realm {
   /** Il giro di mura a cui appartiene un pezzo: muri, porte e torri che si toccano, dal più vicino. */
   circuit(b: Building): Building[] {
     // i tetti: tutte le case del regno, dalla più vicina
-    if (b.kind === 'casa' || b.kind === 'pozzo') return this.owned(b.owner).filter(o => o.kind === b.kind).sort((o, w) => Math.hypot(o.x - b.x, o.y - b.y) - Math.hypot(w.x - b.x, w.y - b.y))
+    if (b.kind === 'casa' || b.kind === 'pozzo' || b.kind === 'porto') return this.owned(b.owner).filter(o => o.kind === b.kind).sort((o, w) => Math.hypot(o.x - b.x, o.y - b.y) - Math.hypot(w.x - b.x, w.y - b.y))
     const out = [b], met = new Set(out)
     for (let n = 0; n < out.length; n++) {
       const w = out[n], size = BUILDINGS[w.kind].size
       for (let j = -1; j <= size; j++) for (let i = -1; i <= size; i++) {
         const o = inside(w.x + i, w.y + j) ? this.occ.get(idx(w.x + i, w.y + j)) : undefined
         // le rive non c'entrano con le mura; il canale prosegue sotto i ponti
-        if (o && !met.has(o) && o.owner === b.owner && (b.kind === 'fossato' ? o.kind === 'fossato' || o.kind === 'ponte' : WORKS[o.kind] && o.kind !== 'fossato' && o.kind !== 'casa' && o.kind !== 'pozzo')) { met.add(o); out.push(o) }
+        if (o && !met.has(o) && o.owner === b.owner && (b.kind === 'fossato' ? o.kind === 'fossato' || o.kind === 'ponte' : WORKS[o.kind] && o.kind !== 'fossato' && o.kind !== 'casa' && o.kind !== 'pozzo' && o.kind !== 'porto')) { met.add(o); out.push(o) }
       }
     }
     return out
@@ -710,7 +711,7 @@ export class Realm {
   improveError(x: number, y: number, p = 0, all = false): string | null {
     const b = this.occ.get(idx(x, y))
     if (this.s.over) return 'Partita finita'
-    if (!b || b.owner !== p || !WORKS[b.kind]) return 'Serve un tuo muro, una porta, una torre, un fossato, una casa o un pozzo'
+    if (!b || b.owner !== p || !WORKS[b.kind]) return 'Serve un tuo muro, una porta, una torre, un fossato, una casa, un pozzo o un porto'
     const works = this.worksFor(b, all)
     if (!works) return b.dig !== undefined ? 'Prima va finito lo scavo' : 'Già al massimo'
     // con tutto il giro si arriva fin dove bastano le scorte
@@ -730,6 +731,7 @@ export class Realm {
       const before = fullHp(w)
       w.up = (w.up ?? 0) + 1
       w.hp += fullHp(w) - before
+      if (w.kind === 'porto' && w.up === 2) w.ballista = { cd: 0, aim: 0 }
     }
     this.enemyField = null
     return null
@@ -918,6 +920,7 @@ export class Realm {
         }
         if (b.kind === 'forno') out *= loaf
         if (boon(this, p, d.produces)) out *= 2
+        if ((b.kind === 'orto' || b.kind === 'fattoria') && boon(this, p, 'sementi')) out *= FAIR.crop
         s.res[d.produces] += out
       } else if (b.kind === 'taverna') s.res.pane -= 0.2 * BASE.ale[ruleOf(s, 'mescita')] * dt
     }

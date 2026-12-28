@@ -143,6 +143,9 @@ function paint(t: [number, number]) {
 }
 
 function march(x: number, y: number) {
+  // sulla propria carovana: le si fa la scorta
+  const cart = app.game.s.units.find(u => u.trip && u.owner === me() && !selected.has(u.id) && Math.hypot(u.x - x, u.y - y) < 1.5)
+  if (cart) { answer('marcia', x, y); act({ k: 'escort', ids: [...selected], to: cart.id }); toast('Fanno la scorta alla carovana'); return }
   answer(meaning(app.game, me(), x, y, army.stance), x, y)
   act({ k: 'order', ids: [...selected], x, y, stance: army.stance ?? undefined, form: army.formation })
   army.stance = null
@@ -449,7 +452,7 @@ function choicesAt(e: PointerEvent): [string, Choice[]] {
     if (b.kind === 'campo') out.push({ name: 'Adunata', sign: '⚑', run: () => act({ k: 'order', ids: men.map(o => o.id), x: x + 2, y: y + 2 }) }, { name: 'Scegli tutti', picture: 'spadaccino', run: selectArmy })
     if (b.kind === 'porta') out.push({ name: 'Olio', sign: '♨', ok: !app.game.oilError(x, y, me()), run: () => act({ k: 'oil', x, y }) })
     const works = app.game.worksFor(b, true)
-    if (works) out.push({ name: `${works.name} (${works.list.length})`, picture: b.kind === 'casa' ? 'tegole' : b.kind === 'pozzo' ? 'pozzoP' : works.name === 'Merli' ? 'merli' : 'beccatelli', ok: !app.game.improveError(x, y, me(), true), run: () => act({ k: 'improve', x, y, all: true }) })
+    if (works) out.push({ name: `${works.name} (${works.list.length})`, picture: b.kind === 'casa' ? 'tegole' : b.kind === 'pozzo' ? 'pozzoP' : b.kind === 'porto' ? b.up ? 'balista' : 'portoP' : works.name === 'Merli' ? 'merli' : 'beccatelli', ok: !app.game.improveError(x, y, me(), true), run: () => act({ k: 'improve', x, y, all: true }) })
     if (b.kind === 'fossato' && app.game.sky.ice) out.push({ name: 'Rompi ghiaccio', sign: '❄', ok: !app.game.thawError(x, y, me()), run: () => act({ k: 'thaw', x, y }) })
     if (b.kind === 'chiusa') out.push({ name: 'Allaga', picture: 'chiusa', ok: !sluiceError(app.game, x, y, me()), run: () => act({ k: 'sluice', x, y }) })
     if (b.kind === 'porta' && b.out !== undefined) out.push({ name: b.trap ? 'Porta chiusa' : 'Porta esca', picture: 'porta', run: () => act({ k: 'snare', x, y }) })

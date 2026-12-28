@@ -1507,6 +1507,134 @@ def m_bazar():
     for i in range(5): box(.05 + i * .06, .02, 1.02 + i * .012, .062, .008, .2 - i * .036, gold if i % 2 else red, jit=.004)
 
 @real
+def m_locanda():
+    """Locanda di posta: il casone col passo carraio, la stalla con le rastrelliere, l'abbeveratoio, l'insegna a ferro di cavallo."""
+    x0, y0, x1, y1 = CX - .84, CY + .02, CX + .3, CY + .84; iron = rs.iron()
+    shell(x0, y0, x1, y1, 0, .6, name='sassi', foot=.03); j = .05; timber(x0 - j, y0 - j, x1 + j, y1 + j, .63, 1.1, posts=6); gable(x0 - j, y0 - j, x1 + j, y1 + j, 1.1, .66, rs.TERRACOTTA, 0, .14)
+    for s in np.linspace(x0, x1, 7): box(s, (y0 + y1) / 2, .58, .06, y1 - y0 + .14, .06, rs.wood(1))
+    # il passo carraio ad arco, col portone aperto
+    a = CX - .52; rod((a, y0 - .012, .3), (a, y0 + .01, .3), .2, DARK(), verts=20); box(a, y0 - .001, 0, .4, .02, .3, DARK(), jit=0)
+    for i in range(11): t = math.pi * i / 10; box(a - math.cos(t) * .235, y0 - .02, .3 + math.sin(t) * .235 - .035, .07, .06, .075, rs.stone(i % 3), (0, t - math.pi / 2, 0), jit=.006)
+    for e in (-1, 1):
+        for i in range(4): box(a + e * .235, y0 - .02, i * .078, .075, .06, .074, rs.stone((i + e) % 3), jit=.006)
+        for i in range(3): box(a + e * (.24 + i * .062), y0 - .075, .02, .06, .022, .44, rs.wood(i), jit=.003)
+        for z in (.1, .36): box(a + e * .3, y0 - .09, z, .19, .01, .025, iron, jit=0)
+    door(CX + .02, y0 - .015, .03, .2, .42); lantern(CX + .17, y0 - .06, .5); lantern(CX - .22, y0 - .06, .5)
+    for s in (-.66, -.34, 0, .2): window('y', CX + s, y0 - j - .005, .78, .14, .18, lit=s != -.34)
+    for s in (.24, .6): window('x', x1 + j + .005, CY + s, .78, .14, .18, lit=True)
+    chimney(CX - .6, CY + .56, 1.1, 1.94, .2); chimney(CX + .1, CY + .6, 1.1, 1.84, .17)
+    # l'insegna: un ferro di cavallo dorato che dondola
+    gold = rs.mat('gold', (132, 100, 50), rough=.45, metal=.85); p = V(CX - .22, y0 - .34, .96); beam(V(p[0], y0, 1.0), p + V(0, -.1, .04), .035, rs.wood(0)); rod(V(p[0], y0, .78), p + V(0, .06, .02), .012, iron)
+    with moving('dondola', p + V(0, 0, .02), (0, 1, 0), .2, 1.8):
+        for e in (-1, 1): rod(p + V(0, e * .07, .02), p + V(0, e * .07, -.05), .006, iron)
+        box(p[0], p[1], p[2] - .27, .03, .24, .22, rs.wood(1))
+        for s in (-1, 1):
+            for i in range(9): t = -.5 + i * (math.pi + 1) / 8; q = V(p[0] + s * .024, p[1] + math.cos(t) * .065, p[2] - .16 + math.sin(t) * .07); rs.prim('ico_sphere', gold, tuple(q), (.012, .02, .02), subdivisions=1, radius=1)
+    # la stalla: tettoia, poste, rastrelliera col fieno
+    hay = rs.mat('fieno', (158, 132, 74), noise=.6, scale=44); sx0, sx1, sy0, sy1 = CX + .4, CX + .92, CY - .16, CY + .8
+    for y in np.linspace(sy0, sy1, 4): beam((sx1, y, 0), (sx1, y, .56), .055, rs.wood(1)); beam((sx1, y, .54), (CX + .32, y, .8), .04, rs.wood(0)); beam((sx1, y, .38), (sx1 - .12, y, .59), .03, rs.wood(2))
+    beam((sx1, sy0 - .06, .56), (sx1, sy1 + .06, .56), .055, rs.wood(1)); falda((sx1 + .12, sy0 - .12, .53), (sx1 + .12, sy1 + .1, .53), (CX + .3, sy1 + .1, .86), (CX + .3, sy0 - .12, .86), 'scandole', .015)
+    for k in range(2):
+        y = sy0 + (k + 1) * (sy1 - sy0) / 3
+        for z in (.1, .22, .34): beam((sx0, y, z), (sx1 - .02, y, z), .03, rs.wood((k + int(z * 10)) % 3))
+    for k in range(3):
+        y = sy0 + (k + .5) * (sy1 - sy0) / 3
+        for i in range(5): beam((sx0 - .02, y - .1 + i * .05, .2), (sx0 + .1, y - .1 + i * .05, .42), .014, rs.wood(2))
+        for i in range(26): u = V(sx0 + rnd(0, .09), y + rnd(-.12, .12), rnd(.24, .42)); rod(u, u + V(rnd(-.03, .06), rnd(-.05, .05), rnd(-.05, .05)), .006, hay, .003, 4)
+        for i in range(18): u = V(sx0 + rnd(.06, .5), y + rnd(-.13, .13), .008); rod(u, u + V(rnd(-.07, .07), rnd(-.07, .07), .004), .006, hay, .004, 4)
+    # l'abbeveratoio di pietra e il palo coi cavalli da cambiare: selle e finimenti
+    tx, ty = CX + .02, CY - .52
+    for e in (-1, 1): box(tx, ty + e * .1, 0, .5, .05, .19, rs.stone(e % 3), jit=.008); box(tx + e * .235, ty, 0, .05, .17, .19, rs.stone(2), jit=.008)
+    box(tx, ty, .13, .42, .16, .012, rs.mat('acqua', (54, 78, 84), rough=.12, noise=.1), jit=0); rod((tx - .3, ty + .02, 0), (tx - .3, ty + .02, .42), .032, rs.wood(1)); rod((tx - .3, ty + .02, .38), (tx - .18, ty + .01, .34), .016, iron)
+    rx = CX - .6
+    for e in (-1, 1): beam((rx + e * .24, CY - .62, 0), (rx + e * .24, CY - .62, .34), .045, rs.wood(1))
+    beam((rx - .3, CY - .62, .32), (rx + .3, CY - .62, .32), .045, rs.wood(0)); hide = rs.mat('cuoio', (92, 58, 36), noise=.4, scale=26)
+    for x in (rx - .1, rx + .12):
+        for i in range(7): t = math.pi * (i + .5) / 7; box(x, CY - .62 + math.cos(t) * .085, .3 + math.sin(t) * .075, .15, .045, .02, hide, (t - math.pi / 2, 0, 0), jit=.004)
+        rod((x, CY - .7, .3), (x, CY - .705, .12), .006, iron); ring(V(x, CY - .705, .1), (0, 1, 0), .025, .01, 8, iron)
+    wheel((CX + .345, CY + .02, .2), (1, .35, 0), .17, .028, 8, 14, .03, True); barrel(CX - .92, CY - .12); sack(CX - .88, CY - .34); bucket((tx + .34, ty + .02, 0), .85); crate(CX + .74, CY - .42, 0, .2); logs(CX - .1, CY - .84, 4, .36, 0)
+    skirt(x0, y0, x1, y1, 24)
+
+@real
+def m_covo():
+    """Covo di briganti: la grotta fra i massi, tende di stracci, il fuoco col paiolo, il bottino, la palizzata storta."""
+    coal = rs.mat('wood carbone', (34, 29, 26), rough=.95, noise=.5, scale=26); rag = [rs.cloth(f'cencio{i}', q) for i, q in enumerate(((104, 88, 66), (88, 72, 58), (116, 100, 78)))]; bone = rs.mat('osso', (186, 176, 150), noise=.3, scale=20)
+    # i massi, a mezzaluna dietro, con la bocca scura
+    for i in range(26):
+        t = -.25 + i * (math.pi + .5) / 25; r = rnd(.72, .98); h = .24 + .3 * math.sin(max(0, min(math.pi, t))) + rnd(-.06, .08); rock(CX + math.cos(t) * r, CY + math.sin(t) * r * .92, h * .8, h * .3)
+    for i in range(12): t = .5 + i * .2; rock(CX + math.cos(t) * .8, CY + .06 + math.sin(t) * .76, rnd(.16, .26), rnd(.42, .62))
+    rs.prim('ico_sphere', DARK(), (CX - .06, CY + .27, .14), (.22, .16, .3), subdivisions=3, radius=1)
+    for e in (-1, 1): beam((CX - .06 + e * .25, CY + .28, 0), (CX - .06 + e * .2, CY + .3, .5), .05, rs.wood(1))
+    beam((CX - .36, CY + .28, .48), (CX + .24, CY + .28, .5), .055, rs.wood(0))
+    rs.prim('ico_sphere', bone, (CX - .06, CY + .24, .56), (.05, .055, .055), subdivisions=2, radius=1)
+    for e in (-1, 1): rs.prim('ico_sphere', DARK(), (CX - .06 + e * .02, CY + .19, .565), (.013, .013, .015), subdivisions=1, radius=1); rod((CX - .06 + e * .03, CY + .25, .59), (CX - .06 + e * .13, CY + .24, .7), .016, bone, .004, 6)
+    # due tende di stracci
+    for (tx, ty), w, m in (((-.64, -.14), .4, 0), ((.66, .06), .36, 1)):
+        x, y = CX + tx, CY + ty; H = .4
+        for e in (-1, 1): beam((x - .17, y + e * .03 - e * w / 2, 0), (x + .02 - .17, y + e * .03, H + .06), .025, rs.wood(1)); beam((x + .22, y + e * .03 - e * w / 2, 0), (x + .22, y + e * .03, H + .06), .025, rs.wood(1))
+        rod((x - .22, y, H), (x + .28, y, H), .018, rs.wood(0))
+        for e in (-1, 1):
+            for i in range(5):
+                for k in range(3): f = (k + .5) / 3; box(x - .19 + i * .105, y + e * w / 2 * (1 - f), H * f - .1, .112, .012, .215, rag[(i + k + m) % 3], (e * .4, 0, rnd(-.03, .03)), jit=.008)
+    # il fuoco e il paiolo
+    fx, fy = CX + .02, CY - .2
+    for i in range(9): a = i * .7; box(fx + math.cos(a) * .15, fy + math.sin(a) * .14, 0, .07, .06, .05, rs.stone(i % 3), (0, 0, a), jit=.01)
+    for i in range(9): box(fx + rnd(-.08, .08), fy + rnd(-.07, .07), .01, .09, .026, .03, rs.mat('brace', (255, 120, 30), emit=(255, 110, 20)) if i % 2 else coal, (0, 0, rnd(0, 3)), jit=.008)
+    for i in range(3): a = i * 2.1 + .4; beam((fx + math.cos(a) * .2, fy + math.sin(a) * .2, 0), (fx - math.cos(a) * .02, fy - math.sin(a) * .02, .46), .022, rs.wood(1))
+    with moving('dondola', (fx, fy, .44), (0, 1, 0), .09, 1.3): rod((fx, fy, .44), (fx, fy, .26), .006, rs.iron()); rod((fx, fy, .14), (fx, fy, .25), .06, rs.iron(), .08, 12)
+    # il bottino: casse aperte, sacchi, botti, una ruota di carro
+    gold = rs.mat('gold', (170, 128, 56), rough=.4, metal=.85)
+    crate(CX + .42, CY - .5, 0, .24); crate(CX + .66, CY - .4, 0, .2); box(CX + .42, CY - .5, .235, .2, .2, .012, DARK(), jit=0)
+    for i in range(22): rs.prim('ico_sphere', gold, (CX + .42 + rnd(-.08, .08), CY - .5 + rnd(-.08, .08), .25 + rnd(0, .02)), (.018, .018, .007), subdivisions=1, radius=1)
+    for x, y in ((.24, -.62), (.6, -.64), (.8, -.56)): sack(CX + x, CY + y)
+    barrel(CX + .84, CY - .24); wheel((CX - .84, CY - .2, .19), (1, .5, .2), .17, .028, 8, 14, .03, True)
+    # pali appuntiti e lo straccio nero
+    for i in range(9):
+        t = math.pi * 1.08 + i * .17; x, y = CX + math.cos(t) * .92, CY + math.sin(t) * .84
+        if i != 4: h = rnd(.34, .52); lx, ly = rnd(-.05, .05), rnd(-.05, .05); rod((x, y, 0), (x + lx, y + ly, h), .032, BARK(i % 2), .028, 8); rod((x + lx, y + ly, h), (x + lx * 1.2, y + ly * 1.2, h + .09), .028, PALE(), .003, 8)
+    p = V(CX - .3, CY - .78, 0); beam(p, p + V(0, 0, 1.12), .035, rs.wood(1))
+    for i in range(6): box(p[0] + .035 + i * .055, p[1], .84 + abs(i - 2) * .008, .057, .008, .24 - i * .02, rs.cloth('nero', (36, 32, 32)), (rnd(-.1, .1), 0, 0), jit=.012)
+    for i in range(7): q = (CX + rnd(-.3, .3), CY + rnd(-.5, .1)); rod((*q, .012), (q[0] + rnd(-.09, .09), q[1] + rnd(-.09, .09), .014), .009, bone, .009, 6)
+
+@real
+def m_gara(ringed=False):
+    """La gara della fiera: due bersagli di paglia in fondo al prato, oppure il cerchio dei lottatori; bandierine, tavola e premio."""
+    straw = rs.mat('paglia', (164, 136, 80), noise=.6, scale=50); face = [rs.cloth('bianco', (186, 178, 158)), rs.cloth('rosso', (132, 44, 36)), rs.cloth('blu', (52, 72, 104)), rs.cloth('ocra', (170, 124, 48))]; gold = rs.mat('gold', (176, 134, 60), rough=.35, metal=.9)
+    if not ringed:
+        # i bersagli, in fondo a sinistra, rivolti a destra
+        for y in (-.36, .36):
+            c = V(-1.72, y, .42); d = V(.96, 0, .26)
+            for e in (-1, 1): beam((-1.66, y + e * .2, 0), (-1.72, y + e * .06, .84), .04, rs.wood(1))
+            beam((-2.02, y, 0), (-1.7, y, .8), .04, rs.wood(0)); beam((-1.66, y - .22, .16), (-1.66, y + .22, .16), .035, rs.wood(2))
+            rod(c - d * .05, c + d * .03, .3, straw, verts=24)
+            for r in (.27, .2, .13): ring(c + d * .034, d, r, .02, 20, ROPE())
+            for i, r in enumerate((.25, .185, .12, .055)): rod(c + d * (.034 + i * .006), c + d * (.041 + i * .006), r, face[(0, 2, 1, 3)[i]], verts=22)
+            for _ in range(4):
+                q = c + V(0, rnd(-.15, .15), rnd(-.14, .14)); rod(q + d * .05, q + d * .34, .008, rs.wood(2)); [box(*(q + d * .31), .06, .004, .035, face[0], (a, -.26, 0), jit=0) for a in (0, 1.57)]
+    else:
+        # il cerchio dei lottatori: corda, paletti, sabbia
+        sand = rs.mat('sabbia', (156, 132, 92), noise=.5, scale=40); R = .98; ox = 0
+        rod((ox, 0, 0), (ox, 0, .018), R - .04, sand, R - .07, 40)
+        pts = [V(ox + math.cos(i * math.tau / 12) * R, math.sin(i * math.tau / 12) * R, 0) for i in range(12)]
+        for i, q in enumerate(pts):
+            beam(q, q + V(0, 0, .42), .045, rs.wood(i % 3)); rod(q + V(0, 0, .42), q + V(0, 0, .45), .034, face[1 + i % 3], .02, 8)
+            if i != 8:                                      # da qui si entra
+                n = pts[(i + 1) % 12]
+                for z in (.2, .36): m = (q + n) / 2 + V(0, 0, z - .03); rope(q + V(0, 0, z), m, .009); rope(m, n + V(0, 0, z), .009)
+    # pennoni con le bandierine tese fra loro
+    A, B = (V(-1.35, 1.12, 0), V(1.35, 1.12, 0)) if ringed else (V(-2.1, 1.02, 0), V(2.1, 1.02, 0))
+    for q in (A, B): beam(q, q + V(0, 0, 1.3), .045, rs.wood(1)); rs.prim('ico_sphere', gold, tuple(q + V(0, 0, 1.34)), (.04, .04, .04), subdivisions=2, radius=1)
+    for i in range(15):
+        f, g = i / 15, (i + 1) / 15; at = lambda t: A + (B - A) * t + V(0, 0, 1.24 - .7 * t * (1 - t)); rope(at(f), at(g), .006); q = at((f + g) / 2)
+        for k in range(3): box(q[0], q[1], q[2] - .055 * (k + 1), .13 - k * .042, .006, .056, face[1 + i % 3], (rnd(-.12, .12), 0, 0), jit=.003)
+    # il premio sul ceppo: coppa d'oro e corona d'alloro
+    x, y = (-1.12, .86) if ringed else (.2, .8); rod((x, y, 0), (x, y, .34), .13, BARK(0), .12, 14); rod((x, y, .34), (x, y, .346), .118, PALE(), verts=14); rod((x, y, .346), (x, y, .37), .05, gold, .02, 12); rod((x, y, .37), (x, y, .42), .013, gold, .02, 8); rod((x, y, .42), (x, y, .52), .025, gold, .06, 14)
+    leaf = rs.mat('alloro', (66, 84, 44), noise=.4)
+    for i in range(16): a = i * math.tau / 16; rs.prim('ico_sphere', leaf, (x + math.cos(a) * .1, y + math.sin(a) * .1, .36), (.026, .016, .014), subdivisions=1, radius=1)
+    dx = 0 if ringed else .75; table(.1 + dx, 1.24, .5, .24, .28); barrel(.52 + dx, 1.26); barrel(.7 + dx, 1.3); tabor(1.12 if ringed else -.5, .92, 0)
+    for i in range(4): q = (-.05 + dx + i * .1, 1.24 + rnd(-.05, .05)); rod((*q, .31), (*q, .37), .018, rs.wood(1), .022, 8)
+
+@real
 def m_rudere(kind=0):
     """Quel che resta dopo un incendio: muri smozzicati e neri, travi carbonizzate cadute di traverso, cenere, e a volte il camino."""
     coal = rs.mat('wood carbone', (34, 29, 26), rough=.95, noise=.5, scale=26); ash = rs.mat('cenere', (112, 106, 98), rough=1, noise=.6, scale=30); soot = rs.mat('fuliggine', (26, 22, 19), rough=.95, noise=.5, scale=20)

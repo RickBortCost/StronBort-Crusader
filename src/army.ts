@@ -6,6 +6,7 @@ import { LOBS } from './tactics'
 import { able, DRILLS, drillError, drillOf } from './manoeuvres'
 import { canBoard } from './porti'
 import { duelError } from './duel'
+import { dark, quiet } from './notte'
 import { HILL, MUD } from './climate'
 import { art } from './miniature'
 import { rankOf, Game, Formation, Stance } from './game'
@@ -62,11 +63,14 @@ export function armyPanel(el: HTMLElement, a: Army, g: Game, me: number, touch =
   const rivalLord = picked.some(u => u.kind === 'signore') && g.s.rules?.war && g.s.mode !== 'solo' ? g.s.players.findIndex((o, p) => !o.out && g.hostile(me, p) && !duelError(g, me, p)) : -1
   const feats = (knows ? `<button data-do="manovra"${refusal ? ' class="poor"' : ''}>${DRILLS[drill].name}<small>${refusal?.replace(/^.*: /, '') ?? DRILLS[drill].about}</small></button>` : '') +
     (rivalLord >= 0 ? `<button data-duel="${rivalLord}">Sfida a duello<small>${realmName(g, rivalLord)}</small></button>` : '')
+  // col buio si cammina piano, senza lumi
+  const soft = g.s.rules?.tactics && (dark(g) || picked.some(u => u.sneak)) ? picked.filter(u => quiet(u.kind)) : [], hush = soft.length > 0 && soft.every(u => u.sneak)
+  const creep = soft.length ? `<button data-do="silenzio"${on(hush)} aria-pressed="${hush}">Passo silenzioso<small>${hush ? 'invisibili fuori dai cerchi rossi' : 'piano, senza lumi: non vi sentono finché non siete vicini'}</small></button>` : ''
   // macchine a parabola e genieri hanno ordini propri
   const guns = picked.filter(u => LOBS.includes(u.kind)), kindsOfShot = Object.keys(AMMO) as Ammo[]
   const now = guns[0]?.ammo ?? 'pietra', then = kindsOfShot[(kindsOfShot.indexOf(now) + 1) % kindsOfShot.length]
   const bows = picked.filter(u => BOWS.includes(u.kind)), hot = bows.some(u => u.ammo === 'fuoco'), arrows = bows.length && g.s.rules?.tactics ? `<button data-arrows="${hot ? 'pietra' : 'fuoco'}"${on(hot)}>Frecce incendiarie<small>${hot ? g.sky.rain >= .4 ? 'piove: restano spente' : 'accese: tetti, navi e macchine' : 'per tetti, navi e macchine · consumano legno'}</small></button>` : ''
-  const special = arrows + (guns.length ? `<button data-ammo="${then}">${AMMO[now].name}<small>${AMMO[now].about}</small></button>` : '') +
+  const special = creep + arrows + (guns.length ? `<button data-ammo="${then}">${AMMO[now].name}<small>${AMMO[now].about}</small></button>` : '') +
     (g.s.mode !== 'solo' && picked.some(u => u.kind === 'geniere') ? `<button data-do="mina"${on(!!a.mining)}>Mina<small>poi tocca il muro, o l’argine di un fossato</small></button>`
       : g.s.rules?.tactics && picked.some(wrecker) && g.s.buildings.some(b => b.kind === 'fossato' && g.hostile(picked[0].owner, b.owner)) ? `<button data-do="mina"${on(!!a.mining)}>Argine<small>poi tocca il fossato da svuotare</small></button>` : '')
   const quay = g.s.buildings.some(b => b.kind === 'porto' && b.owner === me) && picked.some(canBoard) ? `<button data-do="sbarco"${on(!!a.landing)}>Sbarco<small>poi tocca la riva d’arrivo</small></button>` : ''
@@ -78,7 +82,7 @@ export function armyPanel(el: HTMLElement, a: Army, g: Game, me: number, touch =
   const column = picked.some(u => u.march !== undefined)
   // prima di partire si sa se basta: contro la rocca nemica più debole
   const fight = picked.filter(u => u.kind !== 'signore'), o = fight.length >= 6 ? odds(g, me, fight) : null
-  const facts = [o && `forze ${times(o.ratio)} su ${realmName(g, o.to)}${o.ratio < ENOUGH ? `, ne serve ${times(ENOUGH)}` : ''}`, column && 'insieme, al passo del più lento', high && `▲ ${high} in altura`, hid && `♣ ${hid} nascosti`, mud && `● ${mud} nel fango`, weak && `${weak} senza viveri`, tired && `${tired} stanchi`].filter(Boolean)
+  const facts = [o && `forze ${times(o.ratio)} su ${realmName(g, o.to)}${o.ratio < ENOUGH ? `, ne serve ${times(ENOUGH)}` : ''}`, column && 'insieme, al passo del più lento', high && `▲ ${high} in altura`, hid && `♣ ${hid} nascosti`, mud && `● ${mud} nel fango`, hush && 'in silenzio', weak && `${weak} senza viveri`, tired && `${tired} stanchi`].filter(Boolean)
   const state = facts.length ? `<p class="state">${facts.join(' · ')}</p>` : ''
   let html: string
   if (touch && picked.length) {

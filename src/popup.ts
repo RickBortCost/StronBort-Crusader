@@ -1,7 +1,7 @@
 /** Riquadro dell'edificio scelto: stato, reclute, commercio, difese. */
 import { boroughOf, gatherings, isHub } from './borghi'
 import { idx } from './path'
-import { type BoroughKind, BOROUGH, BOROUGHS, FARO, HOSPITAL, WARES, type WareId, SQUAD, FLEET, REFITS, YARD, PORT, DRENCH, MINE, TUNNEL, trains, THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
+import { type BoroughKind, BOROUGH, BOROUGHS, FARO, WARD, INN, WARES, type WareId, SQUAD, FLEET, REFITS, YARD, PORT, DRENCH, MINE, TUNNEL, trains, THAW, WORKS, BUILDINGS, DOCTRINE, DOCTRINES, Doctrine, HIRE, JAIL, LOT, OIL, PRICES, MAP, ROCKS, UNITS, BKind, Res, UKind } from './data'
 import type { Building, Command, Game } from './game'
 import { fullHp } from './state'
 import { icon, price } from './icons'
@@ -19,6 +19,9 @@ import { cartOf } from './carovane'
 import { chainOf } from './faro'
 import { fairName, wareError } from './fiere'
 import { patients } from './ospedale'
+import { entrants, FIELDERS, GameId, matchError, PLAYS, talent } from './gara'
+import { dark, forayError, targets } from './notte'
+import { inns } from './carovane'
 import { ACTS, actError, actWait, capped, DeedId, LIMITS, RuleId, RULES, ruleOf, saving, BASE } from './bylaws'
 import { epithet, fameNote, fameOf } from './fame'
 import { FEASTS, FeastId, feastError } from './feasts'
@@ -61,7 +64,7 @@ export interface Host {
 }
 
 /** Le ultime scelte per la giostra. */
-const pick = { hero: 0, to: 0, bet: 1 }
+const pick = { hero: 0, to: 0, bet: 1 }, match = { v: 'arco' as GameId, hero: 0, to: 0 }
 let popupKey = '', popupTab = 'Regole'
 let popupLive: (() => void)[] = []
 function fillPopup(popup: HTMLElement, b: Building, h: Host) {
@@ -145,6 +148,13 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       popupLive.push(() => { const wait = actWait(G(), me(), v, cur()), now = `${art(v === 'turno' ? b.kind : DEED_ART[v])}${a.name}<small>${wait ? `ancora ${wait} s` : `${price(a.cost)}${Object.keys(a.cost).length ? ' · ' : ''}${a.about}`}</small>`; if (btn.dataset.now !== now) btn.innerHTML = btn.dataset.now = now })
     }
   }
+  /** Chi cura i feriti: ospedale e accampamento. */
+  const beds = () => {
+    const w = WARD[b.kind]!
+    text(() => cur().active || !d.workers ? `${w.men} monaci raccolgono chi cade entro ${w.reach} caselle, quando il nemico si è allontanato. Letti occupati: ${patients(G(), b.id).length} su ${w.beds}.` : 'Chiuso: servono due abitanti liberi.')
+    text(() => { const all = (G().s.wounded ?? []).filter(w => w.owner === me()), down = all.filter(w => w.bed === undefined).length; return down ? `Feriti a terra: ${down}. Reggono due minuti.` : '' })
+    text(() => { const now = G().s.time; return patients(G(), b.id).map(w => `${UNITS[w.kind].name}: ${w.up! > now ? `in piedi tra ${Math.ceil(w.up! - now)} s` : 'si alza'}`).join('<br>') })
+  }
   const free = () => Math.max(0, Math.floor(G().s.players[me()].pop - G().workers(me()) - G().crewUsed(me())))
   // il mercante di stagione, dal ritrovo del borgo in cui si è fermato
   {
@@ -154,6 +164,28 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       const w = WARES[v], btn = add(grid, `${art(WARE_ART[v])}${w.name}<small>${price({ oro: w.oro })} · ${w.about}</small>`, () => act({ k: 'ware', v }), () => !wareError(G(), me(), v))
       popupLive.push(() => { btn.hidden = here()?.season !== w.season })
     }
+  }
+  // la gara della fiera
+  if (G().s.players[me()].bazaar?.at === b.id && !G().s.players[me()].bazaar!.played) {
+    const men = () => entrants(G(), me(), match.v), games = Object.keys(PLAYS) as GameId[], here = men()
+    row('La gara', games.map(v => PLAYS[v].name), () => games.indexOf(match.v), i => match.v = games[i], () => PLAYS[match.v].about, [art('arciere'), art('bruto')])
+    if (here.length) row('Il campione', here.map((_, i) => `${i + 1}°`), () => match.hero = Math.max(0, Math.min(match.hero, men().length - 1)), i => match.hero = i, () => { const u = men()[match.hero]; if (!u) return 'nessuno'; const w = talent(G(), u, match.v); return `${UNITS[u.kind].name}${'★'.repeat(G().rank(u))}, ${w > .58 ? 'tra i migliori' : w > .44 ? 'se la cava' : 'ci prova'}` })
+    row('Contro', ['Facile', 'Bravo', 'Maestro'], () => match.to, i => match.to = i, () => { const r = FIELDERS[match.v][match.to]; return `${r.name}, ${r.about}. Iscrizione ${r.fee} oro, premio ${r.prize}` })
+    const go = add(grid, `${art('gara')}Alla gara<small>una sola per fiera · le mosse le decidete voi</small>`, () => { const u = men()[match.hero]; if (u) act({ k: 'match', v: match.v, hero: u.id, to: match.to }); close() }, () => !matchError(G(), me(), match.v, match.to))
+    popupLive.push(() => { go.hidden = !G().s.players[me()].bazaar })
+  }
+  /** Di notte: torce e sortita. */
+  const night = () => {
+    if (!G().s.rules?.tactics) return
+    const lamp = add(grid, `${art('braciere')}Torce sulle mura<small>di notte le sentinelle vedono e tirano più lontano · consumano ${icon('legno')}</small>`, () => act({ k: 'lights', on: !G().s.players[me()].lights }))
+    popupLive.push(() => { const on = !!G().s.players[me()].lights; lamp.classList.toggle('on', on); lamp.setAttribute('aria-pressed', String(on)) })
+    if (G().s.mode === 'solo') return
+    const out = add(grid, '', () => act({ k: 'foray' }), () => !forayError(G(), me()))
+    popupLive.push(() => {
+      out.hidden = !dark(G()) && !targets(G(), me()).length
+      const now = `${art('incursore')}Sortita notturna<small>${G().s.players[me()].foray ? 'sono fuori' : forayError(G(), me())?.toLowerCase() ?? 'fino a otto uomini escono in silenzio e guastano le macchine'}</small>`
+      if (out.dataset.now !== now) out.innerHTML = out.dataset.now = now
+    })
   }
   switch (b.kind) {
     case 'caserma':
@@ -187,6 +219,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
         G().s.players[me()].tax = v
         popupKey = ''
       })
+      night()
       if (G().s.rules?.war) {
         text(() => { const n = G().s.players[me()].rings ?? 0; return n ? `Cerchie di mura chiuse: ${n}${n > 1 ? '. Se cade quella di fuori si combatte dal cortile' : '. Con una seconda, più interna, c’è dove ripiegare'}.` : 'Nessuna cerchia di mura chiusa attorno alla rocca.' })
         add(grid, `${art('muro')}Ripiegate<small>tutti dentro la cerchia che tiene; di nuovo: in quella più interna</small>`, () => act({ k: 'fallback' }), () => !!G().s.players[me()].rings)
@@ -247,6 +280,11 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       break
     case 'tenda':
       text(() => 'Chi è vicino mangia dalle vostre scorte, riposa e guarisce.')
+      beds()
+      break
+    case 'locanda':
+      text(() => cur().active ? `Le carovane vostre e degli alleati che ci passano cambiano i cavalli: ${INN.lasts} s al passo più svelto, ${INN.gold} oro in più a tratta. Entro ${INN.safe} caselle i briganti non osano.` : 'Chiusa: serve un abitante libero.')
+      text(() => { const n = inns(G(), me()).length; return n > 1 ? `Locande su cui contare: ${n}.` : '' })
       break
     case 'chiusa':
       text(() => { const c = cur(), t = G().s.time; return c.leak ? c.leak > t + 1e6 ? 'L’argine è rotto: passato il pericolo si richiude da sé.' : `Il fossato si riempie fra ${Math.ceil(c.leak - t)} s.` : sluiceError(G(), bx, by, me()) ?? 'Pronta: un quarto di campo davanti alle mura finisce sott’acqua.' })
@@ -273,9 +311,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       break
     }
     case 'ospedale':
-      text(() => cur().active ? `${HOSPITAL.men} monaci raccolgono chi cade entro ${HOSPITAL.reach} caselle, quando il nemico si è allontanato. Letti occupati: ${patients(G(), b.id).length} su ${HOSPITAL.beds}.` : 'Chiuso: servono due abitanti liberi.')
-      text(() => { const all = (G().s.wounded ?? []).filter(w => w.owner === me()), down = all.filter(w => w.bed === undefined).length; return down ? `Feriti a terra: ${down}. Reggono due minuti.` : '' })
-      text(() => { const now = G().s.time; return patients(G(), b.id).map(w => `${UNITS[w.kind].name}: ${w.up! > now ? `in piedi tra ${Math.ceil(w.up! - now)} s` : 'si alza'}`).join('<br>') })
+      beds()
       break
     case 'faro':
       text(() => cur().active ? `Acceso: vede fino a ${FARO.sight} caselle, tira pece accesa sulle navi nemiche entro ${FARO.range}.` : 'Spento: serve un abitante libero.')
@@ -289,6 +325,7 @@ function fillPopup(popup: HTMLElement, b: Building, h: Host) {
       text(() => { const n = heard(G(), me()).filter(h => Math.hypot(h.man.x - bx, h.man.y - by) < 20).length; return n ? `L’acqua trema: ${n === 1 ? 'una galleria' : `${n} gallerie`} qui vicino.` : 'Tutto tace: nessuno scava qui attorno.' })
       break
     case 'porta':
+      night()
       text(() => cur().oil ? `Olio pronto: ${cur().oil!.left} colate.` : 'Con l’olio bollente colpisce chi arriva sotto.')
       add(grid, `Olio bollente<small>${price(OIL.cost)}</small>`, () => act({ k: 'oil', x: bx, y: by }), () => !G().oilError(bx, by, me()))
       if (mine && G().s.rules?.tactics) {
@@ -432,7 +469,7 @@ export function updatePopup(popup: HTMLElement, h: Host, covered: boolean) {
   const b = covered || ((f?.kind === 'pece' || f?.kind === 'trappola') && f.owner !== h.me()) ? null : f
   popup.hidden = !b
   if (!b) { popupKey = ''; return }
-  const key = `${b.id}:${b.owner === h.me()}` + (h.game().s.players[h.me()].doctrine ?? '') + (h.game().s.players[h.me()].heir?.name ?? '')
+  const key = `${b.id}:${b.owner === h.me()}` + (h.game().s.players[h.me()].doctrine ?? '') + (h.game().s.players[h.me()].heir?.name ?? '') + (h.game().s.players[h.me()].bazaar?.at === b.id ? h.game().s.players[h.me()].bazaar!.played ? 'g' : 'f' : '')
   if (key !== popupKey) { popupKey = key; popupLive = []; fillPopup(popup, b, h) }
   popupLive.forEach(f => f())
 }

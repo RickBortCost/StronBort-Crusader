@@ -3,7 +3,7 @@ import { feigning, impact, manoeuvre, stick, stride } from './manoeuvres'
 import { challenge, duelling, mayStrike, station } from './duel'
 import { FEASTS, celebrate } from './feasts'
 import { AIMS3, enter, strike } from './joust'
-import { WARES, trains, RIDERS, ARROWS, BOWS, BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, MISSIONS, RAID, JAIL, HELP, QUEUE, RUBBLE, RUIN, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY, FILL, DITCH, BRIDGE } from './data'
+import { INN, NIGHT, WARES, trains, RIDERS, ARROWS, BOWS, BUILDINGS, Difficulty, OIL, FIRE, SEASON_TIME, CARAVAN, RANK_BONUS, UNITS, MAP, TOWER_BONUS, KEEP_BONUS, DIFFICULTY, WAVE_PLAN, MISSIONS, RAID, JAIL, HELP, QUEUE, RUBBLE, RUIN, SEIZE, SIEGE, LORD, HIRE, AMMO, DOCTRINE, DOCTRINES, FIELD, FLAMMABLE, GEAR, SUPPLY, sight, PRICES, UKind, WEARY, FILL, DITCH, BRIDGE } from './data'
 import { distanceField, findPath, nextStep, walked, idx, inside, DIRS } from './path'
 import { think } from './bot'
 import { Realm, Options } from './realm'
@@ -14,6 +14,8 @@ import { skyOf, HILL, MUD } from './climate'
 import { drill, enlist } from './queue'
 import { escort, halt, plunder } from './carovane'
 import { buyWare } from './fiere'
+import { compete, move, PLAYS } from './gara'
+import { climb, creep, foray, lights, lit } from './notte'
 import { fell } from './ospedale'
 import { ACTS, cap, decree, perform, RULES, saving, schooled, wrath } from './bylaws'
 import { manPosts } from './posts'
@@ -228,6 +230,20 @@ export class Game extends Realm {
       case 'ware':
         if (!Object.hasOwn(WARES, c.v)) break
         return buyWare(this, p, c.v)
+      case 'match':
+        if (!Object.hasOwn(PLAYS, c.v) || !Number.isInteger(c.hero) || !Number.isInteger(c.to)) break
+        return compete(this, p, c.v, c.hero, c.to)
+      case 'move':
+        return move(this, p, c.v)
+      case 'sneak':
+        if (!Array.isArray(c.ids) || c.ids.length > 500 || typeof c.on !== 'boolean' || !this.s.rules?.tactics) break
+        return creep(this, c.ids, c.on, p)
+      case 'lights':
+        if (typeof c.on !== 'boolean' || !this.s.rules?.tactics) break
+        return lights(this, c.on, p)
+      case 'foray':
+        if (!this.s.rules?.tactics) break
+        return foray(this, p)
       case 'bell':
         if (typeof c.on !== 'boolean') break
         return c.auto === true ? tollSelf(this, p, c.on) : toll(this, p, c.on)
@@ -310,7 +326,7 @@ export class Game extends Realm {
     let foe: Unit | null = null, best = d.range + KEEP_BONUS
     for (const o of this.s.units) {
       const dist = Math.hypot(o.x - x, o.y - y)
-      if (o.hp > 0 && !o.under && dist <= best && this.hostile(b.owner, o.owner) && !(this.s.duel && duelling(this, o))) { best = dist; foe = o }
+      if (o.hp > 0 && !o.under && dist <= best && this.hostile(b.owner, o.owner) && !(o.sneak && this.hidden(o, b.owner)) && !(this.s.duel && duelling(this, o))) { best = dist; foe = o }
     }
     if (!foe) return
     const wall = this.wallAt(foe.tile, foe.owner)
@@ -688,7 +704,7 @@ export class Game extends Realm {
     if (s.quick) return tickQuick(this, dt)
     // dall'altra parte della storia basta reggere fino all'ora stabilita
     if (s.stand !== undefined && s.time >= s.stand && !s.over && !s.players[0].out) { s.over = 'vittoria'; s.winner = this.team(0); return }
-    const raided = s.wave >= this.waveCount && !s.units.some(u => u.owner === RAIDERS)
+    const raided = s.wave >= this.waveCount && !s.units.some(u => u.owner === RAIDERS && u.den === undefined)
     // le missioni di conquista finiscono solo abbattendo la rocca
     if (waves && !s.over && raided && gathered()) s.over = 'vittoria'
   }
@@ -702,8 +718,10 @@ export class Game extends Realm {
     const ranged = d.range > 2
     // chi è in mischia colpisce anche in diagonale
     const hill = this.relief?.[u.tile] === HILL
-    const range = !ranged ? 1.5 : (d.range + (!high || d.machine ? 0 : high.kind === 'torre' ? KEEP_BONUS : TOWER_BONUS) + (hill && !high ? FIELD.hillRange : 0)) * (1 - FIELD.nightRange * this.sky.dark)
-    const look = (sight(d) + (high ? TOWER_BONUS : hill ? FIELD.hillView : 0)) * (d.machine ? 1 : 1 - FIELD.nightView * this.sky.dark)
+    // le torce sulle mura ridanno a chi veglia quasi tutta la vista del giorno
+    const gloom = this.sky.dark * (high && lit(this, u.owner) ? NIGHT.keen : 1)
+    const range = !ranged ? 1.5 : (d.range + (!high || d.machine ? 0 : high.kind === 'torre' ? KEEP_BONUS : TOWER_BONUS) + (hill && !high ? FIELD.hillRange : 0)) * (1 - FIELD.nightRange * gloom)
+    const look = (sight(d) + (high ? TOWER_BONUS : hill ? FIELD.hillView : 0)) * (d.machine ? 1 : 1 - FIELD.nightView * gloom)
 
     if (this.s.duel && duelling(this, u)) {
       if (this.settle(u, dt)) return
@@ -815,6 +833,8 @@ export class Game extends Realm {
   private pace(u: Unit) {
     const d = UNITS[u.kind], heavy = d.machine || d.mounted
     let v = d.speed * (1 - SUPPLY.tired * (u.tired ?? 0) / 100) * stride(this, u)
+    if (u.sneak) v *= NIGHT.pace
+    if (u.trip?.fresh && u.trip.fresh > this.s.time) v *= INN.haste
     if (d.mounted && this.s.players[u.owner]?.doctrine === 'cavalleria') v *= DOCTRINE.ride
     if (heavy && this.relief) v *= this.relief[u.tile] === MUD && !this.sky.ice ? FIELD.mud : this.sky.rain > .4 ? FIELD.wet : 1
     const ground = this.terrain[u.tile]
@@ -975,6 +995,7 @@ export class Game extends Realm {
   /** Colpo ravvicinato a un edificio. */
   private batter(u: Unit, b: Building, dt: number) {
     if (u.kind === 'sabotatore') return this.sabotage(u, b, dt)
+    if (u.sneak && climb(this, u, b, dt)) return
     if ((b.kind === 'fossato' || u.breach === b.id) && this.s.rules?.tactics) return this.fillUp(u, b, dt)
     // la scala appoggiata resta: il muro diventa un passaggio
     if (u.kind === 'torreassedio' && b.kind === 'muro') {
@@ -1048,6 +1069,7 @@ export class Game extends Realm {
         if (this.hostile(u.owner, o.owner) && Math.hypot(o.x - target.x, o.y - target.y) <= d.splash) hit(o)
     } else hit(target)
     u.fought = this.s.time
+    delete u.sneak
     if (d.range > 2) this.shoot(u, target.x, target.y, UNITS[target.kind].machine && BOWS.includes(u.kind) && light(this, u))
   }
 

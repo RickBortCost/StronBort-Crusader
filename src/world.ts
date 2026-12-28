@@ -27,6 +27,9 @@ import { tickBoroughs } from './borghi'
 import { tickFairs } from './fiere'
 import { tickCaravans } from './carovane'
 import { tickRemarks } from './remarks'
+import { refuge, tickDens } from './briganti'
+import { tickContest } from './gara'
+import { tickNight } from './notte'
 
 const STEP = .5
 export const keepOf = (g: Game, p: number) => g.s.buildings.find(b => b.kind === 'rocca' && b.owner === p)
@@ -91,7 +94,7 @@ export function chooseSites(terrain: Terrain[], keeps: Spot[]): { x: number; y: 
 
 function hold(g: Game) {
   for (const w of g.s.sites ?? []) {
-    const near = g.s.units.filter(u => u.hp > 0 && u.kind !== 'carovana' && Math.hypot(u.x - w.x - .5, u.y - w.y - .5) < 5)
+    const near = g.s.units.filter(u => u.hp > 0 && u.kind !== 'carovana' && u.den === undefined && Math.hypot(u.x - w.x - .5, u.y - w.y - .5) < 5)
     const first = near[0]
     if (!first || near.some(u => g.hostile(u.owner, first.owner))) continue
     // chi lo tiene già (o un alleato) lo rassicura; in tregua non si tocca
@@ -236,7 +239,7 @@ function nerve(g: Game) {
     if (u.kind === 'bruto') continue
     let foes = 0, mates = 1, sides = 0, terror = 0
     for (const o of s.units) {
-      if (o === u || o.hp <= 0 || o.kind === 'carovana' || Math.abs(o.x - u.x) > NERVE.near || Math.abs(o.y - u.y) > NERVE.near) continue
+      if (o === u || o.hp <= 0 || o.kind === 'carovana' || o.sneak || Math.abs(o.x - u.x) > NERVE.near || Math.abs(o.y - u.y) > NERVE.near) continue
       if (!g.hostile(u.owner, o.owner)) mates++
       else { foes++; terror = Math.max(terror, dread(g, o.owner)); sides |= 1 << ((o.x > u.x ? 1 : 0) + (o.y > u.y ? 2 : 0)) }
     }
@@ -255,7 +258,7 @@ function nerve(g: Game) {
     delete u.amove; delete u.patrol
     const keep = keepOf(g, u.owner)
     const edge: [number, number] = [u.x < MAP / 2 ? 2 : MAP - 3, u.y < MAP / 2 ? 2 : MAP - 3]
-    u.post = keep ? g.freeNear(keep.x + 1, keep.y + 4, new Set()) : g.freeNear(...edge, new Set())
+    u.post = keep ? g.freeNear(keep.x + 1, keep.y + 4, new Set()) : refuge(g, u) ?? g.freeNear(...edge, new Set())
   }
 }
 
@@ -561,7 +564,7 @@ export function tickWorld(g: Game, dt: number) {
   tickWaters(g, STEP)
   tickSnares(g)
   if (g.s.rules?.tactics) tickBridges(g)
-  s.players.forEach((me, p) => { if (me.feast?.joust) tickJoust(g, p) })
+  s.players.forEach((me, p) => { if (me.feast?.joust) tickJoust(g, p); if (me.contest) tickContest(g, p) })
   if (!g.beat) {
     tickFeasts(g)
     tickBylaws(g, STEP * 4)
@@ -570,6 +573,8 @@ export function tickWorld(g: Game, dt: number) {
     tickBoroughs(g)
     tickFairs(g)
     tickCaravans(g)
+    tickDens(g)
+    if (rules?.tactics) tickNight(g)
     tickWards(g)
     tickIntrigue(g, STEP * 4)
     // le frecce si strappano via, una alla volta

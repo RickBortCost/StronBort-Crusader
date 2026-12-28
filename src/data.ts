@@ -10,7 +10,7 @@ export type Cost = Partial<Record<Res, number>>
 export type BKind = 'rocca' | 'casa' | 'boscaiolo' | 'cava' | 'orto' | 'caserma' | 'muro' | 'porta' | 'torre' | 'scala' | 'fossato' | 'ponte' | 'officina' | 'campo'
   | 'taverna' | 'cappella' | 'giardino' | 'gogna' | 'pece' | 'prigione' | 'granaio'
   | 'fattoria' | 'mulino' | 'forno' | 'miniera' | 'arcaio' | 'lanciaio' | 'fabbro' | 'mercato'
-  | 'palizzata' | 'pali' | 'trappola' | 'braciere' | 'stendardo' | 'tenda' | 'pozzo' | 'chiusa' | 'catino' | 'porto' | 'cantiere' | 'faro' | 'ospedale'
+  | 'palizzata' | 'pali' | 'trappola' | 'braciere' | 'stendardo' | 'tenda' | 'pozzo' | 'chiusa' | 'catino' | 'porto' | 'cantiere' | 'faro' | 'ospedale' | 'locanda'
 export type UKind =
   | 'arciere' | 'balestriere' | 'lanciere' | 'picchiere' | 'spadaccino' | 'cavaliere'
   | 'balista' | 'catapulta' | 'trabucco'
@@ -79,6 +79,7 @@ export const BUILDINGS: Record<BKind, BDef> = {
   porto: { name: 'Porto', size: 2, hp: 240, cost: { legno: 45, pietra: 5 }, workers: 3, produces: 'pane', rate: 1.6, near: 'acqua' },
   cantiere: { name: 'Cantiere navale', size: 3, hp: 320, cost: { legno: 70, pietra: 20 }, workers: 4, near: 'acqua' },
   ospedale: { name: 'Ospedale da campo', size: 2, hp: 260, cost: { legno: 35, pietra: 25 }, workers: 2 },
+  locanda: { name: 'Locanda di posta', size: 2, hp: 280, cost: { legno: 40, pietra: 15 }, workers: 1 },
   faro: { name: 'Faro', size: 2, hp: 460, cost: { pietra: 30, legno: 25 }, workers: 1, near: 'acqua' },
 }
 
@@ -112,7 +113,7 @@ export interface UDef {
 }
 
 /** Edifici di legno: prendono fuoco sotto il tiro delle macchine e le fiamme si propagano. */
-export const FLAMMABLE: BKind[] = ['casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'ospedale', 'taverna', 'arcaio', 'lanciaio',
+export const FLAMMABLE: BKind[] = ['casa', 'boscaiolo', 'cava', 'caserma', 'officina', 'ospedale', 'locanda', 'taverna', 'arcaio', 'lanciaio',
   'fabbro', 'miniera', 'fattoria', 'forno', 'mercato', 'mulino', 'orto', 'palizzata', 'pali', 'tenda', 'cantiere']
 /** Un incendio: quanto dura, quanto brucia al secondo, quanto salta al secondo a chi è attaccato e fin dove arrivano le scintille; quanto spegne una secchiata, quanti corrono, da quanto lontano. */
 export const FIRE = { time: 24, dps: 5.5, spread: .045, reach: 3, ignite: .3, bucket: 3, hands: 6, near: 26, fill: 1.2 }
@@ -149,9 +150,18 @@ export const SEASIEGE = { range: 9, dmg: 46, every: 5, scale: 3.2, ladders: 2 }
 /** Faro: fin dove vede, tiro sulle navi (danno, ricarica), quanto allunga il tiro delle balestre da torre vicine, quanto rendono di più i mercanti guidati. */
 /** Ospedale: da quanto lontano si raccoglie chi cade, quante volte su dieci è solo ferito, secondi che regge a terra e che resta a letto, posti, con quanta salute torna;
  * monaci, passo, passo col carico, e quanto lontano dev'essere il nemico. */
-export const HOSPITAL = { reach: 32, odds: .55, lie: 120, heal: 35, beds: 6, back: .6, men: 3, speed: 1.9, laden: 1.35, calm: 4, brave: 3 }
+export const WARD: Partial<Record<BKind, { reach: number; beds: number; men: number; heal: number; back: number }>> = {
+  ospedale: { reach: 32, beds: 6, men: 3, heal: 35, back: .6 }, tenda: { reach: 18, beds: 3, men: 2, heal: 45, back: .5 },
+}
+export const HOSPITAL = { odds: .55, lie: 120, speed: 1.9, laden: 1.35, calm: 4, brave: 3 }
 /** Carovane: oro di base, per casella di strada, al massimo, con un alleato, dono a chi ospita; distanza cercata; secondi per caricare, scorta, tentativi; bottino, e quello dell'andata. */
 export const TRADE = { base: 25, mile: .9, top: 140, friend: 1.3, gift: 20, near: 18, best: 60, load: 8, guard: 4, tries: 8, loot: .8, half: .4 }
+/** Locanda di posta: chi le passa accanto cambia i cavalli; quanto va più svelto e per quanto, oro in più, quanto guarisce, entro dove i briganti non osano, sosta. */
+export const INN = { near: 5, haste: 1.7, lasts: 50, gold: 12, host: 6, heal: .5, safe: 15, wait: 1, detour: 1.3 }
+/** Covi di briganti: distanze da rocche, luoghi, altri covi e case; fin dove vedono una carovana e fin dove la inseguono; uomini, crescita, rinforzi; oro; secondi per prenderlo e prima che ne nasca un altro. */
+export const DEN = { away: 34, far: 78, best: 46, site: 12, apart: 44, town: 15, walls: 24, sight: 21, lose: 32, men: 3, most: 6, grow: 240, recruit: 45, gold: 50, earn: .12, top: 170, hold: 8, first: 240, gap: 60, again: 300, many: 3, cheer: 5 }
+/** Di notte: da quando è buio; fin dove si sente chi striscia (da chi cammina, da chi è fermo, dalle mura, dalle mura con le torce); passo e primo colpo; secondi per i rampini, per il fuoco, e quanto restano le corde; legno al secondo per tratto; sortita. */
+export const NIGHT = { from: .45, walk: 2.6, post: 3.8, wall: 5, torch: 9, pace: .6, edge: 1.8, calm: 6, climb: 6, kindle: 4, ropes: 45, wood: .004, most: .35, reach: 34, men: 8, time: 90, again: 120, keen: .25 }
 /** Fiera di stagione: secondi dopo il cambio, quanto resta, quanto dura quel che si compra. */
 export const FAIR = { after: 12, time: 80, lasts: 150, cheer: 10, cure: .6, crop: 1.5, edge: 1.18 }
 export type WareId = 'sementi' | 'destriero' | 'spezie' | 'falcone' | 'damasco' | 'teriaca' | 'pellicce' | 'reliquia'

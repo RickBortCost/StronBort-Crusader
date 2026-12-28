@@ -53,7 +53,7 @@ export const CATEGORIES: { id: string; name: string; groups: [string, BKind[]][]
   { id: 'consigli', name: 'Consigli', groups: [] },
   { id: 'popolo', name: 'Popolo', groups: [['Case', ['casa']], ['Animo', ['cappella', 'taverna', 'giardino', 'gogna']], ['Cura', ['ospedale']]] },
   { id: 'cibo', name: 'Cibo', groups: [['Subito', ['orto']], ['Dal grano al pane', ['fattoria', 'mulino', 'forno']], ['Dall’acqua', ['porto', 'cantiere']], ['Scorte', ['granaio']]] },
-  { id: 'risorse', name: 'Risorse', groups: [['Materiali', ['boscaiolo', 'cava', 'miniera']], ['Commercio', ['mercato']], ['Armi', ['arcaio', 'lanciaio', 'fabbro']]] },
+  { id: 'risorse', name: 'Risorse', groups: [['Materiali', ['boscaiolo', 'cava', 'miniera']], ['Commercio', ['mercato', 'locanda']], ['Armi', ['arcaio', 'lanciaio', 'fabbro']]] },
   { id: 'castello', name: 'Castello', groups: [['Mura', ['muro', 'porta', 'torre', 'scala', 'palizzata']], ['Sulla costa', ['faro']], ['Fossato', ['fossato', 'ponte', 'pozzo', 'chiusa']], ['Trappole e fuoco', ['pali', 'trappola', 'pece', 'braciere', 'catino']]] },
   { id: 'esercito', name: 'Esercito', groups: [['Edifici', ['caserma', 'campo', 'tenda', 'stendardo', 'prigione']]] },
   { id: 'macchine', name: 'Macchine', groups: [['Edifici', ['officina']]] },

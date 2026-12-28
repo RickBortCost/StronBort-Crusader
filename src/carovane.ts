@@ -1,12 +1,13 @@
 /** Carovane fra i regni: dal mercato a un paese amico e ritorno. Rendono con la strada fatta; chi le ferma si prende il carico. */
-import { BUILDINGS, MAP, SITES, TRADE, UNITS } from './data'
+import { BUILDINGS, INN, MAP, SITES, TRADE, UNITS } from './data'
 import type { Building, Game, Unit } from './game'
 import { allies } from './leghe'
+import { rob } from './briganti'
 import { findPath, idx, inside } from './path'
 import { edges } from './state'
 import { note, realmName } from './world'
 
-export interface Trip { /** Dove va e da dove è partita. */ to: number; home: number; gold: number; name: string; /** Il regno che la accoglie. */ with?: number; laden?: boolean; /** Ferma a caricare fino ad allora. */ wait?: number; tries?: number }
+export interface Trip { /** Dove va e da dove è partita. */ to: number; home: number; gold: number; name: string; /** Il regno che la accoglie. */ with?: number; laden?: boolean; /** Ferma a caricare fino ad allora. */ wait?: number; tries?: number; /** La locanda dove si cambiano i cavalli, e se in questa tratta ci si è già passati; fin quando sono freschi. */ via?: number; passed?: boolean; fresh?: number }
 const gap = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y)
 export const cartOf = (g: Pick<Game, 's'>, p: number) => g.s.units.find(u => u.kind === 'carovana' && u.owner === p && u.trip && u.hp > 0)
 
@@ -25,6 +26,14 @@ export function outlets(g: Game, p: number, from: Building): { tile: number; nam
   for (const [x, y] of edges(from).slice(0, 2)) out.push({ tile: beside(g, x, y), name: 'le terre di confine' })
   return out.slice(0, 4)
 }
+/** Le locande amiche aperte. */
+export const inns = (g: Game, p: number) => g.s.buildings.filter(b => b.kind === 'locanda' && b.active && !b.fire && !g.foes(p, b.owner))
+/** Quella che allunga meno la strada, se ce n'è una lungo la via. */
+function stage(g: Game, p: number, from: number, to: number): number | undefined {
+  const at = (i: number) => ({ x: i % MAP, y: (i / MAP) | 0 }), a = at(from), b = at(to), way = gap(a, b), over = (c: { x: number; y: number }) => gap(a, c) + gap(c, b)
+  const inn = inns(g, p).filter(c => over(c) < way * INN.detour + 4 && gap(a, c) > 8).sort((c, d) => over(c) - over(d))[0]
+  return inn && beside(g, inn.x, inn.y + 3)
+}
 export function caravanError(g: Game, p: number, b: Building, guard = false): string | null {
   if (!b.active) return 'Il mercato è chiuso'
   if (g.s.players[p].siege !== undefined) return 'Non sotto assedio'
@@ -42,7 +51,9 @@ export function depart(g: Game, p: number, b: Building, guard: boolean): string 
     if (way.at(-1) !== o.tile) continue
     const u = g.spawn('carovana', home % MAP, (home / MAP) | 0, p)
     u.trip = { to: o.tile, home, name: o.name, gold: Math.round(Math.min(TRADE.top, TRADE.base + way.length * TRADE.mile) * (o.with === undefined ? 1 : TRADE.friend)), ...o.with !== undefined && { with: o.with } }
-    u.goal = u.post = o.tile
+    const via = stage(g, p, home, o.tile)
+    if (via !== undefined) u.trip.via = via
+    u.goal = u.post = via ?? o.tile
     if (guard) escort(g, p, idle(g, p, b).slice(0, TRADE.guard).map(o => o.id), u.id)
     note(g, p, `La carovana parte: ${o.name}, e torna con ${u.trip.gold} oro`)
     return null
@@ -74,7 +85,7 @@ function follow(g: Game) {
 }
 /** Ferma: è arrivata, ha caricato, è tornata, o ha trovato la strada chiusa. */
 export function halt(g: Game, u: Unit) {
-  const t = u.trip!, end = t.laden ? t.home : t.to
+  const t = u.trip!, stop = t.via !== undefined && !t.passed, end = stop ? t.via! : t.laden ? t.home : t.to
   if (t.wait !== undefined) {
     if (t.wait > g.s.time) return
     delete t.wait
@@ -83,13 +94,25 @@ export function halt(g: Game, u: Unit) {
   }
   if (Math.hypot(u.x - end % MAP, u.y - ((end / MAP) | 0)) > 3.5) {
     t.tries = (t.tries ?? 0) + 1
+    // alla locanda non si arriva: si tira dritto
+    if (stop && t.tries > 2) { t.passed = true; delete t.tries; u.goal = u.post = t.laden ? t.home : t.to; return }
     if (t.tries > TRADE.tries) { note(g, u.owner, 'La carovana non trova la strada: si torna a mani vuote'); g.s.units = g.s.units.filter(o => o !== u); return }
     t.wait = g.s.time + 4
     return
   }
   delete t.tries
+  if (stop) {
+    t.passed = true; t.wait = g.s.time + INN.wait
+    const inn = inns(g, u.owner).find(b => gap(b, u) < INN.near + 1)
+    if (!inn) return
+    t.fresh = g.s.time + INN.wait + INN.lasts
+    t.gold += INN.gold
+    u.hp = Math.min(UNITS.carovana.hp, u.hp + UNITS.carovana.hp * INN.heal)
+    if (inn.owner !== u.owner) { g.s.players[inn.owner].res.oro += INN.host; note(g, inn.owner, `Una carovana di ${realmName(g, u.owner)} alla vostra locanda: +${INN.host} oro`) }
+    return
+  }
   if (!t.laden) {
-    t.laden = true; t.wait = g.s.time + TRADE.load
+    t.laden = true; delete t.passed; t.wait = g.s.time + TRADE.load
     if (t.with !== undefined && g.s.players[t.with]) { g.s.players[t.with].res.oro += TRADE.gift; note(g, t.with, `Una carovana di ${realmName(g, u.owner)} al vostro mercato: +${TRADE.gift} oro`) }
     return
   }
@@ -99,8 +122,9 @@ export function halt(g: Game, u: Unit) {
 }
 /** Il carico va a chi l'ha fermata. */
 export function plunder(g: Game, u: Unit) {
-  const by = g.s.units.filter(o => o.hp > 0 && g.s.players[o.owner] && g.hostile(u.owner, o.owner)).sort((a, b) => gap(a, u) - gap(b, u))[0]
+  const by = g.s.units.filter(o => o.hp > 0 && (g.s.players[o.owner] || o.den !== undefined) && g.hostile(u.owner, o.owner)).sort((a, b) => gap(a, u) - gap(b, u))[0]
   const gold = Math.round((u.trip ? u.trip.gold : TRADE.base * 2) * (u.trip && !u.trip.laden ? TRADE.half : TRADE.loot))
+  if (by && gap(by, u) < 16 && by.den !== undefined) { rob(g, by, gold); note(g, u.owner, 'I briganti hanno preso la carovana: il carico è nel loro covo'); return }
   if (by && gap(by, u) < 16) { g.s.players[by.owner].res.oro += gold; note(g, by.owner, `Carovana assalita: +${gold} oro di bottino`) }
   note(g, u.owner, 'La carovana è stata assalita: il carico è perduto')
 }

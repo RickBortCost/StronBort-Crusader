@@ -6,7 +6,7 @@ import { JOUST, riders } from '../joust'
 import { settings } from '../settings'
 import { bubble } from '../bubble'
 import { NOD, orders, SPEECH, standing, TINT, wall } from '../orders'
-import { BOARD, RUIN, trains, People, BKind, BUILDINGS, DRENCH, FIELD, MAP, MINE, setMap, SIEGE, UNITS } from '../data'
+import { BOARD, DEN, RUIN, trains, People, BKind, BUILDINGS, DRENCH, FIELD, MAP, MINE, setMap, SIEGE, UNITS } from '../data'
 import type { Building, Game, Unit } from '../game'
 import { isFlat, onGrid, rankOf, SHOT_TIME } from '../game'
 import { fullHp, gunSpot } from '../state'
@@ -23,6 +23,8 @@ import { afloat, bridgesOf } from '../fiumi'
 import { fisher, quayOf, seats, wading, wheelOf } from '../rive'
 import { boom, crewOf, hullName } from '../flotta'
 import { tarred } from '../tactics'
+import { bout, wound } from '../gara'
+import { ear } from '../notte'
 import { ahead, boatOf, MOLE_TOP, footing, GATE_TOP, placeOf, TOWER_TOP, WALL_TOP } from '../smooth'
 import { form, shape } from '../land'
 import { advance, buildingName, canal, mounted, WAYS, Camera, colorOf, common, DUST, effects, FLUE, folkOf, frostOf, Ghost, HEIGHT, look, MAST, OWNER_COLOR, ruinOf, seedOf, stairName, stage, stainSize, variant } from '../render'
@@ -530,7 +532,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
 
   let darkBefore = false
   let lastLamps = -1, lampBits = new Uint8Array(0)
-  const LIT: Record<string, number> = { rocca: 5, casa: 2.4, caserma: 3, taverna: 3.4, cappella: 2.6, forno: 3.2, fabbro: 3.4, mercato: 2.4, braciere: 5, tenda: 2.8, officina: 2.4, torre: 3.4, granaio: 1.8 }
+  const LIT: Record<string, number> = { rocca: 5, casa: 2.4, caserma: 3, taverna: 3.4, cappella: 2.6, forno: 3.2, fabbro: 3.4, mercato: 2.4, braciere: 5, tenda: 2.8, officina: 2.4, torre: 3.4, granaio: 1.8, locanda: 3.6 }
   /** Quanta luce di fuochi e finestre cade su ogni casella. */
   function lanterns(g: Game, dark: number, t: number) {
     if (lampBits.length !== MAP * MAP * 4) { lampBits = new Uint8Array(MAP * MAP * 4); lastLamps = -1; darkBefore = false }
@@ -555,9 +557,10 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const n = (BUILDINGS[b.kind].size - 1) / 2, x = b.x + n, z = b.y + n, wob = 1 + Math.sin(t * 7 + b.id) * .05
       if (g.foes(viewerOf, b.owner) && unknown(b.x, b.y)) continue
       if (dark > .1 && LIT[b.kind]) glow(x, z, LIT[b.kind] * wob, dark * .8)
-      if (dark > .1 && torchOn(b)) glow(x, z, 2.8 * wob, dark * .8)
+      if (dark > .1 && torchOn(b, !!g.s.players[b.owner]?.lights)) glow(x, z, (g.s.players[b.owner]?.lights ? 3.4 : 2.8) * wob, dark * (g.s.players[b.owner]?.lights ? .5 : .8))
       if (b.fire || b.burn !== undefined) glow(x, z, (3 + n * 2) * wob, .9)
     }
+    if (dark > .1) for (const d of g.s.dens ?? []) if (!unknown(d.x, d.y)) glow(d.x + .52, d.y + .7, 3.4 + Math.sin(t * 8 + d.id) * .15, dark * .9)
     if (dark > .1) for (const w of g.s.sites ?? []) glow(w.x + .5, w.y + .5, 3, dark * .7)
     gl.bindTexture(gl.TEXTURE_2D, lamps)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, MAP, MAP, 0, gl.RGBA, gl.UNSIGNED_BYTE, lampBits)
@@ -612,6 +615,34 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     const f = g.s.players[me].feast!, [sx, sy] = f.spot!, x = sx + .5, y = sy + .5, left = f.until - g.s.time, small = settings.quality === 'bassa'
     const beat = (rate: number, off = 0) => { const v = ((t * rate + off) % 1) * 4, i = Math.min(3, Math.floor(v)); return [17 + i, 18 + i, v - i] as const }
     if (f.v === 'processione') { add('sacello', x, y); return }
+    const c = g.s.players[me].contest
+    if (c) {
+      const now = g.s.time, k = bout(c, now), rival = me === 5 ? 4 : 5
+      if (c.v === 'lotta') {
+        add('garaL', sx, sy)
+        for (const i of [0, 1]) {
+          const s = i ? 1 : -1, live = k.clash > 0, turn = live ? t * 1.6 : Math.sin(t * .5) * .3, d = .42 - .24 * k.clash, X = sx + s * d * Math.cos(turn), Z = sy + s * d * Math.sin(turn), step = t * 11 % 16, face = turn + (i ? Math.PI : 0)
+          stand('popolo_uomo', X, Z, .02 * LIFT, face, k.fall[i] ? 0 : live ? 1 + Math.floor(step) : 0, k.fall[i] ? 17 : live ? 1 + (Math.floor(step) + 1) % 16 : 0, k.fall[i] || (live ? step % 1 : 0), MAN * FOLK / 1.2 * 1.06, k.clash * .42, 1, 0, -1, i ? 77 : 23)
+          if (live) ball(X, y0(X, Z) + .05, Z, .06 + .05 * Math.sin(t * 9 + i * 2), [.6, .52, .39], .22)
+        }
+        for (const [i, s] of [-1, 1].entries()) flag(sx + s * 1.25, y0(sx + s * 1.25, sy - .5) + 1.1, sy - .5, colorOf(i ? rival : me), 1.1)
+        return
+      }
+      add('gara', sx, sy)
+      const man = g.s.units.find(u => u.id === c.hero), bow = man && ['arciere', 'balestriere'].includes(man.kind) ? man.kind : 'arciere'
+      for (const i of [0, 1]) {
+        const dz = i ? -.36 : .36, X = sx + 2, Z = sy + dz, v = k.draw[i] > 0 && k.draw[i] < 1 ? k.draw[i] * 4 : 0, n = Math.min(3, Math.floor(v)), H = y0(X, Z)
+        stand(dress(g, bow, i ? rival : me), X, Z, 0, Math.PI, v ? 17 + n : 0, v ? 18 + n : 0, v ? v - n : 0, MAN, 0, 1, 0, i ? rival : me, 40 + i)
+        // la manica a vento sopra il bersaglio: pende, o tira da una parte
+        const bx = sx - 1.95, by = y0(bx, Z) + 1.18, way = [-1, 0, 1][c.hint], flap = Math.sin(t * 7 + i) * .03
+        ribbon([bx, by - 1.18, Z + .34 * (i ? -1 : 1)], [bx, by, Z + .34 * (i ? -1 : 1)], .014, '#4c3820')
+        ribbon([bx, by, Z + .34 * (i ? -1 : 1)], [bx, by - (way ? .05 + flap : .26), Z + .34 * (i ? -1 : 1) + way * .27 + (way ? 0 : flap)], .04, '#b3452e')
+        if (!c.last || !k.flew[i]) continue
+        const [oz, oy] = wound(c.last[i], c.run, i), q = k.flew[i], x1 = sx - 1.62, y1 = y0(x1, Z) + .42 + oy, z1 = Z + oz, tipX = X - .3 + (x1 - X + .3) * q, tipY = H + .5 + (y1 - H - .5) * q + Math.sin(q * Math.PI) * .22, tipZ = Z + (z1 - Z) * q
+        ribbon([tipX, tipY, tipZ], [tipX + .3, tipY + (q < 1 ? .02 : .05), tipZ], .009, '#8d7448'); ribbon([tipX + .24, tipY + (q < 1 ? .016 : .04), tipZ], [tipX + .31, tipY + (q < 1 ? .02 : .052), tipZ], .024, i ? '#cfcabb' : colorOf(me))
+      }
+      return
+    }
     if (f.v === 'fiera' && g.s.players[me].bazaar?.spot[0] === sx) return   // c'è già il mercante coi suoi banchi
     if (f.joust) {
       // la lizza: la tavola in mezzo, i pennoni in capo, e i due cavalieri con la lancia bassa
@@ -821,8 +852,9 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       else if (b.active && !b.fire && effects.ambience && b.kind === 'fabbro') { smoke(b.x - .06, Y + 1.55, b.y + .34, t, seed); fire(b.x - .06, Y + .3, b.y + .6, t, seed, .3) }
       else if (b.active && !b.fire && effects.ambience && b.kind === 'forno') smoke(b.x + .89, Y + 1.4, b.y + .56, t, seed, .8)
       else if (b.active && !b.fire && effects.ambience && b.kind === 'taverna') { smoke(b.x - .06, Y + 2.15, b.y, t, seed, .8); fire(b.x + 1.06, Y + .04, b.y + 1.08, t, seed, .3) }
+      else if (b.active && !b.fire && effects.ambience && b.kind === 'locanda') { smoke(b.x - .1, Y + 1.94, b.y - .06, t, seed, .8); smoke(b.x + .6, Y + 1.84, b.y - .1, t, seed + .4, .5) }
       else if (b.kind === 'braciere') fire(b.x, Y + .55, b.y, t, seed, .55)
-      if (dusk > .12 && torchOn(b)) fire(b.x + .3, Y + (b.kind === 'porta' ? 1.2 : 1.35), b.y + .3, t, seed, .3)
+      if (dusk > .12 && torchOn(b, !!g.s.players[b.owner]?.lights)) { const tall = b.kind === 'torre', H = Y + TOWER_TOP / LIFT; if (tall) { ribbon([b.x + .5, H, b.y + .5], [b.x + .5, H + .3, b.y + .5], .022, '#26221e'); ribbon([b.x + .5, H + .26, b.y + .5], [b.x + .5, H + .36, b.y + .5], .07, '#1d1a17') }; fire(b.x + (tall ? .5 : .3), Y + (tall ? TOWER_TOP / LIFT + .34 : b.kind === 'porta' ? 1.2 : 1.35), b.y + (tall ? .5 : .3), t, seed, .3) }
       if (b.oil) ball(b.x, Y + GATE_TOP / LIFT + .12, b.y, .13, [.15, .12, .1], 1, 1)
       if (b.oil && b.burn !== undefined) { fire(b.x - .3, Y, b.y + .3, t, seed); fire(b.x + .3, Y, b.y + .3, t, seed + .5) }
       if (b.rocks) for (let i = 0; i < Math.min(4, b.rocks.left); i++) ball(mx + (i - 1.5) * .17, Y + (b.kind === 'torre' ? TOWER_TOP : b.kind === 'porta' ? GATE_TOP : WALL_TOP) / LIFT + .08, mz + .1, .1, [.38, .36, .32], 1, 1)
@@ -879,6 +911,14 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       // terra bruciata a chiazze, non un cerchio
       for (let i = 0; i < 4; i++) { const w = hash(i, r.x, r.y) * 6.28, o = r.n * .34 * hash(i, r.y, 8), size = r.n * (.42 + .3 * hash(i, r.x, 4)); put(marks, r.x + mid + Math.cos(w) * o, r.y + mid + Math.sin(w) * o, size, size, .025, .02, .016, .62, 4, hash(i, r.x, 6), 0, 0) }
       if (age < RUIN.smoke && effects.ambience) { const thick = 1 - age / RUIN.smoke; smoke(r.x + mid - .2, y0(r.x, r.y) + .2, r.y + mid, t, k, .8 * thick, .6); if (age < RUIN.smoke * .5) fire(r.x + mid + .3, y0(r.x, r.y) + .08, r.y + mid + .2, t, k, .35 * (1 - 2 * age / RUIN.smoke)) }
+    }
+    // i covi dei briganti: la grotta, il fuoco, lo straccio nero
+    for (const d of g.s.dens ?? []) if (!unknown(d.x, d.y)) {
+      if (redo && shaded(d.x, d.y) && model('covo')) put(into(cast, 'covo'), d.x, y0(d.x, d.y), d.y, 0, 1, 0, 0, 1)
+      if (!shown(d.x, d.y, 3)) continue
+      add('covo', d.x, d.y)
+      flag(d.x - .45, y0(d.x - .45, d.y + 1.2) + 1.2, d.y + 1.2, '#2a2422', 1.2)
+      if (!unseen(d.x, d.y)) { fire(d.x + .52, y0(d.x, d.y) + .06, d.y + .7, t, d.id, .34); if (effects.ambience) smoke(d.x + .52, y0(d.x, d.y) + .5, d.y + .7, t, d.id, .5) }
     }
     if (redo) for (const s of g.s.sites ?? []) if (shaded(s.x, s.y) && s.kind !== 'passo' && model(s.kind)) put(into(cast, s.kind), s.x, y0(s.x, s.y), s.y, 0, 1, 0, 0, 1)
     for (const s of g.s.sites ?? []) if (shown(s.x, s.y, 3)) {
@@ -950,7 +990,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       if (dusk > .12) { fire(cx - .82, y0(cx, cy) + .5, cy - .3, t, x, .14) }
       flag(cx, y0(cx, cy) + 1.6, cy - .02, colorOf(p), .5)
     })
-    for (const me of g.s.players) { const at = me.feast && g.s.buildings.find(b => b.id === me.feast!.at); if (!at || !shown(at.x, at.y, 4) || unseen(at.x, at.y)) continue; if (me.feast!.spot) stageplay(g, g.s.players.indexOf(me), t); if (me.feast!.v !== 'piazza') { garland(at, t); continue }
+    for (const me of g.s.players) { const at = me.feast && g.s.buildings.find(b => b.id === me.feast!.at); if (!at || unseen(at.x, at.y)) continue; const spot = me.feast!.spot; if (!shown(at.x, at.y, 4) && !(spot && shown(...spot, 6))) continue; if (spot) stageplay(g, g.s.players.indexOf(me), t); if (me.feast!.v !== 'piazza') { garland(at, t); continue }
       // in piazza niente festoni: otto torce in cerchio
       const n = BUILDINGS[at.kind].size, mx = at.x + (n - 1) / 2, mz = at.y + (n - 1) / 2
       for (let i = 0; i < 8; i++) { const w = i / 8 * Math.PI * 2 + .4, x = mx + Math.cos(w) * (n / 2 + 1), z = mz + Math.sin(w) * (n / 2 + 1), Y = y0(x, z); ribbon([x, Y, z], [x, Y + .8, z], .02, '#3a2a1a'); fire(x, Y + .8, z, t, i, .28) } }
@@ -964,7 +1004,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       const [a, b, f] = posture(g, u, dt)
       // l'urto lo sposta un poco; chi colpisce ci mette il peso
       const swing = d.cooldown - u.cd, reach = !d.machine && u.cd > 0 && swing < .3 && d.range < 2 ? Math.sin(swing / .3 * Math.PI) * .07 : 0, face = tr?.face ?? 0
-      stand(dress(g, u.kind, u.owner), p.x + (tr?.push[0] ?? 0) + Math.cos(face) * reach, p.y + (tr?.push[1] ?? 0) + Math.sin(face) * reach, p.lift, face, a, b, f, MAN, tr?.hurt && tr.react === 'urto' ? -Math.sin(Math.min(1, tr.hurt / .38) * Math.PI) * .14 : 0, 1, 0, u.owner, u.id)
+      stand(dress(g, u.kind, u.owner), p.x + (tr?.push[0] ?? 0) + Math.cos(face) * reach, p.y + (tr?.push[1] ?? 0) + Math.sin(face) * reach, p.lift, face, a, b, f, MAN, tr?.hurt && tr.react === 'urto' ? -Math.sin(Math.min(1, tr.hurt / .38) * Math.PI) * .14 : u.sneak ? .3 : 0, 1, 0, u.owner, u.id)
       // la freccia pronta, con la punta accesa
       if (g.s.rules?.tactics && tarred(g, u) && tr) fire(p.x + Math.cos(face) * (d.mounted ? .4 : .31), y0(p.x, p.y, p.lift) + (d.mounted ? .84 : .44), p.y + Math.sin(face) * (d.mounted ? .4 : .31), t, u.id * .37, .1)
       // la fascina in spalla, di traverso
@@ -1083,6 +1123,8 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     // --- segni ---
     if (focus) { const n = BUILDINGS[focus.kind].size; mark(0, focus.x + (n - 1) / 2, focus.y + (n - 1) / 2, n / 2, n / 2, '#ffe66d', .35) }
     for (const i of g.s.players[viewer]?.plan ?? []) { const n = BUILDINGS[i.kind].size; if (shown(i.x, i.y)) mark(0, i.x + (n - 1) / 2, i.y + (n - 1) / 2, n / 2 - .06, n / 2 - .06, '#cfe4ff', .3) }
+    // chi striscia vede fin dove lo sentono
+    if (g.s.units.some(u => u.sneak && selected.has(u.id))) for (const u of g.s.units) if (u.owner >= 0 && u.kind !== 'carovana' && g.hostile(viewer, u.owner) && !unseen(u.x, u.y) && !g.hidden(u, viewer) && shown(u.x, u.y, 9)) { const r = ear(g, u); mark(1, u.x, u.y, r, r, '#e8572c', .5, .05); mark(2, u.x, u.y, r, r, '#e8572c', .03) }
     // un filo chiaro attorno alle colline, per chi da lassù tira più lontano
     if (selected.size && real && g.relief && g.s.units.some(u => selected.has(u.id) && !UNITS[u.kind].machine && (UNITS[u.kind].range > 2 || g.s.training)))
       for (const ring of crests()) if (shown(ring[0][0], ring[0][1], 10)) for (let i = 1; i < ring.length; i++) {
@@ -1284,6 +1326,7 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
       if (b.hp < top) bar(x, y, b.hp / top)
     }
     for (const s of g.s.sites ?? []) if (s.grip > 0 && !unseen(s.x, s.y) && shown(s.x, s.y)) { const [x, y] = project(s.x + .5, s.y + .5, 66); bar(x, y, s.grip / SIEGE.grip) }
+    for (const d of g.s.dens ?? []) if (d.grip > 0 && !unseen(d.x, d.y) && shown(d.x, d.y)) { const [x, y] = project(d.x + .5, d.y + .5, 66); bar(x, y, d.grip / DEN.hold) }
     for (const u of g.s.units) {
       const d = UNITS[u.kind], rank = rankOf(u), mine = !g.foes(viewer, u.owner)
       if (u.hp >= d.hp && !rank && u.rout === undefined && !(mine && (u.hungry || (u.tired ?? 0) > 60 || u.dig))) continue

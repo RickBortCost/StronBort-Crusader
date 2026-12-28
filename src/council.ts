@@ -1,5 +1,6 @@
 /** Il consiglio: eventi con una scelta, offerte dei vicini e stato dell'assedio. */
 import { CHOICES, RELIEF, SIEGE } from './data'
+import { FIELDERS, Move, PLAYS } from './gara'
 import { AIMS3, Aim3, GUARDS, RIVALS } from './joust'
 import { reliefError } from './tactics'
 import { realmName } from './world'
@@ -46,6 +47,14 @@ export function council(el: HTMLElement, g: Game, me: number, hidden: boolean) {
       ? `${gone}<p>${r.name}: «${GUARDS[j.hint]}», dicono gli scudieri. ${clock(j.until)}</p>` +
         `<div class="trio">${(Object.keys(AIMS3) as Aim3[]).map(v => button({ k: 'lance', v }, AIMS3[v].name, AIMS3[v].about)).join('')}</div>`
       : j.step === 'corsa' ? '<p>Al galoppo!</p>' : `${gone}<p>${j.won ? `${r.name} è battuto.` : j.won === null ? 'Pari: la scommessa è resa.' : `${r.name} vince.`}</p>`) + '</section>')
+  }
+  const c = mine.contest
+  if (c) {
+    const r = FIELDERS[c.v][c.to], play = PLAYS[c.v], bow = c.v === 'arco', shot = (n: number) => ['fuori', '1 punto', '2 punti', 'nell’oro, 3'][n]
+    const gone = c.last && c.step !== 'prova' ? `<p>${bow ? `Voi: ${shot(c.last[0])}. ${r.name}: ${shot(c.last[1])}.` : c.last[0] ? 'L’avete messo a terra.' : `${r.name} ha messo a terra il vostro.`}</p>` : ''
+    out.push(`<section><h2>${play.name}${c.step === 'fine' ? '' : bow ? `, freccia ${c.run}` : `, ripresa ${c.run}`} · <b>${c.mine} – ${c.theirs}</b></h2>` + (c.step === 'mossa'
+      ? `${gone}<p>${bow ? '' : `${r.name}: `}${play.signs[c.hint].text}${bow ? '.' : ', pare.'} ${clock(c.until)}</p><div class="trio">${Object.entries(play.moves).map(([v, m]) => button({ k: 'move', v: v as Move }, m.name, m.about)).join('')}</div>`
+      : c.step === 'prova' ? `<p>${bow ? 'Tirano!' : 'Si afferrano!'}</p>` : `${gone}<p>${c.won ? `${r.name} è battuto: ${r.prize} oro.` : c.won === null ? 'Pari: l’iscrizione è resa.' : `${r.name} vince.`}</p>`) + '</section>')
   }
   el.hidden = hidden || !out.length
   const html = out.join('')

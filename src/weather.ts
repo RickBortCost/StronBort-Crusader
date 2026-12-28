@@ -3,13 +3,15 @@ import { BUILDINGS, BKind } from './data'
 import type { Building, Game } from './game'
 import { fullHp } from './state'
 import { C, ellipse, hash, line, toWorld } from './draw'
+import { unknown } from './fog'
 
 export { darkness, storm } from './climate'
 
 /** Quanto lontano arriva la luce di ogni edificio, in pixel del mondo. */
-const LIT: Partial<Record<BKind, number>> = { rocca: 190, casa: 78, caserma: 96, taverna: 120, cappella: 84, forno: 110, fabbro: 120, mercato: 78, braciere: 170, tenda: 90, officina: 70, torre: 110, granaio: 50 }
+const LIT: Partial<Record<BKind, number>> = { rocca: 190, casa: 78, caserma: 96, taverna: 120, cappella: 84, forno: 110, fabbro: 120, mercato: 78, braciere: 170, tenda: 90, officina: 70, torre: 110, granaio: 50, locanda: 120 }
 /** Una torcia ogni tanto lungo le mura, e a ogni porta. */
-export const torchOn = (b: Building) => b.kind === 'porta' || (b.kind === 'muro' && (b.x * 2 + b.y * 3) % 5 === 0)
+/** Con le torce accese ce n'è una a ogni tratto di muro e in cima alle torri. */
+export const torchOn = (b: Building, all = false) => b.kind === 'porta' || (all && (b.kind === 'torre' || (b.kind === 'muro' && (b.x + b.y) % 2 === 0))) || (b.kind === 'muro' && (b.x * 2 + b.y * 3) % 5 === 0)
 
 interface Lamp { x: number; y: number; r: number; force: number }
 function lamps(g: Game, t: number, visible: (x: number, y: number) => boolean): Lamp[] {
@@ -17,7 +19,7 @@ function lamps(g: Game, t: number, visible: (x: number, y: number) => boolean): 
   const add = (x: number, y: number, r: number, force: number, seed: number) =>
     out.push({ x, y, r: r * (1 + Math.sin(t * 7 + seed) * .035 + Math.sin(t * 13 + seed * 3) * .02), force })
   for (const b of g.s.buildings) {
-    const torch = torchOn(b)
+    const torch = torchOn(b, !!g.s.players[b.owner]?.lights)
     if (!(LIT[b.kind] || torch || b.fire || b.burn !== undefined || b.hp < fullHp(b) * .4) || !visible(b.x, b.y)) continue
     const n = BUILDINGS[b.kind].size, [x, y] = toWorld(b.x + (n - 1) / 2 + .3, b.y + (n - 1) / 2 + .3)
     if (LIT[b.kind]) add(x, y - 10, LIT[b.kind]!, b.kind === 'braciere' ? 1 : .8, b.id)
@@ -25,6 +27,7 @@ function lamps(g: Game, t: number, visible: (x: number, y: number) => boolean): 
     // gli incendi rischiarano tutto intorno
     if (b.fire || b.burn !== undefined || (b.hp < fullHp(b) * .4 && !['fossato', 'ponte', 'pece'].includes(b.kind))) add(x, y - 20, 130 + 70 * n, 1, b.id + .5)
   }
+  for (const d of g.s.dens ?? []) if (visible(d.x, d.y) && !unknown(d.x, d.y)) { const [x, y] = toWorld(d.x + .5, d.y + .7); add(x, y - 8, 110, .8, d.id) }
   for (const w of g.s.sites ?? []) if (visible(w.x, w.y)) { const [x, y] = toWorld(w.x + .5, w.y + .5); add(x, y - 10, 100, .7, w.x) }
   return out
 }

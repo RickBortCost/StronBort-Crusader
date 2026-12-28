@@ -179,6 +179,8 @@ export function advise(g: Game, p: number, most = 6): Advice[] {
   if (n('porta') && !n('pece')) say('pece', 28, 'Davanti alla porta: brucia chi ci passa sopra')
   if (at.n >= 1 && !n('porto') && g.s.sky !== 'inverno' && shoreNear(g, p)) say('porto', 26, 'C’è acqua vicina: pesce sicuro, navi mercantili e sbarchi')
   if (at.n >= 1 && !n('ospedale') && (g.s.stats[p]?.lost ?? 0) >= 4) say('ospedale', 38, 'Metà di chi cade vicino torna in servizio')
+  if (n('mercato') && !n('locanda') && g.s.rules?.world && (g.s.dens?.length || (g.s.players[p].fame ?? 0) >= 0) && g.s.units.some(u => u.owner === p && u.trip)) say('locanda', 33, g.s.dens?.length ? 'A mezza strada: cavalli freschi, e i briganti stanno alla larga' : 'A mezza strada: le carovane vanno più svelte e rendono di più')
+  if (g.s.rules?.tactics && g.sky.dark > .45 && !g.s.players[p].lights && r.legno > 60 && n('muro') >= 6 && threat(g, p).length) say('porta', 58, 'È notte e il nemico è vicino: accendete le torce sulle mura', 'riquadro')
   if (n('porto') && g.s.boats?.some(b => g.hostile(p, b.owner) && b.kind === 'guerra') && g.owned(p).some(b => b.kind === 'porto' && !b.up) && r.pietra > 45) say('porto', 36, 'Galee nemiche: fortificate il molo dal riquadro del porto')
   if (n('porto') && !n('faro') && g.s.boats?.some(b => g.hostile(p, b.owner))) say('faro', 34, 'Navi nemiche in giro: un faro le avvista e le brucia')
   const young = gatherings(g, p).find(o => o.homes.length === 2)

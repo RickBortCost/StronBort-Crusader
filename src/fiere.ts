@@ -8,7 +8,7 @@ import { rouse } from './ospedale'
 import type { Spot } from './state'
 import { mood, note } from './world'
 
-export interface Bazaar { /** La taverna, la cappella o il mercato del borgo. */ at: number; spot: Spot; season: number; until: number; sold: WareId[] }
+export interface Bazaar { /** La taverna, la cappella o il mercato del borgo. */ at: number; spot: Spot; season: number; until: number; sold: WareId[]; /** La gara di questa fiera è già stata fatta. */ played?: boolean }
 export const seasonOf = (g: Pick<Game, 's'>) => g.s.sky === 'inverno' ? 3 : Math.floor(g.s.time / SEASON_TIME) % 4
 export const fairName = (season: number) => ['Fiera di primavera', 'Fiera d’estate', 'Fiera d’autunno', 'Fiera d’inverno'][season]
 export const stock = (z: Bazaar) => (Object.keys(WARES) as WareId[]).filter(k => WARES[k].season === z.season)

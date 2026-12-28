@@ -113,5 +113,5 @@ export function tickQuick(g: Game, dt: number) {
     }
     const last = carts(g)
     if (!last.length) finish(g, q.safe! > 0)
-  } else if (s.wave >= g.waveCount && !s.units.some(u => u.owner === RAIDERS)) finish(g, true)
+  } else if (s.wave >= g.waveCount && !s.units.some(u => u.owner === RAIDERS && u.den === undefined)) finish(g, true)
 }

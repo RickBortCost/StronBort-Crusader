@@ -2,6 +2,7 @@ import { boroughCount, boroughHomes } from './borghi'
 import { drawn, FAME, fameOf, renown } from './fame'
 import { BASE, boon, capped, ration, ruleOf, saving, temperOf, toil } from './bylaws'
 import { crewWounded } from './ospedale'
+import { rocks } from './briganti'
 import { FAIR, BOROUGH, BOROUGHS, SQUAD, BELL, TILES, HELP, RUIN, FLEET, People, PEOPLES, GIFT, THAW, WORKS, PRESSED, STONY, WEARY, DITCH, BUILDINGS, OIL, FIRE, FLAMMABLE, SEASONS, SEASON_TIME, UNITS, MAP, setMap, WAVES, Aim, DIFFICULTY, Difficulty, LORDS, LordId, MOOD, FEAR, JAIL, RUBBLE, SIEGE, UNDO, EASE, TREASURE, MISSIONS, TALE, RESOURCES, PRICES, LOT, Goal, BKind, UKind, Cost, Res, PORT, WHEEL } from './data'
 import { basins } from './fiumi'
 import { quaySite } from './porti'
@@ -63,7 +64,7 @@ export class Realm {
   /** Caselle coi muri neri di un incendio: ci si scavalca a fatica. */
   charred = new Set<number>()
   /** Caselle dei luoghi contesi: non ci si passa e non ci si costruisce. */
-  protected landmarks = new Set<number>()
+  landmarks = new Set<number>()
   /** Le scale agibili: la casella in cima, sulle mura, e quella ai piedi. */
   stairs = new Map<number, Stair>()
   /** Ai piedi di una scala: di chi è. */
@@ -238,6 +239,7 @@ export class Realm {
   reindex() {
     // il ponte di pietra si attraversa: gli altri luoghi ingombrano
     this.landmarks = new Set(this.s.sites?.filter(w => w.kind !== 'passo').flatMap(w => [idx(w.x, w.y), idx(w.x + 1, w.y), idx(w.x, w.y + 1), idx(w.x + 1, w.y + 1)]))
+    for (const i of rocks(this.s.dens)) this.landmarks.add(i)
     this.debris = new Set(this.s.rubble?.map(r => r.i))
     this.charred = new Set(this.s.ruins?.flatMap(r => Array.from({ length: r.n * r.n }, (_, k) => idx(Math.floor(r.x) + k % r.n, Math.floor(r.y) + ((k / r.n) | 0)))))
     this.occ.clear()

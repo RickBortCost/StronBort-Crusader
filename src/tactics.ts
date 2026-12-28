@@ -1,5 +1,5 @@
 /** Arte della guerra: imboscate, viveri, stanchezza, mine, dottrine, spie, soccorsi, vittorie alternative. */
-import { RIDERS, AIMS, AMMO, Ammo, ARROWS, BOWS, BUILDINGS, CAGE, DOCTRINE, DOCTRINES, Doctrine, FIELD, FLAMMABLE, GEAR, MAP, MINE, RELIEF, ROCKS, SIEGE, SPY, SUPPLY, UNITS, WEARY } from './data'
+import { NIGHT, RIDERS, AIMS, AMMO, Ammo, ARROWS, BOWS, BUILDINGS, CAGE, DOCTRINE, DOCTRINES, Doctrine, FIELD, FLAMMABLE, GEAR, MAP, MINE, RELIEF, ROCKS, SIEGE, SPY, SUPPLY, UNITS, WEARY } from './data'
 import { HILL } from './climate'
 import type { Building, Game, Unit } from './game'
 import { idx } from './path'
@@ -7,6 +7,7 @@ import { mood, note } from './world'
 import { tickTunnels } from './gallerie'
 import { edges } from './state'
 import { boon } from './bylaws'
+import { ear } from './notte'
 
 const far = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y)
 const middle = (b: Building) => { const c = (BUILDINGS[b.kind].size - 1) / 2; return { x: b.x + c, y: b.y + c } }
@@ -24,6 +25,9 @@ const lit = (g: Game, x: number, y: number) => g.s.buildings.some(b => (b.kind =
 /** `o` è nascosto agli occhi di `team`: nel bosco, o è un sabotatore. */
 export function hiddenFrom(g: Game, o: Unit, team: (owner: number) => boolean) {
   if (o.under) return true
+  // chi striscia al buio: lo sente solo chi è vicino, e un po' prima chi sta di guardia; dentro la luce di un fuoco lo vedono tutti
+  if (o.sneak && g.sky.dark > NIGHT.from && calm(g, o) >= 4)
+    return !(lit(g, o.x, o.y) && g.s.units.some(u => u.hp > 0 && team(u.owner) && far(u, o) < NIGHT.torch)) && !g.s.units.some(u => u.hp > 0 && u.kind !== 'carovana' && team(u.owner) && Math.abs(u.x - o.x) < NIGHT.torch && Math.abs(u.y - o.y) < NIGHT.torch && far(u, o) < ear(g, u))
   const sneak = o.kind === 'sabotatore'
   if ((!sneak && !(g.s.rules?.tactics && g.terrain[o.tile] === 'bosco' && !UNITS[o.kind].machine)) || calm(g, o) < 4) return false
   const r = sneak ? g.sky.dark > .4 && !lit(g, o.x, o.y) ? 2 : 5 : FIELD.hide
@@ -62,6 +66,7 @@ export function edge(g: Game, u: Unit, o: Unit) {
     // il primo colpo dal bosco coglie di sorpresa
     if (g.terrain[u.tile] === 'bosco' && calm(g, u) > FIELD.calm && !d.machine) k *= FIELD.ambush
   }
+  if (u.sneak && calm(g, u) > FIELD.calm && !d.machine) k *= NIGHT.edge
   // chiusi fra due porte, sotto il tiro di tutti
   if (d.range > 2 && g.pinned.has(o.id)) k *= CAGE.cross
   if (d.range > 2 && !d.splash && !t.machine) {
@@ -384,19 +389,19 @@ function healers(g: Game) {
 function tents(g: Game, step: number) {
   for (const b of g.s.buildings) if (b.kind === 'tenda')
     for (const u of g.s.units)
-      if (!g.foes(u.owner, b.owner) && !UNITS[u.kind].machine && u.hp < UNITS[u.kind].hp && calm(g, u) > FIELD.calm && far(u, b) < SUPPLY.camp) u.hp = Math.min(UNITS[u.kind].hp, u.hp + step)
+      if (!g.foes(u.owner, b.owner) && !UNITS[u.kind].machine && u.hp > 0 && u.hp < UNITS[u.kind].hp && calm(g, u) > FIELD.calm && far(u, b) < SUPPLY.camp) u.hp = Math.min(UNITS[u.kind].hp, u.hp + step)
 }
 
 function supply(g: Game, step: number) {
   const s = g.s
-  const homes = s.buildings.filter(b => b.kind === 'rocca' || b.kind === 'tenda'), carts = s.units.filter(u => u.kind === 'salmeria' && u.hp > 0)
+  const homes = s.buildings.filter(b => b.kind === 'rocca' || b.kind === 'tenda' || (b.kind === 'locanda' && b.active)), carts = s.units.filter(u => u.kind === 'salmeria' && u.hp > 0)
   const hungry = new Map<number, Unit>()
   for (const u of s.units) {
     const me = s.players[u.owner]
     if (!me || me.out || u.hp <= 0 || UNITS[u.kind].machine) continue
     // stanchezza
     const busy = calm(g, u) < 3
-    const home = homes.find(b => !g.foes(b.owner, u.owner) && far(b, u) < (b.kind === 'tenda' ? SUPPLY.camp : SUPPLY.home))
+    const home = homes.find(b => !g.foes(b.owner, u.owner) && far(b, u) < (b.kind === 'rocca' ? SUPPLY.home : SUPPLY.camp))
     const rate = busy ? 1.2 : u.goal !== null ? UNITS[u.kind].mounted ? .2 : .3 : home ? -5 : -2
     const tired = Math.max(0, Math.min(100, (u.tired ?? 0) + (rate > 0 && boon(g, u.owner, 'pellicce') ? 0 : rate) * step))
     if (tired) u.tired = Math.round(tired * 10) / 10; else delete u.tired

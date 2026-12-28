@@ -3,7 +3,9 @@ import { boroughOf } from './borghi'
 import { BOROUGHS } from './data'
 import { depth } from './acque'
 import { JOUST, riders } from './joust'
-import { RUIN, DRENCH, BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, LORDS, BKind, People, UKind, UDef } from './data'
+import { bout, wound } from './gara'
+import { ear } from './notte'
+import { DEN, RUIN, DRENCH, BUILDINGS, MINE, SIEGE, UNITS, MAP, setMap, LORDS, BKind, People, UKind, UDef } from './data'
 import { Game, Building, Unit, SHOT_TIME, isFlat, onGrid, rankOf } from './game'
 import { fullHp, gunSpot } from './state'
 import { idx, inside } from './path'
@@ -52,7 +54,7 @@ export const HEIGHT: Record<BKind, number> = {
   campo: 6, taverna: 62, cappella: 96, giardino: 16, gogna: 40, pece: 4,
   fattoria: 40, mulino: 98, forno: 52, miniera: 48, arcaio: 56, lanciaio: 56, fabbro: 60, mercato: 46,
   rocca: 135, casa: 76, boscaiolo: 48, cava: 46, orto: 16, caserma: 74, officina: 62, muro: 54, porta: 72, torre: 100, fossato: 2, ponte: 6, prigione: 44, granaio: 66,
-  scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50, pozzo: 44, chiusa: 50, catino: 24, porto: 58, cantiere: 72, faro: 122, ospedale: 78,
+  scala: 50, palizzata: 40, pali: 24, trappola: 2, braciere: 36, stendardo: 70, tenda: 50, pozzo: 44, chiusa: 50, catino: 24, porto: 58, cantiere: 72, faro: 122, ospedale: 78, locanda: 88,
 }
 /** I disegni sono ritratti dei modelli 3D, già nella loro misura (tools/studio.cjs). */
 const UNIT_SCALE = 1
@@ -563,6 +565,17 @@ function stageplay(c: C, g: Game, p: number, t: number): [number, () => void][] 
     c.save(); c.globalAlpha = seen; c.translate(px, py - lift); if (fall) c.transform(Math.cos(fall * 1.45), -Math.sin(fall * 1.45), Math.sin(fall * 1.45), Math.cos(fall * 1.45), 0, 0)
     sprite(c, name, 0, 0, UNIT_SCALE, dye); c.restore()
   }]
+  const z = g.s.players[p].contest
+  if (z) {
+    const now = g.s.time, k = bout(z, now), other = '#8d8478', at = (dx: number, dy: number, up = 0): [number, number] => { const [px, py] = toWorld(x + dx, y + dy); return [px, py - up] }
+    const who = (depth: number, name: string, dx: number, dy: number, whose: string, fall = 0): [number, () => void] => [depth, () => { const [px, py] = at(dx, dy); c.save(); c.translate(px, py); if (fall) c.transform(Math.cos(fall * 1.45), -Math.sin(fall * 1.45), Math.sin(fall * 1.45), Math.cos(fall * 1.45), 0, 0); sprite(c, name, 0, 0, UNIT_SCALE, whose); c.restore() }]
+    if (z.v === 'lotta') return [[x + y - .7, () => sprite(c, 'garaL', ...at(0, 0))], ...[0, 1].map(i => { const s = i ? 1 : -1, dx = s * (.42 - .26 * k.clash); return who(x + y + .1 + dx, `popolo_uomo_${i ? 4 : 0}_${k.clash ? 'w' + Math.floor(t * 9) % 8 : 'i'}`, dx, 0, i ? other : dye, k.fall[i]) })]
+    const man = g.s.units.find(u => u.id === z.hero), bow = man && has(`${look(man.kind)}_4_a0`) && UNITS[man.kind].range > 2 ? look(man.kind) : 'arciere'
+    return [[x + y - 2.4, () => sprite(c, 'gara', ...at(0, 0))], ...[0, 1].flatMap(i => {
+      const dy = i ? -.36 : .36, [oy, oz] = z.last ? wound(z.last[i], z.run, i) : [0, 0], from = at(1.9, dy, 24), to = at(-1.75, dy + oy, 17 + oz * 39), v = k.flew[i], tip: [number, number] = [from[0] + (to[0] - from[0]) * v, from[1] + (to[1] - from[1]) * v - Math.sin(v * Math.PI) * 9], dx = (from[0] - to[0]) * .1, dz = (from[1] - to[1]) * .1
+      return [who(x + y + 2 + dy, `${i ? 'arciere' : bow}_4_${k.draw[i] && k.draw[i] < 1 ? 'a' + Math.min(3, Math.floor(k.draw[i] * 4)) : 'i'}`, 2, dy, i ? other : dye), [x + y + 3, () => { if (z.last && v > 0) line(c, tip, [tip[0] + dx, tip[1] + dz], '#e6dfcc', 1.6) }] as [number, () => void]]
+    })]
+  }
   if (f.v === 'fiera' && g.s.players[p].bazaar?.spot[0] === x) return []
   if (f.v === 'processione') return [[mid, () => sprite(c, 'sacello', ...toWorld(x, y))]]
   if (f.joust) {
@@ -749,7 +762,7 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
       }
       const top = fullHp(b), name = variant(b, buildingName(b, links, b.kind === 'scala' ? g.stairs.get(idx(b.x, b.y)) : undefined, folkOf(g, b.owner)), b.hp < top * .55, has), broken = b.hp < top * .55 && has(name + 'Rotto')
       sprite(c, broken ? name + 'Rotto' : b.kind === 'porta' && ajar(b) ? name + 'A' : name, ox, oy)
-      if (dusk > .12 && torchOn(b)) torch(c, ...at(b.x + (b.kind === 'porta' ? .42 : .2), b.y + (b.kind === 'porta' ? .42 : .2), b.kind === 'porta' ? 44 : 60), t, seedOf(b))
+      if (dusk > .12 && torchOn(b, !!g.s.players[b.owner]?.lights)) torch(c, ...at(b.x + (b.kind === 'porta' ? .42 : b.kind === 'torre' ? .5 : .2), b.y + (b.kind === 'porta' ? .42 : b.kind === 'torre' ? .5 : .2), b.kind === 'porta' ? 44 : b.kind === 'torre' ? TOWER_TOP + 8 : 60), t, seedOf(b))
       if (b.oil) {
         // il calderone, e l'olio che cola quando viene rovesciato
         const [px, py] = at(b.x, b.y, GATE_TOP + 2)
@@ -862,6 +875,15 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   for (const p of g.s.pyres ?? []) if (p.until > g.s.time && visible(p.x, p.y)) items.push([p.x + p.y + 1, () => { const [px, py] = toWorld(p.x, p.y); for (let i = 0; i < 3; i++) fire(c, px - 14 + i * 14, py - 4 + (i % 2) * 6, t, p.x + i) }])
   for (const b of g.s.buildings) if (b.chain && visible(b.x, b.y)) for (const [x, y, w] of boom(g, b)) if (!(g.foes(viewer, b.owner) && unseen(x, y))) craft('catena', x, y, w, -.3)
 
+  for (const d of g.s.dens ?? []) if (visible(d.x, d.y) && !unknown(d.x, d.y)) items.push([d.x + d.y + 1, () => {
+    sprite(c, 'covo', ...toWorld(d.x, d.y))
+    if (!unseen(d.x, d.y)) { const [px, py] = at(d.x + .52, d.y + .72); c.save(); c.translate(px, py); c.scale(.6, .6); fire(c, 0, 0, t, d.id); c.restore(); if (d.grip > 0) bar(c, ...at(d.x + .5, d.y + .5, 62), d.grip / DEN.hold) }
+  }])
+  // chi striscia vede fin dove lo sentono
+  if (g.s.units.some(u => u.sneak && selected.has(u.id))) for (const u of g.s.units) if (u.owner >= 0 && u.kind !== 'carovana' && g.hostile(viewer, u.owner) && visible(u.x, u.y) && !unseen(u.x, u.y) && !g.hidden(u, viewer)) items.push([-1e5, () => {
+    const [px, py] = toWorld(u.x, u.y), r = ear(g, u) * 45
+    c.strokeStyle = '#e8572c88'; c.lineWidth = 1.6; c.beginPath(); c.ellipse(px, py, r, r / 2, 0, 0, Math.PI * 2); c.stroke()
+  }])
   for (const w of g.s.sites ?? []) if (visible(w.x, w.y)) items.push([w.x + w.y + 1, () => {
     const span = w.kind === 'passo' && bridgesOf(g.terrain).find(b => b.x === w.x && b.y === w.y)
     if (!span) sprite(c, w.kind, ...toWorld(w.x, w.y))

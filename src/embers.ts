@@ -50,6 +50,7 @@ $('army').onclick = e => {
     if (keep) act({ k: 'surround', ids: [...selected], to: keep.owner })
     else toast('Nessuna rocca nemica: siete in tregua')
   }
+  else if (todo === 'silenzio') act({ k: 'sneak', ids: [...selected], on: b.getAttribute('aria-pressed') !== 'true' })
   else if (todo === 'manovra') drillNow()
   else if (b.dataset.duel !== undefined) act({ k: 'duel', to: +b.dataset.duel })
   else if (todo === 'stop') halt()

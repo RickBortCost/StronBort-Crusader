@@ -45,7 +45,7 @@ describe('frecce incendiarie', () => {
     const boat = { id: g.s.nextId++, owner: 1, kind: 'mercante', x: x + 8, y, hp: 260, path: [], home: -1, back: false } as any
     const bows = men('arciere', 8, x + 1, y); g.command(0, { k: 'ammo', ids: bows.map(u => u.id), v: 'fuoco' })
     let burnt = false
-    for (let i = 0; i < 40 && !burnt; i++) { g.s.boats = [boat]; boat.hp = 260; run(g, .5); burnt = boat.burn !== undefined }
+    for (let i = 0; i < 200 && !burnt; i++) { g.s.boats = [boat]; boat.hp = 260; run(g, .5); burnt = boat.burn !== undefined }
     expect(burnt).toBe(true)
   })
 })

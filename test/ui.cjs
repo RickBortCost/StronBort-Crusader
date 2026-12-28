@@ -1004,7 +1004,9 @@ async function main() {
         s.buildings = [keep, foe]; s.bots = s.bots.map(b => ({ ...b, think: 9e9, attack: 9e9 }))
         const put = (kind, x, y, owner = 0, o = {}) => { s.buildings.push({ id: s.nextId++, kind, x: keep.x + x, y: keep.y + y, hp: 300, active: true, owner, ...o }); return s.nextId - 1 }
         const man = (kind, x, y, o = {}) => { const tile = (keep.y + y) * M + keep.x + x; s.units.push({ id: s.nextId++, kind, x: keep.x + x, y: keep.y + y, tile, post: tile, goal: null, hp: 60, cd: 0, wait: 0, owner: 0, ...o }) }
-        const inn = put('taverna', 5, 0), post = put('casello', 0, 5); put('canile', 5, 5); const gate = put('porta', -4, 4, 1)
+        const inn = put('taverna', 5, 0), post = put('casello', 0, 5); put('canile', 5, 5)
+        // la porta regge finché serve: su una macchina lenta gli uomini di ronda fanno in tempo ad abbatterla
+        const gate = put('porta', -4, 4, 1, { hp: 1e6 })
         for (let i = 0; i < 4; i++) man('spadaccino', -2 + (i & 1), 8 + (i >> 1), { hp: 150 })
         const e = { x: foe.x + 5, y: foe.y + 5 }; for (let i = 0; i < 2; i++) { const tile = e.y * M + e.x + i; s.units.push({ id: s.nextId++, kind: 'arciere', x: e.x + i, y: e.y, tile, post: tile, goal: null, hp: 60, cd: 0, wait: 0, owner: 1, kills: 9 }) }
         const den = s.nextId++; s.dens = [{ id: den, x: keep.x + 5, y: keep.y - 5, gold: 80, since: 0, next: 9e8, by: -2, grip: 0, chief: 1 }]
@@ -1532,6 +1534,7 @@ async function main() {
         await Promise.all([page.waitForURL(/en\.html/), page.getByRole('button', { name: /^Lingua/ }).click()])
         await press(page, /^Play/); await press(page, /^New conquest/); await press(page, /^Start/)
         await page.locator('#stats').getByText('Spring').waitFor()
+        await page.getByText('Woodcutter').first().waitFor()      // i consigli arrivano un attimo dopo la partita
         const words = await page.evaluate(() => document.body.innerText)
         assert.ok(/Woodcutter/.test(words) && !/ (il|della|sono|vostr[aeio]) /.test(words), words.slice(0, 400))
         const clean = await browser.newContext({ locale: 'en-GB' }), fresh = await clean.newPage()

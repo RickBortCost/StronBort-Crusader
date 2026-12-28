@@ -168,5 +168,5 @@ export function illuminate(canvas: HTMLCanvasElement, d: Deeds, picture: HTMLCan
     y = lines(c, i ? t : t.slice(1), L, y, wide, step, at => i ? at === y ? 34 : 0 : at < y0 + box - 26 ? box + 16 : 0) + step * .28
   })
   c.textAlign = 'right'; c.font = `italic 22px ${FACE}`; c.fillStyle = '#6a4a26'
-  c.fillText('Regni di Brace', R, h - 142)
+  c.fillText('Emberfief', R, h - 142)
 }

@@ -9,7 +9,7 @@ const TEXT = `
 <h1 id="avvisotitolo" tabindex="-1">Avviso di copyright</h1>
 <div id="avvisotesto" role="region" aria-labelledby="avvisotitolo" tabindex="0">
 <p class="chi"><strong>© ${YEAR} ${OWNER}. Tutti i diritti riservati.</strong></p>
-<p><strong>In breve:</strong> potete giocare a «Regni di Brace». Non potete copiarlo, modificarlo o ripubblicarlo senza permesso scritto.</p>
+<p><strong>In breve:</strong> potete giocare a «Emberfief». Non potete copiarlo, modificarlo o ripubblicarlo senza permesso scritto.</p>
 <h2>Che cosa è protetto</h2>
 <p>Il codice, la grafica, i modelli 3D, le animazioni, i testi, le missioni, l’interfaccia, le musiche originali, le voci e il nome del gioco, insieme e presi uno per uno.</p>
 <h2>Che cosa potete fare</h2>

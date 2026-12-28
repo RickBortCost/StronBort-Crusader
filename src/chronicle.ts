@@ -197,7 +197,7 @@ export function film(g: Game, me: number, title: string, end: string, tell: (n: 
       filming = null
       for (const t of stream.getTracks()) t.stop()
       const type = kind.split(';')[0]
-      cut || !parts.length ? fail(new Error('Filmato interrotto')) : done(new File(parts, `regni-di-brace-cronaca.${type === 'video/mp4' ? 'mp4' : 'webm'}`, { type }))
+      cut || !parts.length ? fail(new Error('Filmato interrotto')) : done(new File(parts, `emberfief-cronaca.${type === 'video/mp4' ? 'mp4' : 'webm'}`, { type }))
     }
     still(c, g, me, 0, title, end)
     tape.start(1000)
@@ -252,13 +252,13 @@ export function renderReplay(card: HTMLElement, g: Game, me: number) {
     reel.disabled = true
     try {
       let seen = -1
-      const file = await film(g, me, s.mission !== undefined ? MISSIONS[s.mission].name : 'Regni di Brace', s.over ? won ? 'Vittoria' : 'Sconfitta' : 'Continua…', n => { const now = Math.floor(n * 10) * 10; if (now !== seen) said.textContent = `Registro: ${seen = now}%. Tenete aperta la pagina.` })
+      const file = await film(g, me, s.mission !== undefined ? MISSIONS[s.mission].name : 'Emberfief', s.over ? won ? 'Vittoria' : 'Sconfitta' : 'Continua…', n => { const now = Math.floor(n * 10) * 10; if (now !== seen) said.textContent = `Registro: ${seen = now}%. Tenete aperta la pagina.` })
       // il foglio di condivisione vuole un gesto nuovo: il filmato è pronto, si sceglie che farne
       const url = URL.createObjectURL(file), size = file.size < 1e6 ? `${Math.ceil(file.size / 1e3)} KB` : `${(file.size / 1e6).toFixed(1).replace('.', ',')} MB`
       said.textContent = `Pronto, ${size}. `
       const save = Object.assign(document.createElement('a'), { href: url, download: file.name, textContent: 'Scaricate', className: 'go' })
       said.append(save)
-      if (navigator.canShare?.({ files: [file] })) { const b = Object.assign(document.createElement('button'), { textContent: 'Condividete' }); b.onclick = () => { navigator.share({ files: [file], title: 'Regni di Brace' }).catch(() => {}) }; said.append(' ', b) }
+      if (navigator.canShare?.({ files: [file] })) { const b = Object.assign(document.createElement('button'), { textContent: 'Condividete' }); b.onclick = () => { navigator.share({ files: [file], title: 'Emberfief' }).catch(() => {}) }; said.append(' ', b) }
     } catch (e) { said.textContent = (e as Error).message + '.' }
     reel.disabled = false
   }

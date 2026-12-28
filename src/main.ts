@@ -20,7 +20,8 @@ import { setAmbience } from './audio'
 import { ambienceAt } from './ambience'
 import { $, toast } from './ui'
 import { app, coarse, me, cam, load, selected, army } from './app'
-import { open3d, ctx, canvas, pixelRatio, release } from './view'
+import { open3d, ctx, canvas, pixelRatio, release, log, fell, light, onLoss, spareFlat, fallFlat } from './view'
+import { guard } from './guasti'
 import { present, sim, syncSim, toSim, save, sendState, codex, centre } from './session'
 import { focused, paintCounsel, menaced, paintQueue, recruits, priced, popupHost } from './panel'
 import { telling, home, picture } from './launch'
@@ -51,7 +52,7 @@ function simulate() {
   else toSim({ t: 'run', running: false, speed: app.speed })
   if (running) {
     if (!local) for (acc += dt * (app.net ? 1 : app.speed); acc >= 0.05; acc -= 0.05) app.game.tick(0.05)
-    if ((saveIn -= dt) <= 0) { save(); saveIn = 5 }
+    if ((saveIn -= dt) <= 0) { save(); log.beat(weight()); saveIn = 5 }
   }
   // con più ospiti si spedisce meno spesso
   if (app.net && (sendIn -= dt) <= 0) { sendState(); sendIn = app.net.peers.size > 1 ? 1 / 10 : 1 / 15 }
@@ -106,14 +107,31 @@ export let last = performance.now(), clock = 0, seen = { x: 0, y: 0 }
 /** L'ultimo gesto, o l'ultima volta che la vista si è mossa; e quanti fotogrammi al secondo si stanno disegnando. */
 let acted = performance.now(), pacing = 60, glance = ''
 for (const k of ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown', 'touchmove', 'resize']) addEventListener(k, () => { acted = performance.now() }, { passive: true, capture: true })
+const faults = guard()
 function frame(now: number) {
+  // un fotogramma sbagliato si salta: prima un solo errore fermava il gioco per sempre
+  try { if (paint(now)) faults.ok() } catch (e) {
+    const worst = faults.bad()
+    if (faults.first()) { console.error(e); log.note(String((e as Error)?.stack ?? e), weight()) }
+    if (worst) {
+      if (app.hasGame) save()
+      toast(eye.on ? 'La vista 3D ha un problema: si passa a quella fissa. La partita è salva' : 'Il disegno ha un problema. La partita è salva: ricaricate la pagina', 8000)
+      if (eye.on) fallFlat()
+    }
+  } finally { requestAnimationFrame(frame) }
+}
+/** Quanto pesava la partita, per la nota dei guasti. */
+const weight = () => !app.hasGame ? 'menu' : `${Math.round(app.game.s.time / 60)} min, ${app.game.s.units.length} truppe, ${app.game.s.buildings.length} edifici, ${eye.on ? '3d' : 'fissa'}${['', ' media', ' leggera'][light]}, ${innerWidth}×${innerHeight}`
+onLoss.run = () => { log.note('scheda grafica tolta dal sistema', weight()); if (app.hasGame) save(); veil() }
+/** Vero se ha disegnato. */
+function paint(now: number): boolean {
   const view = `${cam.x | 0} ${cam.y | 0} ${cam.zoom.toFixed(3)} ${eye.yaw.toFixed(3)} ${eye.pitch.toFixed(3)}`
   if (view !== glance || keys.size) { glance = view; acted = performance.now() }
   // in pausa e sotto i menù il campo è fermo: ridisegnarlo di continuo scalda e basta
   const halted = (app.paused || telling || !!app.screen || !!app.game.s.over) && !home() && !editor && !app.net && !waiting3d()
   pacing = home() ? Math.min(30, rate(settings.fps) || 60) : tempo(settings.fps, halted, now - acted)
   // mentre si scrive il filmato tutta la forza va lì
-  if (onFilm() || (!FIXED && !pulse(now, pacing))) return void requestAnimationFrame(frame)
+  if (onFilm() || (!FIXED && !pulse(now, pacing))) return false
   const dt = Math.min(0.25, (now - last) / 1000)
   last = now
   const on = (...k: string[]) => k.some(k => keys.has(k)) ? 500 * dt : 0
@@ -128,6 +146,7 @@ function frame(now: number) {
   if (settings.view === '3d' && !app.asked3d) void open3d()
   eye.on = !!app.scene && !app.scene.lost() && settings.view === '3d' && !home() && !editor
   unveil(now); count(now)
+  spareFlat(eye.on)
   if (eye.on) { adapt(now, dt); look3d(cam, innerWidth, innerHeight, dt) }
   $('tre').hidden = $('note').hidden = !eye.on
   $('compass').hidden = coarse || !eye.on || !!app.screen
@@ -172,7 +191,7 @@ function frame(now: number) {
   if (now - panelled > 75) { panelled = now; panels(now) }
   paintFan(now)
   if (!app.screen && !editor) paintCounsel(now)
-  requestAnimationFrame(frame)
+  return true
 }
 let panelled = 0
 /** Quando si scende in lizza lo sguardo va lì, una volta sola. */
@@ -220,12 +239,13 @@ setTimeout(() => void codex().catch(() => {}), 4000)
 watchBattery()
 centre()
 renderMenu()
-addEventListener('pagehide', save)
+addEventListener('pagehide', () => { save(); log.rest() })
+if (fell) toast('L’ultima volta il gioco si è chiuso da solo. La partita è salva: “Continua”. Grafica alleggerita, si cambia in Opzioni', 9000)
 received()
 // a scheda nascosta o telefono bloccato la partita in solitaria si ferma, e riprende da lì
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && !app.screen) picture()
-  if (document.hidden && app.hasGame) save()
+  if (document.hidden) { if (app.hasGame) save(); log.rest() }
   if (!app.net) simulate()
 })
 requestAnimationFrame(frame)

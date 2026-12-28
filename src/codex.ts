@@ -50,7 +50,7 @@ const TROOPS: Partial<Record<UKind, [string, string]>> = {
 export const NATURE: Record<LordId, { is: string; war: string; weak: string; hard: number }> = {
   fango: { is: 'Vanitoso e disorganizzato', war: 'Poche lance e qualche arciere, dopo nove minuti', weak: 'Il fronte è murato, i fianchi no', hard: 1 },
   ferro: { is: 'Metodica, di parola', war: 'Colonna con catapulte e pavesi; prima vi accerchia', weak: 'È lenta: colpite le macchine in marcia', hard: 2 },
-  corvo: { is: 'Impaziente e traditore', war: 'Cavalleria ogni minuto, già dal quarto', weak: 'Niente mura; picchieri e pali lo fermano', hard: 2 },
+  corvo: { is: 'Impaziente e traditore', war: 'Cavalleria in forze, già dal quinto minuto', weak: 'Niente mura; picchieri e pali lo fermano', hard: 2 },
   visir: { is: 'Paziente e ricchissimo', war: 'Trabucchi, genieri e scale, a ondate grosse', weak: 'I primi sei minuti: attaccatelo presto', hard: 3 },
   cenere: { is: 'Severa e paziente, non tradisce', war: 'Esploratori sui campi, poi vi accerchia finché finisce il pane', weak: 'Granai pieni e picchieri nei campi: senza fame non sa vincere', hard: 2 },
   pascia: { is: 'Cortese, metodico, non ha fretta', war: 'Pianta il campo, copre il cielo di frecce e manda avanti gli azap; i sipahi arrivano ultimi', weak: 'Le file degli azap: olio e trappole. E il campo, di notte', hard: 3 },

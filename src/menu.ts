@@ -30,7 +30,7 @@ import { $, heading, menuButton, paragraph, toast, button } from './ui'
 import { DEMO, TONGUES, TRIAL, APP, switchTongue } from './edizione'
 import { app, unlocked, me, forget, cam, coarse } from './app'
 import type { Screen } from './app'
-import { release, canvas, pixelRatio, ctx } from './view'
+import { release, canvas, pixelRatio, ctx, light, setLight, log } from './view'
 import { leave, save, act, setPaused, centre, welcome } from './session'
 import { popupHost, measure } from './panel'
 import { home, startFirst, startTraining, startLesson, startThird, startFourth, show, startQuick, begun, lastSetup, playNow, fill, startMission, startOther, start, challenge } from './launch'
@@ -248,6 +248,7 @@ export function renderMenu() {
     heading('Grafica')
     from = card.childElementCount
     choice('Vista', settings.view === '3d' ? '3D: si gira e s’inclina' : 'fissa', () => { settings.view = settings.view === '3d' ? '2d' : '3d'; saveSettings(); if (settings.view === '2d') { release(sharpen()); void fetchSheets() } })
+    if (settings.quality === 'alta') choice('Memoria grafica', light ? 'leggera: adatta ai tablet meno recenti' : 'piena', () => { setLight(!light); save(); location.reload() })
     choice('Fotogrammi', CAP_NAMES[settings.fps] ?? CAP_NAMES.auto, () => { settings.fps = CAPS[(CAPS.indexOf(settings.fps) + 1) % CAPS.length]; saveSettings() })
     choice('Contatore di fotogrammi', settings.meter ? 'visibile' : 'nascosto', () => { settings.meter = !settings.meter; saveSettings() })
     menuButton('Qualità grafica', () => {
@@ -269,6 +270,11 @@ export function renderMenu() {
     if (!app.net) menuButton('Velocità', () => { setSpeed(app.speed === 1 ? 2 : app.speed === 2 ? .5 : 1); renderMenu() }, `×${app.speed}`)
     menuButton('Minimappa', () => { app.showMap = !app.showMap; $('minimap').hidden = !app.showMap; renderMenu() }, app.showMap ? 'visibile' : 'nascosta')
     half(from)
+    const fault = log.last()
+    if (fault) menuButton('Ultimo guasto', () => {
+      const text = [fault.when, fault.what, fault.load, fault.device].join('\n')
+      void navigator.clipboard?.writeText(text).then(() => toast('Copiato: incollatelo a chi vi aiuta'), () => alert(text))
+    }, `${new Date(fault.when).toLocaleString('it-IT')} · tocca per copiare i dettagli`)
     if (app.back === 'titolo') menuButton('Altro dispositivo', () => show('dispositivi'), 'porta i progressi dal computer al telefono, o viceversa')
     menuButton('Indietro', () => show(app.back))
   } else if (app.screen !== 'rapporto') {

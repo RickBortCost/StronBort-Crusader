@@ -698,6 +698,43 @@ async function main() {
         if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/tre.png` })
         return page
       },
+      'guasti: la grafica persa torna da sola, un errore nel disegno non ferma il gioco, dopo una chiusura brusca si riparte leggeri': async () => {
+        const page = await open({ viewport: { width: 590, height: 410 }, hasTouch: true, isMobile: true }, state, '{"view":"3d","quality":"alta"}')
+        await press(page, /^Continua/)
+        const seen = () => page.waitForFunction(() => !document.querySelector('#tre').hidden && document.querySelector('#veil').hidden, null, { timeout: 90000 })
+        await seen()
+        // la tela della vista fissa intanto non occupa memoria
+        assert.equal(await page.evaluate(() => document.querySelector('#world').width), 1)
+        await page.evaluate(() => { const c = document.querySelector('#tre'); c.old = true; c.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext() })
+        await page.waitForFunction(() => !document.querySelector('#tre').old, null, { timeout: 30000 })
+        await page.locator('#toast').getByText('La grafica si è interrotta').waitFor()
+        await seen()
+        assert.equal(await page.evaluate(() => document.querySelector('#tre').getContext('webgl2').isContextLost()), false)
+        assert.match(await page.evaluate(() => localStorage.getItem('emberfief-guasto')), /scheda grafica.* truppe/)
+        // un fotogramma va storto: il giro continua
+        const turns = await page.evaluate(() => new Promise(done => {
+          const good = window.innerWidth; let bad = 1, n = 0, inside = false
+          Object.defineProperty(window, 'innerWidth', { configurable: true, get() { if (bad && inside) { bad = 0; throw new Error('prova') } return good } })
+          const raf = requestAnimationFrame.bind(window)
+          window.requestAnimationFrame = f => { if (!bad && ++n === 6) done(bad); return raf(t => { inside = true; try { f(t) } finally { inside = false } }) }
+        }))
+        assert.equal(turns, 0)
+        assert.deepEqual(page.errors, [])
+        assert.match(await page.evaluate(() => localStorage.getItem('emberfief-guasto')), /prova/)
+        // chiusura di colpo: resta il segno di chi giocava, e al ritorno la grafica è leggera
+        const brusque = await open({}, state)
+        await brusque.evaluate(() => { localStorage.removeItem('emberfief-leggero') })
+        await brusque.reload()
+        assert.equal(await brusque.evaluate(() => localStorage.getItem('emberfief-leggero')), null)
+        await brusque.addInitScript(() => { if (!sessionStorage.once) { sessionStorage.once = '1'; localStorage.setItem('emberfief-in-corso', '12 min, 90 truppe') } })
+        await brusque.reload()
+        await brusque.locator('#toast').getByText('si è chiuso da solo').waitFor()
+        assert.equal(await brusque.evaluate(() => localStorage.getItem('emberfief-leggero')), '1')
+        await press(brusque, /^Opzioni/)
+        await brusque.getByRole('button', { name: /^Memoria grafica.*leggera/s }).waitFor()
+        await brusque.getByRole('button', { name: /^Ultimo guasto/ }).waitFor()
+        return brusque
+      },
       'vista 3D col dito: due dita girano il campo, il muro si traccia dove si tocca': async () => {
         const page = await open({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, state, '{"view":"3d","quality":"bassa"}')
         await page.locator('#card').getByRole('button', { name: /^Continua/ }).tap()

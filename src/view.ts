@@ -5,25 +5,56 @@ import { sharpen, fetchSheets } from './sprites'
 import { density } from './pace'
 import { $, toast } from './ui'
 import { app, coarse } from './app'
+import { diary } from './guasti'
 
 export const canvas = document.querySelector<HTMLCanvasElement>('#world')!
 // con la qualità alta si disegna in WebGL; altrimenti, o se manca, con il canvas normale
 export const ctx = (settings.quality === 'alta' && createGL(canvas)) || canvas.getContext('2d', { alpha: false })!
+export const log = diary(localStorage, navigator.userAgent)
+/** L'ultima volta si è chiuso da solo: la partita è salva, e la grafica si alleggerisce. */
+export const fell = log.wake()
+export let light = log.light()
+export function setLight(on: boolean) { light = on; log.lighten(on); resize() }
+let losses = 0
+/** Chiamato quando il sistema toglie la scheda grafica al gioco. */
+export const onLoss = { run: () => {} }
+/** Una tela che ha perso la grafica non sempre la riottiene: se ne mette una nuova e si ricarica la scena, più leggera. */
+function lost(e: Event) {
+  e.preventDefault()
+  losses++
+  onLoss.run()
+  for (const id of ['tre', 'note']) { const old = $(id); old.replaceWith(old.cloneNode(false)) }
+  app.scene = null
+  setLight(true)
+  if (losses > 3) { toast('La vista 3D si interrompe troppo spesso: si passa a quella fissa', 5000); app.opening = false; return fallFlat() }
+  toast('La grafica si è interrotta: la ricarico, più leggera', 4000)
+  app.asked3d = false
+}
+/** Nella vista 3D la tela di quella fissa è ferma: non deve occupare decine di megabyte. */
+export function spareFlat(on: boolean) {
+  if (on ? canvas.width > 1 : canvas.width === 1) { if (on) canvas.width = canvas.height = 1; else resize() }
+}
 export async function open3d() {
   if (app.asked3d) return
   app.asked3d = app.opening = true
+  const canvas = $('tre') as HTMLCanvasElement
   try {
     const { createScene } = await import('./tre/scene')
-    app.scene = await createScene($('tre') as HTMLCanvasElement, $('note') as HTMLCanvasElement, settings.quality === 'alta' && !coarse, settings.quality === 'alta')
+    canvas.addEventListener('webglcontextlost', lost, { once: true })
+    const scene = await createScene(canvas, $('note') as HTMLCanvasElement, settings.quality === 'alta' && !coarse && !light, settings.quality === 'alta' && !light)
+    if (canvas === $('tre')) app.scene = scene
   } catch (e) { console.warn(e) }
+  if (canvas !== $('tre')) return      // persa mentre si caricava: ci pensa il giro dopo
   app.opening = false
-  if (!app.scene) { toast('La vista 3D non è disponibile su questo dispositivo: resta quella fissa'); release(sharpen()); void fetchSheets() }
+  if (!app.scene) { toast('La vista 3D non è disponibile su questo dispositivo: resta quella fissa'); fallFlat() }
 }
+/** Senza la vista 3D servono i disegni di quella fissa. */
+export function fallFlat() { app.scene = null; release(sharpen()); void fetchSheets() }
 
 /** Due punti per punto schermo bastano anche dove ce ne sono tre. */
 export function pixelRatio() {
   if (settings.quality === 'bassa') return 1
-  return density(innerWidth, innerHeight, devicePixelRatio)
+  return Math.min(light ? 1.5 : 2, density(innerWidth, innerHeight, devicePixelRatio))
 }
 export function resize() {
   const dpr = pixelRatio()

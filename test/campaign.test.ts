@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Game } from '../src/game'
 import { MISSIONS, PEOPLES, People, TALE, UKind, UNITS } from '../src/data'
 import { HISTORY } from '../src/history'
-import { encode, presetTerrain } from '../src/maps'
+import { encode, missionTerrain } from '../src/maps'
 import { RAIDERS, keepsOf, layoutFor } from '../src/state'
 import { findPath, idx } from '../src/path'
 import models from '../public/3d/indice.json'
@@ -10,7 +10,7 @@ import atlas from '../src/atlas.json'
 
 const game = (i: number) => {
   const m = MISSIONS[i], mode = m.goal.conquest ? 'conquista' : 'solo'
-  const map = m.map && encode(presetTerrain(m.map, layoutFor(mode, 1 + (m.lords?.length ?? 0)), !!m.desert))
+  const field = missionTerrain(m, i, layoutFor(mode, 1 + (m.lords?.length ?? 0))), map = field ? encode(field) : undefined
   return new Game(undefined, m.difficulty ?? 'normale', mode, { lords: m.lords, desert: m.desert, mission: i, map: map || undefined, sky: m.sky, rules: { war: true, world: true, tactics: true } })
 }
 

@@ -83,7 +83,7 @@ describe('animali e caccia', () => {
     const g = wild(), b = hut(g), me = g.s.players[0], gold = me.res.oro
     me.tax = 0
     run(g, 400)
-    expect(g.s.folk!.filter(p => p.hunter)).toHaveLength(HUNT.men)
+    expect(g.s.folk!.filter(p => p.hunter && p.owner === 0)).toHaveLength(HUNT.men)
     expect(b.took).toBeGreaterThan(80)
     expect(me.res.oro).toBeGreaterThan(gold)
     // rende meno di un orto al secondo per addetto: è un aiuto, non una miniera

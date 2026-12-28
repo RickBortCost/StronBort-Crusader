@@ -121,7 +121,17 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Per cominciare:** *Prima partita* dura cinque minuti e spiega tutto giocando; *Addestramento* è una guida completa contro un avversario che non attacca; il grado *Contadino* e l'opzione *molto facile* rallentano gli avversari.
 
-**Mappe vive:** nelle partite libere e in rete ogni mappa nasce ogni volta diversa (`src/wild.ts`): monti con la neve in cima, torrenti coi guadi, foreste col sottobosco, prati fioriti; *Il canyon* ha il fiume in fondo a pareti a picco, *Le montagne* catene e pochi passi. Quote e rilievi si leggono dal terreno (`massif` in `src/land.ts`): *roccia* sale verso le cime, *rupe* è a picco. Tra i regni si passa sempre, e la mappa è speculare. Campagna, lezioni e sfida della settimana tengono il tracciato su cui sono tarate.
+**Terreno che conta:** cave e miniere sotto un monte spesso rendono fino al doppio, accanto a un sasso il solito (`src/rese.ts`, `LODE`); nelle strettoie fra i monti nasce una dogana da contendere (`gaps` in `src/world.ts`). Mentre si posa un edificio si legge quanto renderà e un cerchio ne mostra il raggio (`SCOPE`), anche toccandolo dopo. La campagna, tranne la prima missione, si gioca su questi terreni (`missionTerrain`): sempre gli stessi, ritarati con `tools/prova.ts`.
+
+**Lupi e battuta:** d'inverno i lupi scendono sulla gente isolata; soldati e cani li ricacciano (`prowl` in `src/fauna.ts`, mai nelle missioni). Dalla capanna il signore guida una battuta: più lontano, senza sbagliare, animo in salita.
+
+**Gradi del castello** (scelta facoltativa, spenta): da Accampamento a Cittadella ogni grado sblocca edifici (`LOCKS`), e non si torna indietro.
+
+**Controller:** la levetta sinistra muove un puntatore che fa quel che fa il mouse, la destra sposta la vista, i grilletti avvicinano; A sceglie, X ordina, B annulla, dorsali girano, croce cambia scheda (`src/gamepad.ts`).
+
+**Dalla simulazione al disegno** passano solo gli oggetti cambiati (`src/delta.ts`); la mappa mai. Se un messaggio si perde, si chiede lo stato intero. I monti gettano ombra e nascondono quel che sta dietro, che non si disegna (`masked` in `src/tre/eye.ts`).
+
+**Mappe vive:** nelle partite libere e in rete ogni mappa nasce ogni volta diversa (`src/wild.ts`): monti con la neve in cima, torrenti coi guadi, foreste col sottobosco, prati fioriti; *Il canyon* ha il fiume in fondo a pareti a picco, *Le montagne* catene e pochi passi. Quote e rilievi si leggono dal terreno (`massif` in `src/land.ts`): *roccia* sale verso le cime, *rupe* è a picco. Tra i regni si passa sempre, e la mappa è speculare. Lezioni, sfida della settimana e province tengono il tracciato su cui sono tarate.
 
 **Animali e caccia:** cervi, cinghiali e lupi vivono nei boschi, scappano dagli uomini, e le aquile girano sulle cime (`src/fauna.ts`). La **capanna dei cacciatori**, accanto al bosco, manda due uomini con l’arco a cercare selvaggina fino a trenta caselle: carne e pelli, anche d’inverno, finché ce n’è. Modelli in `tools/fauna.py`; per aggiungerne senza rifare tutto: `export3d.py`, `aggiungi3d.py`, `riduci3d.mjs --modelli`, `studio.cjs`, `aggiungi_sprite.py`.
 

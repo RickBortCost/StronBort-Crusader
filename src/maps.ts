@@ -76,9 +76,16 @@ export function presetTerrain(id: string, mode: Where, desert: boolean) {
   return t
 }
 
-/** La stessa mappa, piena: monti veri, canyon, torrenti e foreste. Campagna, lezioni e sfide restano sul tracciato su cui sono tarate. */
+/** La stessa mappa, piena: monti veri, canyon, torrenti e foreste. Lezioni e sfide restano sul tracciato su cui sono tarate. */
 export function wildTerrain(id: string, mode: Where, desert: boolean, seed = 0) {
   return grow(presetTerrain(id, mode, desert), spots(mode), (PRESETS.find(p => p.id === id) ?? PRESETS[0]).wild, desert, seed)
+}
+
+/** Semi scelti a mano, dove quello solito dava un campo troppo stretto. */
+export const FIELDS: Record<number, number> = { 11: 700, 12: 700, 17: 700 }
+/** Il campo di una missione: monti e boschi come nelle partite libere, sempre gli stessi. La prima, che insegna, resta sgombra. */
+export function missionTerrain(m: { map?: string; desert?: boolean }, n: number, where: Where) {
+  return n ? wildTerrain(m.map ?? 'pianura', where, !!m.desert, (FIELDS[n] ?? 900) + n) : m.map ? presetTerrain(m.map, where, !!m.desert) : null
 }
 
 // --- mappe dell'editor ---

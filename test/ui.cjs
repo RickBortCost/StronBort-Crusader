@@ -1542,6 +1542,47 @@ async function main() {
         await fresh.goto(URL); await fresh.waitForURL(/en\.html/)
         return page
       },
+      'controller, raggi e gradi: si punta, si sceglie, si vede fin dove arriva': async () => {
+        const page = await open({}, undefined, JSON.stringify({ ages: true }))
+        await page.evaluate(() => {
+          window.pad = { connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }
+          navigator.getGamepads = () => [window.pad]
+          dispatchEvent(new Event('gamepadconnected'))
+        })
+        const where = () => page.evaluate(() => new DOMMatrix(getComputedStyle(document.getElementById('hand')).transform)).then(m => [m.e, m.f])
+        /** Porta il puntatore su un pulsante con la levetta, e preme A. */
+        const pick = async target => {
+          await target.waitFor()
+          for (let i = 0; i < 400; i++) {
+            const box = await target.boundingBox(), [x, y] = await where(), dx = box.x + box.width / 2 - x, dy = box.y + box.height / 2 - y, n = Math.hypot(dx, dy)
+            if (n < Math.min(box.width, box.height) * .35) break
+            const k = n > 200 ? 1 : .45
+            await page.evaluate(a => { window.pad.axes = [...a, 0, 0] }, [dx / n * k, dy / n * k]); await page.waitForTimeout(16)
+          }
+          await page.evaluate(() => { window.pad.axes = [0, 0, 0, 0] }); await page.waitForTimeout(120)
+          for (const on of [true, false]) { await page.evaluate(on => { window.pad.buttons[0] = { pressed: on, value: +on } }, on); await page.waitForTimeout(160) }
+        }
+        await pick(page.getByRole('button', { name: /^Gioca/ }).first())
+        await pick(page.getByRole('button', { name: /^Nuova conquista/ }).first())
+        await press(page, /^Inizia/)
+        await page.locator('#stats').getByText('Primavera').waitFor()
+        await press(page, /^Cibo/)
+        const hut = page.getByRole('button', { name: /^Capanna dei cacciatori/ }).first()
+        await hut.scrollIntoViewIfNeeded(); await pick(hut)
+        const [x, y] = await where()
+        for (let i = 0; i < 80 && (await where())[1] > y - 300; i++) { await page.evaluate(() => { window.pad.axes = [0, -.6, 0, 0] }); await page.waitForTimeout(16) }
+        await page.evaluate(() => { window.pad.axes = [0, 0, 0, 0] })
+        await page.locator('#placetext').getByText(/elvaggina/).waitFor()
+        await page.waitForTimeout(1500)
+        assert.equal(await page.getByText('Il disegno ha un problema').count(), 0)
+        if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ui-raggio.png` })
+        assert.ok(x > 0)
+        // coi gradi accesi la taverna aspetta il Villaggio
+        await page.keyboard.press('Escape')
+        await page.locator('button.shut').first().waitFor({ state: 'attached' })
+        assert.equal((await read(page)).rules.ages, true)
+        return page
+      },
     }
     // pagine separate, quattro alla volta: tutte insieme si rubano il processore. ONLY=testo ne sceglie alcune, SHARD=0/3 un terzo
     const queue = Object.entries(tests).filter(([name]) => name.includes(process.env.ONLY ?? ''))

@@ -1031,9 +1031,10 @@ export function draw(c: C, g: Game, cam: Camera, w: number, h: number, dpr: numb
   const [ghost] = ghosts
   const spread = ghosts.length === 1 ? ghost : focus && !g.foes(viewer, focus.owner) ? focus : null
   if (spread && SCOPE[spread.kind]) {
-    const n = BUILDINGS[spread.kind].size, r = SCOPE[spread.kind]!.r, [ex, ey] = toWorld(spread.x + (n - 1) / 2, spread.y + (n - 1) / 2)
-    c.strokeStyle = '#ffe9b0cc'; c.lineWidth = 2; c.setLineDash([10, 7])
-    c.beginPath(); c.ellipse(ex, ey, r * TW * Math.SQRT1_2, r * TH * Math.SQRT1_2, 0, 0, Math.PI * 2); c.stroke(); c.setLineDash([])
+    const n = BUILDINGS[spread.kind].size, r = SCOPE[spread.kind]!.r
+    const spot = (k: number) => at(spread.x + (n - 1) / 2 + r * Math.cos(k * Math.PI / 48), spread.y + (n - 1) / 2 + r * Math.sin(k * Math.PI / 48))
+    // a tratti, e segue i rilievi
+    for (let k = 0; k < 96; k++) if (k % 4 < 3) line(c, spot(k), spot(k + 1), '#ffe9b0cc', 2)
   }
   if (ghosts.length === 1) {
     // la griglia a mezza casella attorno al punto in cui si costruisce

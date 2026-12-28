@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { GROWTH } from '../src/advice'
 import { perform } from '../src/bylaws'
-import { CHASE, GRADES, LOCKS, type BKind } from '../src/data'
+import { BIG, CHASE, MAP, setMap, GRADES, LOCKS, type BKind } from '../src/data'
 import { hungry, type Beast } from '../src/fauna'
 import { Game } from '../src/game'
+import { rise } from '../src/draw'
+import { at, LIFT, masked } from '../src/tre/eye'
+import { massif, shape } from '../src/land'
+import { encode, wildTerrain } from '../src/maps'
+import { layoutFor } from '../src/state'
 import { B, reader, stick } from '../src/gamepad'
 import { idx } from '../src/path'
 import { lode } from '../src/rese'
@@ -92,5 +97,31 @@ describe('controller', () => {
     expect(read(pad(true)).down).toEqual([B.a])
     expect(read(pad(true)).down).toEqual([])
     expect(read(pad(false)).up).toEqual([B.a])
+  })
+})
+
+describe('dietro ai monti', () => {
+  it('si salta solo il terreno che davvero non si vede', () => {
+    setMap(BIG)
+    const g = new Game(undefined, 'normale', 'conquista', { lords: ['ferro'], size: BIG, map: encode(wildTerrain('monti', layoutFor('conquista', 2), false, 5)), rules: { world: true } })
+    shape(g, true)
+    const high = (x: number, z: number) => rise(x, z) / LIFT, sees = (x: number, y: number, z: number) => {
+      for (let k = 1; k < 400; k++) { const f = k / 400; if (high(at.x + (x - at.x) * f, at.z + (z - at.z) * f) > at.y + (y - at.y) * f + .02) return false }
+      return true
+    }
+    let hidden = 0, wrong = 0, points = 0
+    for (const { x, y } of massif(g.terrain).peaks.slice(0, 6)) {
+      Object.assign(at, { x, z: y + 16, y: high(x, y + 16) + 5 })
+      for (let j = 0; j < MAP; j += 16) for (let i = 0; i < MAP; i += 16) {
+        let top = 0
+        for (let v = 0; v < 16; v++) for (let u = 0; u < 16; u++) top = Math.max(top, high(i + u, j + v))
+        if (!masked(i, j, 16, top)) continue
+        hidden++
+        for (let v = 0; v <= 16; v += 2) for (let u = 0; u <= 16; u += 2) { points++; if (sees(i + u, high(i + u, j + v), j + v)) wrong++ }
+      }
+    }
+    shape(null as never, false)
+    expect(hidden).toBeGreaterThan(5)
+    expect(wrong / points).toBeLessThan(.01)
   })
 })

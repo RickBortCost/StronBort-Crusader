@@ -1,4 +1,5 @@
 /** La vista 3D: lo stesso campo di render.ts, con modelli veri, ombre e un occhio che gira. */
+import type { Thrift } from '../guasti'
 import { boroughOf } from '../borghi'
 import { BOROUGHS, SCOPE } from '../data'
 import { fitted } from '../cantiere'
@@ -32,7 +33,7 @@ import { ahead, boatOf, spotOf, MOLE_TOP, footing, GATE_TOP, placeOf, TOWER_TOP,
 import { form, massif, shape } from '../land'
 import { advance, buildingName, canal, mounted, WAYS, Camera, colorOf, common, DUST, effects, FLUE, folkOf, frostOf, Ghost, HEIGHT, look, MAST, OWNER_COLOR, ruinOf, seedOf, stairName, stage, stainSize, variant } from '../render'
 import { aim, at, axes, eye, LIFT, masked, lookFrom, M4, multiply, project, vp } from './eye'
-import { catalogue, Figure, GL, instanced, loadFigure, loadModel, Model, picture, Program, programs } from './gl'
+import { catalogue, Figure, GL, instanced, loadFigure, loadModel, Model, picture, Program, programs, dropFigure } from './gl'
 import { createSqueezer } from './squeeze'
 import { createPost } from './post'
 import * as S from './shaders'
@@ -57,12 +58,14 @@ function put(b: Batch, ...v: number[]) {
 /** Cosa ha disegnato l'ultimo fotogramma, per le prove. */
 export const drawn = { tris: 0, calls: 0, figures: 0, models: 0, /** Riquadri nascosti dai monti. */ masked: 0 }
 
-export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasElement, fine: boolean, smooth: boolean) {
+export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasElement, fine: boolean, smooth: boolean, thrift: Thrift = 0) {
   const got = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: settings.fps === 'libero' ? 'high-performance' : 'default' })
   if (!got) return null
   const gl: GL = got
-  const list = await catalogue(), side = fine ? 1024 : 512, SHADOW = fine ? 2048 : 1024
+  const list = await catalogue(), SHADOW = fine ? 2048 : 1024
   const squeeze = createSqueezer(gl)
+  // immagini intere pesano il quadruplo: chi risparmia le prende grandi la metà, e torna in pari
+  const side = fine ? 1024 : thrift && squeeze.name === 'intere' ? 256 : 512
   const stream = gl.createBuffer()!
   const P: Record<string, Program> = await programs(gl, {
     ground: [S.GROUND_V, S.GROUND_F], grass: [S.GRASS_V, S.GRASS_F], water: [S.WATER_V, S.WATER_F], model: [S.STATIC_V, S.STATIC_F], modelShadow: [S.STATIC_SHADOW_V, S.STATIC_SHADOW_F],
@@ -160,15 +163,26 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
   const close = () => at.px >= (fine ? 72 : 100)
   const man = (name: string) => {
     if (!actors.has(name)) return null
-    const m = fetchOnce(men, name, () => loadFigure(gl, name, stream, side, squeeze, !close()))
+    const m = fetchOnce(men, name, () => loadFigure(gl, name, stream, side, squeeze, thrift > 1 || !close()))
+    seenAt.set(name, performance.now())
     // avvicinandosi arriva la figura intera, e finché non c'è resta quella leggera
-    if (m?.light && close() && !finer.has(name) && finer.size < 2) {
+    if (m?.light && thrift < 2 && close() && !finer.has(name) && finer.size < 2) {
       finer.add(name)
-      loadFigure(gl, name, stream, side, squeeze).then(whole => { gl.deleteVertexArray(m.vao); for (const x of [m.data, m.skin, m.ridge]) gl.deleteTexture(x); men.set(name, whole); finer.delete(name); shade.key = '' }, () => setTimeout(() => finer.delete(name), 5000))
+      loadFigure(gl, name, stream, side, squeeze).then(whole => { dropFigure(gl, m); men.set(name, whole); finer.delete(name); shade.key = '' }, () => setTimeout(() => finer.delete(name), 5000))
     }
     return m
   }
-  const finer = new Set<string>()
+  const finer = new Set<string>(), seenAt = new Map<string, number>()
+  /** Chi non è più in campo da un po' se ne va dalla memoria: se torna, si richiede. */
+  function thin(idle = 90_000) {
+    for (const [name, m] of men) if (m && !finer.has(name) && performance.now() - (seenAt.get(name) ?? 0) > idle) { dropFigure(gl, m); men.delete(name) }
+  }
+  /** Milioni di byte sulla scheda grafica, a spanne: per la nota dei guasti. */
+  function heft() {
+    let n = list.sheets.length * side * side * 4 / 3 * (squeeze.name === 'intere' ? 4 : 1) + SHADOW * SHADOW * 8 + canvas.width * canvas.height * 12
+    for (const m of men.values()) n += m?.bytes ?? 0
+    return `${Math.round(n / 1e6)} MB ${squeeze.name}, ${men.size} figure`
+  }
 
   /** Quanto ci mette davvero la scheda grafica, dove il browser lo dice. */
   const clock = (() => {
@@ -202,9 +216,11 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     for (const b of g.s.buildings) if (!['fossato', 'pece', 'ponte', 'muro', 'palizzata', 'scala'].includes(b.kind)) usable(buildingName(b, [false, false, false, false], undefined, folkOf(g, b.owner)))
     for (const u of g.s.units) man(dress(g, u.kind, u.owner))
     for (const k of actors) if (k.startsWith('popolo')) man(k)
-    if (!more || pending || (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return
+    // chi risparmia al massimo carica solo chi è in campo
+    if (!more || pending || thrift > 1 || (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return thrift ? thin() : undefined
     const own = new Set(g.s.buildings.filter(b => b.owner === me && b.active).map(b => b.kind))
-    for (const k of Object.keys(UNITS) as (keyof typeof UNITS)[]) if (own.has(UNITS[k].from as BKind) && trains(k, g.s.players[me]?.people) && actors.has(look(k)) && !men.has(look(k))) return void man(look(k))
+    for (const k of Object.keys(UNITS) as (keyof typeof UNITS)[]) if (own.has(UNITS[k].from as BKind) && trains(k, g.s.players[me]?.people) && actors.has(look(k))) { if (!men.has(look(k))) return void man(look(k)); seenAt.set(look(k), performance.now()) }
+    if (thrift) thin()
   }
 
   // --- il terreno ---
@@ -1462,6 +1478,6 @@ export async function createScene(canvas: HTMLCanvasElement, over: HTMLCanvasEle
     void FIELD; void height
   }
 
-  return { draw, lens, form, prepare, gpu: clock.ms, pictures: squeeze.name, waiting: () => pending, lost: () => gl.isContextLost() }
+  return { draw, lens, form, prepare, heft, gpu: clock.ms, pictures: squeeze.name, waiting: () => pending, lost: () => gl.isContextLost() }
 }
 export type Scene = NonNullable<Awaited<ReturnType<typeof createScene>>>

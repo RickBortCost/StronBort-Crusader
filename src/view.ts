@@ -42,7 +42,7 @@ export async function open3d() {
   try {
     const { createScene } = await import('./tre/scene')
     canvas.addEventListener('webglcontextlost', lost, { once: true })
-    const scene = await createScene(canvas, $('note') as HTMLCanvasElement, settings.quality === 'alta' && !coarse && !light, settings.quality === 'alta' && light < 2)
+    const scene = await createScene(canvas, $('note') as HTMLCanvasElement, settings.quality === 'alta' && !coarse && !light, settings.quality === 'alta' && light < 2, light)
     if (canvas === $('tre')) app.scene = scene
   } catch (e) { console.warn(e) }
   if (canvas !== $('tre')) return      // persa mentre si caricava: ci pensa il giro dopo

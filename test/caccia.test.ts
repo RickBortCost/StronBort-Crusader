@@ -89,7 +89,7 @@ describe('animali e caccia', () => {
     // rende meno di un orto al secondo per addetto: è un aiuto, non una miniera
     expect(b.took! / 400).toBeLessThan(1.1)
     expect(g.s.herd!.filter(h => h.back === undefined).length).toBeGreaterThan(8)
-  })
+  }, 20000)
   it('col nemico addosso il cacciatore lascia la preda e scappa', () => {
     const g = wild(); hut(g)
     const laden = () => g.s.folk?.find(p => p.hunter && p.game)

@@ -47,8 +47,9 @@ async function get<T>(name: string, read: (r: Response) => Promise<T>): Promise<
   }
 }
 const unpack = (name: string) => get(name, async r => gunzip(await r.arrayBuffer()))
-export const picture = (name: string, side: number): Promise<ImageBitmap> =>
-  get(side > 512 ? name : name.replace('.webp', '-lo.webp'), async r => createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }))
+/** `tall`: quante immagini una sull'altra. Sotto i 512 punti si riduce qui: serve dove la scheda non comprime. */
+export const picture = (name: string, side: number, tall = 1): Promise<ImageBitmap> =>
+  get(side > 512 ? name : name.replace('.webp', '-lo.webp'), async r => createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none', ...side < 512 && { resizeWidth: side, resizeHeight: side * tall, resizeQuality: 'medium' } }))
 export async function catalogue() {
   const list = await (await fetch(marked('3d/indice.json'))).json() as { sheets: { file: string; cut?: boolean }[]; models: string[]; men: string[]; /** Gli organi mobili di ogni modello. */ moves?: Record<string, number[][]> }
   return list
@@ -57,7 +58,7 @@ export async function catalogue() {
 /** Quanti numeri per ogni esemplare. */
 export const PER = 8
 export interface Model { vao: WebGLVertexArrayObject; count: number; type: number; /** Maglia ridotta, per le ombre e da lontano. */ low: number; lowAt: number; scale: number; tris: number }
-export interface Figure extends Model { data: WebGLTexture; skin: WebGLTexture; /** Rilievo e ruvidezza. */ ridge: WebGLTexture; /** Maglia di mezza distanza. */ half: number; halfAt: number; points: number; poses: number; /** Ha meno facce: basta finché non ci si avvicina. */ light: boolean }
+export interface Figure extends Model { /** Vertici e facce, suoi soltanto. */ own: WebGLBuffer[]; /** Quanto occupa sulla scheda. */ bytes: number; data: WebGLTexture; skin: WebGLTexture; /** Rilievo e ruvidezza. */ ridge: WebGLTexture; /** Maglia di mezza distanza. */ half: number; halfAt: number; points: number; poses: number; /** Ha meno facce: basta finché non ci si avvicina. */ light: boolean }
 
 /** Le due serie di attributi per esemplare: posizione e verso, poi altri quattro numeri a scelta. */
 export function instanced(gl: GL, vao: WebGLVertexArrayObject, buffer: WebGLBuffer, first: number, sets: number) {
@@ -109,12 +110,13 @@ function cast(packed: ArrayBuffer): Promise<Cast> {
   return new Promise((ok, no) => { const id = ++turn; jobs.set(id, { packed, ok, no }); smith!.postMessage({ id, packed }) })
 }
 export async function loadFigure(gl: GL, name: string, buffer: WebGLBuffer, side: number, squeeze: Squeezer, light = false): Promise<Figure> {
-  const [{ points, poses, scale, count, half, low, tall, uv, index, data }, face, bump] = await Promise.all([get(name + (light ? '-lo.rdb' : '.rdb'), r => r.arrayBuffer()).then(cast), picture(name + '.webp', side), picture(name + '_n.webp', side)])
+  const [{ points, poses, scale, count, half, low, tall, uv, index, data }, face, bump] = await Promise.all([get(name + (light ? '-lo.rdb' : '.rdb'), r => r.arrayBuffer()).then(cast), picture(name + '.webp', side), picture(name + '_n.webp', side, 3)])
   const vao = gl.createVertexArray()!
   gl.bindVertexArray(vao)
-  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW)
+  const own = [gl.createBuffer()!, gl.createBuffer()!]
+  gl.bindBuffer(gl.ARRAY_BUFFER, own[0]); gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW)
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.UNSIGNED_SHORT, false, 0, 0)
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW)
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, own[1]); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW)
   instanced(gl, vao, buffer, 5, 3)
   gl.bindVertexArray(null)
   const texture = gl.createTexture()!
@@ -124,5 +126,11 @@ export async function loadFigure(gl: GL, name: string, buffer: WebGLBuffer, side
   // rilievo e ruvidezza arrivano uno sopra l'altro in una sola immagine grigia, che così resta nitida
   const skin = squeeze.flat(face, true), ridge = squeeze.flat(bump, false, true)
   face.close(); bump.close()
-  return { vao, count, type: gl.UNSIGNED_SHORT, low, lowAt: (count + half) * 2, half, halfAt: count * 2, scale, tris: count / 3, data: texture, skin, ridge, points, poses, light }
+  return { vao, count, type: gl.UNSIGNED_SHORT, low, lowAt: (count + half) * 2, half, halfAt: count * 2, scale, tris: count / 3, data: texture, skin, ridge, points, poses, light, own, bytes: data.byteLength + uv.byteLength + index.byteLength + side * side * 4 / 3 * 2 * (squeeze.name === 'intere' ? 4 : 1) }
+}
+/** Una figura che non serve più lascia tutta la sua memoria. */
+export function dropFigure(gl: GL, m: Figure) {
+  gl.deleteVertexArray(m.vao)
+  for (const b of m.own) gl.deleteBuffer(b)
+  for (const t of [m.data, m.skin, m.ridge]) gl.deleteTexture(t)
 }

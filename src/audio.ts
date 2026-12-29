@@ -313,7 +313,10 @@ export async function shout(text: string, crew: string, who: number) {
   shoutAt = ac.currentTime + 1.1
   try {
     if (!heard.has(file)) heard.set(file, fetch(file).then(a => { if (!a.ok) throw new Error(file); return a.arrayBuffer() }).then(a => ac!.decodeAudioData(a)))
-    const sound = await heard.get(file)!
+    // si tengono le ultime: decodificate pesano cento volte il file
+    const wanted = heard.get(file)!
+    if (heard.size > 16) heard.delete(heard.keys().next().value!)
+    const sound = await wanted
     if (line) return
     const src = ac.createBufferSource(), g = ac.createGain()
     src.buffer = sound; src.playbackRate.value = .93 + who * 7 % 13 / 100; g.gain.value = 1.15

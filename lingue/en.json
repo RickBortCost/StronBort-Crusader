@@ -1200,6 +1200,8 @@
   "I signori scendono in campo: nessuno s’intrometta": "The lords take the field: let no one interfere",
   "I signori non si sono trovati: il duello è rimandato": "The lords never met: the duel is postponed",
   "Duello perso": "Duel lost",
+  "{0} min, {1} truppe, {2} edifici, {3}{4}, {5}×{6}{7} · pagina aperta da {8} min, {9} fps, {10}, ultimo segno {11}": "{0} min, {1} troops, {2} buildings, {3}{4}, {5}×{6}{7} · page open for {8} min, {9} fps, {10}, last sign {11}",
+  "{0} MB {1}, {2} figure": "{0} MB {1}, {2} figures",
   "Di lì il cavallo non passa.": "The horse cannot get through there.",
   "Non è lavoro da cavalieri, ma va fatto.": "It is no work for a knight, but it must be done.",
   "Tirate alle mura!": "Shoot at the walls!",

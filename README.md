@@ -127,6 +127,8 @@ Le reclute si ordinano a una, cinque o dieci per tocco: in **coda** escono una o
 
 **Gradi del castello** (scelta facoltativa, spenta): da Accampamento a Cittadella ogni grado sblocca edifici (`LOCKS`), e non si torna indietro.
 
+**Memoria grafica:** chi risparmia (media, leggera) libera i soldati non più in campo da un minuto e mezzo; la leggera non passa mai ai modelli interi e non prepara chi si potrebbe reclutare. Dove la scheda non comprime le immagini si usano grandi la metà. «Ultimo guasto» annota megabyte, compressione, minuti di pagina e ultimo segno di vita.
+
 **Controller:** la levetta sinistra muove un puntatore che fa quel che fa il mouse, la destra sposta la vista, i grilletti avvicinano; A sceglie, X ordina, B annulla, dorsali girano, croce cambia scheda (`src/gamepad.ts`).
 
 **Dalla simulazione al disegno** passano solo gli oggetti cambiati (`src/delta.ts`); la mappa mai. Se un messaggio si perde, si chiede lo stato intero. I monti gettano ombra e nascondono quel che sta dietro, che non si disegna (`masked` in `src/tre/eye.ts`).

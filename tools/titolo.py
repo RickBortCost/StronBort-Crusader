@@ -1,12 +1,12 @@
-"""Il titolo del menu: lettere gotiche dorate, rose che bruciano, spine e fiamme.
+"""Il titolo del menu: lettere gotiche fuse e cesellate, rose che bruciano, spine e fiamme.
 
-    PHOTO_DIR=... FONT=UnifrakturCook-Bold.ttf python tools/titolo.py       (serve bpy, opencv e un compilatore C)
+    PHOTO_DIR=... FONT=UnifrakturCook-Bold.ttf python tools/titolo.py       (serve bpy, opencv, scipy e un compilatore C)
 
 Carattere: UnifrakturCook di j. 'mach' wust (SIL Open Font License), npm @fontsource/unifrakturcook.
-Blender rende lettere e rose; il fuoco è un fluido in due dimensioni (tools/fuoco.c) che nasce dalle rose.
+Blender rende lettere e rose; il fuoco è quello dell'icona (tools/rogo.c), che nasce dalle rose.
 SCALE=.5 SAMPLES=32 per una prova.
 """
-import math, os, random, subprocess, sys, tempfile
+import math, os, random, sys, tempfile
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import assets
@@ -53,12 +53,12 @@ def scene():
     clip.inputs[1].default_value = (2, 2, 2)
     warm = nt.nodes.new('ShaderNodeVectorMath')          # cielo scaldato: l'oro non deve specchiare azzurro
     warm.operation = 'MULTIPLY'
-    warm.inputs[1].default_value = (1.05, .70, .36)
+    warm.inputs[1].default_value = (1.0, .78, .52)
     nt.links.new(sky.outputs['Color'], clip.inputs[0])
     nt.links.new(clip.outputs['Vector'], warm.inputs[0])
     nt.links.new(warm.outputs['Vector'], nt.nodes['Background'].inputs['Color'])
-    nt.nodes['Background'].inputs['Strength'].default_value = .5
-    for energy, col, at in ((3.3, (1, .85, .62), (-.6, .8, .9)), (.7, (.8, .85, 1), (.8, -.5, .5))):
+    nt.nodes['Background'].inputs['Strength'].default_value = .75
+    for energy, col, at in ((4.2, (1, .86, .66), (-.75, .85, .62)), (.8, (.62, .76, 1), (.9, -.6, .45))):
         l = bpy.data.lights.new('l', 'SUN')
         l.energy, l.color, l.angle = energy, col, .1
         o = bpy.data.objects.new('l', l)
@@ -117,19 +117,72 @@ class Nodes:
         self.link(b.outputs['Normal'], self.p.inputs['Normal'])
 
 def gold(bpy):
-    """Oro battuto e vissuto, annerito dal fumo verso il basso."""
+    """Ottone dorato fuso e cesellato: oro sulle creste, bruno di fumo e d'anni nei fianchi e nei pori."""
     n = Nodes(bpy, 'oro')
-    worn, dents = n.noise(9, 10, .7), n.noise(26, 3, .5)
-    low = n.new('SeparateXYZ')
-    n.link(n.new('TexCoord').outputs['Object'], low.inputs[0])
-    soot = n.math('ADD', worn, n.math('MULTIPLY', low.outputs[1], .2))
-    n.link(n.ramp(soot, [(.32, (.035, .013, .004)), (.44, (.34, .125, .018)), (.57, (.84, .41, .06)), (.8, (1, .66, .17))]), n.p.inputs['Base Color'])
-    n.link(n.ramp(soot, [(.32, (.7,) * 3), (.55, (.24,) * 3)]), n.p.inputs['Roughness'])
-    n.p.inputs['Metallic'].default_value = .72
-    n.bump(n.math('ADD', dents, n.math('MULTIPLY', worn, .7)), .5, .012)
+    def photo(path, scale, raw):
+        t = n.new('TexImage', projection='BOX', projection_blend=.3)
+        t.image = bpy.data.images.load(path, check_existing=True)
+        if raw: t.image.colorspace_settings.name = 'Non-Color'
+        m = n.new('Mapping'); m.inputs['Scale'].default_value = (scale,) * 3
+        n.link(n.new('TexCoord').outputs['Object'], m.inputs['Vector']); n.link(m.outputs[0], t.inputs[0])
+        return t.outputs[0]
+    pits, scars = photo(assets.texture('rusty_metal_04', '2k')[1], .9, True), photo(assets.texture('metal_plate', '2k')[0], .8, True)
+    ridge = n.new('Attribute', attribute_name='cresta').outputs['Fac']
+    low = n.new('SeparateXYZ'); n.link(n.new('TexCoord').outputs['Object'], low.inputs[0])
+    worn = n.math('ADD', n.math('MULTIPLY', ridge, .42), n.math('MULTIPLY', n.noise(5, 10, .68), .72))
+    worn = n.math('ADD', n.math('ADD', worn, n.math('MULTIPLY', scars, .22)), n.math('MULTIPLY', low.outputs[1], .10))
+    n.link(n.ramp(worn, [(.46, (.030, .014, .006)), (.56, (.24, .11, .028)), (.68, (.72, .41, .115)), (.88, (1, .72, .30))]), n.p.inputs['Base Color'])
+    n.link(n.ramp(worn, [(.46, (.72,) * 3), (.70, (.38,) * 3), (.95, (.20,) * 3)]), n.p.inputs['Roughness'])
+    n.link(n.ramp(worn, [(.46, (.45,) * 3), (.62, (1,) * 3)]), n.p.inputs['Metallic'])
+    n.bump(n.math('ADD', n.math('ADD', pits, scars), n.math('MULTIPLY', n.noise(38, 4, .55), .8)), .42, .011)
     return n.m
 
-def burning(bpy, name, heart, edge, reach, glow=3.2):
+def letters(bpy):
+    """Lettere scolpite: due falde che salgono dal contorno alla cresta, colpi di cesello, orlo sbeccato."""
+    import cv2
+    from PIL import Image, ImageDraw, ImageFont
+    from scipy.ndimage import distance_transform_edt as far
+    CELL, X4 = .0034, 4
+    nx, ny = int(WIDE / CELL), int(TALL / CELL)
+    f = ImageFont.truetype(os.environ['FONT'], 1000)
+    big = Image.new('L', (nx * X4, ny * X4)); d = ImageDraw.Draw(big)
+    gap, pen, places = 30, 0, []                      # un filo d'aria fra le lettere
+    for c in 'Emberfief': places.append(pen); pen += f.getlength(c) + gap
+    x0, x1 = f.getbbox('E')[0], places[-1] + f.getbbox('f')[2]
+    k = (WIDE - 2 * LEFT) / (x1 - x0) * nx * X4 / WIDE
+    f = ImageFont.truetype(os.environ['FONT'], 1000 * k)
+    for c, x in zip('Emberfief', places): d.text((LEFT / WIDE * nx * X4 + (x - x0) * k, (1 - BASE / TALL) * ny * X4), c, 255, f, anchor='ls')
+    m = np.array(big) > 127
+    sd = (far(m) - far(~m)).astype(np.float32) * CELL / X4
+    sd = cv2.resize(cv2.GaussianBlur(sd, (0, 0), 2), (nx, ny), interpolation=cv2.INTER_AREA)[::-1]
+    g = np.random.default_rng(2)
+    def lump(cells):
+        q = g.random((max(2, int(TALL / cells)), max(2, int(WIDE / cells)))).astype(np.float32)
+        return cv2.resize(q, (nx, ny), interpolation=cv2.INTER_CUBIC) - .5
+    chip = np.clip(lump(.045) - .22, 0, 1) * .030 + np.abs(lump(.02)) * .003      # l'orlo non è mai perfetto
+    sd = sd + .009 - chip
+    top = .078
+    h = top * (1 - np.exp(-np.clip(sd, 0, 1) / top * 1.25)) / (1 - math.exp(-1.25))
+    h = np.minimum(h, .112 - .02 * np.exp(-np.abs(h - .112) / .01))
+    h += (lump(.05) * .010 + lump(.024) * .006 + lump(.11) * .012) * np.clip(sd / .025, 0, 1)     # colpi di martello
+    gy, gx = np.gradient(sd, CELL); L = np.maximum(np.hypot(gx, gy), .3)
+    x, y = np.meshgrid((np.arange(nx) + .5) * CELL, (np.arange(ny) + .5) * CELL)
+    use = sd > -2.2 * CELL
+    out = sd <= 0
+    x, y = np.where(out, x - sd * gx / L ** 2, x), np.where(out, y - sd * gy / L ** 2, y)     # il bordo si posa sul contorno
+    z = np.where(out, np.where(sd > -1.1 * CELL, .0, -.11), h + .004)
+    idx = np.full((ny, nx), -1); idx[use] = np.arange(use.sum())
+    F = np.stack([idx[:-1, :-1], idx[:-1, 1:], idx[1:, 1:], idx[1:, :-1]], -1).reshape(-1, 4); F = F[(F >= 0).all(1)]
+    me = bpy.data.meshes.new('titolo')
+    me.vertices.add(int(use.sum())); me.vertices.foreach_set('co', np.stack([x[use], y[use], z[use]], -1).astype(np.float32).reshape(-1))
+    me.loops.add(F.size); me.loops.foreach_set('vertex_index', F.reshape(-1).astype(np.int32))
+    me.polygons.add(len(F)); me.polygons.foreach_set('loop_start', np.arange(0, F.size, 4, dtype=np.int32))
+    me.update(calc_edges=True)
+    me.attributes.new('cresta', 'FLOAT', 'POINT').data.foreach_set('value', np.clip(h / .085, 0, 1)[use].astype(np.float32))
+    me.shade_smooth(); me.materials.append(gold(bpy))
+    bpy.context.scene.collection.objects.link(bpy.data.objects.new('titolo', me))
+
+def burning(bpy, name, heart, edge, reach, glow=2.0):
     """Petalo o foglia che brucia dal bordo: vivo, poi brace, poi carbone, poi niente. `bordo` va da 0 a 1 verso l'orlo."""
     n = Nodes(bpy, name)
     a = n.new('Attribute', attribute_name='bordo')
@@ -138,7 +191,7 @@ def burning(bpy, name, heart, edge, reach, glow=3.2):
     d = n.math('ADD', d, n.math('MULTIPLY', seed.outputs['Fac'], reach))
     veins = n.noise(60, 2, .5)
     n.link(n.ramp(d, [(0, heart), (.55, edge), (.76, tuple(c * .3 for c in edge)), (.88, (.012, .008, .006))]), n.p.inputs['Base Color'])
-    n.link(n.ramp(d, [(.83, (0, 0, 0)), (.90, (.30, .010, 0)), (.945, (1, .20, .008)), (.965, (.25, .008, 0)), (.98, (0, 0, 0))]), n.p.inputs['Emission Color'])
+    n.link(n.ramp(d, [(.83, (0, 0, 0)), (.91, (.10, .003, 0)), (.95, (.75, .11, .004)), (.965, (.12, .004, 0)), (.98, (0, 0, 0))]), n.p.inputs['Emission Color'])
     n.p.inputs['Emission Strength'].default_value = glow
     n.p.inputs['Roughness'].default_value = .55
     n.p.inputs['Sheen Weight'].default_value = .12
@@ -230,21 +283,7 @@ def stem(bpy, points, radius, mat, rnd):
 def render(path):
     bpy = scene()
     rnd = random.Random(8)
-    cu = bpy.data.curves.new('titolo', 'FONT')
-    cu.font = bpy.data.fonts.load(os.environ['FONT'])
-    cu.body, cu.size, cu.extrude, cu.bevel_depth, cu.bevel_resolution, cu.space_character = 'Emberfief', 1.0, .055, .02, 5, 1.03
-    cu.offset = -.016
-    cu.resolution_u = 24
-    cu.materials.append(gold(bpy))
-    o = bpy.data.objects.new('titolo', cu)
-    bpy.context.scene.collection.objects.link(o)
-    bpy.context.view_layer.update()
-    k = (WIDE - 2 * LEFT) / o.dimensions.x
-    o.scale = (k, k, k)
-    bpy.context.view_layer.update()
-    low = min((o.matrix_world @ __import__('mathutils').Vector(c)).x for c in o.bound_box)
-    o.location = (LEFT - low, BASE, 0)
-    print('scala', k, 'dimensioni', tuple(o.dimensions))
+    letters(bpy)
     red = [burning(bpy, 'rosso', (.16, .001, .004), (.36, .004, .007), .9), burning(bpy, 'cupo', (.10, .0008, .004), (.27, .003, .006), 1.0)]
     green = burning(bpy, 'verde', (.03, .062, .014), (.075, .10, .022), .8, 2.2)
     wood = Nodes(bpy, 'ramo')
@@ -270,23 +309,28 @@ def render(path):
     bpy.ops.render.render(write_still=True)
 
 def fire(folder):
-    """Due momenti dello stesso fuoco: uno dietro alle lettere, uno davanti."""
-    exe = os.path.join(folder, 'fuoco')
-    subprocess.run(['gcc', '-O3', '-march=native', '-ffast-math', '-o', exe, os.path.join(HERE, 'fuoco.c'), '-lm'], check=True)
-    spots = [str(round(v, 5)) for x, y, r, *_ in ROSES for v in ((LEFT + x) / WIDE, 1 - (BASE + y) / TALL, r / WIDE)]
-    out = []
-    for seed in (3, 11):
-        raw = os.path.join(folder, f'{seed}.raw')
-        subprocess.run([exe, raw, str(W * 2 // 3), str(H * 2 // 3), str(seed), *spots], check=True)
-        import cv2
-        out.append(cv2.GaussianBlur(cv2.resize(np.fromfile(raw, np.float32).reshape(H * 2 // 3, W * 2 // 3), (W, H), interpolation=cv2.INTER_CUBIC), (0, 0), .9))
-    return out
-
-def heat(t):
-    """Da temperatura (0..1) a colore di fiamma, già moltiplicato per l'opacità."""
-    t = np.clip(t, 0, 1.15)[..., None]
-    c = np.concatenate([np.clip(t * 2.1, 0, 1) ** 1.25, np.clip((t - .16) * 1.35, 0, 1) ** 1.55, np.clip((t - .55) * 1.25, 0, 1) ** 2], 2)
-    return c, np.clip(c.max(2) * .96, 0, 1)
+    """Il rogo dell'icona, ripreso da più lati e in più momenti, su ogni rosa: uno strato dietro alle lettere, uno davanti."""
+    import cv2, icona
+    shots = []
+    for seed in (3, 7, 12):
+        V = icona.burn(folder, 96, seed, 235)
+        for W_ in (V, V.transpose(0, 2, 1)): shots += [icona.look(W_)[::-1], icona.look(W_)[::-1, ::-1]]
+    layers = []
+    for part, (wide, sink, power) in enumerate(((5.3, .55, 5.0), (3.5, -.10, 3.4))):
+        C, A = np.zeros((H, W, 3), np.float32), np.zeros((H, W), np.float32)
+        for i, (x, y, r, *_) in enumerate(ROSES):
+            F = shots[(i * 5 + part * 7) % len(shots)]
+            w = int(wide * r / WIDE * W); h = int(w * 1.5 * (1.12 if part == 0 else 1.25))
+            F = cv2.resize(F, (w, h), interpolation=cv2.INTER_AREA if w < 96 else cv2.INTER_CUBIC).clip(0)
+            F *= np.clip((h - np.arange(h)) / (h * (.10 if part == 0 else .22)), 0, 1)[:, None, None]       # la base sfuma: il fuoco esce dai petali
+            left, top = int((LEFT + x) / WIDE * W - w / 2), int((1 - (BASE + y - sink * r) / TALL) * H - h)
+            a, b, c, d = max(0, top), min(H, top + h), max(0, left), min(W, left + w)
+            F = F[a - top:b - top, c - left:d - left]
+            f = icona.film(F[..., :3], power).astype(np.float32)
+            C[a:b, c:d] = 1 - (1 - C[a:b, c:d]) * (1 - f)
+            A[a:b, c:d] = np.maximum(A[a:b, c:d], np.maximum(f.max(2), F[..., 3]))
+        layers.append((C, np.clip(A, 0, 1)))
+    return layers
 
 def main():
     import cv2
@@ -297,15 +341,14 @@ def main():
         im = cv2.resize(cv2.imread(png, cv2.IMREAD_UNCHANGED), (W, H), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
         rgb, a = im[..., 2::-1], im[..., 3]
         rgb = rgb * a[..., None]
-        behind, front = fire(folder)
-        cb, ab = heat(behind)
+        (cb, ab), (cf, af) = fire(folder)
         # sui petali la fiamma si dirada, o le rose diventano tutte arancioni
         yy, xx = np.mgrid[0:H, 0:W]
         thin = np.ones((H, W), np.float32)
         for x, y, r, *_ in ROSES:
             d = np.hypot(xx / W * WIDE - LEFT - x, (1 - yy / H) * TALL - BASE - y + r * .15) / r
             thin = np.minimum(thin, .5 + .5 * np.clip((d - .55) / .5, 0, 1))
-        cf, af = heat(front * .74 * thin)
+        cf, af = cf * thin[..., None], af * thin
         out = rgb + cb * (1 - a[..., None])
         oa = a + ab * (1 - a)
         # davanti il fuoco si somma alla luce, più che coprire

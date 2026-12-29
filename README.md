@@ -154,7 +154,7 @@ for i in 0 1 2 3; do python tools/render_sprites.py --shard $i/4 & done; wait
 python tools/render_sprites.py --pack
 ```
 
-Il titolo del menu è reso da `tools/titolo.py` (Blender; il fuoco è un fluido simulato da `tools/fuoco.c`). Carattere: [UnifrakturCook](https://fontsource.org/fonts/unifrakturcook) di j. 'mach' wust, SIL Open Font License.
+Il titolo del menu è reso da `tools/titolo.py` e l'icona da `tools/icona.py` (Blender; il fuoco è un fluido in tre dimensioni simulato da `tools/rogo.c`). Carattere: [UnifrakturCook](https://fontsource.org/fonts/unifrakturcook) di j. 'mach' wust, SIL Open Font License.
 
 Le cornici dei menu sono radici intrecciate: 40 tratti e 8 angoli tutti diversi, che il gioco accosta a caso per ogni riquadro (`src/frame.ts`). L'edera è [LeafSet017 di ambientCG](https://ambientcg.com/view?id=LeafSet017) (CC0), da scaricare in 2K JPG ed estrarre in `$PHOTO_DIR/LeafSet017`. Per rigenerare cornici e miniature (circa mezz'ora):
 

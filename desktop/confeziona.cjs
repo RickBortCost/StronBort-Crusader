@@ -9,7 +9,7 @@ module.exports = {
   directories: { output: 'pacchetti' },
   publish: null,
   files: ['main.cjs', 'gioco/**'],
-  icon: 'gioco/icon-512.png',
+  icon: 'icona.png',
   electronLanguages: ['it', 'en-US', 'en-GB'],
   artifactName: `${demo ? 'Emberfief-Demo' : 'Emberfief'}-\${version}-\${os}-\${arch}.\${ext}`,
   win: { target: [{ target: 'nsis', arch: ['x64'] }] },

@@ -1587,7 +1587,9 @@ async function main() {
     // pagine separate, quattro alla volta: tutte insieme si rubano il processore. ONLY=testo ne sceglie alcune, SHARD=0/3 un terzo
     const queue = Object.entries(tests).filter(([name]) => name.includes(process.env.ONLY ?? ''))
       .filter((_, i) => { const [k, n] = (process.env.SHARD ?? '0/1').split('/').map(Number); return i % n === k })
-    await Promise.all(Array.from({ length: process.env.CI ? 2 : 4 }, async () => { for (let t; (t = queue.shift());) {
+    // senza scheda grafica il 3D occupa tutto il processore e ferma le pagine accanto: quelle prove girano dopo, una alla volta
+    const heavy = queue.filter(([name]) => /3D|^fotografia/.test(name)), light = queue.filter(t => !heavy.includes(t))
+    const work = async list => { for (let t; (t = list.shift());) {
       const [name, run] = t, contexts = []
       try {
         const page = await opened.run(contexts, run)
@@ -1599,7 +1601,9 @@ async function main() {
         for (const page of contexts.flatMap(c => c.pages())) console.log('  finestra:', page.errors, page.loads, await page.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').slice(0, 300)).catch(e => e.message))
       }
       await Promise.all(contexts.map(c => c.close().catch(() => {})))
-    } }))
+    } }
+    await Promise.all(Array.from({ length: process.env.CI ? 2 : 4 }, () => work(light)))
+    await work(heavy)
   } finally {
     await browser.close()
     server.kill()
